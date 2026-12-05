@@ -39,6 +39,7 @@ self.addEventListener('activate', (event) => {
             .map((cacheName) => caches.delete(cacheName)),
         ),
       )
+      .then(() => self.registration.navigationPreload.enable())
       .then(() => self.clients.claim()),
   )
 })
@@ -51,7 +52,8 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      Promise.resolve(event.preloadResponse)
+        .then((response) => response ?? fetch(request))
         .then((response) => {
           if (!response.ok || response.redirected) return response
           return caches
