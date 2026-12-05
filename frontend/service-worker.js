@@ -39,7 +39,9 @@ self.addEventListener('activate', (event) => {
             .map((cacheName) => caches.delete(cacheName)),
         ),
       )
-      .then(() => self.registration.navigationPreload.enable())
+      .then(() =>
+        self.registration.navigationPreload?.enable().catch(() => undefined),
+      )
       .then(() => self.clients.claim()),
   )
 })
