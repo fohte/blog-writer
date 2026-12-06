@@ -136,6 +136,11 @@ pub async fn enforce_host_origin(
         tracing::warn!(
             host = ?request.headers().get(HOST),
             origin = ?request.headers().get(axum::http::header::ORIGIN),
+            method = %request.method(),
+            path = request.uri().path(),
+            sec_fetch_site = ?request.headers().get("sec-fetch-site"),
+            sec_fetch_mode = ?request.headers().get("sec-fetch-mode"),
+            sec_fetch_dest = ?request.headers().get("sec-fetch-dest"),
             "rejected request with untrusted host or origin"
         );
         AppError::Client {
@@ -148,12 +153,52 @@ pub async fn enforce_host_origin(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
     use axum::{Router, body::Body, http::Request, middleware, routing::get};
     use rstest::{fixture, rstest};
     use serde_json::{Value, json};
     use tower::ServiceExt;
+    use tracing::instrument::WithSubscriber;
 
     use super::{HostOriginPolicy, enforce_host_origin};
+
+    #[derive(Clone, Default)]
+    struct LogBuffer(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for LogBuffer {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl<'writer> tracing_subscriber::fmt::MakeWriter<'writer> for LogBuffer {
+        type Writer = Self;
+
+        fn make_writer(&'writer self) -> Self::Writer {
+            self.clone()
+        }
+    }
+
+    impl LogBuffer {
+        fn contents(&self) -> String {
+            String::from_utf8(
+                self.0
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone(),
+            )
+            .unwrap()
+        }
+    }
 
     async fn health() -> axum::Json<Value> {
         axum::Json(json!({"status": "ok"}))
@@ -170,6 +215,35 @@ mod tests {
             .route("/api/sync/{doc_id}", get(health))
             .fallback(get(health))
             .layer(middleware::from_fn_with_state(policy, enforce_host_origin))
+    }
+
+    #[tokio::test]
+    async fn rejected_request_logs_request_metadata_without_query_string() {
+        let logs = LogBuffer::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(logs.clone())
+            .without_time()
+            .with_ansi(false)
+            .with_level(false)
+            .with_target(false)
+            .finish();
+        let dispatch = tracing::Dispatch::new(subscriber);
+
+        let request = Request::builder()
+            .method("GET")
+            .uri("/articles/example?token=secret")
+            .header("host", "localhost:3000")
+            .header("sec-fetch-site", "cross-site")
+            .header("sec-fetch-mode", "navigate")
+            .header("sec-fetch-dest", "empty");
+        response(test_router(), request.body(Body::empty()).unwrap())
+            .with_subscriber(dispatch)
+            .await;
+
+        assert_eq!(
+            logs.contents(),
+            "rejected request with untrusted host or origin host=Some(\"localhost:3000\") origin=None method=GET path=\"/articles/example\" sec_fetch_site=Some(\"cross-site\") sec_fetch_mode=Some(\"navigate\") sec_fetch_dest=Some(\"empty\")\n"
+        );
     }
 
     async fn response(router: Router, request: Request<Body>) -> (u16, Value) {
