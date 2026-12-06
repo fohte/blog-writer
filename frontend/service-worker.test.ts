@@ -11,6 +11,7 @@ type WorkerRequest = {
 
 type WorkerEvent = {
   request?: WorkerRequest
+  preloadResponse?: Promise<WorkerResponse | undefined>
   waitUntil?: (promise: Promise<unknown>) => void
   respondWith?: (response: Promise<unknown>) => void
 }
@@ -38,6 +39,12 @@ const createWorker = (
   precacheUrls: string[],
   fetchImpl: (input: unknown) => Promise<unknown>,
   events: string[] = [],
+  navigationPreload: { enable: ReturnType<typeof vi.fn> } | null = {
+    enable: vi.fn(() => {
+      events.push('enableNavigationPreload')
+      return Promise.resolve()
+    }),
+  },
 ) => {
   const listeners = new Map<string, (event: WorkerEvent) => void>()
   const cacheEntries = new Map<string, unknown>()
@@ -58,6 +65,10 @@ const createWorker = (
       events.push('open')
       return Promise.resolve(cache)
     }),
+    keys: vi.fn(() => {
+      events.push('keys')
+      return Promise.resolve([])
+    }),
     match: vi.fn((request: string) => {
       events.push(`match:${request}`)
       return Promise.resolve(cacheEntries.get(request))
@@ -77,6 +88,7 @@ const createWorker = (
       events.push('skipWaiting')
       return Promise.resolve()
     }),
+    registration: { navigationPreload },
   }
   const source = template
     .replace("'__CACHE_NAME__'", JSON.stringify('app-shell-test'))
@@ -121,13 +133,34 @@ const dispatchInstall = async (worker: ReturnType<typeof createWorker>) => {
   }
 }
 
+const dispatchActivate = async (worker: ReturnType<typeof createWorker>) => {
+  let activationPromise: Promise<unknown> | undefined
+  worker.listeners.get('activate')?.({
+    waitUntil: (promise) => {
+      activationPromise = promise
+    },
+  })
+
+  await activationPromise
+
+  return {
+    events: [...worker.events],
+    navigationPreloadEnableCalls: worker.events.filter(
+      (event) => event === 'enableNavigationPreload',
+    ).length,
+    clientClaimCalls: worker.workerSelf.clients.claim.mock.calls.length,
+  }
+}
+
 const dispatchFetch = async (
   worker: ReturnType<typeof createWorker>,
   request: WorkerRequest,
+  preloadResponse?: Promise<WorkerResponse | undefined>,
 ) => {
   let responsePromise: Promise<unknown> | undefined
   worker.listeners.get('fetch')?.({
     request,
+    ...(preloadResponse === undefined ? {} : { preloadResponse }),
     respondWith: (response) => {
       responsePromise = response
     },
@@ -204,6 +237,79 @@ describe('service worker', () => {
     })
   })
 
+  it('enables navigation preload before claiming clients', async () => {
+    const worker = createWorker([], () => Promise.resolve(createResponse()))
+
+    expect(await dispatchActivate(worker)).toEqual({
+      events: ['keys', 'enableNavigationPreload', 'claim'],
+      navigationPreloadEnableCalls: 1,
+      clientClaimCalls: 1,
+    })
+  })
+
+  it('claims clients when navigation preload is unavailable', async () => {
+    const worker = createWorker(
+      [],
+      () => Promise.resolve(createResponse()),
+      [],
+      null,
+    )
+
+    expect(await dispatchActivate(worker)).toEqual({
+      events: ['keys', 'claim'],
+      navigationPreloadEnableCalls: 0,
+      clientClaimCalls: 1,
+    })
+  })
+
+  it('claims clients when enabling navigation preload fails', async () => {
+    const events: string[] = []
+    const navigationPreload = {
+      enable: vi.fn(() => {
+        events.push('enableNavigationPreload')
+        return Promise.reject(new TypeError('preload unavailable'))
+      }),
+    }
+    const worker = createWorker(
+      [],
+      () => Promise.resolve(createResponse()),
+      events,
+      navigationPreload,
+    )
+
+    expect(await dispatchActivate(worker)).toEqual({
+      events: ['keys', 'enableNavigationPreload', 'claim'],
+      navigationPreloadEnableCalls: 1,
+      clientClaimCalls: 1,
+    })
+  })
+
+  it('returns and caches the preloaded navigation response', async () => {
+    const events: string[] = []
+    const preloadResponse = createResponse({
+      cloneValue: 'preloaded page copy',
+    })
+    const fetchMock = vi.fn(() => {
+      events.push('fetch')
+      return Promise.resolve(createResponse())
+    })
+    const worker = createWorker([], fetchMock, events)
+    const request = navigateRequest('/articles/sample')
+    const result = await dispatchFetch(
+      worker,
+      request,
+      Promise.resolve(preloadResponse),
+    )
+
+    expect(result).toEqual({
+      handled: true,
+      response: preloadResponse,
+      fetchInputs: [],
+      cacheEntries: [['/index.html', 'preloaded page copy']],
+      events: ['open', 'put:/index.html'],
+    })
+  })
+
   it('returns the network navigation and caches it before using the app shell', async () => {
     const events: string[] = []
     const networkResponse = createResponse({ cloneValue: 'network page copy' })
@@ -244,6 +350,26 @@ describe('service worker', () => {
     })
   })
 
+  it('fetches the navigation request when preload has no response', async () => {
+    const networkResponse = createResponse({ cloneValue: 'network page copy' })
+    const fetchMock = vi.fn(() => Promise.resolve(networkResponse))
+    const worker = createWorker([], fetchMock)
+    const request = navigateRequest('/articles/sample')
+    const result = await dispatchFetch(
+      worker,
+      request,
+      Promise.resolve(undefined),
+    )
+
+    expect(result).toEqual({
+      handled: true,
+      response: networkResponse,
+      fetchInputs: [request],
+      cacheEntries: [['/index.html', 'network page copy']],
+      events: ['open', 'put:/index.html'],
+    })
+  })
+
   it('falls back to the cached app shell when the navigation request fails', async () => {
     const events: string[] = []
     const fetchMock = vi.fn(() => {
@@ -261,6 +387,26 @@ describe('service worker', () => {
       fetchInputs: [request],
       cacheEntries: [['/index.html', 'cached app shell']],
       events: ['fetch', 'match:/index.html'],
+    })
+  })
+
+  it('uses the cached app shell when the preload request rejects', async () => {
+    const fetchMock = vi.fn(() => Promise.resolve(createResponse()))
+    const worker = createWorker([], fetchMock)
+    worker.cacheEntries.set('/index.html', 'cached app shell')
+    const request = navigateRequest('/articles/sample')
+    const result = await dispatchFetch(
+      worker,
+      request,
+      Promise.reject(new TypeError('network failure')),
+    )
+
+    expect(result).toEqual({
+      handled: true,
+      response: 'cached app shell',
+      fetchInputs: [],
+      cacheEntries: [['/index.html', 'cached app shell']],
+      events: ['match:/index.html'],
     })
   })
 
