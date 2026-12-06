@@ -138,9 +138,9 @@ pub async fn enforce_host_origin(
             origin = ?request.headers().get(axum::http::header::ORIGIN),
             method = %request.method(),
             path = request.uri().path(),
-            sec_fetch_site = ?request.headers().get("sec-fetch-site"),
-            sec_fetch_mode = ?request.headers().get("sec-fetch-mode"),
-            sec_fetch_dest = ?request.headers().get("sec-fetch-dest"),
+            sec_fetch_site = ?request.headers().get_all("sec-fetch-site").iter().collect::<Vec<_>>(),
+            sec_fetch_mode = ?request.headers().get_all("sec-fetch-mode").iter().collect::<Vec<_>>(),
+            sec_fetch_dest = ?request.headers().get_all("sec-fetch-dest").iter().collect::<Vec<_>>(),
             "rejected request with untrusted host or origin"
         );
         AppError::Client {
@@ -233,6 +233,7 @@ mod tests {
             .method("GET")
             .uri("/articles/example?token=secret")
             .header("host", "localhost:3000")
+            .header("sec-fetch-site", "same-origin")
             .header("sec-fetch-site", "cross-site")
             .header("sec-fetch-mode", "navigate")
             .header("sec-fetch-dest", "empty");
@@ -242,7 +243,7 @@ mod tests {
 
         assert_eq!(
             logs.contents(),
-            "rejected request with untrusted host or origin host=Some(\"localhost:3000\") origin=None method=GET path=\"/articles/example\" sec_fetch_site=Some(\"cross-site\") sec_fetch_mode=Some(\"navigate\") sec_fetch_dest=Some(\"empty\")\n"
+            "rejected request with untrusted host or origin host=Some(\"localhost:3000\") origin=None method=GET path=\"/articles/example\" sec_fetch_site=[\"same-origin\", \"cross-site\"] sec_fetch_mode=[\"navigate\"] sec_fetch_dest=[\"empty\"]\n"
         );
     }
 
