@@ -286,8 +286,8 @@ async fn mcp_http_edit_body_preserves_relative_positions_and_broadcasts_changes(
             "id": ARTICLE_ID,
             "revision": sha256_hex(ARTICLE_BODY.as_bytes()),
             "replacements": [
-                {"before": "導入 😀", "after": "前置き 🐱"},
-                {"before": "本文です。", "after": "本文を直接更新しました。"}
+                {"before": "# 見出し ☕️\n本文です。", "after": "# 見出し ☕️\n本文を直接更新しました。"},
+                {"before": "導入 😀", "after": "前置き 🐱"}
             ]
         }),
     )
@@ -448,6 +448,133 @@ async fn mcp_http_edit_body_conflicts_leave_the_document_unchanged(
             expected_tool_call_response(
                 69,
                 json!({"body": ARTICLE_BODY, "revision": sha256_hex(ARTICLE_BODY.as_bytes())}),
+            ),
+            true,
+            true,
+        )
+    );
+    Ok(())
+}
+
+#[rstest]
+#[case::overlapping_ranges(
+    json!([
+        {"before": "本文です", "after": "別の文"},
+        {"before": "です。", "after": "です!"}
+    ]),
+    "replacement ranges must not overlap"
+)]
+#[case::empty_before_in_nonempty_body(
+    json!([{"before": "", "after": "挿入しない"}]),
+    "before must not be empty except for starting an empty body"
+)]
+#[tokio::test]
+async fn mcp_http_edit_body_rejects_invalid_ranges_without_writing(
+    #[case] replacements: Value,
+    #[case] message: &str,
+) -> TestResult {
+    let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
+    let article_document = sync.open_document(ARTICLE_ID.to_owned()).await?;
+    let index_document = sync.open_document("article-index".to_owned()).await?;
+    let mut article_updates = article_document.subscribe_updates();
+    let mut index_updates = index_document.subscribe_updates();
+    let response = call_tool(
+        &app,
+        81,
+        "edit_body",
+        json!({
+            "id": ARTICLE_ID,
+            "revision": sha256_hex(ARTICLE_BODY.as_bytes()),
+            "replacements": replacements
+        }),
+    )
+    .await?;
+    let body = call_tool(&app, 82, "get_body", json!({"id": ARTICLE_ID})).await?;
+
+    assert_eq!(
+        (
+            response,
+            normalize_tool_call_response(body)?,
+            matches!(
+                index_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+            matches!(
+                article_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+        ),
+        (
+            json!({
+                "jsonrpc": "2.0",
+                "id": 81,
+                "error": {"code": -32602, "message": message}
+            }),
+            expected_tool_call_response(
+                82,
+                json!({"body": ARTICLE_BODY, "revision": sha256_hex(ARTICLE_BODY.as_bytes())}),
+            ),
+            true,
+            true,
+        )
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_http_direct_edits_do_not_broadcast_unchanged_values() -> TestResult {
+    let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
+    let article_document = sync.open_document(ARTICLE_ID.to_owned()).await?;
+    let index_document = sync.open_document("article-index".to_owned()).await?;
+    let mut article_updates = article_document.subscribe_updates();
+    let mut index_updates = index_document.subscribe_updates();
+    let body = call_tool(
+        &app,
+        83,
+        "edit_body",
+        json!({
+            "id": ARTICLE_ID,
+            "revision": sha256_hex(ARTICLE_BODY.as_bytes()),
+            "replacements": [{"before": "本文です。", "after": "本文です。"}]
+        }),
+    )
+    .await?;
+    let article = call_tool(
+        &app,
+        84,
+        "update_article",
+        json!({
+            "id": ARTICLE_ID,
+            "title": {"before": "設計メモ 😀", "after": "設計メモ 😀"}
+        }),
+    )
+    .await?;
+
+    assert_eq!(
+        (
+            normalize_tool_call_response(body)?,
+            normalize_tool_call_response(article)?,
+            matches!(
+                index_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+            matches!(
+                article_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+        ),
+        (
+            expected_tool_call_response(
+                83,
+                json!({"body": ARTICLE_BODY, "revision": sha256_hex(ARTICLE_BODY.as_bytes())}),
+            ),
+            expected_tool_call_response(
+                84,
+                json!({
+                    "id": ARTICLE_ID,
+                    "title": "設計メモ 😀",
+                    "premise": {"audience": "読者", "purpose": "要点を整理", "claim": "確認可能な主張"}
+                }),
             ),
             true,
             true,
@@ -691,24 +818,33 @@ async fn mcp_http_update_article_sets_and_clears_premise_values_and_broadcasts(
     Ok(())
 }
 
+#[rstest]
+#[case::stale_title(
+    json!({
+        "title": {"before": "古い題名", "after": "先に書き換えない"},
+        "premise": {"audience": {"before": "読者", "after": "別の読者"}}
+    }),
+    "article title changed; call get_article and retry with its current values"
+)]
+#[case::stale_premise(
+    json!({
+        "title": {"before": "設計メモ 😀", "after": "先に書き換えない"},
+        "premise": {"audience": {"before": "古い値", "after": "新しい値"}}
+    }),
+    "article premise changed; call get_article and retry with its current values"
+)]
 #[tokio::test]
-async fn mcp_http_update_article_rejects_stale_values_without_partial_updates() -> TestResult {
+async fn mcp_http_update_article_rejects_stale_values_without_partial_updates(
+    #[case] mut changes: Value,
+    #[case] message: &str,
+) -> TestResult {
     let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
     let index_document = sync.open_document("article-index".to_owned()).await?;
     let article_document = sync.open_document(ARTICLE_ID.to_owned()).await?;
     let mut index_updates = index_document.subscribe_updates();
     let mut article_updates = article_document.subscribe_updates();
-    let update = call_tool(
-        &app,
-        75,
-        "update_article",
-        json!({
-            "id": ARTICLE_ID,
-            "title": {"before": "設計メモ 😀", "after": "先に書き換えない"},
-            "premise": {"audience": {"before": "古い値", "after": "新しい値"}}
-        }),
-    )
-    .await?;
+    changes["id"] = json!(ARTICLE_ID);
+    let update = call_tool(&app, 75, "update_article", changes).await?;
     let article = call_tool(&app, 76, "get_article", json!({"id": ARTICLE_ID})).await?;
     assert_eq!(
         (
@@ -727,7 +863,7 @@ async fn mcp_http_update_article_rejects_stale_values_without_partial_updates() 
             json!({
                 "jsonrpc": "2.0",
                 "id": 75,
-                "error": {"code": -32009, "message": "article premise changed; call get_article and retry with its current values"}
+                "error": {"code": -32009, "message": message}
             }),
             expected_tool_call_response(
                 76,
@@ -1976,7 +2112,7 @@ fn expected_tool_list() -> Value {
                 },
                 {
                     "name": "edit_body",
-                    "description": "Edit an article body only when the user directly asks you to make the edit. For normal suggestions, use propose_edits. Call get_body first and provide its revision plus unique before/after text replacements.",
+                    "description": "Edit an article body only when the user directly asks you to make the edit. For normal suggestions, use propose_edits when available or reply with the suggested text in the conversation. Call get_body first and provide its revision plus unique before/after text replacements.",
                     "inputSchema": {
                         "$schema": "https://json-schema.org/draft/2020-12/schema",
                         "$defs": {"BodyReplacement": {"type": "object", "properties": {"before": {"type": "string"}, "after": {"type": "string"}}, "required": ["before", "after"]}},
@@ -1994,7 +2130,7 @@ fn expected_tool_list() -> Value {
                         "type": "object",
                         "properties": {"body": {"type": "string"}, "revision": {"type": "string"}}
                     },
-                    "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+                    "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
                 },
                 {
                     "name": "get_article",
@@ -2080,7 +2216,7 @@ fn expected_tool_list() -> Value {
                 },
                 {
                     "name": "update_article",
-                    "description": "Change an article title or premise only when the user directly asks you to make the edit. For normal suggestions, use propose_edits. Call get_article first and provide the current before value for each field you change.",
+                    "description": "Change an article title or premise only when the user directly asks you to make the edit. For normal suggestions, use propose_edits when available or reply with the suggestion in the conversation. Call get_article first and provide the current before value for each field you change.",
                     "inputSchema": {
                         "$schema": "https://json-schema.org/draft/2020-12/schema",
                         "required": ["id"],
@@ -2108,7 +2244,7 @@ fn expected_tool_list() -> Value {
                         "type": "object",
                         "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "premise": {"$ref": "#/$defs/Premise"}}
                     },
-                    "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+                    "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
                 },
                 {
                     "name": "list_articles",

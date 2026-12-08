@@ -250,7 +250,7 @@ fn decode_document(bytes: &[u8], offset_kind: OffsetKind) -> Result<Doc, McpRead
     Ok(doc)
 }
 
-fn read_premise<T: ReadTxn>(transaction: &T) -> Premise {
+pub(super) fn read_premise<T: ReadTxn>(transaction: &T) -> Premise {
     let Some(premise) = transaction.get_map("premise") else {
         return Premise {
             audience: None,
@@ -397,7 +397,7 @@ fn read_findings<T: ReadTxn>(transaction: &T) -> Vec<Finding> {
         .collect()
 }
 
-fn map_string<T: ReadTxn>(map: &MapRef, transaction: &T, key: &str) -> Option<String> {
+pub(super) fn map_string<T: ReadTxn>(map: &MapRef, transaction: &T, key: &str) -> Option<String> {
     match map.get(transaction, key)? {
         Out::Any(Any::String(value)) => Some(value.to_string()),
         _ => None,

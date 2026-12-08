@@ -92,11 +92,11 @@ impl ArticleMcpServer {
 
     #[tool(
         name = "edit_body",
-        description = "Edit an article body only when the user directly asks you to make the edit. For normal suggestions, use propose_edits. Call get_body first and provide its revision plus unique before/after text replacements.",
+        description = "Edit an article body only when the user directly asks you to make the edit. For normal suggestions, use propose_edits when available or reply with the suggested text in the conversation. Call get_body first and provide its revision plus unique before/after text replacements.",
         annotations(
             read_only_hint = false,
             idempotent_hint = true,
-            destructive_hint = false,
+            destructive_hint = true,
             open_world_hint = false
         )
     )]
@@ -112,11 +112,11 @@ impl ArticleMcpServer {
 
     #[tool(
         name = "update_article",
-        description = "Change an article title or premise only when the user directly asks you to make the edit. For normal suggestions, use propose_edits. Call get_article first and provide the current before value for each field you change.",
+        description = "Change an article title or premise only when the user directly asks you to make the edit. For normal suggestions, use propose_edits when available or reply with the suggestion in the conversation. Call get_article first and provide the current before value for each field you change.",
         annotations(
             read_only_hint = false,
             idempotent_hint = true,
-            destructive_hint = false,
+            destructive_hint = true,
             open_world_hint = false
         )
     )]
