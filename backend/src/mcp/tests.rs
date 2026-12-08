@@ -5,45 +5,31 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use futures_util::{SinkExt, StreamExt};
 use indoc::indoc;
 use rstest::{fixture, rstest};
 use serde_json::{Value, json};
-use tokio::{net::TcpListener, task::JoinHandle, time::timeout};
-use tokio_tungstenite::{WebSocketStream, connect_async, tungstenite::Message as ClientMessage};
+use tokio::time::timeout;
 use tower::ServiceExt;
 use yrs::{
     Any, Assoc, ClientID, Doc, IndexedSequence, Map, MapPrelim, MapRef, Number, OffsetKind,
-    Options, Out, ReadTxn, StateVector, Text, Transact, Update,
-    encoding::read::Cursor,
-    sync::{Message as SyncMessage, SyncMessage as SyncProtocolMessage, protocol::MessageReader},
-    updates::{
-        decoder::{Decode, DecoderV1},
-        encoder::{Encode, Encoder, EncoderV1},
-    },
+    Options, Out, ReadTxn, StateVector, Text, Transact, Update, updates::decoder::Decode,
 };
 
 use crate::{
-    app::AppState, config::LlmConfig, host_origin::HostOriginPolicy, local_file_sync::sha256_hex,
-    sync::SyncService,
+    app::AppState,
+    config::LlmConfig,
+    host_origin::HostOriginPolicy,
+    local_file_sync::sha256_hex,
+    sync::{SyncService, test_support},
 };
 
 type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
-
-type WebSocketClient = WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 struct McpWebSocketServer {
     app: Router,
     sync: SyncService,
     pool: sqlx::AnyPool,
-    websocket_url: String,
-    task: JoinHandle<()>,
-}
-
-impl Drop for McpWebSocketServer {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
+    websocket_server: test_support::TestServer,
 }
 
 const ARTICLE_ID: &str = "fixture-article";
@@ -524,12 +510,17 @@ async fn mcp_http_add_memos_does_not_persist_or_broadcast_retries_with_deleted_e
         .delete_set()
         .is_empty();
     let (mut article_client, mut article_doc) =
-        open_websocket_document(&server, ARTICLE_ID, OffsetKind::Utf16).await?;
-    let (mut index_client, mut index_doc) =
-        open_websocket_document(&server, "article-index", OffsetKind::Bytes).await?;
+        test_support::open_client(&server.websocket_server.url, ARTICLE_ID, OffsetKind::Utf16)
+            .await?;
+    let (mut index_client, mut index_doc) = test_support::open_client(
+        &server.websocket_server.url,
+        "article-index",
+        OffsetKind::Bytes,
+    )
+    .await?;
     let initial_rows = (
-        count_update_rows(&server.pool, "article-index").await?,
-        count_update_rows(&server.pool, ARTICLE_ID).await?,
+        test_support::count_updates(&server.pool, "article-index").await?,
+        test_support::count_updates(&server.pool, ARTICLE_ID).await?,
     );
     let request_id = "request-retry-with-deleted-elements";
     let memo_key = sha256_hex(format!("blog-writer:mcp:add-memos:{request_id}").as_bytes());
@@ -545,17 +536,17 @@ async fn mcp_http_add_memos_does_not_persist_or_broadcast_retries_with_deleted_e
         }),
     )
     .await?;
-    apply_sync_frame(
+    test_support::apply_frame(
         &mut article_doc,
-        &receive_websocket_binary(&mut article_client).await?,
+        &test_support::receive_binary(&mut article_client).await?,
     )?;
-    apply_sync_frame(
+    test_support::apply_frame(
         &mut index_doc,
-        &receive_websocket_binary(&mut index_client).await?,
+        &test_support::receive_binary(&mut index_client).await?,
     )?;
     let rows_after_first = (
-        count_update_rows(&server.pool, "article-index").await?,
-        count_update_rows(&server.pool, ARTICLE_ID).await?,
+        test_support::count_updates(&server.pool, "article-index").await?,
+        test_support::count_updates(&server.pool, ARTICLE_ID).await?,
     );
     let retried = call_tool(
         &server.app,
@@ -573,8 +564,8 @@ async fn mcp_http_add_memos_does_not_persist_or_broadcast_retries_with_deleted_e
     let index_retry_frame =
         receive_optional_websocket_binary(&mut index_client, Duration::from_secs(1)).await?;
     let rows_after_retry = (
-        count_update_rows(&server.pool, "article-index").await?,
-        count_update_rows(&server.pool, ARTICLE_ID).await?,
+        test_support::count_updates(&server.pool, "article-index").await?,
+        test_support::count_updates(&server.pool, ARTICLE_ID).await?,
     );
 
     assert_eq!(
@@ -609,8 +600,12 @@ async fn mcp_http_creates_articles_broadcast_to_websocket_clients(
     #[future] mcp_websocket_server_without_articles: TestResult<McpWebSocketServer>,
 ) -> TestResult {
     let server = mcp_websocket_server_without_articles.await?;
-    let (mut client, mut index_doc) =
-        open_websocket_document(&server, "article-index", OffsetKind::Bytes).await?;
+    let (mut client, mut index_doc) = test_support::open_client(
+        &server.websocket_server.url,
+        "article-index",
+        OffsetKind::Bytes,
+    )
+    .await?;
     let request_id = "request-create-websocket-article";
     let article_id = format!(
         "mcp-article-{}",
@@ -623,9 +618,9 @@ async fn mcp_http_creates_articles_broadcast_to_websocket_clients(
         json!({"title": "WebSocket の記事 😀", "request_id": request_id}),
     )
     .await?;
-    apply_sync_frame(
+    test_support::apply_frame(
         &mut index_doc,
-        &receive_websocket_binary(&mut client).await?,
+        &test_support::receive_binary(&mut client).await?,
     )?;
     let article = read_article_index_entry(&index_doc, &article_id)?;
     client.close(None).await?;
@@ -647,9 +642,14 @@ async fn mcp_http_add_memos_broadcasts_article_and_index_updates_to_websocket_cl
 ) -> TestResult {
     let server = mcp_websocket_server_with_articles.await?;
     let (mut article_client, mut article_doc) =
-        open_websocket_document(&server, ARTICLE_ID, OffsetKind::Utf16).await?;
-    let (mut index_client, mut index_doc) =
-        open_websocket_document(&server, "article-index", OffsetKind::Bytes).await?;
+        test_support::open_client(&server.websocket_server.url, ARTICLE_ID, OffsetKind::Utf16)
+            .await?;
+    let (mut index_client, mut index_doc) = test_support::open_client(
+        &server.websocket_server.url,
+        "article-index",
+        OffsetKind::Bytes,
+    )
+    .await?;
     let previous_updated_at = read_article_index_entry(&index_doc, ARTICLE_ID)?
         .2
         .ok_or("seeded article has no updatedAt")?;
@@ -667,13 +667,13 @@ async fn mcp_http_add_memos_broadcasts_article_and_index_updates_to_websocket_cl
         }),
     )
     .await?;
-    apply_sync_frame(
+    test_support::apply_frame(
         &mut article_doc,
-        &receive_websocket_binary(&mut article_client).await?,
+        &test_support::receive_binary(&mut article_client).await?,
     )?;
-    apply_sync_frame(
+    test_support::apply_frame(
         &mut index_doc,
-        &receive_websocket_binary(&mut index_client).await?,
+        &test_support::receive_binary(&mut index_client).await?,
     )?;
     let memos = read_memos_for_test(&article_doc)?;
     let (title, has_created_at, updated_at) = read_article_index_entry(&index_doc, ARTICLE_ID)?;
@@ -1070,27 +1070,19 @@ async fn mcp_websocket_server_without_articles() -> TestResult<McpWebSocketServe
 }
 
 async fn start_mcp_websocket_server(seed_articles: bool) -> TestResult<McpWebSocketServer> {
-    let listener = TcpListener::bind("127.0.0.1:0").await?;
-    let address = listener.local_addr()?;
-    let websocket_host = address.to_string();
+    let (listener, websocket_host) = test_support::bind_ephemeral().await?;
     let (app, sync, pool) = make_mcp_app_with_sync_and_pool(
         seed_articles,
         vec![websocket_host.clone(), "127.0.0.1:3000".to_owned()],
     )
     .await?;
-    let server_app = app.clone();
-    let task = tokio::spawn(async move {
-        if let Err(error) = axum::serve(listener, server_app).await {
-            tracing::error!(%error, "test MCP server failed");
-        }
-    });
+    let websocket_server = test_support::serve_router(listener, app.clone()).await?;
 
     Ok(McpWebSocketServer {
         app,
         sync,
         pool,
-        websocket_url: format!("ws://{websocket_host}/api/sync"),
-        task,
+        websocket_server,
     })
 }
 
@@ -1173,79 +1165,14 @@ fn read_memos_for_test(doc: &Doc) -> TestResult<Vec<(String, String, f64)>> {
     Ok(memos)
 }
 
-async fn open_websocket_document(
-    server: &McpWebSocketServer,
-    document_id: &str,
-    offset_kind: OffsetKind,
-) -> TestResult<(WebSocketClient, Doc)> {
-    let (mut client, _) = connect_async(format!("{}/{document_id}", server.websocket_url)).await?;
-    receive_websocket_binary(&mut client).await?;
-    receive_websocket_binary(&mut client).await?;
-
-    let mut document = Doc::with_options(Options {
-        offset_kind,
-        ..Options::default()
-    });
-    let state_vector = document.transact().state_vector();
-    let request = encode_sync_message(&SyncMessage::Sync(SyncProtocolMessage::SyncStep1(
-        state_vector,
-    )));
-    client.send(ClientMessage::Binary(request.into())).await?;
-    apply_sync_frame(&mut document, &receive_websocket_binary(&mut client).await?)?;
-
-    Ok((client, document))
-}
-
-fn encode_sync_message(message: &SyncMessage) -> Vec<u8> {
-    let mut encoder = EncoderV1::new();
-    message.encode(&mut encoder);
-    encoder.to_vec()
-}
-
-fn apply_sync_frame(document: &mut Doc, frame: &[u8]) -> TestResult {
-    let mut decoder = DecoderV1::new(Cursor::new(frame));
-    let messages = MessageReader::new(&mut decoder).collect::<Result<Vec<_>, _>>()?;
-    for message in messages {
-        if let SyncMessage::Sync(
-            SyncProtocolMessage::SyncStep2(update) | SyncProtocolMessage::Update(update),
-        ) = message
-        {
-            document
-                .transact_mut()
-                .apply_update(Update::decode_v1(&update)?)?;
-        }
-    }
-    Ok(())
-}
-
-async fn receive_websocket_binary(client: &mut WebSocketClient) -> TestResult<Vec<u8>> {
-    loop {
-        let message = timeout(Duration::from_secs(5), client.next())
-            .await?
-            .ok_or("WebSocket closed before a binary frame arrived")??;
-        if let ClientMessage::Binary(data) = message {
-            return Ok(data.to_vec());
-        }
-    }
-}
-
 async fn receive_optional_websocket_binary(
-    client: &mut WebSocketClient,
+    client: &mut test_support::Client,
     duration: Duration,
 ) -> TestResult<Option<Vec<u8>>> {
-    match timeout(duration, receive_websocket_binary(client)).await {
+    match timeout(duration, test_support::receive_binary(client)).await {
         Ok(frame) => Ok(Some(frame?)),
         Err(_) => Ok(None),
     }
-}
-
-async fn count_update_rows(pool: &sqlx::AnyPool, document_id: &str) -> TestResult<i64> {
-    Ok(
-        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM sync_updates WHERE doc_id = ?1")
-            .bind(document_id)
-            .fetch_one(pool)
-            .await?,
-    )
 }
 
 fn read_article_index_entry(
