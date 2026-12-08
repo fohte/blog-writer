@@ -188,38 +188,35 @@ impl SyncService {
         }
 
         let value = edit(&working_docs).map_err(DocumentMutationError::Mutation)?;
-        let updates: Vec<(String, Vec<u8>)> = working_docs
-            .iter()
-            .zip(&state_vectors)
-            .map(|((id, doc), state_vector)| {
-                let update = doc.transact().encode_diff_v1(state_vector);
-                (id.clone(), update)
-            })
-            .filter(|(_, update)| !update.is_empty())
-            .collect::<Vec<_>>();
+        let mut updates = Vec::with_capacity(working_docs.len());
+        for (index, ((id, doc), state_vector)) in
+            working_docs.iter().zip(&state_vectors).enumerate()
+        {
+            let update = doc.transact().encode_diff_v1(state_vector);
+            if update.is_empty() {
+                continue;
+            }
+            let decoded = Update::decode_v1(&update)
+                .map_err(SyncError::from)
+                .map_err(DocumentMutationError::Sync)?;
+            if states[index].has_new_information(&decoded) {
+                updates.push((index, id.clone(), update, decoded));
+            }
+        }
         if updates.is_empty() {
             return Ok(value);
         }
 
         let database_updates = updates
             .iter()
-            .map(|(id, update)| (id.as_str(), update.as_slice()))
+            .map(|(_, id, update, _)| (id.as_str(), update.as_slice()))
             .collect::<Vec<_>>();
         database::append_updates(&self.inner.pool, self.inner.kind, &database_updates)
             .await
             .map_err(SyncError::from)
             .map_err(DocumentMutationError::Sync)?;
 
-        for (id, update) in updates {
-            let Some(index) = documents
-                .iter()
-                .position(|document| document.inner.id == id)
-            else {
-                continue;
-            };
-            let decoded = Update::decode_v1(&update)
-                .map_err(SyncError::from)
-                .map_err(DocumentMutationError::Sync)?;
+        for (index, _, update, decoded) in updates {
             let (result, partial_update) = states[index].apply_update(decoded);
             if let Err(error) = result {
                 if let Some(partial_update) = partial_update {
