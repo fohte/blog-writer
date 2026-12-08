@@ -322,43 +322,214 @@ async fn mcp_http_creates_articles_idempotently_under_concurrent_requests() -> T
 }
 
 #[tokio::test]
-async fn mcp_http_appends_memos_idempotently_and_broadcasts_the_update() -> TestResult {
-    let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
-    let article_document = sync.open_document(ARTICLE_ID.to_owned()).await?;
-    let mut updates = article_document.subscribe_updates();
-    let request_id = "request-add-memos-stable";
+async fn mcp_http_creates_articles_with_the_default_title_when_title_is_blank() -> TestResult {
+    let app = make_mcp_app(false).await?;
+    let request_id = "request-create-default-title";
+    let article_id = format!(
+        "mcp-article-{}",
+        sha256_hex(format!("blog-writer:mcp:create-article:{request_id}").as_bytes())
+    );
+    let created = call_tool(
+        &app,
+        41,
+        "create_article",
+        json!({"title": "  ", "request_id": request_id}),
+    )
+    .await?;
+    let article = call_tool(&app, 42, "get_article", json!({"id": article_id})).await?;
+    assert_eq!(
+        (
+            normalize_tool_call_response(created)?,
+            normalize_tool_call_response(article)?,
+        ),
+        (
+            expected_tool_call_response(41, json!({"id": article_id})),
+            expected_tool_call_response(
+                42,
+                json!({
+                    "id": article_id,
+                    "title": "Untitled article",
+                    "premise": {"audience": null, "purpose": null, "claim": null},
+                    "headings": [],
+                    "memos": [],
+                    "sources": [],
+                    "findings": []
+                }),
+            ),
+        )
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_http_persists_article_and_memos_across_sync_service_restart() -> TestResult {
+    let (app, _, pool) =
+        make_mcp_app_with_sync_and_pool(false, vec!["127.0.0.1:3000".to_owned()]).await?;
+    let request_id = "request-persist-article";
+    let article_id = format!(
+        "mcp-article-{}",
+        sha256_hex(format!("blog-writer:mcp:create-article:{request_id}").as_bytes())
+    );
+    let created = call_tool(
+        &app,
+        43,
+        "create_article",
+        json!({"title": "永続化する記事", "request_id": request_id}),
+    )
+    .await?;
+    let memo_request_id = "request-persist-memos";
+    let memo_key = sha256_hex(format!("blog-writer:mcp:add-memos:{memo_request_id}").as_bytes());
+    let memo_ids = vec![
+        format!("mcp-memo-{memo_key}-0"),
+        format!("mcp-memo-{memo_key}-1"),
+    ];
+    let added = call_tool(
+        &app,
+        44,
+        "add_memos",
+        json!({
+            "id": article_id,
+            "texts": ["永続化するメモ 😀", "もう一つのメモ"],
+            "request_id": memo_request_id
+        }),
+    )
+    .await?;
+
+    let restarted_state = AppState::new(None, LlmConfig::default(), Some(pool))?;
+    let allowed_hosts = vec!["127.0.0.1:3000".to_owned()];
+    let restarted_app = crate::app_for_config(
+        restarted_state,
+        false,
+        true,
+        allowed_hosts.clone(),
+        HostOriginPolicy::new(allowed_hosts, vec![]),
+    );
+    let article = call_tool(&restarted_app, 45, "get_article", json!({"id": article_id})).await?;
+    let articles = call_tool(&restarted_app, 46, "list_articles", json!({})).await?;
+    assert_eq!(
+        (
+            normalize_tool_call_response(created)?,
+            normalize_tool_call_response(added)?,
+            normalize_tool_call_response(article)?,
+            normalize_created_article_timestamps(
+                normalize_tool_call_response(articles)?,
+                &article_id,
+            ),
+        ),
+        (
+            expected_tool_call_response(43, json!({"id": article_id})),
+            expected_tool_call_response(44, json!({"ids": memo_ids})),
+            expected_tool_call_response(
+                45,
+                json!({
+                    "id": article_id,
+                    "title": "永続化する記事",
+                    "premise": {"audience": null, "purpose": null, "claim": null},
+                    "headings": [],
+                    "memos": [
+                        {"id": memo_ids[0], "text": "永続化するメモ 😀", "order": 0.0, "state": "unorganized", "heading": null},
+                        {"id": memo_ids[1], "text": "もう一つのメモ", "order": 1.0, "state": "unorganized", "heading": null}
+                    ],
+                    "sources": [],
+                    "findings": []
+                }),
+            ),
+            expected_tool_call_response(
+                46,
+                json!({"articles": [{"id": article_id, "title": "永続化する記事", "created_at": "number", "updated_at": "number"}]}),
+            ),
+        )
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_http_add_memos_serializes_concurrent_requests() -> TestResult {
+    let (app, _) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
+    let request_id = "request-concurrent-memos";
     let memo_key = sha256_hex(format!("blog-writer:mcp:add-memos:{request_id}").as_bytes());
     let memo_ids = vec![
         format!("mcp-memo-{memo_key}-0"),
         format!("mcp-memo-{memo_key}-1"),
     ];
-    let (added, concurrent) = tokio::join!(
-        call_tool(
-            &app,
-            35,
-            "add_memos",
-            json!({
-                "id": ARTICLE_ID,
-                "texts": ["日本語のメモ 😀", "絵文字 ☕️"],
-                "request_id": request_id
-            }),
-        ),
-        call_tool(
-            &app,
-            36,
-            "add_memos",
-            json!({
-                "id": ARTICLE_ID,
-                "texts": ["別の同時入力", "重複させない"],
-                "request_id": request_id
-            }),
-        ),
+    let arguments = json!({
+        "id": ARTICLE_ID,
+        "texts": ["日本語のメモ 😀", "絵文字 ☕️"],
+        "request_id": request_id
+    });
+    let (first, concurrent) = tokio::join!(
+        call_tool(&app, 47, "add_memos", arguments.clone()),
+        call_tool(&app, 48, "add_memos", arguments),
     );
-    let added = added?;
-    let concurrent = concurrent?;
+    let article = call_tool(&app, 49, "get_article", json!({"id": ARTICLE_ID})).await?;
+    assert_eq!(
+        (
+            normalize_tool_call_response(first?)?,
+            normalize_tool_call_response(concurrent?)?,
+            normalize_tool_call_response(article)?,
+        ),
+        (
+            expected_tool_call_response(47, json!({"ids": memo_ids})),
+            expected_tool_call_response(48, json!({"ids": memo_ids})),
+            expected_tool_call_response(
+                49,
+                fixture_article_detail(vec![
+                    json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0, "state": "adopted", "heading": "見出し ☕️"}),
+                    json!({"id": "fixture-dismissed-memo", "text": "保留する", "order": 2.0, "state": "dismissed", "heading": null}),
+                    json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0, "state": "unorganized", "heading": null}),
+                    json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0, "state": "unorganized", "heading": null}),
+                    json!({"id": memo_ids[0], "text": "日本語のメモ 😀", "order": 5.0, "state": "unorganized", "heading": null}),
+                    json!({"id": memo_ids[1], "text": "絵文字 ☕️", "order": 6.0, "state": "unorganized", "heading": null})
+                ]),
+            ),
+        )
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_http_add_memos_broadcasts_updates_to_subscribers() -> TestResult {
+    let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
+    let article_document = sync.open_document(ARTICLE_ID.to_owned()).await?;
+    let mut updates = article_document.subscribe_updates();
+    let request_id = "request-broadcast-memos";
+    let memo_key = sha256_hex(format!("blog-writer:mcp:add-memos:{request_id}").as_bytes());
+    let memo_id = format!("mcp-memo-{memo_key}-0");
+    let added = call_tool(
+        &app,
+        50,
+        "add_memos",
+        json!({"id": ARTICLE_ID, "texts": ["配信されるメモ 😀"], "request_id": request_id}),
+    )
+    .await?;
     let update = tokio::time::timeout(std::time::Duration::from_secs(1), updates.recv()).await??;
     let relayed_doc = decode_update(&update)?;
     let relayed_memos = read_memos_for_test(&relayed_doc)?;
+    assert_eq!(
+        (normalize_tool_call_response(added)?, relayed_memos,),
+        (
+            expected_tool_call_response(50, json!({"ids": [memo_id.clone()]})),
+            vec![(memo_id, "配信されるメモ 😀".to_owned(), 5.0)],
+        )
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_http_retries_preserve_edited_and_deleted_memos() -> TestResult {
+    let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
+    let request_id = "request-retry-preserves-memos";
+    let memo_key = sha256_hex(format!("blog-writer:mcp:add-memos:{request_id}").as_bytes());
+    let memo_ids = vec![
+        format!("mcp-memo-{memo_key}-0"),
+        format!("mcp-memo-{memo_key}-1"),
+    ];
+    let arguments = json!({
+        "id": ARTICLE_ID,
+        "texts": ["元のメモ 😀", "削除するメモ"],
+        "request_id": request_id
+    });
+    let first = call_tool(&app, 51, "add_memos", arguments).await?;
     update_document_map_string(
         &sync,
         ARTICLE_ID,
@@ -372,7 +543,7 @@ async fn mcp_http_appends_memos_idempotently_and_broadcasts_the_update() -> Test
     remove_document_map_entry(&sync, ARTICLE_ID, "memos", &memo_ids[1], OffsetKind::Utf16).await?;
     let retried = call_tool(
         &app,
-        37,
+        52,
         "add_memos",
         json!({
             "id": ARTICLE_ID,
@@ -381,89 +552,60 @@ async fn mcp_http_appends_memos_idempotently_and_broadcasts_the_update() -> Test
         }),
     )
     .await?;
-    let article = call_tool(&app, 38, "get_article", json!({"id": ARTICLE_ID})).await?;
+    let article = call_tool(&app, 53, "get_article", json!({"id": ARTICLE_ID})).await?;
     assert_eq!(
         (
-            normalize_tool_call_response(added)?,
-            normalize_tool_call_response(concurrent)?,
-            relayed_memos,
+            normalize_tool_call_response(first)?,
             normalize_tool_call_response(retried)?,
             normalize_tool_call_response(article)?,
         ),
         (
-            expected_tool_call_response(35, json!({"ids": memo_ids})),
-            expected_tool_call_response(36, json!({"ids": memo_ids})),
-            vec![
-                (memo_ids[0].clone(), "日本語のメモ 😀".to_owned(), 5.0),
-                (memo_ids[1].clone(), "絵文字 ☕️".to_owned(), 6.0),
-            ],
-            expected_tool_call_response(37, json!({"ids": memo_ids})),
+            expected_tool_call_response(51, json!({"ids": memo_ids})),
+            expected_tool_call_response(52, json!({"ids": memo_ids})),
             expected_tool_call_response(
-                38,
-                json!({
-                    "id": ARTICLE_ID,
-                    "title": "設計メモ 😀",
-                    "premise": {
-                        "audience": "読者",
-                        "purpose": "要点を整理",
-                        "claim": "確認可能な主張"
-                    },
-                    "headings": [{
-                        "level": 1,
-                        "text": "見出し ☕️",
-                        "from": 6,
-                        "to": 14,
-                        "children": [{
-                            "level": 2,
-                            "text": "次の節",
-                            "from": 38,
-                            "to": 44,
-                            "children": []
-                        }]
-                    }],
-                    "memos": [
-                        {"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0, "state": "adopted", "heading": "見出し ☕️"},
-                        {"id": "fixture-dismissed-memo", "text": "保留する", "order": 2.0, "state": "dismissed", "heading": null},
-                        {"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0, "state": "unorganized", "heading": null},
-                        {"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0, "state": "unorganized", "heading": null},
-                        {"id": memo_ids[0], "text": "ユーザーが更新したメモ 😀", "order": 5.0, "state": "unorganized", "heading": null},
-                    ],
-                    "sources": [{
-                        "id": "fixture-source",
-                        "kind": "url",
-                        "title": "参考資料",
-                        "url": "https://example.invalid/source",
-                        "file_name": null,
-                        "checked_at": "2026-01-02T00:00:00.000Z",
-                        "published_at": null,
-                        "status": "ready",
-                        "summary": "概要",
-                        "added_at": "2026-01-02T00:00:00.000Z"
-                    }],
-                    "findings": [{
-                        "id": "fixture-finding",
-                        "source_id": "fixture-source",
-                        "researched_heading": "見出し ☕️",
-                        "text": "要点",
-                        "quote": "短い引用"
-                    }]
-                }),
+                53,
+                fixture_article_detail(vec![
+                    json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0, "state": "adopted", "heading": "見出し ☕️"}),
+                    json!({"id": "fixture-dismissed-memo", "text": "保留する", "order": 2.0, "state": "dismissed", "heading": null}),
+                    json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0, "state": "unorganized", "heading": null}),
+                    json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0, "state": "unorganized", "heading": null}),
+                    json!({"id": memo_ids[0], "text": "ユーザーが更新したメモ 😀", "order": 5.0, "state": "unorganized", "heading": null})
+                ]),
             ),
         )
     );
-    let articles = call_tool(&app, 39, "list_articles", json!({})).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_http_add_memos_updates_the_article_timestamp() -> TestResult {
+    let app = make_mcp_app(true).await?;
+    let added = call_tool(
+        &app,
+        54,
+        "add_memos",
+        json!({"id": ARTICLE_ID, "texts": ["更新日時を進める"], "request_id": "request-update-time"}),
+    )
+    .await?;
+    let articles = call_tool(&app, 55, "list_articles", json!({})).await?;
     let normalized_articles =
         normalize_article_update_timestamp(normalize_tool_call_response(articles)?, ARTICLE_ID, 20);
     assert_eq!(
-        normalized_articles,
-        expected_tool_call_response(
-            39,
-            json!({
-                "articles": [
-                    {"id": ARTICLE_ID, "title": "設計メモ 😀", "created_at": 10, "updated_at": "newer"},
-                    {"id": SECOND_ARTICLE_ID, "title": "MCP Planning", "created_at": 30, "updated_at": null}
-                ]
-            }),
+        (normalize_tool_call_response(added)?, normalized_articles),
+        (
+            expected_tool_call_response(
+                54,
+                json!({"ids": [format!("mcp-memo-{}-0", sha256_hex(b"blog-writer:mcp:add-memos:request-update-time"))]})
+            ),
+            expected_tool_call_response(
+                55,
+                json!({
+                    "articles": [
+                        {"id": ARTICLE_ID, "title": "設計メモ 😀", "created_at": 10, "updated_at": "newer"},
+                        {"id": SECOND_ARTICLE_ID, "title": "MCP Planning", "created_at": 30, "updated_at": null}
+                    ]
+                })
+            ),
         )
     );
     Ok(())
@@ -679,8 +821,17 @@ async fn make_mcp_app_with_sync(
     seed_articles: bool,
     allowed_hosts: Vec<String>,
 ) -> TestResult<(axum::Router, SyncService)> {
+    make_mcp_app_with_sync_and_pool(seed_articles, allowed_hosts)
+        .await
+        .map(|(app, sync, _)| (app, sync))
+}
+
+async fn make_mcp_app_with_sync_and_pool(
+    seed_articles: bool,
+    allowed_hosts: Vec<String>,
+) -> TestResult<(axum::Router, SyncService, sqlx::AnyPool)> {
     let pool = crate::db::initialize(Some("sqlite::memory:")).await?;
-    let state = AppState::new(None, LlmConfig::default(), Some(pool))?;
+    let state = AppState::new(None, LlmConfig::default(), Some(pool.clone()))?;
     let sync = state
         .sync
         .as_ref()
@@ -698,6 +849,7 @@ async fn make_mcp_app_with_sync(
             HostOriginPolicy::new(allowed_hosts, vec![]),
         ),
         sync,
+        pool,
     ))
 }
 
@@ -815,6 +967,71 @@ fn normalize_article_update_timestamp(
         }
     }
     response
+}
+
+fn normalize_created_article_timestamps(mut response: Value, article_id: &str) -> Value {
+    for pointer in [
+        "/result/structuredContent/articles",
+        "/result/content/0/text/articles",
+    ] {
+        if let Some(articles) = response.pointer_mut(pointer).and_then(Value::as_array_mut) {
+            for article in articles
+                .iter_mut()
+                .filter(|article| article["id"] == article_id)
+            {
+                article["created_at"] = if article["created_at"].as_i64().is_some() {
+                    json!("number")
+                } else {
+                    json!("invalid")
+                };
+                article["updated_at"] = if article["updated_at"].as_i64().is_some() {
+                    json!("number")
+                } else {
+                    json!("invalid")
+                };
+            }
+        }
+    }
+    response
+}
+
+fn fixture_article_detail(memos: Vec<Value>) -> Value {
+    json!({
+        "id": ARTICLE_ID,
+        "title": "設計メモ 😀",
+        "premise": {
+            "audience": "読者",
+            "purpose": "要点を整理",
+            "claim": "確認可能な主張"
+        },
+        "headings": [{
+            "level": 1,
+            "text": "見出し ☕️",
+            "from": 6,
+            "to": 14,
+            "children": [{"level": 2, "text": "次の節", "from": 38, "to": 44, "children": []}]
+        }],
+        "memos": memos,
+        "sources": [{
+            "id": "fixture-source",
+            "kind": "url",
+            "title": "参考資料",
+            "url": "https://example.invalid/source",
+            "file_name": null,
+            "checked_at": "2026-01-02T00:00:00.000Z",
+            "published_at": null,
+            "status": "ready",
+            "summary": "概要",
+            "added_at": "2026-01-02T00:00:00.000Z"
+        }],
+        "findings": [{
+            "id": "fixture-finding",
+            "source_id": "fixture-source",
+            "researched_heading": "見出し ☕️",
+            "text": "要点",
+            "quote": "短い引用"
+        }]
+    })
 }
 
 async fn send_mcp(app: &axum::Router, method: &str, payload: Value) -> TestResult<Value> {

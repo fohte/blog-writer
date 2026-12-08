@@ -2,6 +2,9 @@ mod headings;
 mod reader;
 mod writer;
 
+const ARTICLE_INDEX_ID: &str = "article-index";
+const DEFAULT_ARTICLE_TITLE: &str = "Untitled article";
+
 #[cfg(test)]
 mod tests;
 
@@ -160,12 +163,7 @@ fn to_mcp_write_error(error: McpWriteError) -> rmcp::ErrorData {
     match error {
         McpWriteError::InvalidInput(message) => rmcp::ErrorData::invalid_params(message, None),
         McpWriteError::NotFound => rmcp::ErrorData::resource_not_found("article not found", None),
-        error @ (McpWriteError::Sync(_) | McpWriteError::Decode(_) | McpWriteError::Update(_)) => {
-            tracing::error!(%error, "MCP article write failed");
-            rmcp::ErrorData::internal_error("failed to write article data", None)
-        }
-        error @ McpWriteError::InvalidRequestRecord => {
-            tracing::error!(%error, "MCP article write failed");
+        McpWriteError::Sync(_) | McpWriteError::InvalidRequestRecord => {
             rmcp::ErrorData::internal_error("failed to write article data", None)
         }
     }

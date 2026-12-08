@@ -8,8 +8,7 @@ use crate::{
     sync::{DocumentMutationError, SyncError, SyncService},
 };
 
-const ARTICLE_INDEX_ID: &str = "article-index";
-const DEFAULT_ARTICLE_TITLE: &str = "Untitled article";
+use super::{ARTICLE_INDEX_ID, DEFAULT_ARTICLE_TITLE};
 
 #[derive(Debug, Error)]
 pub(super) enum McpWriteError {
@@ -19,10 +18,6 @@ pub(super) enum McpWriteError {
     NotFound,
     #[error(transparent)]
     Sync(#[from] SyncError),
-    #[error(transparent)]
-    Decode(#[from] yrs::encoding::read::Error),
-    #[error(transparent)]
-    Update(#[from] yrs::error::UpdateError),
     #[error("stored MCP request record is invalid")]
     InvalidRequestRecord,
 }
@@ -86,7 +81,7 @@ pub(super) async fn create_article(
                 id.as_str(),
                 yrs::MapPrelim::default(),
             );
-            article.insert(&mut index.transact_mut(), "createdAt", created_at);
+            article.insert(&mut index.transact_mut(), "createdAt", created_at as f64);
             article.insert(&mut index.transact_mut(), "title", title.as_str());
             Ok(id)
         },
@@ -94,6 +89,12 @@ pub(super) async fn create_article(
     .await
     .map(|id| CreateArticleOutput { id })
     .map_err(map_mutation_error)
+    .map_err(|error| {
+        if !matches!(error, McpWriteError::InvalidInput(_) | McpWriteError::NotFound) {
+            tracing::error!(tool = "create_article", article_id = %article_id, %error, "MCP article write failed");
+        }
+        error
+    })
 }
 
 pub(super) async fn add_memos(
@@ -113,12 +114,11 @@ pub(super) async fn add_memos(
     let request_key = request_key("add-memos", &params.request_id);
     let article_id = params.id;
     let texts = params.texts;
-    let article_id_for_check = article_id.clone();
-    let index_id = ARTICLE_INDEX_ID.to_owned();
+    let log_article_id = article_id.clone();
 
     sync.mutate_documents(
         vec![
-            (index_id, OffsetKind::Bytes),
+            (ARTICLE_INDEX_ID.to_owned(), OffsetKind::Bytes),
             (article_id.clone(), OffsetKind::Utf16),
         ],
         move |documents| {
@@ -129,19 +129,21 @@ pub(super) async fn add_memos(
                 .ok_or(McpWriteError::NotFound)?;
             let article_doc = documents
                 .iter()
-                .find(|(id, _)| id == &article_id_for_check)
+                .find(|(id, _)| id == &article_id)
                 .map(|(_, doc)| doc)
                 .ok_or(McpWriteError::NotFound)?;
 
-            let index_transaction = index.transact();
-            let article_entry = index_transaction
-                .get_map("articles")
-                .and_then(|articles| articles.get(&index_transaction, &article_id_for_check))
-                .and_then(|entry| MapRef::try_from(entry).ok())
-                .filter(|entry| entry.get(&index_transaction, "trashedAt").is_none())
-                .ok_or(McpWriteError::NotFound)?;
-            let _ = article_entry;
-            drop(index_transaction);
+            let article_entry = {
+                let transaction = index.transact();
+                let articles = transaction
+                    .get_map("articles")
+                    .ok_or(McpWriteError::NotFound)?;
+                articles
+                    .get(&transaction, &article_id)
+                    .and_then(|entry| MapRef::try_from(entry).ok())
+                    .filter(|entry| entry.get(&transaction, "trashedAt").is_none())
+                    .ok_or(McpWriteError::NotFound)?
+            };
 
             let request_records = article_doc.get_or_insert_map("mcpMemoRequests");
             let existing = {
@@ -184,7 +186,7 @@ pub(super) async fn add_memos(
                 .enumerate()
                 .map(|(index, _)| format!("mcp-memo-{request_key}-{index}"))
                 .collect::<Vec<_>>();
-            for ((id, text), index) in ids.iter().zip(&texts).zip(0..) {
+            for (index, (id, text)) in ids.iter().zip(&texts).enumerate() {
                 let memo = memos.insert(
                     &mut article_doc.transact_mut(),
                     id.as_str(),
@@ -203,11 +205,6 @@ pub(super) async fn add_memos(
                 Any::Array(ids.iter().cloned().map(Any::from).collect()),
             );
 
-            let article_entry = index
-                .get_or_insert_map("articles")
-                .get(&index.transact(), &article_id_for_check)
-                .and_then(|entry| MapRef::try_from(entry).ok())
-                .ok_or(McpWriteError::NotFound)?;
             let previous_updated_at = match article_entry.get(&index.transact(), "updatedAt") {
                 Some(Out::Any(Any::Number(Number::Int(value)))) => Some(value),
                 Some(Out::Any(Any::Number(Number::Float(value)))) if value.is_finite() => {
@@ -218,13 +215,19 @@ pub(super) async fn add_memos(
             let now = now_millis();
             let updated_at =
                 previous_updated_at.map_or(now, |previous| now.max(previous.saturating_add(1)));
-            article_entry.insert(&mut index.transact_mut(), "updatedAt", updated_at);
+            article_entry.insert(&mut index.transact_mut(), "updatedAt", updated_at as f64);
             Ok(ids)
         },
     )
     .await
     .map(|ids| AddMemosOutput { ids })
     .map_err(map_mutation_error)
+    .map_err(|error| {
+        if !matches!(error, McpWriteError::InvalidInput(_) | McpWriteError::NotFound) {
+            tracing::error!(tool = "add_memos", article_id = %log_article_id, %error, "MCP article write failed");
+        }
+        error
+    })
 }
 
 fn validate_request_id(request_id: &str) -> Result<(), McpWriteError> {

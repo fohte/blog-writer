@@ -42,7 +42,6 @@ struct SyncServiceInner {
     pool: AnyPool,
     kind: DatabaseKind,
     documents: Mutex<HashMap<String, Arc<DocumentSlot>>>,
-    write_lock: Arc<Mutex<()>>,
 }
 
 struct DocumentSlot {
@@ -71,7 +70,6 @@ struct DocumentInner {
     state: Mutex<protocol::DocumentState>,
     update_subscribers: broadcast::Sender<Vec<u8>>,
     protocol_subscribers: broadcast::Sender<Vec<u8>>,
-    write_lock: Arc<Mutex<()>>,
 }
 
 impl SyncService {
@@ -82,7 +80,6 @@ impl SyncService {
                 pool,
                 kind,
                 documents: Mutex::new(HashMap::new()),
-                write_lock: Arc::new(Mutex::new(())),
             }),
         })
     }
@@ -128,7 +125,6 @@ impl SyncService {
             state: Mutex::new(protocol::DocumentState::new(doc)),
             update_subscribers,
             protocol_subscribers,
-            write_lock: self.inner.write_lock.clone(),
         });
         *slot
             .document
@@ -158,7 +154,6 @@ impl SyncService {
             );
         }
 
-        let _write_guard = self.inner.write_lock.lock().await;
         let mut states = Vec::with_capacity(documents.len());
         for document in &documents {
             states.push(document.inner.state.lock().await);
@@ -258,7 +253,6 @@ impl SyncDocument {
     }
 
     pub async fn apply_update(&self, update: &[u8]) -> Result<(), SyncError> {
-        let _write_guard = self.inner.write_lock.lock().await;
         let update_value = Update::decode_v1(update)?;
         let mut state = self.inner.state.lock().await;
         if !state.has_new_information(&update_value) {
