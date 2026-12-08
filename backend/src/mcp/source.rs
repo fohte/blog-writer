@@ -119,6 +119,10 @@ async fn add_source_inner(
             .map_err(McpWriteError::SourceBodyStorage)?;
         false
     };
+    let published_at = fetched
+        .as_ref()
+        .ok()
+        .and_then(|result| result.published_at.clone());
     let quote_matches = match body {
         Some(body) => {
             let normalized_body = normalize_body(body);
@@ -159,6 +163,7 @@ async fn add_source_inner(
                     &output_source_id,
                     &input_url,
                     &title,
+                    published_at.as_deref(),
                     &summary,
                     source_status,
                 );
@@ -329,6 +334,7 @@ fn insert_source(
     source_id: &str,
     url: &str,
     title: &str,
+    published_at: Option<&str>,
     summary: &str,
     status: SourceStatus,
 ) {
@@ -342,6 +348,9 @@ fn insert_source(
     source.insert(&mut article_doc.transact_mut(), "kind", "url");
     source.insert(&mut article_doc.transact_mut(), "title", title);
     source.insert(&mut article_doc.transact_mut(), "url", url);
+    if let Some(published_at) = published_at {
+        source.insert(&mut article_doc.transact_mut(), "publishedAt", published_at);
+    }
     source.insert(&mut article_doc.transact_mut(), "status", status.as_str());
     source.insert(&mut article_doc.transact_mut(), "summary", summary);
     source.insert(

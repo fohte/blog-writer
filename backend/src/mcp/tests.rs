@@ -53,7 +53,7 @@ const ARTICLE_BODY: &str = indoc! {"
     ## 次の節
 "};
 
-const SOURCE_PAGE_HTML: &[u8] = br#"<html><head><title>Fetched source</title></head><body><article><h1>Fetched source</h1><p>This is the first paragraph with enough text for the reader extraction to identify the main article content.</p><p>Read the <a href="/guide">reference guide</a> for the complete explanation of this example.</p></article></body></html>"#;
+const SOURCE_PAGE_HTML: &[u8] = br#"<html><head><title>Fetched source</title><meta property="article:published_time" content="2025-03-04T09:00:00+09:00"></head><body><article><h1>Fetched source</h1><p>This is the first paragraph with enough text for the reader extraction to identify the main article content.</p><p>Read the <a href="/guide">reference guide</a> for the complete explanation of this example.</p></article></body></html>"#;
 
 struct McpTestFetcher {
     response: Option<FetchResponse>,
@@ -927,7 +927,7 @@ async fn mcp_http_add_source_saves_verified_findings_and_preserves_retries() -> 
                 "url": "https://example.test/source",
                 "file_name": null,
                 "checked_at": "timestamp",
-                "published_at": null,
+                "published_at": "2025-03-04",
                 "status": "ready",
                 "summary": "A concise summary.",
                 "added_at": "timestamp"
