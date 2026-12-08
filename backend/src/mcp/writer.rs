@@ -20,6 +20,12 @@ pub(super) enum McpWriteError {
     Sync(#[from] SyncError),
     #[error("stored MCP request record is invalid")]
     InvalidRequestRecord,
+    #[error("source body storage is not configured")]
+    SourceBodyStorageUnavailable,
+    #[error("source body storage failed")]
+    SourceBodyStorage(#[source] sqlx::Error),
+    #[error("source content extraction task failed")]
+    SourceExtractionFailed,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -238,11 +244,11 @@ fn validate_request_id(request_id: &str) -> Result<(), McpWriteError> {
     }
 }
 
-fn request_key(operation: &str, request_id: &str) -> String {
+pub(super) fn request_key(operation: &str, request_id: &str) -> String {
     sha256_hex(format!("blog-writer:mcp:{operation}:{request_id}").as_bytes())
 }
 
-fn now_millis() -> i64 {
+pub(super) fn now_millis() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |duration| {
