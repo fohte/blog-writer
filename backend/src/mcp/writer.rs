@@ -10,13 +10,8 @@ use crate::{
 
 use super::{ARTICLE_INDEX_ID, DEFAULT_ARTICLE_TITLE};
 
-mod edit;
 mod proposal;
 
-pub(super) use edit::{
-    EditBodyOutput, EditBodyParams, UpdateArticleOutput, UpdateArticleParams, edit_body,
-    update_article,
-};
 pub(super) use proposal::{ProposeEditsOutput, ProposeEditsParams, propose_edits};
 #[derive(Debug, Error)]
 pub(super) enum McpWriteError {
@@ -44,8 +39,6 @@ pub(super) enum McpWriteError {
     SourceBodyStorage(#[source] sqlx::Error),
     #[error("source content extraction task failed")]
     SourceExtractionFailed(#[source] tokio::task::JoinError),
-    #[error("{0}")]
-    Conflict(&'static str),
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -289,7 +282,6 @@ fn log_write_error(tool: &'static str, article_id: &str, error: McpWriteError) -
         &error,
         McpWriteError::InvalidInput(_)
             | McpWriteError::NotFound
-            | McpWriteError::Conflict(_)
             | McpWriteError::OriginalTextNotFound { .. }
             | McpWriteError::OriginalTextAmbiguous { .. }
     ) {
