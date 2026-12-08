@@ -11,8 +11,9 @@ use serde_json::{Value, json};
 use tokio::time::timeout;
 use tower::ServiceExt;
 use yrs::{
-    Any, Assoc, ClientID, Doc, IndexedSequence, Map, MapPrelim, MapRef, Number, OffsetKind,
-    Options, Out, ReadTxn, StateVector, Text, Transact, Update, updates::decoder::Decode,
+    Any, Assoc, ClientID, Doc, GetString, IndexedSequence, Map, MapPrelim, MapRef, Number,
+    OffsetKind, Options, Out, ReadTxn, StateVector, Text, Transact, Update,
+    updates::decoder::Decode,
 };
 
 use crate::{
@@ -252,6 +253,630 @@ async fn mcp_http_reads_body_and_returns_its_sha256_revision() -> TestResult {
                 "body": ARTICLE_BODY,
                 "revision": sha256_hex(ARTICLE_BODY.as_bytes())
             }),
+        )
+    );
+    Ok(())
+}
+
+#[rstest]
+#[tokio::test]
+async fn mcp_http_edit_body_preserves_relative_positions_and_broadcasts_changes(
+    #[future] mcp_websocket_server_with_articles: TestResult<McpWebSocketServer>,
+) -> TestResult {
+    let server = mcp_websocket_server_with_articles.await?;
+    let (mut article_client, mut article_doc) =
+        test_support::open_client(&server.websocket_server.url, ARTICLE_ID, OffsetKind::Utf16)
+            .await?;
+    let (mut index_client, mut index_doc) = test_support::open_client(
+        &server.websocket_server.url,
+        "article-index",
+        OffsetKind::Bytes,
+    )
+    .await?;
+    let previous_updated_at = read_article_index_entry(&index_doc, ARTICLE_ID)?
+        .2
+        .ok_or("seeded article has no updatedAt")?;
+    let expected_body = ARTICLE_BODY
+        .replace("導入 😀", "前置き 🐱")
+        .replace("本文です。", "本文を直接更新しました。");
+    let edited = call_tool(
+        &server.app,
+        64,
+        "edit_body",
+        json!({
+            "id": ARTICLE_ID,
+            "revision": sha256_hex(ARTICLE_BODY.as_bytes()),
+            "replacements": [
+                {"before": "# 見出し ☕️\n本文です。", "after": "# 見出し ☕️\n本文を直接更新しました。"},
+                {"before": "導入 😀", "after": "前置き 🐱"}
+            ]
+        }),
+    )
+    .await?;
+    test_support::apply_frame(
+        &mut article_doc,
+        &test_support::receive_binary(&mut article_client).await?,
+    )?;
+    test_support::apply_frame(
+        &mut index_doc,
+        &test_support::receive_binary(&mut index_client).await?,
+    )?;
+    let article = call_tool(&server.app, 65, "get_article", json!({"id": ARTICLE_ID})).await?;
+    let (_, _, updated_at) = read_article_index_entry(&index_doc, ARTICLE_ID)?;
+    let mut expected_article = fixture_article_detail(vec![
+        json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0, "state": "adopted", "heading": "見出し ☕️"}),
+        json!({"id": "fixture-dismissed-memo", "text": "保留する", "order": 2.0, "state": "dismissed", "heading": null}),
+        json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0, "state": "unorganized", "heading": null}),
+        json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0, "state": "unorganized", "heading": null}),
+    ]);
+    expected_article["headings"] = json!([{
+        "level": 1,
+        "text": "見出し ☕️",
+        "from": 7,
+        "to": 15,
+        "children": [{"level": 2, "text": "次の節", "from": 46, "to": 52, "children": []}]
+    }]);
+    article_client.close(None).await?;
+    index_client.close(None).await?;
+
+    assert_eq!(
+        (
+            normalize_tool_call_response(edited)?,
+            read_body_for_test(&article_doc)?,
+            normalize_tool_call_response(article)?,
+            updated_at.is_some_and(|updated_at| updated_at > previous_updated_at),
+        ),
+        (
+            expected_tool_call_response(
+                64,
+                json!({"body": expected_body, "revision": sha256_hex(expected_body.as_bytes())}),
+            ),
+            expected_body,
+            expected_tool_call_response(65, expected_article),
+            true,
+        )
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_http_edit_body_starts_an_empty_article() -> TestResult {
+    let app = make_mcp_app(false).await?;
+    let request_id = "request-empty-body-article";
+    let article_id = format!(
+        "mcp-article-{}",
+        sha256_hex(format!("blog-writer:mcp:create-article:{request_id}").as_bytes())
+    );
+    let created = call_tool(
+        &app,
+        65,
+        "create_article",
+        json!({"title": "Empty article", "request_id": request_id}),
+    )
+    .await?;
+    let before = call_tool(&app, 66, "get_body", json!({"id": article_id})).await?;
+    let edited = call_tool(
+        &app,
+        67,
+        "edit_body",
+        json!({
+            "id": article_id,
+            "revision": sha256_hex(b""),
+            "replacements": [{"before": "", "after": "書き始め 😀"}]
+        }),
+    )
+    .await?;
+    assert_eq!(
+        (
+            normalize_tool_call_response(created)?,
+            normalize_tool_call_response(before)?,
+            normalize_tool_call_response(edited)?,
+        ),
+        (
+            expected_tool_call_response(65, json!({"id": article_id})),
+            expected_tool_call_response(66, json!({"body": "", "revision": sha256_hex(b"")}),),
+            expected_tool_call_response(
+                67,
+                json!({"body": "書き始め 😀", "revision": sha256_hex("書き始め 😀".as_bytes())}),
+            ),
+        )
+    );
+    Ok(())
+}
+
+#[rstest]
+#[case::stale_revision(
+    sha256_hex(b"previous body"),
+    "本文です。",
+    "本文を置き換える",
+    "article body changed; call get_body and retry with its current revision"
+)]
+#[case::missing_before(
+    sha256_hex(ARTICLE_BODY.as_bytes()),
+    "存在しない文",
+    "本文を置き換える",
+    "replacement text is missing or ambiguous; call get_body and retry with unique current text"
+)]
+#[case::ambiguous_before(
+    sha256_hex(ARTICLE_BODY.as_bytes()),
+    " ",
+    "本文を置き換える",
+    "replacement text is missing or ambiguous; call get_body and retry with unique current text"
+)]
+#[tokio::test]
+async fn mcp_http_edit_body_conflicts_leave_the_document_unchanged(
+    #[case] revision: String,
+    #[case] before: &str,
+    #[case] after: &str,
+    #[case] message: &str,
+) -> TestResult {
+    let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
+    let article_document = sync.open_document(ARTICLE_ID.to_owned()).await?;
+    let index_document = sync.open_document("article-index".to_owned()).await?;
+    let mut article_updates = article_document.subscribe_updates();
+    let mut index_updates = index_document.subscribe_updates();
+    let response = call_tool(
+        &app,
+        68,
+        "edit_body",
+        json!({
+            "id": ARTICLE_ID,
+            "revision": revision,
+            "replacements": [{"before": before, "after": after}]
+        }),
+    )
+    .await?;
+    let body = call_tool(&app, 69, "get_body", json!({"id": ARTICLE_ID})).await?;
+    assert_eq!(
+        (
+            response,
+            normalize_tool_call_response(body)?,
+            matches!(
+                index_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+            matches!(
+                article_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+        ),
+        (
+            json!({
+                "jsonrpc": "2.0",
+                "id": 68,
+                "error": {"code": -32009, "message": message}
+            }),
+            expected_tool_call_response(
+                69,
+                json!({"body": ARTICLE_BODY, "revision": sha256_hex(ARTICLE_BODY.as_bytes())}),
+            ),
+            true,
+            true,
+        )
+    );
+    Ok(())
+}
+
+#[rstest]
+#[case::overlapping_ranges(
+    json!([
+        {"before": "本文です", "after": "別の文"},
+        {"before": "です。", "after": "です!"}
+    ]),
+    "replacement ranges must not overlap"
+)]
+#[case::empty_before_in_nonempty_body(
+    json!([{"before": "", "after": "挿入しない"}]),
+    "before must not be empty except for starting an empty body"
+)]
+#[tokio::test]
+async fn mcp_http_edit_body_rejects_invalid_ranges_without_writing(
+    #[case] replacements: Value,
+    #[case] message: &str,
+) -> TestResult {
+    let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
+    let article_document = sync.open_document(ARTICLE_ID.to_owned()).await?;
+    let index_document = sync.open_document("article-index".to_owned()).await?;
+    let mut article_updates = article_document.subscribe_updates();
+    let mut index_updates = index_document.subscribe_updates();
+    let response = call_tool(
+        &app,
+        81,
+        "edit_body",
+        json!({
+            "id": ARTICLE_ID,
+            "revision": sha256_hex(ARTICLE_BODY.as_bytes()),
+            "replacements": replacements
+        }),
+    )
+    .await?;
+    let body = call_tool(&app, 82, "get_body", json!({"id": ARTICLE_ID})).await?;
+
+    assert_eq!(
+        (
+            response,
+            normalize_tool_call_response(body)?,
+            matches!(
+                index_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+            matches!(
+                article_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+        ),
+        (
+            json!({
+                "jsonrpc": "2.0",
+                "id": 81,
+                "error": {"code": -32602, "message": message}
+            }),
+            expected_tool_call_response(
+                82,
+                json!({"body": ARTICLE_BODY, "revision": sha256_hex(ARTICLE_BODY.as_bytes())}),
+            ),
+            true,
+            true,
+        )
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_http_direct_edits_do_not_broadcast_unchanged_values() -> TestResult {
+    let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
+    let article_document = sync.open_document(ARTICLE_ID.to_owned()).await?;
+    let index_document = sync.open_document("article-index".to_owned()).await?;
+    let mut article_updates = article_document.subscribe_updates();
+    let mut index_updates = index_document.subscribe_updates();
+    let body = call_tool(
+        &app,
+        83,
+        "edit_body",
+        json!({
+            "id": ARTICLE_ID,
+            "revision": sha256_hex(ARTICLE_BODY.as_bytes()),
+            "replacements": [{"before": "本文です。", "after": "本文です。"}]
+        }),
+    )
+    .await?;
+    let article = call_tool(
+        &app,
+        84,
+        "update_article",
+        json!({
+            "id": ARTICLE_ID,
+            "title": {"before": "設計メモ 😀", "after": "設計メモ 😀"}
+        }),
+    )
+    .await?;
+
+    assert_eq!(
+        (
+            normalize_tool_call_response(body)?,
+            normalize_tool_call_response(article)?,
+            matches!(
+                index_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+            matches!(
+                article_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+        ),
+        (
+            expected_tool_call_response(
+                83,
+                json!({"body": ARTICLE_BODY, "revision": sha256_hex(ARTICLE_BODY.as_bytes())}),
+            ),
+            expected_tool_call_response(
+                84,
+                json!({
+                    "id": ARTICLE_ID,
+                    "title": "設計メモ 😀",
+                    "premise": {"audience": "読者", "purpose": "要点を整理", "claim": "確認可能な主張"}
+                }),
+            ),
+            true,
+            true,
+        )
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_http_edit_body_rejects_malformed_revisions_as_invalid_input() -> TestResult {
+    let app = make_mcp_app(true).await?;
+    let response = call_tool(
+        &app,
+        80,
+        "edit_body",
+        json!({
+            "id": ARTICLE_ID,
+            "revision": "not-a-hash",
+            "replacements": [{"before": "本文です。", "after": "書き換えない"}]
+        }),
+    )
+    .await?;
+    assert_eq!(
+        response,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 80,
+            "error": {"code": -32602, "message": "revision must be a 64-character SHA-256 hex digest"}
+        })
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_http_edit_body_applies_concurrent_retries_once() -> TestResult {
+    let app = make_mcp_app(true).await?;
+    let arguments = json!({
+        "id": ARTICLE_ID,
+        "revision": sha256_hex(ARTICLE_BODY.as_bytes()),
+        "replacements": [{"before": "本文です。", "after": "一度だけ編集する"}]
+    });
+    let (first, concurrent) = tokio::join!(
+        call_tool(&app, 77, "edit_body", arguments.clone()),
+        call_tool(&app, 78, "edit_body", arguments),
+    );
+    let body = call_tool(&app, 79, "get_body", json!({"id": ARTICLE_ID})).await?;
+    let expected_body = ARTICLE_BODY.replace("本文です。", "一度だけ編集する");
+    let mut responses = vec![first?, concurrent?];
+    for response in &mut responses {
+        if response.get("error").is_none() {
+            *response = normalize_tool_call_response(response.clone())?;
+        }
+        response["id"] = json!(0);
+    }
+    responses.sort_by_key(|response| response.get("error").is_none());
+
+    assert_eq!(
+        (responses, normalize_tool_call_response(body)?),
+        (
+            vec![
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": 0,
+                    "error": {"code": -32009, "message": "article body changed; call get_body and retry with its current revision"}
+                }),
+                expected_tool_call_response(
+                    0,
+                    json!({"body": expected_body.clone(), "revision": sha256_hex(expected_body.as_bytes())}),
+                ),
+            ],
+            expected_tool_call_response(
+                79,
+                json!({"body": expected_body.clone(), "revision": sha256_hex(expected_body.as_bytes())}),
+            ),
+        )
+    );
+    Ok(())
+}
+
+#[rstest]
+#[case::trashed_article("fixture-trashed-article")]
+#[case::missing_article("missing-fixture-article")]
+#[tokio::test]
+async fn mcp_http_rejects_direct_edits_to_missing_or_trashed_articles(
+    #[case] article_id: &str,
+) -> TestResult {
+    let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
+    let index_document = sync.open_document("article-index".to_owned()).await?;
+    let article_document = sync.open_document(article_id.to_owned()).await?;
+    let mut index_updates = index_document.subscribe_updates();
+    let mut article_updates = article_document.subscribe_updates();
+    let edit = call_tool(
+        &app,
+        70,
+        "edit_body",
+        json!({
+            "id": article_id,
+            "revision": sha256_hex(ARTICLE_BODY.as_bytes()),
+            "replacements": [{"before": "body", "after": "edit"}]
+        }),
+    )
+    .await?;
+    let update = call_tool(
+        &app,
+        71,
+        "update_article",
+        json!({"id": article_id, "title": {"before": "old", "after": "new"}}),
+    )
+    .await?;
+    assert_eq!(
+        (
+            edit,
+            update,
+            matches!(
+                index_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+            matches!(
+                article_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+        ),
+        (
+            json!({"jsonrpc": "2.0", "id": 70, "error": {"code": -32002, "message": "article not found"}}),
+            json!({"jsonrpc": "2.0", "id": 71, "error": {"code": -32002, "message": "article not found"}}),
+            true,
+            true,
+        )
+    );
+    Ok(())
+}
+
+#[rstest]
+#[tokio::test]
+async fn mcp_http_update_article_sets_and_clears_premise_values_and_broadcasts(
+    #[future] mcp_websocket_server_with_articles: TestResult<McpWebSocketServer>,
+) -> TestResult {
+    let server = mcp_websocket_server_with_articles.await?;
+    let (mut article_client, mut article_doc) =
+        test_support::open_client(&server.websocket_server.url, ARTICLE_ID, OffsetKind::Utf16)
+            .await?;
+    let (mut index_client, mut index_doc) = test_support::open_client(
+        &server.websocket_server.url,
+        "article-index",
+        OffsetKind::Bytes,
+    )
+    .await?;
+    let previous_updated_at = read_article_index_entry(&index_doc, ARTICLE_ID)?
+        .2
+        .ok_or("seeded article has no updatedAt")?;
+    let first = call_tool(
+        &server.app,
+        72,
+        "update_article",
+        json!({
+            "id": ARTICLE_ID,
+            "title": {"before": "設計メモ 😀", "after": "直接編集された題名"},
+            "premise": {
+                "audience": {"before": "読者", "after": null},
+                "purpose": {"before": "要点を整理", "after": "変更点を説明する"},
+                "claim": {"before": "確認可能な主張", "after": null}
+            }
+        }),
+    )
+    .await?;
+    test_support::apply_frame(
+        &mut article_doc,
+        &test_support::receive_binary(&mut article_client).await?,
+    )?;
+    test_support::apply_frame(
+        &mut index_doc,
+        &test_support::receive_binary(&mut index_client).await?,
+    )?;
+    let (_, _, updated_at) = read_article_index_entry(&index_doc, ARTICLE_ID)?;
+    let premise_after_first = read_premise_for_test(&article_doc)?;
+    let second = call_tool(
+        &server.app,
+        73,
+        "update_article",
+        json!({
+            "id": ARTICLE_ID,
+            "premise": {
+                "audience": {"before": null, "after": "技術者"},
+                "purpose": {"before": "変更点を説明する", "after": null},
+                "claim": {"before": null, "after": "本文の変更を保護する"}
+            }
+        }),
+    )
+    .await?;
+    article_client.close(None).await?;
+    index_client.close(None).await?;
+
+    assert_eq!(
+        (
+            normalize_tool_call_response(first)?,
+            read_article_index_entry(&index_doc, ARTICLE_ID)?.0,
+            updated_at.is_some_and(|updated_at| updated_at > previous_updated_at),
+            premise_after_first,
+            normalize_tool_call_response(second)?,
+            normalize_tool_call_response(
+                call_tool(&server.app, 74, "get_article", json!({"id": ARTICLE_ID})).await?
+            )?,
+        ),
+        (
+            expected_tool_call_response(
+                72,
+                json!({
+                    "id": ARTICLE_ID,
+                    "title": "直接編集された題名",
+                    "premise": {"audience": null, "purpose": "変更点を説明する", "claim": null}
+                }),
+            ),
+            "直接編集された題名".to_owned(),
+            true,
+            (None, Some("変更点を説明する".to_owned()), None),
+            expected_tool_call_response(
+                73,
+                json!({
+                    "id": ARTICLE_ID,
+                    "title": "直接編集された題名",
+                    "premise": {"audience": "技術者", "purpose": null, "claim": "本文の変更を保護する"}
+                }),
+            ),
+            expected_tool_call_response(74, {
+                let mut expected = fixture_article_detail(vec![
+                    json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0, "state": "adopted", "heading": "見出し ☕️"}),
+                    json!({"id": "fixture-dismissed-memo", "text": "保留する", "order": 2.0, "state": "dismissed", "heading": null}),
+                    json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0, "state": "unorganized", "heading": null}),
+                    json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0, "state": "unorganized", "heading": null}),
+                ]);
+                expected["title"] = json!("直接編集された題名");
+                expected["premise"] = json!({
+                    "audience": "技術者",
+                    "purpose": null,
+                    "claim": "本文の変更を保護する"
+                });
+                expected
+            },),
+        )
+    );
+    Ok(())
+}
+
+#[rstest]
+#[case::stale_title(
+    json!({
+        "title": {"before": "古い題名", "after": "先に書き換えない"},
+        "premise": {"audience": {"before": "読者", "after": "別の読者"}}
+    }),
+    "article title changed; call get_article and retry with its current values"
+)]
+#[case::stale_premise(
+    json!({
+        "title": {"before": "設計メモ 😀", "after": "先に書き換えない"},
+        "premise": {"audience": {"before": "古い値", "after": "新しい値"}}
+    }),
+    "article premise changed; call get_article and retry with its current values"
+)]
+#[tokio::test]
+async fn mcp_http_update_article_rejects_stale_values_without_partial_updates(
+    #[case] mut changes: Value,
+    #[case] message: &str,
+) -> TestResult {
+    let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
+    let index_document = sync.open_document("article-index".to_owned()).await?;
+    let article_document = sync.open_document(ARTICLE_ID.to_owned()).await?;
+    let mut index_updates = index_document.subscribe_updates();
+    let mut article_updates = article_document.subscribe_updates();
+    changes["id"] = json!(ARTICLE_ID);
+    let update = call_tool(&app, 75, "update_article", changes).await?;
+    let article = call_tool(&app, 76, "get_article", json!({"id": ARTICLE_ID})).await?;
+    assert_eq!(
+        (
+            update,
+            normalize_tool_call_response(article)?,
+            matches!(
+                index_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+            matches!(
+                article_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+        ),
+        (
+            json!({
+                "jsonrpc": "2.0",
+                "id": 75,
+                "error": {"code": -32009, "message": message}
+            }),
+            expected_tool_call_response(
+                76,
+                fixture_article_detail(vec![
+                    json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0, "state": "adopted", "heading": "見出し ☕️"}),
+                    json!({"id": "fixture-dismissed-memo", "text": "保留する", "order": 2.0, "state": "dismissed", "heading": null}),
+                    json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0, "state": "unorganized", "heading": null}),
+                    json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0, "state": "unorganized", "heading": null})
+                ]),
+            ),
+            true,
+            true,
         )
     );
     Ok(())
@@ -1668,6 +2293,29 @@ fn read_memos_for_test(doc: &Doc) -> TestResult<Vec<(String, String, f64)>> {
     Ok(memos)
 }
 
+fn read_body_for_test(doc: &Doc) -> TestResult<String> {
+    let transaction = doc.transact();
+    let body = transaction
+        .get_text("body")
+        .ok_or("article body is missing")?;
+    Ok(body.get_string(&transaction))
+}
+
+fn read_premise_for_test(
+    doc: &Doc,
+) -> TestResult<(Option<String>, Option<String>, Option<String>)> {
+    let transaction = doc.transact();
+    let Some(premise) = transaction.get_map("premise") else {
+        return Ok((None, None, None));
+    };
+    let values =
+        ["audience", "purpose", "claim"].map(|field| match premise.get(&transaction, field) {
+            Some(Out::Any(Any::String(value))) => Some(value.to_string()),
+            _ => None,
+        });
+    Ok((values[0].clone(), values[1].clone(), values[2].clone()))
+}
+
 async fn receive_optional_websocket_binary(
     client: &mut test_support::Client,
     duration: Duration,
@@ -1869,7 +2517,27 @@ fn normalize_tool_list(mut response: Value) -> Value {
                 .cmp(right["name"].as_str().unwrap_or_default())
         });
     }
+    sort_json_keys(&mut response);
     response
+}
+
+fn sort_json_keys(value: &mut Value) {
+    match value {
+        Value::Object(object) => {
+            let mut entries = std::mem::take(object).into_iter().collect::<Vec<_>>();
+            entries.sort_by(|left, right| left.0.cmp(&right.0));
+            for (key, mut value) in entries {
+                sort_json_keys(&mut value);
+                object.insert(key, value);
+            }
+        }
+        Value::Array(values) => {
+            for value in values {
+                sort_json_keys(value);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn normalize_tool_call_response(mut response: Value) -> TestResult<Value> {
@@ -1897,7 +2565,7 @@ fn expected_tool_call_response(id: u64, structured_content: Value) -> Value {
 }
 
 fn expected_tool_list() -> Value {
-    json!({
+    normalize_tool_list(json!({
         "jsonrpc": "2.0",
         "id": 2,
         "result": {
@@ -1945,6 +2613,28 @@ fn expected_tool_list() -> Value {
                         "properties": {"id": {"type": "string"}}
                     },
                     "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+                },
+                {
+                    "name": "edit_body",
+                    "description": "Edit an article body only when the user directly asks you to make the edit. For normal suggestions, use propose_edits when available or reply with the suggested text in the conversation. Call get_body first and provide its revision plus unique before/after text replacements.",
+                    "inputSchema": {
+                        "$schema": "https://json-schema.org/draft/2020-12/schema",
+                        "$defs": {"BodyReplacement": {"type": "object", "properties": {"before": {"type": "string"}, "after": {"type": "string"}}, "required": ["before", "after"]}},
+                        "properties": {
+                            "id": {"description": "Article ID.", "type": "string"},
+                            "revision": {"description": "SHA-256 revision returned by get_body.", "type": "string"},
+                            "replacements": {"description": "One or more unique exact-text replacements. Use one empty before value only to start an empty body.", "type": "array", "items": {"$ref": "#/$defs/BodyReplacement"}}
+                        },
+                        "required": ["id", "revision", "replacements"],
+                        "type": "object"
+                    },
+                    "outputSchema": {
+                        "$schema": "https://json-schema.org/draft/2020-12/schema",
+                        "required": ["body", "revision"],
+                        "type": "object",
+                        "properties": {"body": {"type": "string"}, "revision": {"type": "string"}}
+                    },
+                    "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
                 },
                 {
                     "name": "get_article",
@@ -2037,6 +2727,38 @@ fn expected_tool_list() -> Value {
                     "annotations": {"readOnlyHint": true}
                 },
                 {
+                    "name": "update_article",
+                    "description": "Change an article title or premise only when the user directly asks you to make the edit. For normal suggestions, use propose_edits when available or reply with the suggestion in the conversation. Call get_article first and provide the current before value for each field you change.",
+                    "inputSchema": {
+                        "$schema": "https://json-schema.org/draft/2020-12/schema",
+                        "required": ["id"],
+                        "type": "object",
+                        "properties": {
+                            "id": {"description": "Article ID.", "type": "string"},
+                            "title": {"description": "Optional title change. before must match the current title.", "anyOf": [{"$ref": "#/$defs/FieldChange"}, {"type": "null"}]},
+                            "premise": {"description": "Optional premise field changes. Null means the field is unset.", "anyOf": [{"$ref": "#/$defs/PremiseChanges"}, {"type": "null"}]}
+                        },
+                        "$defs": {
+                            "FieldChange": {"type": "object", "properties": {"before": {"type": "string"}, "after": {"type": "string"}}, "required": ["before", "after"]},
+                            "PremiseChanges": {"type": "object", "properties": {
+                                "audience": {"anyOf": [{"$ref": "#/$defs/FieldChange2"}, {"type": "null"}]},
+                                "purpose": {"anyOf": [{"$ref": "#/$defs/FieldChange2"}, {"type": "null"}]},
+                                "claim": {"anyOf": [{"$ref": "#/$defs/FieldChange2"}, {"type": "null"}]}
+                            }},
+                            "FieldChange2": {"type": "object", "properties": {"before": {"$ref": "#/$defs/NullableString"}, "after": {"$ref": "#/$defs/NullableString"}}, "required": ["before", "after"]},
+                            "NullableString": {"anyOf": [{"type": "string"}, {"type": "null"}]}
+                        }
+                    },
+                    "outputSchema": {
+                        "$schema": "https://json-schema.org/draft/2020-12/schema",
+                        "$defs": {"Premise": {"type": "object", "properties": {"audience": {"type": ["string", "null"]}, "purpose": {"type": ["string", "null"]}, "claim": {"type": ["string", "null"]}}}},
+                        "required": ["id", "title", "premise"],
+                        "type": "object",
+                        "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "premise": {"$ref": "#/$defs/Premise"}}
+                    },
+                    "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
+                },
+                {
                     "name": "list_articles",
                     "description": "Search article titles and bodies. Trashed articles are excluded.",
                     "inputSchema": {
@@ -2094,7 +2816,7 @@ fn expected_tool_list() -> Value {
                 }
             ]
         }
-    })
+    }))
 }
 
 async fn seed_articles_for_mcp(sync: &SyncService) -> TestResult {

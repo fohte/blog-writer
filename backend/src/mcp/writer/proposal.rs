@@ -6,8 +6,8 @@ use crate::sync::SyncService;
 
 use super::super::ARTICLE_INDEX_ID;
 use super::{
-    McpWriteError, active_article_entry, existing_request_ids, map_mutation_error, now_millis,
-    request_key, update_article_timestamp, validate_request_id,
+    McpWriteError, existing_request_ids, find_document, log_write_error, map_mutation_error,
+    now_millis, request_key, require_live_article, update_article_timestamp, validate_request_id,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -70,18 +70,9 @@ pub async fn propose_edits(
             (article_id.clone(), OffsetKind::Utf16),
         ],
         move |documents| {
-            let index = documents
-                .iter()
-                .find(|(id, _)| id == ARTICLE_INDEX_ID)
-                .map(|(_, doc)| doc)
-                .ok_or(McpWriteError::NotFound)?;
-            let article_doc = documents
-                .iter()
-                .find(|(id, _)| id == &article_id)
-                .map(|(_, doc)| doc)
-                .ok_or(McpWriteError::NotFound)?;
-
-            let article_entry = active_article_entry(index, &article_id)?;
+            let index = find_document(documents, ARTICLE_INDEX_ID)?;
+            let article_doc = find_document(documents, &article_id)?;
+            let article_entry = require_live_article(index, &article_id)?;
 
             let request_records = article_doc.get_or_insert_map("mcpProposalRequests");
             let existing = {
@@ -186,18 +177,7 @@ pub async fn propose_edits(
     .await
     .map(|ids| ProposeEditsOutput { ids })
     .map_err(map_mutation_error)
-    .map_err(|error| {
-        if !matches!(
-            error,
-            McpWriteError::InvalidInput(_)
-                | McpWriteError::NotFound
-                | McpWriteError::OriginalTextNotFound { .. }
-                | McpWriteError::OriginalTextAmbiguous { .. }
-        ) {
-            tracing::error!(tool = "propose_edits", article_id = %log_article_id, %error, "MCP article write failed");
-        }
-        error
-    })
+    .map_err(|error| log_write_error("propose_edits", &log_article_id, error))
 }
 
 fn encode_sticky_index(index: yrs::StickyIndex) -> Result<Any, McpWriteError> {

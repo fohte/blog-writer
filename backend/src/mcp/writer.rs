@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use yrs::{Any, Doc, Map, MapRef, Number, OffsetKind, Out, ReadTxn, Transact};
+use yrs::{Any, Map, MapRef, Number, OffsetKind, Out, ReadTxn, Transact};
 
 use crate::{
     local_file_sync::sha256_hex,
@@ -10,9 +10,14 @@ use crate::{
 
 use super::{ARTICLE_INDEX_ID, DEFAULT_ARTICLE_TITLE};
 
+mod edit;
 mod proposal;
-pub(super) use proposal::{ProposeEditsOutput, ProposeEditsParams, propose_edits};
 
+pub(super) use edit::{
+    EditBodyOutput, EditBodyParams, UpdateArticleOutput, UpdateArticleParams, edit_body,
+    update_article,
+};
+pub(super) use proposal::{ProposeEditsOutput, ProposeEditsParams, propose_edits};
 #[derive(Debug, Error)]
 pub(super) enum McpWriteError {
     #[error("{0}")]
@@ -33,6 +38,8 @@ pub(super) enum McpWriteError {
     OriginalTextAmbiguous { indexes: String },
     #[error("failed to encode proposal relative position: {0}")]
     ProposalRangeEncoding(#[source] serde_json::Error),
+    #[error("{0}")]
+    Conflict(&'static str),
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -102,12 +109,7 @@ pub(super) async fn create_article(
     .await
     .map(|id| CreateArticleOutput { id })
     .map_err(map_mutation_error)
-    .map_err(|error| {
-        if !matches!(error, McpWriteError::InvalidInput(_) | McpWriteError::NotFound) {
-            tracing::error!(tool = "create_article", article_id = %article_id, %error, "MCP article write failed");
-        }
-        error
-    })
+    .map_err(|error| log_write_error("create_article", &article_id, error))
 }
 
 pub(super) async fn add_memos(
@@ -135,18 +137,9 @@ pub(super) async fn add_memos(
             (article_id.clone(), OffsetKind::Utf16),
         ],
         move |documents| {
-            let index = documents
-                .iter()
-                .find(|(id, _)| id == ARTICLE_INDEX_ID)
-                .map(|(_, doc)| doc)
-                .ok_or(McpWriteError::NotFound)?;
-            let article_doc = documents
-                .iter()
-                .find(|(id, _)| id == &article_id)
-                .map(|(_, doc)| doc)
-                .ok_or(McpWriteError::NotFound)?;
-
-            let article_entry = active_article_entry(index, &article_id)?;
+            let index = find_document(documents, ARTICLE_INDEX_ID)?;
+            let article_doc = find_document(documents, &article_id)?;
+            let article_entry = require_live_article(index, &article_id)?;
 
             let request_records = article_doc.get_or_insert_map("mcpMemoRequests");
             let existing = {
@@ -205,24 +198,7 @@ pub(super) async fn add_memos(
     .await
     .map(|ids| AddMemosOutput { ids })
     .map_err(map_mutation_error)
-    .map_err(|error| {
-        if !matches!(error, McpWriteError::InvalidInput(_) | McpWriteError::NotFound) {
-            tracing::error!(tool = "add_memos", article_id = %log_article_id, %error, "MCP article write failed");
-        }
-        error
-    })
-}
-
-pub(super) fn active_article_entry(index: &Doc, article_id: &str) -> Result<MapRef, McpWriteError> {
-    let transaction = index.transact();
-    let articles = transaction
-        .get_map("articles")
-        .ok_or(McpWriteError::NotFound)?;
-    articles
-        .get(&transaction, article_id)
-        .and_then(|entry| MapRef::try_from(entry).ok())
-        .filter(|entry| entry.get(&transaction, "trashedAt").is_none())
-        .ok_or(McpWriteError::NotFound)
+    .map_err(|error| log_write_error("add_memos", &log_article_id, error))
 }
 
 pub(super) fn existing_request_ids<T: ReadTxn>(
@@ -244,20 +220,6 @@ pub(super) fn existing_request_ids<T: ReadTxn>(
     }
 }
 
-pub(super) fn update_article_timestamp(index: &Doc, article_entry: &MapRef) {
-    let previous_updated_at = match article_entry.get(&index.transact(), "updatedAt") {
-        Some(Out::Any(Any::Number(Number::Int(value)))) => Some(value),
-        Some(Out::Any(Any::Number(Number::Float(value)))) if value.is_finite() => {
-            Some(value as i64)
-        }
-        _ => None,
-    };
-    let now = now_millis();
-    let updated_at =
-        previous_updated_at.map_or(now, |previous| now.max(previous.saturating_add(1)));
-    article_entry.insert(&mut index.transact_mut(), "updatedAt", updated_at as f64);
-}
-
 fn validate_request_id(request_id: &str) -> Result<(), McpWriteError> {
     if request_id.trim().is_empty() {
         Err(McpWriteError::InvalidInput("request_id must not be empty"))
@@ -276,6 +238,55 @@ fn now_millis() -> i64 {
         .map_or(0, |duration| {
             duration.as_millis().min(i64::MAX as u128) as i64
         })
+}
+
+fn update_article_timestamp(index: &yrs::Doc, article_entry: &MapRef) {
+    let previous_updated_at = match article_entry.get(&index.transact(), "updatedAt") {
+        Some(Out::Any(Any::Number(Number::Int(value)))) => Some(value),
+        Some(Out::Any(Any::Number(Number::Float(value)))) if value.is_finite() => {
+            Some(value as i64)
+        }
+        _ => None,
+    };
+    let now = now_millis();
+    let updated_at =
+        previous_updated_at.map_or(now, |previous| now.max(previous.saturating_add(1)));
+    article_entry.insert(&mut index.transact_mut(), "updatedAt", updated_at as f64);
+}
+
+fn find_document<'a>(
+    documents: &'a [(String, yrs::Doc)],
+    document_id: &str,
+) -> Result<&'a yrs::Doc, McpWriteError> {
+    documents
+        .iter()
+        .find(|(id, _)| id == document_id)
+        .map(|(_, document)| document)
+        .ok_or(McpWriteError::NotFound)
+}
+
+fn require_live_article(index: &yrs::Doc, article_id: &str) -> Result<MapRef, McpWriteError> {
+    let transaction = index.transact();
+    transaction
+        .get_map("articles")
+        .and_then(|articles| articles.get(&transaction, article_id))
+        .and_then(|entry| MapRef::try_from(entry).ok())
+        .filter(|entry| entry.get(&transaction, "trashedAt").is_none())
+        .ok_or(McpWriteError::NotFound)
+}
+
+fn log_write_error(tool: &'static str, article_id: &str, error: McpWriteError) -> McpWriteError {
+    if !matches!(
+        &error,
+        McpWriteError::InvalidInput(_)
+            | McpWriteError::NotFound
+            | McpWriteError::Conflict(_)
+            | McpWriteError::OriginalTextNotFound { .. }
+            | McpWriteError::OriginalTextAmbiguous { .. }
+    ) {
+        tracing::error!(tool, article_id = %article_id, %error, "MCP article write failed");
+    }
+    error
 }
 
 fn map_mutation_error(error: DocumentMutationError<McpWriteError>) -> McpWriteError {
