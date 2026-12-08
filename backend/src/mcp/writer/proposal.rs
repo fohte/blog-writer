@@ -15,7 +15,7 @@ pub struct ProposeEditsParams {
     #[schemars(description = "Article ID.")]
     id: String,
     #[schemars(
-        description = "One or more text replacements to propose without changing the article body."
+        description = "One or more text replacements to propose without changing the article body. A single edit may use an empty original to propose an insertion when the article body is empty."
     )]
     edits: Vec<ProposedEdit>,
     #[schemars(description = "Stable request ID used to make retries idempotent.")]
@@ -25,7 +25,7 @@ pub struct ProposeEditsParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 struct ProposedEdit {
     #[schemars(
-        description = "Exact non-empty text to replace. It must occur exactly once in the current body."
+        description = "Exact text to replace. It must occur exactly once in the current body. Use an empty string only for a single insertion into an empty article body."
     )]
     original: String,
     #[schemars(
@@ -49,14 +49,9 @@ pub async fn propose_edits(
         return Err(McpWriteError::InvalidInput("article id must not be empty"));
     }
     validate_request_id(&params.request_id)?;
-    if params.edits.is_empty()
-        || params
-            .edits
-            .iter()
-            .any(|edit| edit.original.trim().is_empty() || edit.note.trim().is_empty())
-    {
+    if params.edits.is_empty() || params.edits.iter().any(|edit| edit.note.trim().is_empty()) {
         return Err(McpWriteError::InvalidInput(
-            "edits must contain at least one non-empty original text and reason",
+            "edits must contain at least one edit and every edit must include a non-empty reason",
         ));
     }
 
@@ -85,10 +80,27 @@ pub async fn propose_edits(
 
             let body = article_doc.get_or_insert_text("body");
             let body_text = body.get_string(&article_doc.transact());
+            if params
+                .edits
+                .iter()
+                .any(|edit| edit.original.trim().is_empty())
+                && (params.edits.len() != 1
+                    || !params.edits[0].original.is_empty()
+                    || !body_text.is_empty())
+            {
+                return Err(McpWriteError::InvalidInput(
+                    "an empty original is only allowed for one edit on an empty article body",
+                ));
+            }
+
             let mut resolved = Vec::with_capacity(params.edits.len());
             let mut missing = Vec::new();
             let mut ambiguous = Vec::new();
             for (index, edit) in params.edits.iter().enumerate() {
+                if edit.original.is_empty() {
+                    resolved.push((index, 0, 0));
+                    continue;
+                }
                 let matches = find_occurrences(&body_text, &edit.original);
                 match matches.as_slice() {
                     [] => missing.push(index + 1),
@@ -131,8 +143,13 @@ pub async fn propose_edits(
                     .map_err(|_| McpWriteError::InvalidInput("edit range is too large"))?;
                 let end = u32::try_from(end)
                     .map_err(|_| McpWriteError::InvalidInput("edit range is too large"))?;
+                let from_association = if edit.original.is_empty() {
+                    Assoc::Before
+                } else {
+                    Assoc::After
+                };
                 let from = body
-                    .sticky_index(&article_doc.transact(), start, Assoc::After)
+                    .sticky_index(&article_doc.transact(), start, from_association)
                     .ok_or(McpWriteError::InvalidInput(
                         "edit range is outside the article body",
                     ))?;

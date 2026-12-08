@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
 
+import emptyProposalPositionFixture from '#article/empty-proposal-position-fixture.json'
 import {
   getBody,
   listPendingProposalSuggestions,
@@ -221,6 +222,54 @@ describe('stored proposals', () => {
       unapplicable: [{ id: 'proposal-a', note: 'Keep the sentence readable.' }],
     }
     expect(readOutput()).toEqual(expected)
+    doc.destroy()
+  })
+
+  it('resolves an empty-body insertion position created by Yrs', () => {
+    const doc = new Y.Doc({ guid: 'article-a' })
+    const proposal = new Y.Map<unknown>()
+    proposal.set('from', emptyProposalPositionFixture.positions.from)
+    proposal.set('to', emptyProposalPositionFixture.positions.to)
+    proposal.set('original', emptyProposalPositionFixture.original)
+    proposal.set('replacement', 'A new opening.')
+    proposal.set('note', 'Add a starting sentence.')
+    proposal.set('status', 'pending')
+    proposal.set('createdAt', '2025-01-01T00:00:00.000Z')
+    doc.getMap<Y.Map<unknown>>('proposals').set('proposal-a', proposal)
+
+    const initial = listPendingProposalSuggestions(doc)
+    const readOutput = () => ({
+      afterTyping: {
+        pending: listPendingProposalSuggestions(doc),
+        unapplicable: listUnapplicableProposals(doc),
+      },
+      initial,
+    })
+    setBody(doc, 'x')
+
+    expect(readOutput()).toEqual({
+      afterTyping: {
+        pending: [
+          {
+            from: 0,
+            id: 'proposal-a',
+            note: 'Add a starting sentence.',
+            replacement: 'A new opening.',
+            to: 0,
+          },
+        ],
+        unapplicable: [],
+      },
+      initial: [
+        {
+          from: 0,
+          id: 'proposal-a',
+          note: 'Add a starting sentence.',
+          replacement: 'A new opening.',
+          to: 0,
+        },
+      ],
+    })
     doc.destroy()
   })
 
