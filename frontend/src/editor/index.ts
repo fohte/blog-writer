@@ -4,6 +4,7 @@ export type {
 } from '#components/markdown-editor'
 export { MarkdownEditor } from '#components/markdown-editor'
 export { moveConflictExtension } from '#editor/move-conflict-extension'
+export { storedProposalExtension } from '#editor/stored-proposal-extension'
 export {
   createSuggestionLayer,
   type SuggestionDecision,

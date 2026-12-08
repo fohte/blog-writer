@@ -1,0 +1,203 @@
+import { indentUnit } from '@codemirror/language'
+import { EditorState } from '@codemirror/state'
+import { EditorView } from '@codemirror/view'
+import { act } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { yCollab } from 'y-codemirror.next'
+import * as Y from 'yjs'
+
+import { getBody, setBody } from '#article/body'
+import { storedProposalExtension } from '#editor/stored-proposal-extension'
+import { createSuggestionLayer } from '#editor/suggestion-layer'
+import { createMoveHistory } from '#outline/index'
+
+const cleanups: (() => Promise<void>)[] = []
+
+function writeProposal(doc: Y.Doc) {
+  const content = getBody(doc).toJSON()
+  const proposal = new Y.Map<unknown>()
+  proposal.set(
+    'from',
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(getBody(doc), 2, 1),
+    ),
+  )
+  proposal.set(
+    'to',
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(getBody(doc), content.length, -1),
+    ),
+  )
+  proposal.set('original', 'clear sentence.')
+  proposal.set('replacement', 'focused sentence.')
+  proposal.set('note', 'Keep the central point.')
+  proposal.set('status', 'pending')
+  proposal.set('createdAt', '2026-12-01T00:00:00.000Z')
+  doc.getMap<Y.Map<unknown>>('proposals').set('proposal-a', proposal)
+}
+
+function createEditor({
+  includeProposal = true,
+  blockProposal = false,
+}: { includeProposal?: boolean; blockProposal?: boolean } = {}) {
+  const doc = new Y.Doc()
+  const content = 'A clear sentence.'
+  setBody(doc, content)
+  const body = getBody(doc)
+  if (includeProposal) writeProposal(doc)
+  const blockingLayer = blockProposal
+    ? createSuggestionLayer({
+        initialSuggestions: [
+          {
+            id: 'blocking-suggestion',
+            from: 2,
+            to: content.length,
+            replacement: 'blocked sentence.',
+          },
+        ],
+      })
+    : undefined
+
+  const history = createMoveHistory(doc)
+  const host = document.createElement('div')
+  document.body.append(host)
+  let view: EditorView | undefined
+  act(() => {
+    view = new EditorView({
+      parent: host,
+      state: EditorState.create({
+        doc: content,
+        selection: { anchor: 4 },
+        extensions: [
+          indentUnit.of('  '),
+          history.extension,
+          yCollab(body, null, { undoManager: false }),
+          ...(blockingLayer ? [blockingLayer.extension] : []),
+          storedProposalExtension(doc),
+        ],
+      }),
+    })
+  })
+  if (!view) throw new Error('The stored proposal editor did not mount')
+  cleanups.push(async () => {
+    await act(async () => {
+      view?.destroy()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    history.destroy()
+    doc.destroy()
+    host.remove()
+  })
+  return { body, blockingLayer, doc, host }
+}
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+})
+
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0)) await cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('stored proposal extension', () => {
+  it.each([
+    {
+      action: '採用',
+      expected: {
+        body: 'A focused sentence.',
+        status: 'accepted',
+      },
+    },
+    {
+      action: '却下',
+      expected: {
+        body: 'A clear sentence.',
+        status: 'rejected',
+      },
+    },
+  ])(
+    'saves the $action decision to the shared article',
+    async ({ action, expected }) => {
+      const { body, doc, host } = createEditor()
+      await act(async () => {
+        await Promise.resolve()
+      })
+      const button = [...host.querySelectorAll('button')].find((candidate) =>
+        candidate.textContent.startsWith(action),
+      )
+      if (!button) throw new Error(`Could not find the ${action} button`)
+      await act(async () => {
+        button.click()
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      const readOutput = () => ({
+        body: body.toJSON(),
+        status: doc
+          .getMap<Y.Map<unknown>>('proposals')
+          .get('proposal-a')
+          ?.get('status'),
+      })
+      expect(readOutput()).toEqual(expected)
+    },
+  )
+
+  it('shows a proposal received while the article is open', async () => {
+    const { doc, host } = createEditor({ includeProposal: false })
+    const peer = new Y.Doc({ guid: doc.guid })
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc))
+    writeProposal(peer)
+    await act(async () => {
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const readOutput = () => ({
+      note: host.querySelector('.suggestion-diff-note')?.textContent,
+      status: doc
+        .getMap<Y.Map<unknown>>('proposals')
+        .get('proposal-a')
+        ?.get('status'),
+    })
+    const expected = {
+      note: 'Keep the central point.',
+      status: 'pending',
+    }
+    expect(readOutput()).toEqual(expected)
+    peer.destroy()
+  })
+
+  it('shows a proposal again after its overlapping layer is rejected', async () => {
+    const { blockingLayer, doc, host } = createEditor({ blockProposal: true })
+    if (!blockingLayer) throw new Error('The blocking layer did not mount')
+    await act(async () => {
+      await Promise.resolve()
+    })
+    const hiddenNote = host.querySelector('.suggestion-diff-note')?.textContent
+    await act(async () => {
+      blockingLayer.reject('blocking-suggestion')
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const readOutput = () => ({
+      afterRejectingOverlap: host.querySelector('.suggestion-diff-note')
+        ?.textContent,
+      beforeResolvingOverlap: hiddenNote,
+      storedProposalStatus: doc
+        .getMap<Y.Map<unknown>>('proposals')
+        .get('proposal-a')
+        ?.get('status'),
+    })
+    const expected = {
+      afterRejectingOverlap: 'Keep the central point.',
+      beforeResolvingOverlap: undefined,
+      storedProposalStatus: 'pending',
+    }
+    expect(readOutput()).toEqual(expected)
+  })
+})

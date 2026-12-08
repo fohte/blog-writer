@@ -70,6 +70,13 @@ export {
   resolveMoveConflict,
 } from '#article/move-conflicts'
 export { getPremise, setPremise } from '#article/premise'
+export type { UnapplicableProposal } from '#article/proposals'
+export {
+  listPendingProposalSuggestions,
+  listUnapplicableProposals,
+  observeProposals,
+  setProposalStatus,
+} from '#article/proposals'
 export type { AddFindingInput, AddSourceInput } from '#article/sources'
 export {
   addSource,

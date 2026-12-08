@@ -204,6 +204,7 @@ class SyncClient implements SyncClientApi {
     return this.addArticle(`${article.title} のコピー`, (copy) => {
       Y.applyUpdate(copy, Y.encodeStateAsUpdate(source.doc))
       clearResearch(copy)
+      copy.getMap('proposals').clear()
     })
   }
 

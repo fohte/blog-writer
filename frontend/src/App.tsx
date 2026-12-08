@@ -3,11 +3,13 @@ import { useEffect, useState } from 'react'
 import { ArticleExportContainer } from '#components/article-export-container'
 import { ArticleFileSyncBanner } from '#components/article-file-sync-banner'
 import { LlmSettingsScreen } from '#components/llm-settings-screen'
+import { UnapplicableProposalsNotice } from '#components/unapplicable-proposals-notice'
 import {
   BodyRequestAccessory,
   bodyRequestExtensions,
   createOutlineProposalExtension,
   openBodyRequest,
+  storedProposalExtension,
   transitionProposalEditorExtensions,
 } from '#editor/index'
 import { useArticlePulls } from '#hooks/use-article-pulls'
@@ -198,16 +200,21 @@ export function App() {
         claimEvidence.editorExtension(doc),
         createOutlineProposalExtension({ doc, history }),
         ...transitionProposalEditorExtensions({ doc, history }),
+        storedProposalExtension(doc),
       ]}
       articleNotice={(context) => {
-        if (fileSyncConfiguration?.enabled !== true) return null
         const article = articles.find(({ id }) => id === context.articleId)
         return (
-          <ArticleFileSyncBanner
-            context={context}
-            initialPath={article?.syncFilePath}
-            initialStatus={article?.syncFileStatus ?? 'unset'}
-          />
+          <>
+            <UnapplicableProposalsNotice doc={context.doc} />
+            {fileSyncConfiguration?.enabled === true ? (
+              <ArticleFileSyncBanner
+                context={context}
+                initialPath={article?.syncFilePath}
+                initialStatus={article?.syncFileStatus ?? 'unset'}
+              />
+            ) : null}
+          </>
         )
       }}
       exportScreen={(context) => (
