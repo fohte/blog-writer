@@ -20,7 +20,8 @@ use serde::{Deserialize, Serialize};
 use crate::{app::AppState, sync::SyncService};
 use reader::{ArticleDetail, ArticleSummary, BodyContent, McpReadError};
 use writer::{
-    AddMemosOutput, AddMemosParams, CreateArticleOutput, CreateArticleParams, McpWriteError,
+    AddMemosOutput, AddMemosParams, CreateArticleOutput, CreateArticleParams, EditBodyOutput,
+    EditBodyParams, McpWriteError, UpdateArticleOutput, UpdateArticleParams,
 };
 
 #[derive(Clone)]
@@ -84,6 +85,46 @@ impl ArticleMcpServer {
         Parameters(params): Parameters<AddMemosParams>,
     ) -> Result<Json<AddMemosOutput>, rmcp::ErrorData> {
         writer::add_memos(&self.sync, params)
+            .await
+            .map(Json)
+            .map_err(to_mcp_write_error)
+    }
+
+    #[tool(
+        name = "edit_body",
+        description = "Edit an article body only when the user directly asks you to make the edit. For normal suggestions, use propose_edits when available or reply with the suggested text in the conversation. Call get_body first and provide its revision plus unique before/after text replacements.",
+        annotations(
+            read_only_hint = false,
+            idempotent_hint = true,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn edit_body(
+        &self,
+        Parameters(params): Parameters<EditBodyParams>,
+    ) -> Result<Json<EditBodyOutput>, rmcp::ErrorData> {
+        writer::edit_body(&self.sync, params)
+            .await
+            .map(Json)
+            .map_err(to_mcp_write_error)
+    }
+
+    #[tool(
+        name = "update_article",
+        description = "Change an article title or premise only when the user directly asks you to make the edit. For normal suggestions, use propose_edits when available or reply with the suggestion in the conversation. Call get_article first and provide the current before value for each field you change.",
+        annotations(
+            read_only_hint = false,
+            idempotent_hint = true,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn update_article(
+        &self,
+        Parameters(params): Parameters<UpdateArticleParams>,
+    ) -> Result<Json<UpdateArticleOutput>, rmcp::ErrorData> {
+        writer::update_article(&self.sync, params)
             .await
             .map(Json)
             .map_err(to_mcp_write_error)
@@ -163,6 +204,9 @@ fn to_mcp_write_error(error: McpWriteError) -> rmcp::ErrorData {
     match error {
         McpWriteError::InvalidInput(message) => rmcp::ErrorData::invalid_params(message, None),
         McpWriteError::NotFound => rmcp::ErrorData::resource_not_found("article not found", None),
+        McpWriteError::Conflict(message) => {
+            rmcp::ErrorData::new(rmcp::model::ErrorCode(-32009), message, None)
+        }
         McpWriteError::Sync(_) | McpWriteError::InvalidRequestRecord => {
             rmcp::ErrorData::internal_error("failed to write article data", None)
         }
