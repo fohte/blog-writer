@@ -36,7 +36,7 @@ rmcp = { version = "=3.1.4", features = ["macros", "schemars", "server", "transp
 
 [dev-dependencies]
 tokio = { version = "=1.54.1", features = ["test-util"] }
-rstest = "=0.26.1"
+rstest = "=0.28.0"
 indoc = "=2.0.8"
 tower = { version = "=0.5.3", features = ["util"] }
 wiremock = "=0.6.5"
