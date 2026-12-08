@@ -296,6 +296,8 @@ async fn mcp_http_proposes_body_edits_without_changing_the_body() -> TestResult 
     let article = call_tool(&app, 17, "get_article", json!({"id": ARTICLE_ID})).await?;
     let proposals = read_proposals_from_sync(&sync, ARTICLE_ID).await?;
     let positions = read_proposal_positions_from_sync(&sync, ARTICLE_ID, &proposal_ids[0]).await?;
+    let created_at =
+        read_proposal_created_at_from_sync(&sync, ARTICLE_ID, &proposal_ids[0]).await?;
     let expected_positions: Value = serde_json::from_str(include_str!(
         "../../../frontend/src/article/proposal-position-fixture.json"
     ))?;
@@ -306,6 +308,7 @@ async fn mcp_http_proposes_body_edits_without_changing_the_body() -> TestResult 
             normalize_tool_call_response(body)?,
             normalize_tool_call_response(article)?,
             proposals,
+            normalize_proposal_timestamp(&created_at),
             positions,
         ),
         (
@@ -320,6 +323,7 @@ async fn mcp_http_proposes_body_edits_without_changing_the_body() -> TestResult 
                 (proposal_ids[1].clone(), "pending".to_owned()),
                 (proposal_ids[2].clone(), "pending".to_owned()),
             ],
+            "<timestamp>".to_owned(),
             expected_positions["positions"].clone(),
         )
     );
@@ -499,6 +503,113 @@ async fn mcp_http_rejects_proposal_requests_with_unresolvable_text_without_writi
         ),
         (
             json!({"jsonrpc": "2.0", "id": 23, "error": {"code": code, "message": message}}),
+            true,
+            true,
+        )
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_http_rejects_overlapping_proposal_ranges_without_writing() -> TestResult {
+    let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
+    let article_document = sync.open_document(ARTICLE_ID.to_owned()).await?;
+    let index_document = sync.open_document("article-index".to_owned()).await?;
+    let mut article_updates = article_document.subscribe_updates();
+    let mut index_updates = index_document.subscribe_updates();
+    let response = call_tool(
+        &app,
+        63,
+        "propose_edits",
+        json!({
+            "id": ARTICLE_ID,
+            "edits": [
+                {"original": "本文です。", "replacement": "書き換える", "note": "Replace the full sentence."},
+                {"original": "本文", "replacement": "要点", "note": "Replace the sentence opening."}
+            ],
+            "request_id": "request-overlapping-proposal-ranges"
+        }),
+    )
+    .await?;
+    assert_eq!(
+        (
+            response,
+            matches!(
+                article_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+            matches!(
+                index_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+        ),
+        (
+            json!({
+                "jsonrpc": "2.0",
+                "id": 63,
+                "error": {"code": -32602, "message": "edit original texts must not overlap"}
+            }),
+            true,
+            true,
+        )
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_http_counts_overlapping_matches_as_ambiguous() -> TestResult {
+    let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
+    let create_request_id = "request-create-overlapping-match-article";
+    let article_id = format!(
+        "mcp-article-{}",
+        sha256_hex(b"blog-writer:mcp:create-article:request-create-overlapping-match-article")
+    );
+    let created = call_tool(
+        &app,
+        64,
+        "create_article",
+        json!({"title": "Repeated text", "request_id": create_request_id}),
+    )
+    .await?;
+    append_document_text(&sync, &article_id, "body", "aaa", OffsetKind::Utf16).await?;
+    let article_document = sync.open_document(article_id.clone()).await?;
+    let index_document = sync.open_document("article-index".to_owned()).await?;
+    let mut article_updates = article_document.subscribe_updates();
+    let mut index_updates = index_document.subscribe_updates();
+    let response = call_tool(
+        &app,
+        65,
+        "propose_edits",
+        json!({
+            "id": article_id,
+            "edits": [{"original": "aa", "replacement": "a", "note": "Remove the repeated character."}],
+            "request_id": "request-overlapping-match"
+        }),
+    )
+    .await?;
+    assert_eq!(
+        (
+            normalize_tool_call_response(created)?,
+            response,
+            matches!(
+                article_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+            matches!(
+                index_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+        ),
+        (
+            expected_tool_call_response(64, json!({"id": article_id})),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 65,
+                "error": {
+                    "code": -32011,
+                    "message": "edit 1 original text occurs more than once; reread the article body and make the text unique"
+                }
+            }),
             true,
             true,
         )
@@ -2032,7 +2143,17 @@ async fn seed_main_article(sync: &SyncService) -> TestResult {
         ..Options::default()
     });
     let body = article.get_or_insert_text("body");
-    body.insert(&mut article.transact_mut(), 0, ARTICLE_BODY);
+    let target_start = ARTICLE_BODY
+        .find("本文です。")
+        .ok_or("proposal fixture sentence is missing")?;
+    let split_at = target_start + "本".len();
+    body.insert(&mut article.transact_mut(), 0, &ARTICLE_BODY[..split_at]);
+    let body_length = body.len(&article.transact());
+    body.insert(
+        &mut article.transact_mut(),
+        body_length,
+        &ARTICLE_BODY[split_at..],
+    );
     let stale_anchor = {
         let transaction = article.transact();
         body.sticky_index(&transaction, 7, Assoc::Before)
@@ -2169,6 +2290,53 @@ async fn read_proposals_from_sync(
     doc.transact_mut()
         .apply_update(Update::decode_v1(&document.encode_state().await)?)?;
     read_proposals_for_test(&doc)
+}
+
+async fn read_proposal_created_at_from_sync(
+    sync: &SyncService,
+    article_id: &str,
+    proposal_id: &str,
+) -> TestResult<String> {
+    let document = sync.open_document(article_id.to_owned()).await?;
+    let doc = Doc::with_options(Options {
+        offset_kind: OffsetKind::Utf16,
+        ..Options::default()
+    });
+    doc.transact_mut()
+        .apply_update(Update::decode_v1(&document.encode_state().await)?)?;
+    let transaction = doc.transact();
+    let proposals = transaction
+        .get_map("proposals")
+        .ok_or("proposals map missing")?;
+    let proposal = proposals
+        .get(&transaction, proposal_id)
+        .and_then(|value| MapRef::try_from(value).ok())
+        .ok_or("proposal is missing")?;
+    match proposal
+        .get(&transaction, "createdAt")
+        .ok_or("createdAt is missing")?
+    {
+        Out::Any(Any::String(value)) => Ok(value.to_string()),
+        _ => Err("createdAt is not a string".into()),
+    }
+}
+
+fn normalize_proposal_timestamp(value: &str) -> String {
+    const TEMPLATE: &[u8] = b"0000-00-00T00:00:00.000Z";
+    let bytes = value.as_bytes();
+    let valid = bytes.len() == TEMPLATE.len()
+        && bytes.iter().zip(TEMPLATE).all(|(byte, expected)| {
+            if *expected == b'0' {
+                byte.is_ascii_digit()
+            } else {
+                byte == expected
+            }
+        });
+    if valid {
+        "<timestamp>".to_owned()
+    } else {
+        value.to_owned()
+    }
 }
 
 async fn read_proposal_positions_from_sync(

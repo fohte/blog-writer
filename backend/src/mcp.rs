@@ -181,24 +181,19 @@ fn to_mcp_error(error: McpReadError) -> rmcp::ErrorData {
 }
 
 fn to_mcp_write_error(error: McpWriteError) -> rmcp::ErrorData {
+    let message = error.to_string();
     match error {
         McpWriteError::InvalidInput(message) => rmcp::ErrorData::invalid_params(message, None),
         McpWriteError::NotFound => rmcp::ErrorData::resource_not_found("article not found", None),
-        McpWriteError::OriginalTextNotFound { indexes } => rmcp::ErrorData::new(
-            rmcp::model::ErrorCode(-32010),
-            format!(
-                "edit {indexes} original text was not found; reread the article body and retry with the current text"
-            ),
-            None,
-        ),
-        McpWriteError::OriginalTextAmbiguous { indexes } => rmcp::ErrorData::new(
-            rmcp::model::ErrorCode(-32011),
-            format!(
-                "edit {indexes} original text occurs more than once; reread the article body and make the text unique"
-            ),
-            None,
-        ),
-        McpWriteError::Sync(_) | McpWriteError::InvalidRequestRecord => {
+        McpWriteError::OriginalTextNotFound { .. } => {
+            rmcp::ErrorData::new(rmcp::model::ErrorCode(-32010), message, None)
+        }
+        McpWriteError::OriginalTextAmbiguous { .. } => {
+            rmcp::ErrorData::new(rmcp::model::ErrorCode(-32011), message, None)
+        }
+        McpWriteError::Sync(_)
+        | McpWriteError::InvalidRequestRecord
+        | McpWriteError::ProposalRangeEncoding(_) => {
             rmcp::ErrorData::internal_error("failed to write article data", None)
         }
     }

@@ -1,13 +1,14 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use yrs::{
-    Any, Assoc, GetString, IndexedSequence, Map, MapRef, Number, OffsetKind, Out, ReadTxn, Transact,
-};
+use yrs::{Any, Assoc, GetString, IndexedSequence, Map, OffsetKind, Transact};
 
 use crate::sync::SyncService;
 
 use super::super::ARTICLE_INDEX_ID;
-use super::{McpWriteError, map_mutation_error, now_millis, request_key, validate_request_id};
+use super::{
+    McpWriteError, active_article_entry, existing_request_ids, map_mutation_error, now_millis,
+    request_key, update_article_timestamp, validate_request_id,
+};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ProposeEditsParams {
@@ -80,35 +81,15 @@ pub async fn propose_edits(
                 .map(|(_, doc)| doc)
                 .ok_or(McpWriteError::NotFound)?;
 
-            let article_entry = {
-                let transaction = index.transact();
-                let articles = transaction
-                    .get_map("articles")
-                    .ok_or(McpWriteError::NotFound)?;
-                articles
-                    .get(&transaction, &article_id)
-                    .and_then(|entry| MapRef::try_from(entry).ok())
-                    .filter(|entry| entry.get(&transaction, "trashedAt").is_none())
-                    .ok_or(McpWriteError::NotFound)?
-            };
+            let article_entry = active_article_entry(index, &article_id)?;
 
             let request_records = article_doc.get_or_insert_map("mcpProposalRequests");
             let existing = {
                 let transaction = article_doc.transact();
-                request_records.get(&transaction, request_key.as_str())
+                existing_request_ids(&request_records, &transaction, &request_key)?
             };
-            match existing {
-                Some(Out::Any(Any::Array(ids))) => {
-                    return ids
-                        .iter()
-                        .map(|id| match id {
-                            Any::String(id) => Ok(id.to_string()),
-                            _ => Err(McpWriteError::InvalidRequestRecord),
-                        })
-                        .collect::<Result<Vec<_>, _>>();
-                }
-                Some(_) => return Err(McpWriteError::InvalidRequestRecord),
-                None => {}
+            if let Some(ids) = existing {
+                return Ok(ids);
             }
 
             let body = article_doc.get_or_insert_text("body");
@@ -169,14 +150,8 @@ pub async fn propose_edits(
                     .ok_or(McpWriteError::InvalidInput(
                         "edit range is outside the article body",
                     ))?;
-                let from: Any = serde_json::from_value(serde_json::to_value(from).map_err(|_| {
-                    McpWriteError::InvalidInput("failed to encode proposal range")
-                })?)
-                .map_err(|_| McpWriteError::InvalidInput("failed to encode proposal range"))?;
-                let to: Any = serde_json::from_value(serde_json::to_value(to).map_err(|_| {
-                    McpWriteError::InvalidInput("failed to encode proposal range")
-                })?)
-                .map_err(|_| McpWriteError::InvalidInput("failed to encode proposal range"))?;
+                let from = encode_sticky_index(from)?;
+                let to = encode_sticky_index(to)?;
                 let proposal = proposals.insert(
                     &mut article_doc.transact_mut(),
                     proposal_ids[index].as_str(),
@@ -204,17 +179,7 @@ pub async fn propose_edits(
                 Any::Array(proposal_ids.iter().cloned().map(Any::from).collect()),
             );
 
-            let previous_updated_at = match article_entry.get(&index.transact(), "updatedAt") {
-                Some(Out::Any(Any::Number(Number::Int(value)))) => Some(value),
-                Some(Out::Any(Any::Number(Number::Float(value)))) if value.is_finite() => {
-                    Some(value as i64)
-                }
-                _ => None,
-            };
-            let now = now_millis();
-            let updated_at =
-                previous_updated_at.map_or(now, |previous| now.max(previous.saturating_add(1)));
-            article_entry.insert(&mut index.transact_mut(), "updatedAt", updated_at as f64);
+            update_article_timestamp(index, &article_entry);
             Ok(proposal_ids)
         },
     )
@@ -235,6 +200,12 @@ pub async fn propose_edits(
     })
 }
 
+fn encode_sticky_index(index: yrs::StickyIndex) -> Result<Any, McpWriteError> {
+    let value = serde_json::to_value(index).map_err(McpWriteError::ProposalRangeEncoding)?;
+    serde_json::from_value(value).map_err(McpWriteError::ProposalRangeEncoding)
+}
+
+/// Counts overlapping matches so a repeated span cannot be accepted as unique.
 fn find_occurrences(body: &str, needle: &str) -> Vec<usize> {
     let mut matches = Vec::new();
     let mut search_from = 0;
@@ -258,7 +229,10 @@ fn format_edit_indexes(indexes: &[usize]) -> String {
 }
 
 fn now_iso8601() -> String {
-    let millis = now_millis();
+    unix_millis_to_iso8601(now_millis())
+}
+
+fn unix_millis_to_iso8601(millis: i64) -> String {
     let days = millis / 86_400_000;
     let day_millis = millis % 86_400_000;
     let shifted_days = days + 719_468;
@@ -280,4 +254,18 @@ fn now_iso8601() -> String {
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
         year, month, day, hour, minute, second, subsecond_millis,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::unix_millis_to_iso8601;
+
+    #[rstest]
+    #[case::unix_epoch(0, "1970-01-01T00:00:00.000Z")]
+    #[case::leap_day(1_709_210_096_789, "2024-02-29T12:34:56.789Z")]
+    fn formats_unix_milliseconds_as_iso8601(#[case] millis: i64, #[case] expected: &str) {
+        assert_eq!(unix_millis_to_iso8601(millis), expected);
+    }
 }

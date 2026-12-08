@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use yrs::{Any, Map, MapRef, Number, OffsetKind, Out, ReadTxn, Transact};
+use yrs::{Any, Doc, Map, MapRef, Number, OffsetKind, Out, ReadTxn, Transact};
 
 use crate::{
     local_file_sync::sha256_hex,
@@ -31,6 +31,8 @@ pub(super) enum McpWriteError {
         "edit {indexes} original text occurs more than once; reread the article body and make the text unique"
     )]
     OriginalTextAmbiguous { indexes: String },
+    #[error("failed to encode proposal relative position: {0}")]
+    ProposalRangeEncoding(#[source] serde_json::Error),
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -144,35 +146,15 @@ pub(super) async fn add_memos(
                 .map(|(_, doc)| doc)
                 .ok_or(McpWriteError::NotFound)?;
 
-            let article_entry = {
-                let transaction = index.transact();
-                let articles = transaction
-                    .get_map("articles")
-                    .ok_or(McpWriteError::NotFound)?;
-                articles
-                    .get(&transaction, &article_id)
-                    .and_then(|entry| MapRef::try_from(entry).ok())
-                    .filter(|entry| entry.get(&transaction, "trashedAt").is_none())
-                    .ok_or(McpWriteError::NotFound)?
-            };
+            let article_entry = active_article_entry(index, &article_id)?;
 
             let request_records = article_doc.get_or_insert_map("mcpMemoRequests");
             let existing = {
                 let transaction = article_doc.transact();
-                request_records.get(&transaction, request_key.as_str())
+                existing_request_ids(&request_records, &transaction, &request_key)?
             };
-            match existing {
-                Some(Out::Any(Any::Array(ids))) => {
-                    return ids
-                        .iter()
-                        .map(|id| match id {
-                            Any::String(id) => Ok(id.to_string()),
-                            _ => Err(McpWriteError::InvalidRequestRecord),
-                        })
-                        .collect::<Result<Vec<_>, _>>();
-                }
-                Some(_) => return Err(McpWriteError::InvalidRequestRecord),
-                None => {}
+            if let Some(ids) = existing {
+                return Ok(ids);
             }
 
             let memos = article_doc.get_or_insert_map("memos");
@@ -216,17 +198,7 @@ pub(super) async fn add_memos(
                 Any::Array(ids.iter().cloned().map(Any::from).collect()),
             );
 
-            let previous_updated_at = match article_entry.get(&index.transact(), "updatedAt") {
-                Some(Out::Any(Any::Number(Number::Int(value)))) => Some(value),
-                Some(Out::Any(Any::Number(Number::Float(value)))) if value.is_finite() => {
-                    Some(value as i64)
-                }
-                _ => None,
-            };
-            let now = now_millis();
-            let updated_at =
-                previous_updated_at.map_or(now, |previous| now.max(previous.saturating_add(1)));
-            article_entry.insert(&mut index.transact_mut(), "updatedAt", updated_at as f64);
+            update_article_timestamp(index, &article_entry);
             Ok(ids)
         },
     )
@@ -239,6 +211,51 @@ pub(super) async fn add_memos(
         }
         error
     })
+}
+
+pub(super) fn active_article_entry(index: &Doc, article_id: &str) -> Result<MapRef, McpWriteError> {
+    let transaction = index.transact();
+    let articles = transaction
+        .get_map("articles")
+        .ok_or(McpWriteError::NotFound)?;
+    articles
+        .get(&transaction, article_id)
+        .and_then(|entry| MapRef::try_from(entry).ok())
+        .filter(|entry| entry.get(&transaction, "trashedAt").is_none())
+        .ok_or(McpWriteError::NotFound)
+}
+
+pub(super) fn existing_request_ids<T: ReadTxn>(
+    request_records: &MapRef,
+    transaction: &T,
+    request_key: &str,
+) -> Result<Option<Vec<String>>, McpWriteError> {
+    match request_records.get(transaction, request_key) {
+        Some(Out::Any(Any::Array(ids))) => ids
+            .iter()
+            .map(|id| match id {
+                Any::String(id) => Ok(id.to_string()),
+                _ => Err(McpWriteError::InvalidRequestRecord),
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some),
+        Some(_) => Err(McpWriteError::InvalidRequestRecord),
+        None => Ok(None),
+    }
+}
+
+pub(super) fn update_article_timestamp(index: &Doc, article_entry: &MapRef) {
+    let previous_updated_at = match article_entry.get(&index.transact(), "updatedAt") {
+        Some(Out::Any(Any::Number(Number::Int(value)))) => Some(value),
+        Some(Out::Any(Any::Number(Number::Float(value)))) if value.is_finite() => {
+            Some(value as i64)
+        }
+        _ => None,
+    };
+    let now = now_millis();
+    let updated_at =
+        previous_updated_at.map_or(now, |previous| now.max(previous.saturating_add(1)));
+    article_entry.insert(&mut index.transact_mut(), "updatedAt", updated_at as f64);
 }
 
 fn validate_request_id(request_id: &str) -> Result<(), McpWriteError> {
