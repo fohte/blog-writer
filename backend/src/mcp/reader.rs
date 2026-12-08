@@ -28,6 +28,24 @@ pub(super) enum McpReadError {
     Decode(#[from] yrs::encoding::read::Error),
     #[error(transparent)]
     Update(#[from] yrs::error::UpdateError),
+    #[error("failed to read article {article_id}: {source}")]
+    ArticleRead {
+        article_id: String,
+        #[source]
+        source: Box<McpReadError>,
+    },
+}
+
+impl McpReadError {
+    fn with_article_id(self, article_id: impl Into<String>) -> Self {
+        match self {
+            error @ (Self::Sync(_) | Self::Decode(_) | Self::Update(_)) => Self::ArticleRead {
+                article_id: article_id.into(),
+                source: Box::new(error),
+            },
+            other => other,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -98,11 +116,7 @@ pub(super) async fn list_articles(
     sync: &SyncService,
     query: Option<&str>,
 ) -> Result<Vec<ArticleSummary>, McpReadError> {
-    let index = read_index(sync).await?;
-    let mut summaries = index
-        .into_iter()
-        .map(|article| article.summary)
-        .collect::<Vec<_>>();
+    let mut summaries = read_index(sync).await?;
     summaries.sort_by(|left, right| {
         left.created_at
             .cmp(&right.created_at)
@@ -142,13 +156,14 @@ pub(super) async fn get_article(
 ) -> Result<ArticleDetail, McpReadError> {
     let article_id = validate_article_id(article_id)?;
     let summary = read_article_index_entry(sync, article_id).await?;
-    let document = sync.open_document(article_id.to_owned()).await?;
-    let doc = decode_document(&document.encode_state().await, OffsetKind::Utf16)?;
+    let document = sync
+        .open_document(article_id.to_owned())
+        .await
+        .map_err(|error| McpReadError::Sync(error).with_article_id(article_id))?;
+    let doc = decode_document(&document.encode_state().await, OffsetKind::Utf16)
+        .map_err(|error| error.with_article_id(article_id))?;
     let transaction = doc.transact();
-    let body = transaction
-        .get_text("body")
-        .map(|text| text.get_string(&transaction))
-        .unwrap_or_default();
+    let body = read_body_text_from(&transaction);
     let headings = derive_headings(&body);
 
     Ok(ArticleDetail {
@@ -162,13 +177,13 @@ pub(super) async fn get_article(
     })
 }
 
-struct IndexedArticle {
-    summary: ArticleSummary,
-}
-
-async fn read_index(sync: &SyncService) -> Result<Vec<IndexedArticle>, McpReadError> {
-    let document = sync.open_document(ARTICLE_INDEX_ID).await?;
-    let doc = decode_document(&document.encode_state().await, OffsetKind::Bytes)?;
+async fn read_index(sync: &SyncService) -> Result<Vec<ArticleSummary>, McpReadError> {
+    let document = sync
+        .open_document(ARTICLE_INDEX_ID.to_owned())
+        .await
+        .map_err(|error| McpReadError::Sync(error).with_article_id(ARTICLE_INDEX_ID))?;
+    let doc = decode_document(&document.encode_state().await, OffsetKind::Bytes)
+        .map_err(|error| error.with_article_id(ARTICLE_INDEX_ID))?;
     let transaction = doc.transact();
     let Some(articles) = transaction.get_map("articles") else {
         return Ok(Vec::new());
@@ -180,14 +195,12 @@ async fn read_index(sync: &SyncService) -> Result<Vec<IndexedArticle>, McpReadEr
             if entry.get(&transaction, "trashedAt").is_some() {
                 return None;
             }
-            Some(IndexedArticle {
-                summary: ArticleSummary {
-                    id: id.to_string(),
-                    title: map_string(&entry, &transaction, "title")
-                        .unwrap_or_else(|| DEFAULT_ARTICLE_TITLE.to_owned()),
-                    created_at: map_number(&entry, &transaction, "createdAt").unwrap_or_default(),
-                    updated_at: map_number(&entry, &transaction, "updatedAt"),
-                },
+            Some(ArticleSummary {
+                id: id.to_string(),
+                title: map_string(&entry, &transaction, "title")
+                    .unwrap_or_else(|| DEFAULT_ARTICLE_TITLE.to_owned()),
+                created_at: map_number(&entry, &transaction, "createdAt").unwrap_or_default(),
+                updated_at: map_number(&entry, &transaction, "updatedAt"),
             })
         })
         .collect())
@@ -200,19 +213,26 @@ async fn read_article_index_entry(
     read_index(sync)
         .await?
         .into_iter()
-        .find(|article| article.summary.id == article_id)
-        .map(|article| article.summary)
+        .find(|article| article.id == article_id)
         .ok_or(McpReadError::NotFound)
 }
 
 async fn read_body_text(sync: &SyncService, article_id: &str) -> Result<String, McpReadError> {
-    let document = sync.open_document(article_id.to_owned()).await?;
-    let doc = decode_document(&document.encode_state().await, OffsetKind::Utf16)?;
+    let document = sync
+        .open_document(article_id.to_owned())
+        .await
+        .map_err(|error| McpReadError::Sync(error).with_article_id(article_id))?;
+    let doc = decode_document(&document.encode_state().await, OffsetKind::Utf16)
+        .map_err(|error| error.with_article_id(article_id))?;
     let transaction = doc.transact();
-    Ok(transaction
+    Ok(read_body_text_from(&transaction))
+}
+
+fn read_body_text_from<T: ReadTxn>(transaction: &T) -> String {
+    transaction
         .get_text("body")
-        .map(|text| text.get_string(&transaction))
-        .unwrap_or_default())
+        .map(|text| text.get_string(transaction))
+        .unwrap_or_default()
 }
 
 fn validate_article_id(article_id: &str) -> Result<&str, McpReadError> {
@@ -252,15 +272,17 @@ fn read_memos<T: ReadTxn>(transaction: &T, headings: &[Heading]) -> Vec<Memo> {
         return Vec::new();
     };
     let body = transaction.get_text("body");
+    let snapshot = transaction.snapshot();
     let mut result = memos
         .iter(transaction)
         .filter_map(|(id, value)| {
             let memo = MapRef::try_from(value).ok()?;
             let adopted = body
                 .as_ref()
-                .and_then(|body| adopted_heading(&memo, transaction, body, headings));
-            read_memo(id.to_string(), memo, transaction, adopted)
+                .and_then(|body| adopted_heading(&memo, transaction, body, headings, &snapshot));
+            Some((id.to_string(), memo, adopted))
         })
+        .map(|(id, memo, adopted)| read_memo(id, memo, transaction, adopted))
         .collect::<Vec<_>>();
     result.sort_by(|left, right| {
         left.order
@@ -276,7 +298,7 @@ fn read_memo<T: ReadTxn>(
     memo: MapRef,
     transaction: &T,
     adopted_heading: Option<String>,
-) -> Option<Memo> {
+) -> Memo {
     let dismissed = map_bool(&memo, transaction, "dismissed").unwrap_or(false);
     let (state, heading) = if dismissed {
         ("dismissed".to_owned(), None)
@@ -285,13 +307,13 @@ fn read_memo<T: ReadTxn>(
     } else {
         ("unorganized".to_owned(), None)
     };
-    Some(Memo {
+    Memo {
         id,
         text: map_string(&memo, transaction, "text").unwrap_or_default(),
         order: map_float(&memo, transaction, "order").unwrap_or_default(),
         state,
         heading,
-    })
+    }
 }
 
 fn adopted_heading<T: ReadTxn>(
@@ -299,12 +321,19 @@ fn adopted_heading<T: ReadTxn>(
     transaction: &T,
     body: &yrs::TextRef,
     headings: &[Heading],
+    snapshot: &yrs::Snapshot,
 ) -> Option<String> {
     let relative = match memo.get(transaction, "adoptedTo")? {
         Out::Any(value @ Any::Map(_)) => serde_json::to_value(value).ok()?,
         _ => return None,
     };
     let index: StickyIndex = serde_json::from_value(relative).ok()?;
+    if index
+        .id()
+        .is_some_and(|id| snapshot.delete_set.contains(id))
+    {
+        return None;
+    }
     let offset = index.get_offset(transaction)?;
     let body_branch: &yrs::branch::Branch = body.as_ref();
     if offset.branch != yrs::branch::BranchPtr::from(body_branch) {

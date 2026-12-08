@@ -96,12 +96,12 @@ fn to_mcp_error(error: McpReadError) -> rmcp::ErrorData {
     match error {
         McpReadError::InvalidInput(message) => rmcp::ErrorData::invalid_params(message, None),
         McpReadError::NotFound => rmcp::ErrorData::resource_not_found("article not found", None),
-        McpReadError::Sync(error) => {
-            tracing::error!(%error, "MCP article read failed");
+        McpReadError::ArticleRead { article_id, source } => {
+            tracing::error!(%article_id, error = %source, "MCP article read failed");
             rmcp::ErrorData::internal_error("failed to read article data", None)
         }
-        error @ (McpReadError::Decode(_) | McpReadError::Update(_)) => {
-            tracing::error!(%error, "MCP article document could not be decoded");
+        error @ (McpReadError::Sync(_) | McpReadError::Decode(_) | McpReadError::Update(_)) => {
+            tracing::error!(%error, "MCP article read failed without article id");
             rmcp::ErrorData::internal_error("failed to read article data", None)
         }
     }

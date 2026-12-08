@@ -130,13 +130,7 @@ pub fn openapi() -> ApiDocument {
 }
 
 pub fn router(state: AppState, host_origin_policy: HostOriginPolicy) -> Router {
-    router_with_frontend_fallback(
-        state,
-        get(frontend::serve),
-        host_origin_policy,
-        false,
-        vec![],
-    )
+    router_with_frontend_fallback(state, get(frontend::serve), host_origin_policy, None)
 }
 
 pub fn router_with_mcp(
@@ -148,8 +142,7 @@ pub fn router_with_mcp(
         state,
         get(frontend::serve),
         host_origin_policy,
-        true,
-        allowed_hosts,
+        Some(allowed_hosts),
     )
 }
 
@@ -189,8 +182,7 @@ fn router_with_frontend_fallback(
     state: AppState,
     frontend_fallback: MethodRouter,
     host_origin_policy: HostOriginPolicy,
-    mcp_enabled: bool,
-    mcp_allowed_hosts: Vec<String>,
+    mcp_allowed_hosts: Option<Vec<String>>,
 ) -> Router {
     let (api_router, _) = api_routes().split_for_parts();
     let api_router = api_router
@@ -202,7 +194,7 @@ fn router_with_frontend_fallback(
         .route("/api/", any(api_not_found))
         .nest("/api", api_router)
         .fallback_service(frontend_fallback);
-    if mcp_enabled {
+    if let Some(mcp_allowed_hosts) = mcp_allowed_hosts {
         if let Some(sync) = &state.sync {
             router = router.merge(crate::mcp::router(sync.clone(), mcp_allowed_hosts));
         } else {
@@ -712,8 +704,7 @@ mod tests {
             AppState::default(),
             get(|| async { "frontend shell" }),
             policy,
-            false,
-            vec![],
+            None,
         )
         .oneshot(
             Request::builder()
