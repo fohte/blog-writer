@@ -78,6 +78,10 @@ export function ArticleEditorView({
   premisePanel,
   articleNotice,
   exportScreen,
+  exportActive,
+  exportSection,
+  onOpenExport,
+  onCloseExport,
   sourcesPanel,
   onViewChange,
   syncStatus,
@@ -100,9 +104,6 @@ export function ArticleEditorView({
     initialOutlineMode,
     !isMobile,
   )
-  const [exportView, setExportView] = useState<{
-    section: ArticleExportSection | undefined
-  }>()
   const isEmpty = useEmptyArticle(doc)
   const sourceCount = useSourceCount(doc)
   const history = doc ? getMoveHistory(doc) : undefined
@@ -144,7 +145,7 @@ export function ArticleEditorView({
     setPanel('sources')
   }
   const openExport = (section?: ArticleExportSection) => {
-    setExportView({ section })
+    onOpenExport(section)
   }
   const context =
     doc && history
@@ -160,13 +161,13 @@ export function ArticleEditorView({
         }
       : undefined
   const exportContent =
-    exportView && context && exportScreen
+    exportActive && context && exportScreen
       ? exportScreen({
           ...context,
-          section: exportView.section,
+          section: exportSection,
           syncStatus,
           onBack: () => {
-            setExportView(undefined)
+            onCloseExport()
           },
         })
       : undefined

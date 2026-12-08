@@ -1,3 +1,4 @@
+import { useBlocker } from '@tanstack/react-router'
 import { type RefObject, useEffect, useRef, useState } from 'react'
 
 import { LlmSettingsView } from '#components/llm-settings-view'
@@ -55,7 +56,6 @@ export function LlmSettingsScreen({
   )
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [locked, setLocked] = useState(false)
-  const [confirmingLeave, setConfirmingLeave] = useState(false)
   // Stored as the URL so the error hides while another URL is being edited.
   const [unreachableBridgeUrl, setUnreachableBridgeUrl] = useState<string>()
   const latestBridgeProbe = useRef(0)
@@ -89,6 +89,11 @@ export function LlmSettingsScreen({
   const unsaved =
     settings.route !== savedSettings.route ||
     settings.bridgeUrl !== savedSettings.bridgeUrl
+  const blocker = useBlocker({
+    shouldBlockFn: () => unsaved,
+    enableBeforeUnload: false,
+    withResolver: true,
+  })
 
   useEffect(() => {
     if (!unsaved) return
@@ -111,10 +116,7 @@ export function LlmSettingsScreen({
         fileSyncDirectory={fileSyncDirectory}
         fileSyncConfigurationError={fileSyncConfigurationError}
         locked={locked}
-        onBack={() => {
-          if (unsaved) setConfirmingLeave(true)
-          else onBack()
-        }}
+        onBack={onBack}
         onBridgeUrlChange={(bridgeUrl) => {
           setSettings({ ...settings, bridgeUrl })
         }}
@@ -139,11 +141,13 @@ export function LlmSettingsScreen({
         unsaved={unsaved}
       />
       <UnsavedSettingsDialog
-        onLeave={onBack}
-        onStay={() => {
-          setConfirmingLeave(false)
+        onLeave={() => {
+          if (blocker.status === 'blocked') blocker.proceed()
         }}
-        open={confirmingLeave}
+        onStay={() => {
+          if (blocker.status === 'blocked') blocker.reset()
+        }}
+        open={blocker.status === 'blocked'}
       />
     </>
   )

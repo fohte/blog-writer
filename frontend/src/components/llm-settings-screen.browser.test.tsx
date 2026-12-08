@@ -1,3 +1,11 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from '@tanstack/react-router'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,6 +18,7 @@ const bridgeUrlKey = 'blog-writer.llm.bridge-url'
 
 let host: HTMLDivElement | undefined
 let root: Root | undefined
+let navigateToList: (() => void) | undefined
 let localStorageDescriptor: PropertyDescriptor | undefined
 let storedValues = new Map<string, string>()
 
@@ -65,9 +74,34 @@ const mountSettingsScreen = async (onBack: () => void = () => {}) => {
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
+  const rootRoute = createRootRoute({ component: Outlet })
+  const listRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: () => <div>記事一覧</div>,
+  })
+  const settingsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/settings',
+    component: () => (
+      <LlmSettingsScreen
+        onBack={() => {
+          onBack()
+          navigateToList?.()
+        }}
+      />
+    ),
+  })
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ['/settings'] }),
+    routeTree: rootRoute.addChildren([listRoute, settingsRoute]),
+  })
+  navigateToList = () => {
+    void router.navigate({ to: '/' })
+  }
 
   act(() => {
-    root?.render(<LlmSettingsScreen onBack={onBack} />)
+    root?.render(<RouterProvider router={router} />)
   })
 
   await settle()
@@ -138,6 +172,7 @@ afterEach(() => {
     root?.unmount()
   })
   root = undefined
+  navigateToList = undefined
   host?.remove()
   host = undefined
   storedValues = new Map()
@@ -177,6 +212,7 @@ describe('LlmSettingsScreen', () => {
     const readLeaveState = () => ({
       dialogOpen: isLeaveDialogOpen(),
       backCalls: onBack.mock.calls.length,
+      settingsVisible: host?.querySelector('#llm-route-heading') !== null,
     })
     await clickLogo()
     const whileAsking = readLeaveState()
@@ -185,13 +221,13 @@ describe('LlmSettingsScreen', () => {
     const afterStaying = readLeaveState()
     await clickLogo()
     await clickDialogButton('保存せずに離れる')
-    const afterLeaving = onBack.mock.calls.length
+    const afterLeaving = readLeaveState()
 
     const readLeaveOutput = () => ({ whileAsking, afterStaying, afterLeaving })
     expect(readLeaveOutput()).toEqual({
-      whileAsking: { dialogOpen: true, backCalls: 0 },
-      afterStaying: { dialogOpen: false, backCalls: 0 },
-      afterLeaving: 1,
+      whileAsking: { dialogOpen: true, backCalls: 1, settingsVisible: true },
+      afterStaying: { dialogOpen: false, backCalls: 1, settingsVisible: true },
+      afterLeaving: { dialogOpen: false, backCalls: 2, settingsVisible: false },
     })
   })
 
@@ -206,8 +242,13 @@ describe('LlmSettingsScreen', () => {
     const readLeaveOutput = () => ({
       dialogOpen: isLeaveDialogOpen(),
       backCalls: onBack.mock.calls.length,
+      settingsVisible: host?.querySelector('#llm-route-heading') !== null,
     })
-    expect(readLeaveOutput()).toEqual({ dialogOpen: false, backCalls: 1 })
+    expect(readLeaveOutput()).toEqual({
+      dialogOpen: false,
+      backCalls: 1,
+      settingsVisible: false,
+    })
   })
 
   it('warns before unloading the page only while changes are unsaved', async () => {

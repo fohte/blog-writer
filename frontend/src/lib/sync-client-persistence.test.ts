@@ -23,14 +23,38 @@ class FakeWebsocketProvider {
   synced = false
   wsconnected = false
   wsconnecting = true
+  private readonly statusListeners = new Set<
+    (event: { status: 'connected' | 'connecting' | 'disconnected' }) => void
+  >()
+  private readonly syncListeners = new Set<(isSynced: boolean) => void>()
 
   constructor(readonly docId: string) {}
 
   onConnectionClose() {}
 
-  onStatus() {}
+  onStatus(
+    listener: (event: {
+      status: 'connected' | 'connecting' | 'disconnected'
+    }) => void,
+  ) {
+    this.statusListeners.add(listener)
+  }
 
-  onSync() {}
+  onSync(listener: (isSynced: boolean) => void) {
+    this.syncListeners.add(listener)
+  }
+
+  connect() {
+    this.wsconnected = true
+    this.wsconnecting = false
+    for (const listener of this.statusListeners)
+      listener({ status: 'connected' })
+  }
+
+  completeSync() {
+    this.synced = true
+    for (const listener of this.syncListeners) listener(true)
+  }
 
   destroy() {}
 }
@@ -69,6 +93,7 @@ describe('sync document persistence', () => {
   it('starts the article index while its local persistence is still loading', async () => {
     const persistenceByDocId = new Map<string, ManualPersistence>()
     const providerDocIds: string[] = []
+    const providersByDocId = new Map<string, FakeWebsocketProvider>()
     const client = createSyncClient({
       createDoc: () => new Y.Doc(),
       createPersistence: (docId) => {
@@ -78,7 +103,9 @@ describe('sync document persistence', () => {
       },
       createWebsocketProvider: (_url, docId) => {
         providerDocIds.push(docId)
-        return new FakeWebsocketProvider(docId)
+        const provider = new FakeWebsocketProvider(docId)
+        providersByDocId.set(docId, provider)
+        return provider
       },
       createArticleId: () => 'article-created-before-index-load',
       now: () => 1_800_000_000_000,
@@ -102,6 +129,7 @@ describe('sync document persistence', () => {
       articles: client.listArticles(),
       providers: providerDocIds,
       articleStatus: client.getStatus(createdArticle.id),
+      articleIndexState: client.getArticleIndexState(),
       indexPersistenceReady:
         persistenceByDocId.get('article-index')?.synced ?? false,
     })
@@ -121,7 +149,18 @@ describe('sync document persistence', () => {
       ],
       providers: ['article-index'],
       articleStatus: 'unsynced',
+      articleIndexState: 'loading',
       indexPersistenceReady: false,
+    })
+    persistenceByDocId.get('article-index')?.complete()
+    const localIndexState = client.getArticleIndexState()
+    providersByDocId.get('article-index')?.connect()
+    providersByDocId.get('article-index')?.completeSync()
+    const syncedIndexState = client.getArticleIndexState()
+    const readIndexStates = () => ({ localIndexState, syncedIndexState })
+    expect(readIndexStates()).toEqual({
+      localIndexState: 'local',
+      syncedIndexState: 'synced',
     })
     client.destroy()
   })

@@ -62,6 +62,10 @@ export interface ArticleEditorViewProps {
   /** Renders above every panel so the writer notices it whichever panel is open. */
   articleNotice?: ((context: ArticleEditorContext) => ReactNode) | undefined
   exportScreen?: ((context: ArticleExportContext) => ReactNode) | undefined
+  exportActive: boolean
+  exportSection?: ArticleExportSection | undefined
+  onOpenExport: (section?: ArticleExportSection) => void
+  onCloseExport: () => void
   sourcesPanel?:
     ReactNode | ((context: ArticleEditorContext) => ReactNode) | undefined
   onViewChange?: ((view: EditorView | null) => void) | undefined
@@ -80,6 +84,10 @@ export type ArticleEditorIntegrationProps = Pick<
   | 'bodyAccessory'
   | 'editorExtensions'
   | 'exportScreen'
+  | 'exportActive'
+  | 'exportSection'
+  | 'onOpenExport'
+  | 'onCloseExport'
   | 'articleNotice'
   | 'onRequest'
   | 'onViewChange'

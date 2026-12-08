@@ -74,6 +74,7 @@ export type SyncClientOptions = {
 
 export interface SyncClientApi {
   start(): ResultAsync<void, SyncClientError>
+  getArticleIndexState(): 'loading' | 'local' | 'synced'
   openDocument(docId: string): Result<Y.Doc, SyncClientError>
   createArticle(): Result<Article, SyncClientError>
   duplicateArticle(id: string): Result<Article, SyncClientError>
@@ -162,6 +163,11 @@ class SyncClient implements SyncClientApi {
       this.emitChange()
       return result
     })
+  }
+
+  getArticleIndexState() {
+    if (!this.index.persistence.synced) return 'loading'
+    return this.index.status === 'synced' ? 'synced' : 'local'
   }
 
   openDocument(docId: string) {

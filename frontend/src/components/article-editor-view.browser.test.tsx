@@ -20,6 +20,7 @@ import {
   setMemoAdoptedTo,
 } from '#article/index'
 import type { ArticleEditorIntegrationProps } from '#components/article-editor-view'
+import type { ArticleExportSection } from '#components/article-export-screen'
 import type { Article, SyncClientApi } from '#lib/sync-client'
 import { ArticleEditorPage } from '#pages/article-editor-page'
 import { ArticleWorkspace } from '#pages/article-workspace'
@@ -29,7 +30,10 @@ let root: Root | undefined
 let doc: Y.Doc | undefined
 let additionalDocs: Y.Doc[] = []
 
-type WorkspaceOptions = ArticleEditorIntegrationProps & {
+type WorkspaceOptions = Omit<
+  ArticleEditorIntegrationProps,
+  'exportActive' | 'exportSection' | 'onOpenExport' | 'onCloseExport'
+> & {
   error?: string
   requiresAuthentication?: boolean
   syncStatus?: 'saved' | 'unsynced' | 'syncing' | 'synced'
@@ -55,9 +59,15 @@ function renderWorkspace(
 
   function ArticleWorkspaceHarness() {
     const [articles, setArticles] = useState([article])
+    const [selectedArticleId, setSelectedArticleId] = useState<string | null>(
+      null,
+    )
+    const [exportActive, setExportActive] = useState(false)
+    const [exportSection, setExportSection] = useState<ArticleExportSection>()
     const articlesRef = useRef(articles)
     const [client] = useState<SyncClientApi>(() => ({
       start: () => okAsync(undefined),
+      getArticleIndexState: () => 'synced',
       openDocument: () => ok(articleDoc),
       createArticle: () => ok(article),
       duplicateArticle: () => ok(article),
@@ -93,13 +103,26 @@ function renderWorkspace(
           articles={articles}
           client={client}
           error={error}
+          exportActive={exportActive}
+          exportSection={exportSection}
           onCreateArticle={() => undefined}
           onDuplicateArticle={() => {}}
+          onOpenArticle={(id) => {
+            setSelectedArticleId(id ?? null)
+          }}
+          onOpenExport={(section) => {
+            setExportSection(section)
+            setExportActive(true)
+          }}
+          onCloseExport={() => {
+            setExportActive(false)
+          }}
           onOpenSettings={onOpenSettings}
           onRestoreArticle={() => {}}
           onTrashArticle={() => {}}
           ready
           requiresAuthentication={requiresAuthentication}
+          selectedArticleId={selectedArticleId}
           statuses={{ [article.id]: syncStatus }}
           {...integrations}
         />
@@ -1703,6 +1726,7 @@ First paragraph.
     ])
     const client: SyncClientApi = {
       start: () => okAsync(undefined),
+      getArticleIndexState: () => 'synced',
       openDocument: (id) => ok(documents.get(id) ?? firstDoc),
       createArticle: () => ok(firstArticle),
       duplicateArticle: () => ok(firstArticle),
@@ -1726,6 +1750,10 @@ First paragraph.
         <ArticleEditorPage
           article={article}
           client={client}
+          exportActive={false}
+          exportSection={undefined}
+          onOpenExport={() => {}}
+          onCloseExport={() => {}}
           articleNotice={({ replaceBody }) => {
             if (article.id === firstArticle.id) {
               staleReplaceBody ??= replaceBody

@@ -86,6 +86,7 @@ function renderPublish(
   setBody(currentDoc, options.body ?? '# Sample body')
   const client: SyncClientApi = {
     start: () => okAsync(undefined),
+    getArticleIndexState: () => 'synced',
     openDocument: () => ok(currentDoc),
     createArticle: () => ok(article),
     duplicateArticle: () => ok(article),

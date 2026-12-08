@@ -1,14 +1,19 @@
 import '#index.css'
 
 import { EditorView } from '@codemirror/view'
+import {
+  createBrowserHistory,
+  createMemoryHistory,
+  RouterProvider,
+} from '@tanstack/react-router'
 import { ok, okAsync } from 'neverthrow'
-import { act } from 'react'
+import { act, useSyncExternalStore } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import * as Y from 'yjs'
 
-import { App } from '#App'
+import { createAppRouter } from '#app-router'
 import {
   addEvidence,
   addSource,
@@ -22,7 +27,7 @@ import {
 } from '#article/index'
 import { listMemos } from '#article/memos'
 import { isRecord } from '#lib/guards'
-import type { Article, SyncClientApi } from '#lib/sync-client'
+import type { Article, SyncClientApi, SyncState } from '#lib/sync-client'
 
 const { useSyncClientMock } = vi.hoisted(() => ({
   useSyncClientMock: vi.fn(),
@@ -40,12 +45,46 @@ const article: Article = {
 
 let doc: Y.Doc
 let root: Root | undefined
+let router: ReturnType<typeof createAppRouter> | undefined
 let host: HTMLDivElement | undefined
 let fetchMock: ReturnType<typeof vi.fn>
 let writeRequest: unknown
 let writeRequestCount: number
 let holdWriteResponse: boolean
 let writeRequestSignal: AbortSignal | undefined
+type MockSyncClientState = {
+  articles: Article[]
+  statuses: Record<string, SyncState>
+  client: SyncClientApi
+  canCreate: boolean
+  ready: boolean
+  error: string | undefined
+  requiresAuthentication: boolean
+  createArticle: () => Article | undefined
+  duplicateArticle: (id: string) => void
+  trashArticle: (id: string) => void
+  restoreArticle: (id: string) => void
+}
+let mockSyncClientState: MockSyncClientState | undefined
+const mockSyncClientListeners = new Set<() => void>()
+
+const subscribeToMockSyncClient = (listener: () => void) => {
+  mockSyncClientListeners.add(listener)
+  return () => mockSyncClientListeners.delete(listener)
+}
+
+const setMockSyncClientState = (state: MockSyncClientState) => {
+  mockSyncClientState = state
+  for (const listener of mockSyncClientListeners) listener()
+}
+
+useSyncClientMock.mockImplementation(() =>
+  useSyncExternalStore(subscribeToMockSyncClient, () => {
+    if (mockSyncClientState === undefined)
+      throw new Error('The sync client mock was not initialized')
+    return mockSyncClientState
+  }),
+)
 
 function serverEvents(
   events: Array<{ event: string; data: unknown }>,
@@ -113,6 +152,7 @@ function writeFromKeyPointsResponse(): Response {
 
 function installFetch(
   handle: (url: string, init: RequestInit) => Response | Promise<Response>,
+  fileSyncEnabled = false,
 ) {
   fetchMock = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
     const url =
@@ -122,9 +162,7 @@ function installFetch(
           ? input.href
           : input.url
     if (url === '/api/file-sync/configuration')
-      return Promise.resolve(
-        new Response(JSON.stringify({ enabled: false, directory: null })),
-      )
+      return Promise.resolve(Response.json({ enabled: fileSyncEnabled }))
     if (url === '/api/export/destinations')
       return Promise.resolve(new Response(JSON.stringify({ destinations: [] })))
     if (url === '/api/write-from-key-points') {
@@ -150,6 +188,18 @@ function installFetch(
   vi.stubGlobal('fetch', fetchMock)
 }
 
+function installAppFetch() {
+  installFetch((url) =>
+    url === '/api/llm/status'
+      ? Response.json({
+          provider: 'claude_code',
+          locked: false,
+          web_search: false,
+        })
+      : new Response('{}'),
+  )
+}
+
 function parseObjectBody(body: BodyInit | null | undefined) {
   if (typeof body !== 'string') return undefined
   const parsed: unknown = JSON.parse(body)
@@ -162,12 +212,38 @@ function exactRoleText(role: string, expectedText: string): string | undefined {
     .find((text) => text === expectedText)
 }
 
-async function renderApp(articleDoc = doc) {
+async function renderApp(
+  articleDoc = doc,
+  initialPath = '/',
+  useBrowserHistory = false,
+  initialSyncState: Partial<{
+    articles: Article[]
+    indexState: 'loading' | 'local' | 'synced'
+    ready: boolean
+  }> = {},
+) {
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
+  if (useBrowserHistory) window.history.replaceState(null, '', initialPath)
+  const history = useBrowserHistory
+    ? createBrowserHistory()
+    : createMemoryHistory({ initialEntries: [initialPath] })
+  const appRouter = createAppRouter(history)
+  router = appRouter
+  const syncState: {
+    articles: Article[]
+    indexState: 'loading' | 'local' | 'synced'
+    ready: boolean
+  } = {
+    articles: [article],
+    indexState: 'synced',
+    ready: true,
+    ...initialSyncState,
+  }
   const client = {
     start: () => okAsync(undefined),
+    getArticleIndexState: () => syncState.indexState,
     openDocument: () => ok(articleDoc),
     createArticle: () => ok(article),
     duplicateArticle: () => ok(article),
@@ -175,7 +251,7 @@ async function renderApp(articleDoc = doc) {
     restoreArticle: () => ok(undefined),
     updateArticleTitle: () => ok(undefined),
     updateArticleExportSettings: () => ok(undefined),
-    listArticles: () => [article],
+    listArticles: () => syncState.articles,
     getArticleSummary: () => undefined,
     getStatus: () => 'synced' as const,
     getSyncedAt: () => undefined,
@@ -184,11 +260,14 @@ async function renderApp(articleDoc = doc) {
     subscribe: () => () => {},
     destroy: () => {},
   } satisfies SyncClientApi
-  useSyncClientMock.mockReturnValue({
-    articles: [article],
-    statuses: { [article.id]: 'synced' },
+  const mockSyncState = (): MockSyncClientState => ({
+    articles: syncState.articles,
+    statuses: Object.fromEntries(
+      syncState.articles.map(({ id }) => [id, 'synced' as const]),
+    ),
     client,
-    canCreate: true,
+    canCreate: syncState.ready,
+    ready: syncState.ready,
     error: undefined,
     requiresAuthentication: false,
     createArticle: () => undefined,
@@ -196,10 +275,20 @@ async function renderApp(articleDoc = doc) {
     trashArticle: () => {},
     restoreArticle: () => {},
   })
+  setMockSyncClientState(mockSyncState())
   await act(async () => {
-    root?.render(<App />)
+    root?.render(<RouterProvider router={appRouter} />)
     await Promise.resolve()
   })
+  return {
+    updateSyncState: async (next: Partial<typeof syncState>) => {
+      await act(async () => {
+        Object.assign(syncState, next)
+        setMockSyncClientState(mockSyncState())
+        await Promise.resolve()
+      })
+    },
+  }
 }
 
 async function waitFor(assertion: () => void) {
@@ -215,6 +304,83 @@ async function openArticle() {
   await act(async () => {
     await userEvent.click(page.getByRole('button', { name: article.title }))
   })
+}
+
+async function navigateBack() {
+  await act(async () => {
+    router?.history.back()
+    await Promise.resolve()
+  })
+}
+
+async function clickDialogButton(name: string) {
+  await act(async () => {
+    ;[
+      ...document.querySelectorAll<HTMLElement>(
+        '[data-slot="dialog-content"] button',
+      ),
+    ]
+      .find((button) => button.textContent === name)
+      ?.click()
+    await Promise.resolve()
+  })
+}
+
+function readArticleExportHistory(
+  editorStayedMounted: boolean,
+  listStatePreserved: boolean,
+) {
+  return {
+    path: router?.state.location.pathname,
+    browserPath: window.location.pathname,
+    editorStayedMounted,
+    listStatePreserved,
+  }
+}
+
+function readArticleSettingsHistory(editorStayedMounted: boolean) {
+  return {
+    path: router?.state.location.pathname,
+    browserPath: window.location.pathname,
+    editorStayedMounted,
+  }
+}
+
+function readBlockerOutput() {
+  return {
+    path: router?.state.location.pathname,
+    browserPath: window.location.pathname,
+    dialogOpen:
+      document
+        .querySelector('[data-slot="dialog-content"]')
+        ?.hasAttribute('data-open') ?? false,
+  }
+}
+
+function readRoutePaths() {
+  return [router?.state.location.pathname, window.location.pathname]
+}
+
+function readRenderedRoute() {
+  const path = router?.state.location.pathname
+  if (host?.querySelector('#llm-route-heading'))
+    return { path, screen: 'settings' }
+  if (host?.querySelector('nav[aria-label="書き出しの形"]'))
+    return { path, screen: 'export' }
+  if (
+    host?.querySelector('[role="status"]')?.textContent === '記事を読み込み中…'
+  )
+    return { path, screen: 'loading' }
+  const editor = host?.querySelector('.cm-content')
+  if (editor && editor.closest('[hidden]') === null)
+    return { path, screen: 'article' }
+  return { path, screen: 'list' }
+}
+
+function readSelectedExportSection() {
+  return host?.querySelector(
+    'nav[aria-label="書き出しの形"] button[aria-current="true"] span',
+  )?.textContent
 }
 
 async function clickEvidenceCardAction(name: string) {
@@ -273,12 +439,343 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root?.unmount())
   root = undefined
+  router = undefined
   host?.remove()
   host = undefined
   doc.destroy()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.useRealTimers()
+})
+
+describe('browser history navigation', () => {
+  it('keeps the article editor mounted while moving between article and export', async () => {
+    installAppFetch()
+    await renderApp(doc, '/', true)
+    await act(async () => {
+      await userEvent.fill(
+        page.getByRole('textbox', { name: 'タイトルと本文を検索' }),
+        'sample',
+      )
+      await userEvent.click(page.getByRole('button', { name: '作成した順' }))
+    })
+    await openArticle()
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/articles/article-a')
+        throw new Error('The article route did not open')
+    })
+    const editor = host?.querySelector('.cm-content')
+
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: '書き出し' }))
+    })
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/articles/article-a/export')
+        throw new Error('The export route did not open')
+    })
+    const editorStayedMounted = editor === host?.querySelector('.cm-content')
+    await navigateBack()
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/articles/article-a')
+        throw new Error('The article route did not return')
+    })
+    await navigateBack()
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/')
+        throw new Error('The list route did not return')
+    })
+    const appHost = host
+    if (appHost === undefined) throw new Error('The application did not render')
+    const listStatePreserved =
+      appHost.querySelector<HTMLInputElement>(
+        'input[aria-label="タイトルと本文を検索"]',
+      )?.value === 'sample' &&
+      appHost.querySelector('[aria-pressed="true"]')?.textContent ===
+        '作成した順'
+    await act(async () => {
+      router?.history.forward()
+      await Promise.resolve()
+    })
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/articles/article-a')
+        throw new Error('The forward route did not open')
+    })
+
+    expect(
+      readArticleExportHistory(editorStayedMounted, listStatePreserved),
+    ).toEqual({
+      path: '/articles/article-a',
+      browserPath: '/articles/article-a',
+      editorStayedMounted: true,
+      listStatePreserved: true,
+    })
+  })
+
+  it('returns from settings to the article in browser history', async () => {
+    installAppFetch()
+    await renderApp(doc, '/', true)
+    await openArticle()
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/articles/article-a')
+        throw new Error('The article route did not open')
+    })
+    const editor = host?.querySelector('.cm-content')
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: '設定' }))
+    })
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/settings')
+        throw new Error('The settings route did not open')
+    })
+    await navigateBack()
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/articles/article-a')
+        throw new Error('The article route did not return')
+    })
+
+    expect(
+      readArticleSettingsHistory(host?.querySelector('.cm-content') === editor),
+    ).toEqual({
+      path: '/articles/article-a',
+      browserPath: '/articles/article-a',
+      editorStayedMounted: true,
+    })
+  })
+
+  it('returns to the list from the article header button', async () => {
+    installAppFetch()
+    await renderApp(doc, '/', true)
+    await openArticle()
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/articles/article-a')
+        throw new Error('The article route did not open')
+    })
+    await act(async () => {
+      await userEvent.click(page.getByTitle('記事の一覧へ'))
+    })
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/')
+        throw new Error('The article header did not return to the list')
+    })
+
+    expect(readRoutePaths()).toEqual(['/', '/'])
+  })
+
+  it('returns to the article when the export screen back button is pressed', async () => {
+    installAppFetch()
+    await renderApp(doc, '/', true)
+    await openArticle()
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/articles/article-a')
+        throw new Error('The article route did not open')
+    })
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: '書き出し' }))
+    })
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/articles/article-a/export')
+        throw new Error('The export route did not open')
+    })
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: '← 本文に戻る' }))
+    })
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/articles/article-a')
+        throw new Error('The export screen did not return to the article')
+    })
+    await navigateBack()
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/')
+        throw new Error('The browser back did not return to the list')
+    })
+
+    expect(readRoutePaths()).toEqual(['/', '/'])
+  })
+
+  it('opens the file sync section from the article sync banner', async () => {
+    installFetch(() => new Response('{}'), true)
+    const syncArticle: Article = {
+      ...article,
+      syncFilePath: '/articles/sample.md',
+      syncFileStatus: 'external_changed',
+    }
+    await renderApp(doc, '/articles/article-a', true, {
+      articles: [syncArticle],
+    })
+    await waitFor(() => {
+      if (!host?.querySelector('[aria-label="ファイル同期"]'))
+        throw new Error('The file sync banner did not render')
+    })
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: '差分を見る' }))
+    })
+    await waitFor(() => {
+      if (
+        router?.state.location.pathname !== '/articles/article-a/export' ||
+        readSelectedExportSection() !== '本文ファイルへ自動同期'
+      )
+        throw new Error('The file sync export section did not open')
+    })
+
+    const readExportOutput = () => ({
+      ...readRenderedRoute(),
+      selectedSection: readSelectedExportSection(),
+    })
+    expect(readExportOutput()).toEqual({
+      path: '/articles/article-a/export',
+      screen: 'export',
+      selectedSection: '本文ファイルへ自動同期',
+    })
+  })
+
+  it('blocks the settings header button until unsaved changes are confirmed', async () => {
+    installAppFetch()
+    await renderApp(doc, '/', true)
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: '設定' }))
+    })
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/settings')
+        throw new Error('The settings route did not open')
+    })
+    await act(async () => {
+      await userEvent.click(
+        page.getByRole('button', { name: 'ローカル (この PC の中継)' }),
+      )
+    })
+    await act(async () => {
+      await userEvent.click(page.getByTitle('記事の一覧へ'))
+    })
+    await waitFor(() => {
+      if (!readBlockerOutput().dialogOpen)
+        throw new Error('The unsaved changes dialog did not open')
+    })
+    await clickDialogButton('保存せずに離れる')
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/')
+        throw new Error('The confirmed navigation did not return to the list')
+    })
+
+    expect(readBlockerOutput()).toEqual({
+      path: '/',
+      browserPath: '/',
+      dialogOpen: false,
+    })
+  })
+
+  it('blocks leaving settings until the unsaved changes are confirmed', async () => {
+    installAppFetch()
+    await renderApp(doc, '/', true)
+    await openArticle()
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/articles/article-a')
+        throw new Error('The article route did not open')
+    })
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: '設定' }))
+    })
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/settings')
+        throw new Error('The settings route did not open')
+    })
+    await act(async () => {
+      await userEvent.click(
+        page.getByRole('button', { name: 'ローカル (この PC の中継)' }),
+      )
+    })
+    await navigateBack()
+    await waitFor(() => {
+      if (
+        document
+          .querySelector('[data-slot="dialog-content"]')
+          ?.hasAttribute('data-open') !== true
+      )
+        throw new Error('The unsaved changes dialog did not open')
+    })
+    await clickDialogButton('編集に戻る')
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/settings')
+        throw new Error('The blocked navigation left settings')
+    })
+    await navigateBack()
+    await waitFor(() => {
+      if (
+        document
+          .querySelector('[data-slot="dialog-content"]')
+          ?.hasAttribute('data-open') !== true
+      )
+        throw new Error('The unsaved changes dialog did not reopen')
+    })
+    await clickDialogButton('保存せずに離れる')
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/articles/article-a')
+        throw new Error('The confirmed navigation did not leave settings')
+    })
+
+    expect(readBlockerOutput()).toEqual({
+      path: '/articles/article-a',
+      browserPath: '/articles/article-a',
+      dialogOpen: false,
+    })
+  })
+
+  it('keeps a deep article link while the article index is loading', async () => {
+    installAppFetch()
+    const app = await renderApp(doc, '/articles/article-a', true, {
+      articles: [],
+      indexState: 'loading',
+    })
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/articles/article-a')
+        throw new Error('The article route changed before the index loaded')
+    })
+    const whileLoading = readRenderedRoute()
+
+    await app.updateSyncState({ articles: [article], indexState: 'synced' })
+    await waitFor(() => {
+      if (readRenderedRoute().screen !== 'article')
+        throw new Error(
+          'The article editor did not open after the index loaded',
+        )
+    })
+
+    expect(whileLoading).toEqual({
+      path: '/articles/article-a',
+      screen: 'loading',
+    })
+    expect(readRenderedRoute()).toEqual({
+      path: '/articles/article-a',
+      screen: 'article',
+    })
+  })
+
+  it.each([
+    ['/articles/article-a', '/articles/article-a', 'article'],
+    ['/articles/article-a/export', '/articles/article-a/export', 'export'],
+    ['/settings', '/settings', 'settings'],
+    ['/articles/missing', '/', 'list'],
+  ] as const)(
+    'opens %s directly and resolves to %s',
+    async (initialPath, expectedPath, expectedScreen) => {
+      installAppFetch()
+      await renderApp(doc, initialPath, true, {
+        articles: initialPath === '/articles/missing' ? [] : [article],
+      })
+      await waitFor(() => {
+        const rendered = readRenderedRoute()
+        if (
+          rendered.path !== expectedPath ||
+          rendered.screen !== expectedScreen
+        )
+          throw new Error(`Expected ${expectedScreen} at ${expectedPath}`)
+      })
+
+      expect(readRenderedRoute()).toEqual({
+        path: expectedPath,
+        screen: expectedScreen,
+      })
+    },
+  )
 })
 
 describe('the application research and evidence integrations', () => {

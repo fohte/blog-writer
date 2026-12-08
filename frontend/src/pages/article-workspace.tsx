@@ -2,6 +2,7 @@ import { useState } from 'react'
 
 import { readBody } from '#article/index'
 import type { ArticleEditorIntegrationProps } from '#components/article-editor-view'
+import type { ArticleExportSection } from '#components/article-export-screen'
 import { ArticleListView } from '#components/article-list-view'
 import type { ArticlePulls } from '#hooks/use-article-pulls'
 import { useOnline } from '#hooks/use-online'
@@ -15,12 +16,19 @@ export type ArticleWorkspaceProps = {
   client?: SyncClientApi | undefined
   error?: string | undefined
   ready: boolean
+  loadingArticle?: boolean | undefined
   requiresAuthentication: boolean
   onCreateArticle: () => Article | undefined
   onDuplicateArticle: (id: string) => void
   onTrashArticle: (id: string) => void
   onRestoreArticle: (id: string) => void
   onOpenSettings: () => void
+  onOpenArticle: (id: string | undefined) => void
+  selectedArticleId: string | null
+  exportActive: boolean
+  exportSection?: ArticleExportSection | undefined
+  onOpenExport: (section?: ArticleExportSection) => void
+  onCloseExport: () => void
   readArticlePull: ArticlePulls['read']
 } & ArticleEditorIntegrationProps
 
@@ -30,12 +38,19 @@ export function ArticleWorkspace({
   client,
   error,
   ready,
+  loadingArticle = false,
   requiresAuthentication,
   onCreateArticle,
   onDuplicateArticle,
   onTrashArticle,
   onRestoreArticle,
   onOpenSettings,
+  onOpenArticle,
+  selectedArticleId,
+  exportActive,
+  exportSection,
+  onOpenExport,
+  onCloseExport,
   bodyAccessory,
   onRequest,
   editorExtensions,
@@ -47,11 +62,13 @@ export function ArticleWorkspace({
   readArticlePull,
   sourcesPanel,
 }: ArticleWorkspaceProps) {
-  const [selectedArticleId, setSelectedArticleId] = useState<string>()
   // Lives here because the list unmounts while an article is open.
   const [searchQuery, setSearchQuery] = useState('')
   const [sortOrder, setSortOrder] = useState<ArticleSortOrder>('edited')
   const online = useOnline()
+  const selectArticle = (id: string | undefined) => {
+    onOpenArticle(id)
+  }
   const article = articles.find(({ id }) => id === selectedArticleId)
 
   if (article && client) {
@@ -66,11 +83,15 @@ export function ArticleWorkspace({
         error={error}
         articleNotice={articleNotice}
         exportScreen={exportScreen}
+        exportActive={exportActive}
+        exportSection={exportSection}
+        onOpenExport={onOpenExport}
+        onCloseExport={onCloseExport}
         onLoginAgain={() => {
           window.location.reload()
         }}
         onBack={() => {
-          setSelectedArticleId(undefined)
+          selectArticle(undefined)
         }}
         onOpenSettings={onOpenSettings}
         onViewChange={onViewChange}
@@ -87,17 +108,18 @@ export function ArticleWorkspace({
   return (
     <ArticleListView
       articles={articles}
+      loading={loadingArticle}
       canCreate={ready && client !== undefined}
       error={error}
       onCreateArticle={() => {
         const createdArticle = onCreateArticle()
-        if (createdArticle) setSelectedArticleId(createdArticle.id)
+        if (createdArticle) selectArticle(createdArticle.id)
       }}
       onLoginAgain={() => {
         window.location.reload()
       }}
       onDuplicateArticle={onDuplicateArticle}
-      onOpenArticle={setSelectedArticleId}
+      onOpenArticle={selectArticle}
       onOpenSettings={onOpenSettings}
       onRestoreArticle={onRestoreArticle}
       onTrashArticle={onTrashArticle}
