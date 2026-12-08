@@ -110,3 +110,20 @@ pub(super) async fn append_update(
         .await?;
     Ok(())
 }
+
+pub(super) async fn append_updates(
+    pool: &AnyPool,
+    kind: DatabaseKind,
+    updates: &[(&str, &[u8])],
+) -> Result<(), DatabaseError> {
+    let mut transaction = pool.begin().await?;
+    for (doc_id, update) in updates {
+        sqlx::query(kind.insert_update())
+            .bind(doc_id)
+            .bind(update)
+            .execute(&mut *transaction)
+            .await?;
+    }
+    transaction.commit().await?;
+    Ok(())
+}

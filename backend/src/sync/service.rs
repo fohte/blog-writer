@@ -6,7 +6,9 @@ use std::{
 use sqlx::AnyPool;
 use thiserror::Error;
 use tokio::sync::{Mutex, broadcast};
-use yrs::{ClientID, Update, updates::decoder::Decode};
+use yrs::{
+    ClientID, Doc, OffsetKind, Options, ReadTxn, Transact, Update, updates::decoder::Decode,
+};
 
 use super::{
     database::{self, DatabaseError, DatabaseKind},
@@ -131,6 +133,106 @@ impl SyncService {
 
         Ok(SyncDocument { inner })
     }
+
+    pub(crate) async fn mutate_documents<F, T, E>(
+        &self,
+        mut document_specs: Vec<(String, OffsetKind)>,
+        edit: F,
+    ) -> Result<T, DocumentMutationError<E>>
+    where
+        F: FnOnce(&[(String, Doc)]) -> Result<T, E>,
+    {
+        document_specs.sort_by(|left, right| left.0.cmp(&right.0));
+        document_specs.dedup_by(|left, right| left.0 == right.0);
+
+        let mut documents = Vec::with_capacity(document_specs.len());
+        for (id, _) in &document_specs {
+            documents.push(
+                self.open_document(id.clone())
+                    .await
+                    .map_err(DocumentMutationError::Sync)?,
+            );
+        }
+
+        let mut states = Vec::with_capacity(documents.len());
+        for document in &documents {
+            states.push(document.inner.state.lock().await);
+        }
+
+        let mut working_docs = Vec::with_capacity(states.len());
+        let mut state_vectors = Vec::with_capacity(states.len());
+        for (state, (id, offset_kind)) in states.iter().zip(&document_specs) {
+            let source_transaction = state.doc().transact();
+            let state_vector = source_transaction.state_vector();
+            let update = source_transaction.encode_state_as_update_v1(&yrs::StateVector::default());
+            drop(source_transaction);
+
+            let working_doc = Doc::with_options(Options {
+                client_id: Doc::new().client_id(),
+                offset_kind: *offset_kind,
+                ..Options::default()
+            });
+            if !update.is_empty() {
+                working_doc
+                    .transact_mut()
+                    .apply_update(
+                        Update::decode_v1(&update)
+                            .map_err(SyncError::from)
+                            .map_err(DocumentMutationError::Sync)?,
+                    )
+                    .map_err(SyncError::from)
+                    .map_err(DocumentMutationError::Sync)?;
+            }
+            working_docs.push((id.clone(), working_doc));
+            state_vectors.push(state_vector);
+        }
+
+        let value = edit(&working_docs).map_err(DocumentMutationError::Mutation)?;
+        let mut updates = Vec::with_capacity(working_docs.len());
+        for (index, ((id, doc), state_vector)) in
+            working_docs.iter().zip(&state_vectors).enumerate()
+        {
+            let update = doc.transact().encode_diff_v1(state_vector);
+            if update.is_empty() {
+                continue;
+            }
+            let decoded = Update::decode_v1(&update)
+                .map_err(SyncError::from)
+                .map_err(DocumentMutationError::Sync)?;
+            if states[index].has_new_information(&decoded) {
+                updates.push((index, id.clone(), update, decoded));
+            }
+        }
+        if updates.is_empty() {
+            return Ok(value);
+        }
+
+        let database_updates = updates
+            .iter()
+            .map(|(_, id, update, _)| (id.as_str(), update.as_slice()))
+            .collect::<Vec<_>>();
+        database::append_updates(&self.inner.pool, self.inner.kind, &database_updates)
+            .await
+            .map_err(SyncError::from)
+            .map_err(DocumentMutationError::Sync)?;
+
+        for (index, _, update, decoded) in updates {
+            let (result, partial_update) = states[index].apply_update(decoded);
+            if let Err(error) = result {
+                if let Some(partial_update) = partial_update {
+                    documents[index].publish_update(&partial_update);
+                }
+                return Err(DocumentMutationError::Sync(error.into()));
+            }
+            documents[index].publish_update(&update);
+        }
+        Ok(value)
+    }
+}
+
+pub(crate) enum DocumentMutationError<E> {
+    Mutation(E),
+    Sync(SyncError),
 }
 
 impl SyncDocument {

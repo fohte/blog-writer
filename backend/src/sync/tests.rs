@@ -1,10 +1,10 @@
 use std::{collections::HashMap, error::Error, time::Duration};
 
 use axum::Router;
-use futures_util::{SinkExt, StreamExt};
+use futures_util::SinkExt;
 use sqlx::{AnyPool, ConnectOptions, postgres::PgPool, sqlite::SqlitePool};
-use tokio::{net::TcpListener, task::JoinHandle, time::timeout};
-use tokio_tungstenite::{WebSocketStream, connect_async, tungstenite::Message as ClientMessage};
+use tokio::{net::TcpListener, time::timeout};
+use tokio_tungstenite::{connect_async, tungstenite::Message as ClientMessage};
 use yrs::{
     Array, ArrayPrelim, Doc, GetString, ReadTxn, StateVector, Transact, Update,
     sync::{Awareness, AwarenessUpdate, Message as YMessage, SyncMessage},
@@ -16,22 +16,21 @@ use crate::{
     app::{AppState, router},
     db,
     host_origin::HostOriginPolicy,
-    sync::{SyncService, protocol},
+    sync::{
+        SyncService, protocol,
+        test_support::{self, Client, apply_frame, count_updates, receive_binary},
+    },
 };
 
 type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
-type Client = WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 struct TestServer {
-    url: String,
-    task: JoinHandle<()>,
+    server: test_support::TestServer,
     sync: SyncService,
 }
 
 async fn start_server(pool: AnyPool) -> TestResult<TestServer> {
-    let listener = TcpListener::bind("127.0.0.1:0").await?;
-    let address = listener.local_addr()?;
-    let host = address.to_string();
+    let (listener, host) = test_support::bind_ephemeral().await?;
     let state = AppState::new(None, crate::config::LlmConfig::default(), Some(pool))?;
     let sync = state
         .sync
@@ -39,103 +38,32 @@ async fn start_server(pool: AnyPool) -> TestResult<TestServer> {
         .ok_or("test server has no sync service")?;
     let policy = HostOriginPolicy::new(vec![host.clone()], Vec::new());
     let app: Router = router(state, policy);
-    let task = tokio::spawn(async move {
-        if let Err(error) = axum::serve(listener, app).await {
-            tracing::error!(%error, "test server failed");
-        }
-    });
+    let server = test_support::serve_router(listener, app).await?;
 
-    Ok(TestServer {
-        url: format!("ws://{host}/api/sync"),
-        task,
-        sync,
-    })
+    Ok(TestServer { server, sync })
 }
 
 async fn open_client(server: &TestServer, doc_id: &str) -> TestResult<(Client, Doc)> {
-    let (client, doc, _) = open_client_with_startup_frames(server, doc_id).await?;
-    Ok((client, doc))
+    test_support::open_client(&server.server.url, doc_id, yrs::OffsetKind::Bytes).await
 }
 
 async fn connect_with_startup_frames(
     server: &TestServer,
     doc_id: &str,
 ) -> TestResult<(Client, Vec<Vec<u8>>)> {
-    let (mut client, _) = connect_async(format!("{}/{doc_id}", server.url)).await?;
-    let startup_frames = vec![
-        receive_binary(&mut client).await?,
-        receive_binary(&mut client).await?,
-    ];
-    let start = describe_frames(&startup_frames)?;
-    assert_eq!(start, vec![vec!["sync-step-1"], vec!["awareness"]]);
-    Ok((client, startup_frames))
+    test_support::connect_with_startup_frames(&server.server.url, doc_id).await
 }
 
 async fn open_client_with_startup_frames(
     server: &TestServer,
     doc_id: &str,
 ) -> TestResult<(Client, Doc, Vec<Vec<u8>>)> {
-    let (mut client, startup_frames) = connect_with_startup_frames(server, doc_id).await?;
-    let mut doc = Doc::new();
-    let state_vector = doc.transact().state_vector();
-    client
-        .send(ClientMessage::Binary(
-            protocol::encode_message(&yrs::sync::Message::Sync(
-                yrs::sync::SyncMessage::SyncStep1(state_vector),
-            ))
-            .into(),
-        ))
-        .await?;
-    let frame = receive_binary(&mut client).await?;
-    apply_frame(&mut doc, &frame)?;
-    Ok((client, doc, startup_frames))
-}
-
-fn message_kind(message: &YMessage) -> &'static str {
-    match message {
-        YMessage::Sync(SyncMessage::SyncStep1(_)) => "sync-step-1",
-        YMessage::Awareness(_) => "awareness",
-        YMessage::Sync(SyncMessage::SyncStep2(_)) => "sync-step-2",
-        YMessage::Sync(SyncMessage::Update(_)) => "update",
-        YMessage::Auth(_) => "auth",
-        YMessage::AwarenessQuery => "awareness-query",
-        YMessage::Custom(_, _) => "custom",
-    }
-}
-
-fn describe_frame(frame: &[u8]) -> TestResult<Vec<&'static str>> {
-    Ok(protocol::decode_messages(frame)?
-        .iter()
-        .map(message_kind)
-        .collect())
-}
-
-fn describe_frames(frames: &[Vec<u8>]) -> TestResult<Vec<Vec<&'static str>>> {
-    frames.iter().map(|frame| describe_frame(frame)).collect()
-}
-
-async fn receive_binary(client: &mut Client) -> TestResult<Vec<u8>> {
-    loop {
-        let message = timeout(Duration::from_secs(5), client.next())
-            .await?
-            .ok_or("WebSocket closed before a binary frame arrived")??;
-        if let ClientMessage::Binary(data) = message {
-            return Ok(data.to_vec());
-        }
-    }
-}
-
-fn apply_frame(doc: &mut Doc, frame: &[u8]) -> TestResult {
-    for message in protocol::decode_messages(frame)? {
-        if let yrs::sync::Message::Sync(
-            yrs::sync::SyncMessage::SyncStep2(update) | yrs::sync::SyncMessage::Update(update),
-        ) = message
-        {
-            doc.transact_mut()
-                .apply_update(Update::decode_v1(&update)?)?;
-        }
-    }
-    Ok(())
+    test_support::open_client_with_startup_frames(
+        &server.server.url,
+        doc_id,
+        yrs::OffsetKind::Bytes,
+    )
+    .await
 }
 
 fn create_text_update(doc: &Doc, index: u32, value: &str) -> Vec<u8> {
@@ -235,13 +163,9 @@ async fn reconnect_and_count(
 }
 
 async fn restart_server(server: TestServer, pool: AnyPool) -> TestResult<TestServer> {
-    let TestServer { task, .. } = server;
-    task.abort();
-    match task.await {
-        Err(error) if error.is_cancelled() => {}
-        Err(error) => return Err(error.into()),
-        Ok(()) => {}
-    }
+    let mut server = server;
+    server.server.stop().await?;
+    drop(server);
     start_server(pool).await
 }
 
@@ -280,7 +204,7 @@ async fn connect_and_edit_twice(pool: AnyPool) -> TestResult {
     );
     first.close(None).await?;
     second.close(None).await?;
-    server.task.abort();
+    server.server.task.abort();
     Ok(())
 }
 
@@ -297,7 +221,7 @@ async fn sends_existing_awareness_to_late_joiners(pool: AnyPool) -> TestResult {
     );
     second.close(None).await?;
     first.close(None).await?;
-    server.task.abort();
+    server.server.task.abort();
     Ok(())
 }
 
@@ -321,7 +245,7 @@ async fn broadcasts_and_removes_awareness(pool: AnyPool) -> TestResult {
     first.close(None).await?;
     let removal = protocol::decode_messages(&receive_binary(&mut second).await?)?;
     second.close(None).await?;
-    server.task.abort();
+    server.server.task.abort();
 
     assert_eq!(
         (second_awareness, removal),
@@ -349,7 +273,7 @@ async fn survives_restart_and_compacts(pool: AnyPool) -> TestResult {
     client.close(None).await?;
     drop(client);
     drop(doc);
-    server.task.abort();
+    server.server.task.abort();
 
     let restarted = start_server(pool.clone()).await?;
     let (mut client, first_doc) = open_client(&restarted, "persistent-document").await?;
@@ -358,14 +282,14 @@ async fn survives_restart_and_compacts(pool: AnyPool) -> TestResult {
     client.close(None).await?;
     drop(client);
     drop(first_doc);
-    restarted.task.abort();
+    restarted.server.task.abort();
 
     let compacted_restart = start_server(pool.clone()).await?;
     let (mut client, second_doc) = open_client(&compacted_restart, "persistent-document").await?;
     let second_value = text_value(&second_doc);
     let second_rows = count_updates(&pool, "persistent-document").await?;
     client.close(None).await?;
-    compacted_restart.task.abort();
+    compacted_restart.server.task.abort();
 
     assert_eq!(
         (first_value, first_rows, second_value, second_rows),
@@ -393,24 +317,12 @@ async fn forwards_server_side_updates(pool: AnyPool) -> TestResult {
         (update, "server edit".to_owned()),
     );
     client.close(None).await?;
-    server.task.abort();
+    server.server.task.abort();
     Ok(())
 }
 
 async fn any_pool(url: &str) -> TestResult<AnyPool> {
     Ok(db::initialize(Some(url)).await?)
-}
-
-async fn count_updates(pool: &AnyPool, doc_id: &str) -> TestResult<i64> {
-    let query = if pool.connect_options().to_url_lossy().scheme() == "sqlite" {
-        "SELECT COUNT(*) FROM sync_updates WHERE doc_id = ?1"
-    } else {
-        "SELECT COUNT(*) FROM sync_updates WHERE doc_id = $1"
-    };
-    Ok(sqlx::query_scalar::<_, i64>(query)
-        .bind(doc_id)
-        .fetch_one(pool)
-        .await?)
 }
 
 type DocumentContents = (String, yrs::Any);
@@ -471,7 +383,7 @@ async fn retains_partially_applied_updates(pool: AnyPool) -> TestResult {
         reopen_contents(&pool, "partial-update-document").await?;
     let (compacted_contents, final_updates) =
         reopen_contents(&pool, "partial-update-document").await?;
-    server.task.abort();
+    server.server.task.abort();
 
     assert_eq!(
         (
@@ -521,7 +433,7 @@ async fn does_not_store_empty_updates(pool: AnyPool) -> TestResult {
     send_empty_update(&mut client, &doc).await?;
     let updates = count_updates(&pool, "empty-update-document").await?;
     client.close(None).await?;
-    server.task.abort();
+    server.server.task.abort();
 
     assert_eq!(updates, 0);
     Ok(())
@@ -545,7 +457,7 @@ async fn does_not_store_repeated_deletions(pool: AnyPool) -> TestResult {
     update_counts.push(reconnect_and_count(&server, &pool, "deleted-document", &doc).await?);
     let document = server.sync.open_document("deleted-document").await?;
     let server_contents = decode_contents(&document.encode_state().await)?;
-    server.task.abort();
+    server.server.task.abort();
 
     assert_eq!(
         (update_counts, server_contents),

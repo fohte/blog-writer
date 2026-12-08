@@ -8,13 +8,11 @@ use yrs::{
 };
 
 use super::headings::{Heading, derive_headings, find_heading};
+use super::{ARTICLE_INDEX_ID, DEFAULT_ARTICLE_TITLE};
 use crate::{
     local_file_sync::sha256_hex,
     sync::{SyncError, SyncService},
 };
-
-const ARTICLE_INDEX_ID: &str = "article-index";
-const DEFAULT_ARTICLE_TITLE: &str = "Untitled article";
 
 #[derive(Debug, Error)]
 pub(super) enum McpReadError {
