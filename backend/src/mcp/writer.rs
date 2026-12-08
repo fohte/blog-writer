@@ -1,13 +1,14 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use yrs::{Any, Map, MapRef, Number, OffsetKind, Out, ReadTxn, Transact};
+use yrs::{Any, Map, MapRef, Number, OffsetKind, Out, Transact};
 
 use crate::{
     local_file_sync::sha256_hex,
     sync::{DocumentMutationError, SyncError, SyncService},
 };
 
+use super::article::{active_article, bump_updated_at};
 use super::{ARTICLE_INDEX_ID, DEFAULT_ARTICLE_TITLE};
 
 #[derive(Debug, Error)]
@@ -25,7 +26,7 @@ pub(super) enum McpWriteError {
     #[error("source body storage failed")]
     SourceBodyStorage(#[source] sqlx::Error),
     #[error("source content extraction task failed")]
-    SourceExtractionFailed,
+    SourceExtractionFailed(#[source] tokio::task::JoinError),
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -139,17 +140,7 @@ pub(super) async fn add_memos(
                 .map(|(_, doc)| doc)
                 .ok_or(McpWriteError::NotFound)?;
 
-            let article_entry = {
-                let transaction = index.transact();
-                let articles = transaction
-                    .get_map("articles")
-                    .ok_or(McpWriteError::NotFound)?;
-                articles
-                    .get(&transaction, &article_id)
-                    .and_then(|entry| MapRef::try_from(entry).ok())
-                    .filter(|entry| entry.get(&transaction, "trashedAt").is_none())
-                    .ok_or(McpWriteError::NotFound)?
-            };
+            let article_entry = active_article(index, &article_id)?;
 
             let request_records = article_doc.get_or_insert_map("mcpMemoRequests");
             let existing = {
@@ -211,17 +202,7 @@ pub(super) async fn add_memos(
                 Any::Array(ids.iter().cloned().map(Any::from).collect()),
             );
 
-            let previous_updated_at = match article_entry.get(&index.transact(), "updatedAt") {
-                Some(Out::Any(Any::Number(Number::Int(value)))) => Some(value),
-                Some(Out::Any(Any::Number(Number::Float(value)))) if value.is_finite() => {
-                    Some(value as i64)
-                }
-                _ => None,
-            };
-            let now = now_millis();
-            let updated_at =
-                previous_updated_at.map_or(now, |previous| now.max(previous.saturating_add(1)));
-            article_entry.insert(&mut index.transact_mut(), "updatedAt", updated_at as f64);
+            bump_updated_at(index, &article_entry);
             Ok(ids)
         },
     )
@@ -256,7 +237,7 @@ pub(super) fn now_millis() -> i64 {
         })
 }
 
-fn map_mutation_error(error: DocumentMutationError<McpWriteError>) -> McpWriteError {
+pub(super) fn map_mutation_error(error: DocumentMutationError<McpWriteError>) -> McpWriteError {
     match error {
         DocumentMutationError::Mutation(error) => error,
         DocumentMutationError::Sync(error) => McpWriteError::Sync(error),

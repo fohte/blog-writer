@@ -1,4 +1,11 @@
-use std::{error::Error, sync::Arc, time::Duration};
+use std::{
+    error::Error,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
 
 use axum::{
     Router,
@@ -70,6 +77,7 @@ struct GatedMcpFetcher {
     response: FetchResponse,
     started: Arc<Semaphore>,
     release: Arc<Semaphore>,
+    fetch_count: Arc<AtomicUsize>,
 }
 
 impl SafeFetchService for GatedMcpFetcher {
@@ -77,6 +85,7 @@ impl SafeFetchService for GatedMcpFetcher {
         let response = self.response.clone();
         let started = self.started.clone();
         let release = self.release.clone();
+        self.fetch_count.fetch_add(1, Ordering::SeqCst);
         Box::pin(async move {
             started.add_permits(1);
             if release.acquire().await.is_err() {
@@ -838,6 +847,12 @@ async fn mcp_http_add_source_saves_verified_findings_and_preserves_retries() -> 
     let request_key = sha256_hex(format!("blog-writer:mcp:add-source:{request_id}").as_bytes());
     let source_id = format!("mcp-source-{request_key}");
     let finding_id = format!("mcp-finding-{request_key}-0");
+    sqlx::query("INSERT INTO source_bodies (source_id, article_id, body) VALUES ($1, $2, $3)")
+        .bind(&source_id)
+        .bind(ARTICLE_ID)
+        .bind("orphaned source body")
+        .execute(&pool)
+        .await?;
     let args = json!({
         "id": ARTICLE_ID,
         "url": "https://example.test/source",
@@ -929,8 +944,10 @@ async fn mcp_http_add_source_saves_verified_findings_and_preserves_retries() -> 
             "quote": "This is the first paragraph with enough text for the reader extraction to identify the main article content."
         }));
     assert_eq!(
-        normalize_source_timestamps(normalize_tool_call_response(article)?),
-        expected_tool_call_response(83, expected_article)
+        normalize_finding_order(normalize_source_timestamps(normalize_tool_call_response(
+            article
+        )?)),
+        normalize_finding_order(expected_tool_call_response(83, expected_article))
     );
 
     let articles = call_tool(&app, 84, "list_articles", json!({})).await?;
@@ -1070,13 +1087,112 @@ fn normalize_source_timestamps(mut response: Value) -> Value {
                     .as_str()
                     .is_some_and(|id| id.starts_with("mcp-source-"))
                 {
-                    source["added_at"] = json!("timestamp");
-                    source["checked_at"] = json!("timestamp");
+                    for field in ["added_at", "checked_at"] {
+                        if source[field].as_str().is_some_and(is_iso_8601_timestamp) {
+                            source[field] = json!("timestamp");
+                        }
+                    }
                 }
             }
         }
     }
     response
+}
+
+fn normalize_finding_order(mut response: Value) -> Value {
+    for pointer in [
+        "/result/structuredContent/findings",
+        "/result/content/0/text/findings",
+    ] {
+        if let Some(findings) = response.pointer_mut(pointer).and_then(Value::as_array_mut) {
+            findings.sort_by(|left, right| left["id"].as_str().cmp(&right["id"].as_str()));
+        }
+    }
+    response
+}
+
+fn is_iso_8601_timestamp(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let separators = [
+        (4, b'-'),
+        (7, b'-'),
+        (10, b'T'),
+        (13, b':'),
+        (16, b':'),
+        (19, b'.'),
+        (23, b'Z'),
+    ];
+    bytes.len() == 24
+        && separators
+            .iter()
+            .all(|(index, expected)| bytes[*index] == *expected)
+        && bytes.iter().enumerate().all(|(index, byte)| {
+            [4, 7, 10, 13, 16, 19, 23].contains(&index) || byte.is_ascii_digit()
+        })
+}
+
+#[tokio::test]
+async fn mcp_http_serializes_concurrent_add_source_retries() -> TestResult {
+    let started = Arc::new(Semaphore::new(0));
+    let release = Arc::new(Semaphore::new(0));
+    let fetch_count = Arc::new(AtomicUsize::new(0));
+    let fetcher: Arc<dyn SafeFetchService> = Arc::new(GatedMcpFetcher {
+        response: FetchResponse {
+            final_url: reqwest::Url::parse("https://example.test/source")?,
+            body: SOURCE_PAGE_HTML.to_vec(),
+            content_type: Some("text/html; charset=utf-8".to_owned()),
+        },
+        started: started.clone(),
+        release: release.clone(),
+        fetch_count: fetch_count.clone(),
+    });
+    let (app, _, _) =
+        make_mcp_app_with_fetcher(true, vec!["127.0.0.1:3000".to_owned()], fetcher).await?;
+    let args = json!({
+        "id": ARTICLE_ID,
+        "url": "https://example.test/source",
+        "title": "Fetched source",
+        "summary": "Summary",
+        "key_points": [],
+        "request_id": "request-concurrent-source"
+    });
+    let first_app = app.clone();
+    let first_args = args.clone();
+    let first =
+        tokio::spawn(async move { call_tool(&first_app, 94, "add_source", first_args).await });
+    let first_started = started.acquire().await?;
+    first_started.forget();
+    let second = tokio::spawn(async move { call_tool(&app, 95, "add_source", args).await });
+    let second_fetch_started = match timeout(Duration::from_millis(50), started.acquire()).await {
+        Ok(permit) => {
+            permit?.forget();
+            true
+        }
+        Err(_) => false,
+    };
+
+    release.add_permits(2);
+    let (first, second) = (first.await??, second.await??);
+    let source_id = format!(
+        "mcp-source-{}",
+        sha256_hex(b"blog-writer:mcp:add-source:request-concurrent-source")
+    );
+    let output = json!({"source_id": source_id, "skipped_findings": []});
+    assert_eq!(
+        (
+            second_fetch_started,
+            normalize_tool_call_response(first)?,
+            normalize_tool_call_response(second)?,
+            fetch_count.load(Ordering::SeqCst),
+        ),
+        (
+            false,
+            expected_tool_call_response(94, output.clone()),
+            expected_tool_call_response(95, output),
+            1,
+        )
+    );
+    Ok(())
 }
 
 #[tokio::test]
@@ -1085,10 +1201,17 @@ async fn mcp_http_records_login_required_sources_without_key_points() -> TestRes
         response: None,
         requires_login: true,
     });
-    let (app, _, _) =
+    let (app, _, pool) =
         make_mcp_app_with_fetcher(true, vec!["127.0.0.1:3000".to_owned()], fetcher).await?;
     let request_id = "request-login-source";
     let request_key = sha256_hex(format!("blog-writer:mcp:add-source:{request_id}").as_bytes());
+    let source_id = format!("mcp-source-{request_key}");
+    sqlx::query("INSERT INTO source_bodies (source_id, article_id, body) VALUES ($1, $2, $3)")
+        .bind(&source_id)
+        .bind(ARTICLE_ID)
+        .bind("orphaned source body")
+        .execute(&pool)
+        .await?;
     let response = call_tool(
         &app,
         88,
@@ -1105,7 +1228,14 @@ async fn mcp_http_records_login_required_sources_without_key_points() -> TestRes
     .await?;
     let response = normalize_tool_call_response(response)?;
     let article = call_tool(&app, 89, "get_article", json!({"id": ARTICLE_ID})).await?;
-    let mut normalized = normalize_tool_call_response(article)?;
+    let normalized = normalize_source_timestamps(normalize_tool_call_response(article)?);
+    let stored_body = sqlx::query_scalar::<_, String>(
+        "SELECT body FROM source_bodies WHERE article_id = $1 AND source_id = $2",
+    )
+    .bind(ARTICLE_ID)
+    .bind(&source_id)
+    .fetch_optional(&pool)
+    .await?;
     let mut expected_article = fixture_article_detail(vec![
         json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0, "state": "adopted", "heading": "見出し ☕️"}),
         json!({"id": "fixture-dismissed-memo", "text": "保留する", "order": 2.0, "state": "dismissed", "heading": null}),
@@ -1118,7 +1248,7 @@ async fn mcp_http_records_login_required_sources_without_key_points() -> TestRes
         .insert(
             0,
             json!({
-                "id": format!("mcp-source-{request_key}"),
+                "id": source_id,
                 "kind": "url",
                 "title": "Private source",
                 "url": "https://example.test/private",
@@ -1133,14 +1263,13 @@ async fn mcp_http_records_login_required_sources_without_key_points() -> TestRes
     expected_article["findings"]
         .as_array_mut()
         .ok_or("expected finding list is missing")?;
-    normalize_source_timestamps_in_place(&mut normalized);
     assert_eq!(
-        (response, normalized,),
+        (response, normalized, stored_body),
         (
             expected_tool_call_response(
                 88,
                 json!({
-                    "source_id": format!("mcp-source-{request_key}"),
+                    "source_id": source_id,
                     "skipped_findings": [{
                         "index": 0,
                         "text": "Private claim.",
@@ -1150,6 +1279,7 @@ async fn mcp_http_records_login_required_sources_without_key_points() -> TestRes
                 })
             ),
             expected_tool_call_response(89, expected_article),
+            None,
         )
     );
     Ok(())
@@ -1211,6 +1341,7 @@ async fn mcp_http_does_not_save_a_source_if_the_article_is_trashed_during_fetch(
         },
         started: started.clone(),
         release: release.clone(),
+        fetch_count: Arc::new(AtomicUsize::new(0)),
     });
     let (app, sync, pool) =
         make_mcp_app_with_fetcher(true, vec!["127.0.0.1:3000".to_owned()], fetcher).await?;
@@ -1281,26 +1412,81 @@ async fn mcp_http_does_not_save_a_source_if_the_article_is_trashed_during_fetch(
     Ok(())
 }
 
-fn normalize_source_timestamps_in_place(response: &mut Value) {
-    for pointer in [
-        "/result/structuredContent/sources",
-        "/result/content/0/text/sources",
-    ] {
-        if let Some(sources) = response.pointer_mut(pointer).and_then(Value::as_array_mut) {
-            for source in sources.iter_mut().filter(|source| {
-                source["id"]
-                    .as_str()
-                    .is_some_and(|id| id.starts_with("mcp-source-"))
-            }) {
-                source["added_at"] = json!("timestamp");
-            }
-        }
-    }
-}
-
+#[rstest]
+#[case::non_http_url(
+    "fixture-article",
+    "file:///secret",
+    "Source",
+    "Claim",
+    "Quote",
+    "request-invalid-url",
+    "source URL must be a valid HTTP or HTTPS URL"
+)]
+#[case::url_credentials(
+    "fixture-article",
+    "https://writer@example.test/source",
+    "Source",
+    "Claim",
+    "Quote",
+    "request-url-credentials",
+    "source URL must be a valid HTTP or HTTPS URL without credentials"
+)]
+#[case::blank_article_id(
+    " ",
+    "https://example.test/source",
+    "Source",
+    "Claim",
+    "Quote",
+    "request-blank-article-id",
+    "article id must not be empty"
+)]
+#[case::blank_title(
+    "fixture-article",
+    "https://example.test/source",
+    " ",
+    "Claim",
+    "Quote",
+    "request-blank-title",
+    "source title must not be empty"
+)]
+#[case::blank_request_id(
+    "fixture-article",
+    "https://example.test/source",
+    "Source",
+    "Claim",
+    "Quote",
+    " ",
+    "request_id must not be empty"
+)]
+#[case::blank_key_point_text(
+    "fixture-article",
+    "https://example.test/source",
+    "Source",
+    " ",
+    "Quote",
+    "request-blank-key-point-text",
+    "key points must contain non-empty text and quote values"
+)]
+#[case::blank_key_point_quote(
+    "fixture-article",
+    "https://example.test/source",
+    "Source",
+    "Claim",
+    " ",
+    "request-blank-key-point-quote",
+    "key points must contain non-empty text and quote values"
+)]
 #[tokio::test]
-async fn mcp_http_rejects_invalid_add_source_inputs_without_writing() -> TestResult {
-    let (app, _, _) = make_mcp_app_with_fetcher(
+async fn mcp_http_rejects_invalid_add_source_inputs_without_writing(
+    #[case] article_id: &str,
+    #[case] url: &str,
+    #[case] title: &str,
+    #[case] key_point_text: &str,
+    #[case] key_point_quote: &str,
+    #[case] request_id: &str,
+    #[case] expected_message: &str,
+) -> TestResult {
+    let (app, _, pool) = make_mcp_app_with_fetcher(
         true,
         vec!["127.0.0.1:3000".to_owned()],
         successful_source_fetcher()?,
@@ -1311,22 +1497,40 @@ async fn mcp_http_rejects_invalid_add_source_inputs_without_writing() -> TestRes
         90,
         "add_source",
         json!({
-            "id": ARTICLE_ID,
-            "url": "file:///secret",
-            "title": "Invalid source",
+            "id": article_id,
+            "url": url,
+            "title": title,
             "summary": "Summary",
-            "key_points": [],
-            "request_id": "request-invalid-url"
+            "key_points": [{"text": key_point_text, "quote": key_point_quote}],
+            "request_id": request_id
         }),
     )
     .await?;
+    let article = normalize_tool_call_response(
+        call_tool(&app, 96, "get_article", json!({"id": ARTICLE_ID})).await?,
+    )?;
+    let body_rows = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM source_bodies")
+        .fetch_one(&pool)
+        .await?;
     assert_eq!(
-        response,
-        json!({
-            "jsonrpc": "2.0",
-            "id": 90,
-            "error": {"code": -32602, "message": "source URL must be a valid HTTP or HTTPS URL"}
-        })
+        (response, body_rows, article),
+        (
+            json!({
+                "jsonrpc": "2.0",
+                "id": 90,
+                "error": {"code": -32602, "message": expected_message}
+            }),
+            0,
+            expected_tool_call_response(
+                96,
+                fixture_article_detail(vec![
+                    json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0, "state": "adopted", "heading": "見出し ☕️"}),
+                    json!({"id": "fixture-dismissed-memo", "text": "保留する", "order": 2.0, "state": "dismissed", "heading": null}),
+                    json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0, "state": "unorganized", "heading": null}),
+                    json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0, "state": "unorganized", "heading": null})
+                ])
+            ),
+        )
     );
     Ok(())
 }

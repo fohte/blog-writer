@@ -1,8 +1,16 @@
 use unicode_normalization::UnicodeNormalization;
 
 pub(crate) fn quote_exists(body: &str, quote: &str) -> bool {
+    quote_exists_in_normalized_body(&normalize(body), quote)
+}
+
+pub(crate) fn normalize_body(body: &str) -> String {
+    normalize(body)
+}
+
+pub(crate) fn quote_exists_in_normalized_body(normalized_body: &str, quote: &str) -> bool {
     let normalized_quote = normalize(quote);
-    !normalized_quote.is_empty() && normalize(body).contains(&normalized_quote)
+    !normalized_quote.is_empty() && normalized_body.contains(&normalized_quote)
 }
 
 fn normalize(value: &str) -> String {

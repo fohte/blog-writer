@@ -1,6 +1,8 @@
+mod article;
 mod headings;
 mod reader;
 mod source;
+mod timestamp;
 mod writer;
 
 const ARTICLE_INDEX_ID: &str = "article-index";
@@ -213,7 +215,7 @@ fn to_mcp_write_error(error: McpWriteError) -> rmcp::ErrorData {
         | McpWriteError::InvalidRequestRecord
         | McpWriteError::SourceBodyStorage(_)
         | McpWriteError::SourceBodyStorageUnavailable
-        | McpWriteError::SourceExtractionFailed => {
+        | McpWriteError::SourceExtractionFailed(_) => {
             rmcp::ErrorData::internal_error("failed to write article data", None)
         }
     }
