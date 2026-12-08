@@ -10,6 +10,13 @@ use crate::{
 
 use super::{ARTICLE_INDEX_ID, DEFAULT_ARTICLE_TITLE};
 
+mod edit;
+
+pub(super) use edit::{
+    EditBodyOutput, EditBodyParams, UpdateArticleOutput, UpdateArticleParams, edit_body,
+    update_article,
+};
+
 #[derive(Debug, Error)]
 pub(super) enum McpWriteError {
     #[error("{0}")]
@@ -20,6 +27,8 @@ pub(super) enum McpWriteError {
     Sync(#[from] SyncError),
     #[error("stored MCP request record is invalid")]
     InvalidRequestRecord,
+    #[error("{0}")]
+    Conflict(&'static str),
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -205,17 +214,7 @@ pub(super) async fn add_memos(
                 Any::Array(ids.iter().cloned().map(Any::from).collect()),
             );
 
-            let previous_updated_at = match article_entry.get(&index.transact(), "updatedAt") {
-                Some(Out::Any(Any::Number(Number::Int(value)))) => Some(value),
-                Some(Out::Any(Any::Number(Number::Float(value)))) if value.is_finite() => {
-                    Some(value as i64)
-                }
-                _ => None,
-            };
-            let now = now_millis();
-            let updated_at =
-                previous_updated_at.map_or(now, |previous| now.max(previous.saturating_add(1)));
-            article_entry.insert(&mut index.transact_mut(), "updatedAt", updated_at as f64);
+            update_article_timestamp(index, &article_entry);
             Ok(ids)
         },
     )
@@ -248,6 +247,20 @@ fn now_millis() -> i64 {
         .map_or(0, |duration| {
             duration.as_millis().min(i64::MAX as u128) as i64
         })
+}
+
+fn update_article_timestamp(index: &yrs::Doc, article_entry: &MapRef) {
+    let previous_updated_at = match article_entry.get(&index.transact(), "updatedAt") {
+        Some(Out::Any(Any::Number(Number::Int(value)))) => Some(value),
+        Some(Out::Any(Any::Number(Number::Float(value)))) if value.is_finite() => {
+            Some(value as i64)
+        }
+        _ => None,
+    };
+    let now = now_millis();
+    let updated_at =
+        previous_updated_at.map_or(now, |previous| now.max(previous.saturating_add(1)));
+    article_entry.insert(&mut index.transact_mut(), "updatedAt", updated_at as f64);
 }
 
 fn map_mutation_error(error: DocumentMutationError<McpWriteError>) -> McpWriteError {
