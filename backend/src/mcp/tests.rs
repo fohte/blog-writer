@@ -232,7 +232,8 @@ async fn mcp_http_reads_article_details_and_memo_states() -> TestResult {
                     "researched_heading": "見出し ☕️",
                     "text": "要点",
                     "quote": "短い引用"
-                }]
+                }],
+                "proposals": []
             }),
         )
     );
@@ -251,6 +252,369 @@ async fn mcp_http_reads_body_and_returns_its_sha256_revision() -> TestResult {
                 "body": ARTICLE_BODY,
                 "revision": sha256_hex(ARTICLE_BODY.as_bytes())
             }),
+        )
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_http_proposes_body_edits_without_changing_the_body() -> TestResult {
+    let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
+    let request_id = "request-propose-body-edits";
+    let request_key = sha256_hex(format!("blog-writer:mcp:propose-edits:{request_id}").as_bytes());
+    let proposal_ids = (0..3)
+        .map(|index| format!("mcp-proposal-{request_key}-{index}"))
+        .collect::<Vec<_>>();
+    let proposed = call_tool(
+        &app,
+        15,
+        "propose_edits",
+        json!({
+            "id": ARTICLE_ID,
+            "edits": [
+                {"original": "本文です。", "replacement": "本文を簡潔にします。", "note": "Use a more direct sentence."},
+                {"original": "# 見出し ☕️", "replacement": "# 新しい見出し ☕️", "note": "Make the heading more specific."},
+                {"original": "## 次の節", "replacement": "", "note": "Remove the redundant heading."}
+            ],
+            "request_id": request_id
+        }),
+    )
+    .await?;
+    let body = call_tool(&app, 16, "get_body", json!({"id": ARTICLE_ID})).await?;
+    let mut expected = fixture_article_detail(Vec::new());
+    expected["memos"] = json!([
+        {"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0, "state": "adopted", "heading": "見出し ☕️"},
+        {"id": "fixture-dismissed-memo", "text": "保留する", "order": 2.0, "state": "dismissed", "heading": null},
+        {"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0, "state": "unorganized", "heading": null},
+        {"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0, "state": "unorganized", "heading": null}
+    ]);
+    expected["proposals"] = json!([
+        {"id": proposal_ids[0], "original": "本文です。", "replacement": "本文を簡潔にします。", "note": "Use a more direct sentence.", "status": "pending"},
+        {"id": proposal_ids[1], "original": "# 見出し ☕️", "replacement": "# 新しい見出し ☕️", "note": "Make the heading more specific.", "status": "pending"},
+        {"id": proposal_ids[2], "original": "## 次の節", "replacement": "", "note": "Remove the redundant heading.", "status": "pending"}
+    ]);
+    let article = call_tool(&app, 17, "get_article", json!({"id": ARTICLE_ID})).await?;
+    let proposals = read_proposals_from_sync(&sync, ARTICLE_ID).await?;
+    let positions = read_proposal_positions_from_sync(&sync, ARTICLE_ID, &proposal_ids[0]).await?;
+    let expected_positions: Value = serde_json::from_str(include_str!(
+        "../../../frontend/src/article/proposal-position-fixture.json"
+    ))?;
+
+    assert_eq!(
+        (
+            normalize_tool_call_response(proposed)?,
+            normalize_tool_call_response(body)?,
+            normalize_tool_call_response(article)?,
+            proposals,
+            positions,
+        ),
+        (
+            expected_tool_call_response(15, json!({"ids": proposal_ids})),
+            expected_tool_call_response(
+                16,
+                json!({"body": ARTICLE_BODY, "revision": sha256_hex(ARTICLE_BODY.as_bytes())})
+            ),
+            expected_tool_call_response(17, expected),
+            vec![
+                (proposal_ids[0].clone(), "pending".to_owned()),
+                (proposal_ids[1].clone(), "pending".to_owned()),
+                (proposal_ids[2].clone(), "pending".to_owned()),
+            ],
+            expected_positions["positions"].clone(),
+        )
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_http_propose_edits_updates_the_article_timestamp() -> TestResult {
+    let app = make_mcp_app(true).await?;
+    let proposed = call_tool(
+        &app,
+        26,
+        "propose_edits",
+        json!({
+            "id": ARTICLE_ID,
+            "edits": [{"original": "本文です。", "replacement": "本文を整理します。", "note": "Make the sentence concise."}],
+            "request_id": "request-update-proposal-time"
+        }),
+    )
+    .await?;
+    let articles = call_tool(&app, 27, "list_articles", json!({})).await?;
+    let articles =
+        normalize_article_update_timestamp(normalize_tool_call_response(articles)?, ARTICLE_ID, 20);
+    let proposal_id = format!(
+        "mcp-proposal-{}-0",
+        sha256_hex(b"blog-writer:mcp:propose-edits:request-update-proposal-time")
+    );
+    assert_eq!(
+        (normalize_tool_call_response(proposed)?, articles,),
+        (
+            expected_tool_call_response(26, json!({"ids": [proposal_id]})),
+            expected_tool_call_response(
+                27,
+                json!({
+                    "articles": [
+                        {"id": ARTICLE_ID, "title": "設計メモ 😀", "created_at": 10, "updated_at": "newer"},
+                        {"id": SECOND_ARTICLE_ID, "title": "MCP Planning", "created_at": 30, "updated_at": null}
+                    ]
+                })
+            ),
+        )
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_http_propose_edits_returns_existing_ids_without_restoring_proposals() -> TestResult {
+    let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
+    let request_id = "request-retry-proposed-edits";
+    let request_key = sha256_hex(format!("blog-writer:mcp:propose-edits:{request_id}").as_bytes());
+    let proposal_id = format!("mcp-proposal-{request_key}-0");
+    let first_arguments = json!({
+        "id": ARTICLE_ID,
+        "edits": [{"original": "本文です。", "replacement": "別の本文です。", "note": "Clarify the claim."}],
+        "request_id": request_id
+    });
+    let (first, concurrent) = tokio::join!(
+        call_tool(&app, 18, "propose_edits", first_arguments.clone()),
+        call_tool(&app, 19, "propose_edits", first_arguments),
+    );
+    update_document_map_string(
+        &sync,
+        ARTICLE_ID,
+        "proposals",
+        &proposal_id,
+        "status",
+        "accepted",
+        OffsetKind::Utf16,
+    )
+    .await?;
+    let updated_body = format!("{ARTICLE_BODY}追記しました。");
+    append_document_text(
+        &sync,
+        ARTICLE_ID,
+        "body",
+        "追記しました。",
+        OffsetKind::Utf16,
+    )
+    .await?;
+    let retry = call_tool(
+        &app,
+        20,
+        "propose_edits",
+        json!({
+            "id": ARTICLE_ID,
+            "edits": [{"original": "存在しない本文", "replacement": "別の内容", "note": "This retry must not change the saved proposal."}],
+            "request_id": request_id
+        }),
+    )
+    .await?;
+    let article = call_tool(&app, 21, "get_article", json!({"id": ARTICLE_ID})).await?;
+    let body = call_tool(&app, 22, "get_body", json!({"id": ARTICLE_ID})).await?;
+
+    let mut expected_article = fixture_article_detail(vec![
+        json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0, "state": "adopted", "heading": "見出し ☕️"}),
+        json!({"id": "fixture-dismissed-memo", "text": "保留する", "order": 2.0, "state": "dismissed", "heading": null}),
+        json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0, "state": "unorganized", "heading": null}),
+        json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0, "state": "unorganized", "heading": null}),
+    ]);
+    expected_article["proposals"] = json!([{
+        "id": proposal_id,
+        "original": "本文です。",
+        "replacement": "別の本文です。",
+        "note": "Clarify the claim.",
+        "status": "accepted"
+    }]);
+
+    assert_eq!(
+        (
+            normalize_tool_call_response(first?)?,
+            normalize_tool_call_response(concurrent?)?,
+            normalize_tool_call_response(retry)?,
+            normalize_tool_call_response(article)?,
+            normalize_tool_call_response(body)?,
+        ),
+        (
+            expected_tool_call_response(18, json!({"ids": [proposal_id.clone()]})),
+            expected_tool_call_response(19, json!({"ids": [proposal_id.clone()]})),
+            expected_tool_call_response(20, json!({"ids": [proposal_id.clone()]})),
+            expected_tool_call_response(21, expected_article),
+            expected_tool_call_response(
+                22,
+                json!({"body": updated_body, "revision": sha256_hex(updated_body.as_bytes())})
+            ),
+        )
+    );
+    Ok(())
+}
+
+#[rstest]
+#[case::missing_text(
+    "not present",
+    "edit 2 original text was not found; reread the article body and retry with the current text",
+    -32010
+)]
+#[case::ambiguous_text(
+    "#",
+    "edit 2 original text occurs more than once; reread the article body and make the text unique",
+    -32011
+)]
+#[tokio::test]
+async fn mcp_http_rejects_proposal_requests_with_unresolvable_text_without_writing(
+    #[case] original: &str,
+    #[case] message: &str,
+    #[case] code: i32,
+) -> TestResult {
+    let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
+    let article_document = sync.open_document(ARTICLE_ID.to_owned()).await?;
+    let index_document = sync.open_document("article-index".to_owned()).await?;
+    let mut article_updates = article_document.subscribe_updates();
+    let mut index_updates = index_document.subscribe_updates();
+    let response = call_tool(
+        &app,
+        23,
+        "propose_edits",
+        json!({
+            "id": ARTICLE_ID,
+            "edits": [
+                {"original": "本文です。", "replacement": "変更しない", "note": "A valid proposal before the invalid one."},
+                {"original": original, "replacement": "replacement", "note": "This proposal cannot be resolved."}
+            ],
+            "request_id": "request-invalid-proposal-range"
+        }),
+    )
+    .await?;
+    assert_eq!(
+        (
+            response,
+            matches!(
+                article_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+            matches!(
+                index_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+        ),
+        (
+            json!({"jsonrpc": "2.0", "id": 23, "error": {"code": code, "message": message}}),
+            true,
+            true,
+        )
+    );
+    Ok(())
+}
+
+#[rstest]
+#[case::no_edits(json!([]))]
+#[case::empty_original(json!([{"original": " ", "replacement": "text", "note": "Explain the change."}]))]
+#[case::empty_note(json!([{"original": "本文です。", "replacement": "text", "note": " "}]))]
+#[tokio::test]
+async fn mcp_http_reports_invalid_proposal_inputs(#[case] edits: Value) -> TestResult {
+    let app = make_mcp_app(true).await?;
+    let response = call_tool(
+        &app,
+        28,
+        "propose_edits",
+        json!({"id": ARTICLE_ID, "edits": edits, "request_id": "request-invalid-proposal-input"}),
+    )
+    .await?;
+    assert_eq!(
+        response,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 28,
+            "error": {
+                "code": -32602,
+                "message": "edits must contain at least one non-empty original text and reason"
+            }
+        })
+    );
+    Ok(())
+}
+
+#[rstest]
+#[case::trashed_article("fixture-trashed-article")]
+#[case::missing_article("missing-fixture-article")]
+#[tokio::test]
+async fn mcp_http_rejects_proposals_for_missing_or_trashed_articles(
+    #[case] article_id: &str,
+) -> TestResult {
+    let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
+    let index_document = sync.open_document("article-index".to_owned()).await?;
+    let article_document = sync.open_document(article_id.to_owned()).await?;
+    let mut index_updates = index_document.subscribe_updates();
+    let mut article_updates = article_document.subscribe_updates();
+    let response = call_tool(
+        &app,
+        24,
+        "propose_edits",
+        json!({
+            "id": article_id,
+            "edits": [{"original": "text", "replacement": "replacement", "note": "A proposal."}],
+            "request_id": "request-missing-proposal-article"
+        }),
+    )
+    .await?;
+    assert_eq!(
+        (
+            response,
+            matches!(
+                index_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+            matches!(
+                article_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+        ),
+        (
+            json!({"jsonrpc": "2.0", "id": 24, "error": {"code": -32002, "message": "article not found"}}),
+            true,
+            true,
+        )
+    );
+    Ok(())
+}
+
+#[rstest]
+#[tokio::test]
+async fn mcp_http_proposals_are_broadcast_to_open_article_documents(
+    #[future] mcp_websocket_server_with_articles: TestResult<McpWebSocketServer>,
+) -> TestResult {
+    let server = mcp_websocket_server_with_articles.await?;
+    let (mut article_client, mut article_doc) =
+        test_support::open_client(&server.websocket_server.url, ARTICLE_ID, OffsetKind::Utf16)
+            .await?;
+    let request_id = "request-broadcast-proposal";
+    let proposal_id = format!(
+        "mcp-proposal-{}-0",
+        sha256_hex(format!("blog-writer:mcp:propose-edits:{request_id}").as_bytes())
+    );
+    let response = call_tool(
+        &server.app,
+        25,
+        "propose_edits",
+        json!({
+            "id": ARTICLE_ID,
+            "edits": [{"original": "本文です。", "replacement": "更新された本文です。", "note": "Improve clarity."}],
+            "request_id": request_id
+        }),
+    )
+    .await?;
+    test_support::apply_frame(
+        &mut article_doc,
+        &test_support::receive_binary(&mut article_client).await?,
+    )?;
+    let proposals = read_proposals_for_test(&article_doc)?;
+    article_client.close(None).await?;
+
+    assert_eq!(
+        (normalize_tool_call_response(response)?, proposals),
+        (
+            expected_tool_call_response(25, json!({"ids": [proposal_id.clone()]})),
+            vec![(proposal_id, "pending".to_owned())],
         )
     );
     Ok(())
@@ -325,7 +689,8 @@ async fn mcp_http_creates_articles_idempotently_under_concurrent_requests() -> T
                     "headings": [],
                     "memos": [],
                     "sources": [],
-                    "findings": []
+                    "findings": [],
+                    "proposals": []
                 }),
             ),
         )
@@ -365,7 +730,8 @@ async fn mcp_http_creates_articles_with_the_default_title_when_title_is_blank() 
                     "headings": [],
                     "memos": [],
                     "sources": [],
-                    "findings": []
+                    "findings": [],
+                    "proposals": []
                 }),
             ),
         )
@@ -443,7 +809,8 @@ async fn mcp_http_persists_article_and_memos_across_sync_service_restart() -> Te
                         {"id": memo_ids[1], "text": "もう一つのメモ", "order": 1.0, "state": "unorganized", "heading": null}
                     ],
                     "sources": [],
-                    "findings": []
+                    "findings": [],
+                    "proposals": []
                 }),
             ),
             expected_tool_call_response(
@@ -1115,6 +1482,31 @@ async fn update_document_map_string(
     Ok(())
 }
 
+async fn append_document_text(
+    sync: &SyncService,
+    document_id: &str,
+    text_name: &str,
+    value: &str,
+    offset_kind: OffsetKind,
+) -> TestResult {
+    let document = sync.open_document(document_id.to_owned()).await?;
+    let base = Doc::with_options(Options {
+        client_id: ClientID::new(4003),
+        offset_kind,
+        ..Options::default()
+    });
+    base.transact_mut()
+        .apply_update(Update::decode_v1(&document.encode_state().await)?)?;
+    let state_vector = base.transact().state_vector();
+    let text = base.get_or_insert_text(text_name);
+    let length = text.len(&base.transact());
+    text.insert(&mut base.transact_mut(), length, value);
+    document
+        .apply_update(&base.transact().encode_diff_v1(&state_vector))
+        .await?;
+    Ok(())
+}
+
 async fn remove_document_map_entry(
     sync: &SyncService,
     document_id: &str,
@@ -1291,7 +1683,8 @@ fn fixture_article_detail(memos: Vec<Value>) -> Value {
             "researched_heading": "見出し ☕️",
             "text": "要点",
             "quote": "短い引用"
-        }]
+        }],
+        "proposals": []
     })
 }
 
@@ -1444,7 +1837,7 @@ fn expected_tool_list() -> Value {
                 },
                 {
                     "name": "get_article",
-                    "description": "Read an article's title, premise, headings, memos, sources, and findings.",
+                    "description": "Read an article's title, premise, headings, memos, sources, findings, and body change proposals with their statuses.",
                     "inputSchema": {
                         "$schema": "https://json-schema.org/draft/2020-12/schema",
                         "required": ["id"],
@@ -1491,7 +1884,14 @@ fn expected_tool_list() -> Value {
                                 "researched_heading": {"type": ["string", "null"]},
                                 "text": {"type": "string"},
                                 "quote": {"type": "string"}
-                            }, "required": ["id", "source_id", "text", "quote"]}
+                            }, "required": ["id", "source_id", "text", "quote"]},
+                            "Proposal": {"type": "object", "properties": {
+                                "id": {"type": "string"},
+                                "original": {"type": "string"},
+                                "replacement": {"type": "string"},
+                                "note": {"type": "string"},
+                                "status": {"type": "string"}
+                            }, "required": ["id", "original", "replacement", "note", "status"]}
                         },
                         "type": "object",
                         "properties": {
@@ -1501,9 +1901,10 @@ fn expected_tool_list() -> Value {
                             "headings": {"type": "array", "items": {"$ref": "#/$defs/Heading"}},
                             "memos": {"type": "array", "items": {"$ref": "#/$defs/Memo"}},
                             "sources": {"type": "array", "items": {"$ref": "#/$defs/Source"}},
-                            "findings": {"type": "array", "items": {"$ref": "#/$defs/Finding"}}
+                            "findings": {"type": "array", "items": {"$ref": "#/$defs/Finding"}},
+                            "proposals": {"type": "array", "items": {"$ref": "#/$defs/Proposal"}}
                         },
-                        "required": ["id", "title", "premise", "headings", "memos", "sources", "findings"]
+                        "required": ["id", "title", "premise", "headings", "memos", "sources", "findings", "proposals"]
                     },
                     "annotations": {"readOnlyHint": true}
                 },
@@ -1551,6 +1952,34 @@ fn expected_tool_list() -> Value {
                         "required": ["articles"]
                     },
                     "annotations": {"readOnlyHint": true}
+                },
+                {
+                    "name": "propose_edits",
+                    "description": "Propose changes to an article's body for review in the editor. Use this tool by default when asked to edit article text; it leaves the body unchanged until each proposal is accepted.",
+                    "inputSchema": {
+                        "$schema": "https://json-schema.org/draft/2020-12/schema",
+                        "required": ["id", "edits", "request_id"],
+                        "type": "object",
+                        "properties": {
+                            "id": {"description": "Article ID.", "type": "string"},
+                            "edits": {"description": "One or more text replacements to propose without changing the article body.", "type": "array", "items": {"$ref": "#/$defs/ProposedEdit"}},
+                            "request_id": {"description": "Stable request ID used to make retries idempotent.", "type": "string"}
+                        },
+                        "$defs": {
+                            "ProposedEdit": {"type": "object", "properties": {
+                                "original": {"description": "Exact non-empty text to replace. It must occur exactly once in the current body.", "type": "string"},
+                                "replacement": {"description": "Replacement text. Use an empty string to propose deleting the original text.", "type": "string"},
+                                "note": {"description": "Reason for the proposed edit.", "type": "string"}
+                            }, "required": ["original", "replacement", "note"]}
+                        }
+                    },
+                    "outputSchema": {
+                        "$schema": "https://json-schema.org/draft/2020-12/schema",
+                        "required": ["ids"],
+                        "type": "object",
+                        "properties": {"ids": {"type": "array", "items": {"type": "string"}}}
+                    },
+                    "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
                 }
             ]
         }
@@ -1726,6 +2155,76 @@ async fn seed_second_article(sync: &SyncService) -> TestResult {
 
 fn sticky_index_as_any(index: yrs::StickyIndex) -> TestResult<Any> {
     Ok(serde_json::from_value(serde_json::to_value(index)?)?)
+}
+
+async fn read_proposals_from_sync(
+    sync: &SyncService,
+    article_id: &str,
+) -> TestResult<Vec<(String, String)>> {
+    let document = sync.open_document(article_id.to_owned()).await?;
+    let doc = Doc::with_options(Options {
+        offset_kind: OffsetKind::Utf16,
+        ..Options::default()
+    });
+    doc.transact_mut()
+        .apply_update(Update::decode_v1(&document.encode_state().await)?)?;
+    read_proposals_for_test(&doc)
+}
+
+async fn read_proposal_positions_from_sync(
+    sync: &SyncService,
+    article_id: &str,
+    proposal_id: &str,
+) -> TestResult<Value> {
+    let document = sync.open_document(article_id.to_owned()).await?;
+    let doc = Doc::with_options(Options {
+        offset_kind: OffsetKind::Utf16,
+        ..Options::default()
+    });
+    doc.transact_mut()
+        .apply_update(Update::decode_v1(&document.encode_state().await)?)?;
+    let transaction = doc.transact();
+    let proposals = transaction
+        .get_map("proposals")
+        .ok_or("proposals map missing")?;
+    let proposal = proposals
+        .get(&transaction, proposal_id)
+        .and_then(|value| MapRef::try_from(value).ok())
+        .ok_or("proposal is missing")?;
+    let from = match proposal
+        .get(&transaction, "from")
+        .ok_or("from is missing")?
+    {
+        Out::Any(value @ Any::Map(_)) => serde_json::to_value(value)?,
+        _ => return Err("from is not a map".into()),
+    };
+    let to = match proposal.get(&transaction, "to").ok_or("to is missing")? {
+        Out::Any(value @ Any::Map(_)) => serde_json::to_value(value)?,
+        _ => return Err("to is not a map".into()),
+    };
+    Ok(json!({
+        "from": from,
+        "to": to
+    }))
+}
+
+fn read_proposals_for_test(doc: &Doc) -> TestResult<Vec<(String, String)>> {
+    let transaction = doc.transact();
+    let Some(proposals) = transaction.get_map("proposals") else {
+        return Ok(Vec::new());
+    };
+    let mut result = proposals
+        .iter(&transaction)
+        .filter_map(|(id, value)| {
+            let proposal = MapRef::try_from(value).ok()?;
+            match proposal.get(&transaction, "status")? {
+                Out::Any(Any::String(status)) => Some(Ok((id.to_string(), status.to_string()))),
+                _ => None,
+            }
+        })
+        .collect::<TestResult<Vec<_>>>()?;
+    result.sort_by(|left, right| left.0.cmp(&right.0));
+    Ok(result)
 }
 
 fn insert_memo(

@@ -21,6 +21,7 @@ use crate::{app::AppState, sync::SyncService};
 use reader::{ArticleDetail, ArticleSummary, BodyContent, McpReadError};
 use writer::{
     AddMemosOutput, AddMemosParams, CreateArticleOutput, CreateArticleParams, McpWriteError,
+    ProposeEditsOutput, ProposeEditsParams,
 };
 
 #[derive(Clone)]
@@ -90,6 +91,26 @@ impl ArticleMcpServer {
     }
 
     #[tool(
+        name = "propose_edits",
+        description = "Propose changes to an article's body for review in the editor. Use this tool by default when asked to edit article text; it leaves the body unchanged until each proposal is accepted.",
+        annotations(
+            read_only_hint = false,
+            idempotent_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn propose_edits(
+        &self,
+        Parameters(params): Parameters<ProposeEditsParams>,
+    ) -> Result<Json<ProposeEditsOutput>, rmcp::ErrorData> {
+        writer::propose_edits(&self.sync, params)
+            .await
+            .map(Json)
+            .map_err(to_mcp_write_error)
+    }
+
+    #[tool(
         name = "list_articles",
         description = "Search article titles and bodies. Trashed articles are excluded.",
         annotations(read_only_hint = true)
@@ -106,7 +127,7 @@ impl ArticleMcpServer {
 
     #[tool(
         name = "get_article",
-        description = "Read an article's title, premise, headings, memos, sources, and findings.",
+        description = "Read an article's title, premise, headings, memos, sources, findings, and body change proposals with their statuses.",
         annotations(read_only_hint = true)
     )]
     async fn get_article(
@@ -163,6 +184,20 @@ fn to_mcp_write_error(error: McpWriteError) -> rmcp::ErrorData {
     match error {
         McpWriteError::InvalidInput(message) => rmcp::ErrorData::invalid_params(message, None),
         McpWriteError::NotFound => rmcp::ErrorData::resource_not_found("article not found", None),
+        McpWriteError::OriginalTextNotFound { indexes } => rmcp::ErrorData::new(
+            rmcp::model::ErrorCode(-32010),
+            format!(
+                "edit {indexes} original text was not found; reread the article body and retry with the current text"
+            ),
+            None,
+        ),
+        McpWriteError::OriginalTextAmbiguous { indexes } => rmcp::ErrorData::new(
+            rmcp::model::ErrorCode(-32011),
+            format!(
+                "edit {indexes} original text occurs more than once; reread the article body and make the text unique"
+            ),
+            None,
+        ),
         McpWriteError::Sync(_) | McpWriteError::InvalidRequestRecord => {
             rmcp::ErrorData::internal_error("failed to write article data", None)
         }

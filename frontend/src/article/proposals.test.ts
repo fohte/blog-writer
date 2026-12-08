@@ -9,6 +9,7 @@ import {
   setBody,
   setProposalStatus,
 } from '#article/index'
+import proposalPositionFixture from '#article/proposal-position-fixture.json'
 
 function writeProposal(
   doc: Y.Doc,
@@ -45,6 +46,35 @@ function writeProposal(
 }
 
 describe('stored proposals', () => {
+  it('resolves the relative positions written by the Rust MCP server', () => {
+    const doc = new Y.Doc()
+    doc.clientID = proposalPositionFixture.positions.from.item.client
+    setBody(doc, proposalPositionFixture.body)
+    const proposal = new Y.Map<unknown>()
+    proposal.set('from', proposalPositionFixture.positions.from)
+    proposal.set('to', proposalPositionFixture.positions.to)
+    proposal.set('original', proposalPositionFixture.original)
+    proposal.set('replacement', '本文をより明確にします。')
+    proposal.set('note', 'Clarify the sentence.')
+    proposal.set('status', 'pending')
+    proposal.set('createdAt', '2026-12-01T00:00:00.000Z')
+    doc
+      .getMap<Y.Map<unknown>>('proposals')
+      .set('proposal-rust-position', proposal)
+
+    const actual = listPendingProposalSuggestions(doc)
+    expect(actual).toEqual([
+      {
+        id: 'proposal-rust-position',
+        from: 15,
+        to: 20,
+        replacement: '本文をより明確にします。',
+        note: 'Clarify the sentence.',
+      },
+    ])
+    doc.destroy()
+  })
+
   it('resolves pending proposal ranges against the article body', () => {
     const doc = new Y.Doc()
     setBody(doc, 'A clear sentence.')

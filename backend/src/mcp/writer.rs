@@ -10,6 +10,9 @@ use crate::{
 
 use super::{ARTICLE_INDEX_ID, DEFAULT_ARTICLE_TITLE};
 
+mod proposal;
+pub(super) use proposal::{ProposeEditsOutput, ProposeEditsParams, propose_edits};
+
 #[derive(Debug, Error)]
 pub(super) enum McpWriteError {
     #[error("{0}")]
@@ -20,6 +23,14 @@ pub(super) enum McpWriteError {
     Sync(#[from] SyncError),
     #[error("stored MCP request record is invalid")]
     InvalidRequestRecord,
+    #[error(
+        "edit {indexes} original text was not found; reread the article body and retry with the current text"
+    )]
+    OriginalTextNotFound { indexes: String },
+    #[error(
+        "edit {indexes} original text occurs more than once; reread the article body and make the text unique"
+    )]
+    OriginalTextAmbiguous { indexes: String },
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
