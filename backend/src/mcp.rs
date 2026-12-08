@@ -1,5 +1,6 @@
 mod headings;
 mod reader;
+mod writer;
 
 #[cfg(test)]
 mod tests;
@@ -15,6 +16,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{app::AppState, sync::SyncService};
 use reader::{ArticleDetail, ArticleSummary, BodyContent, McpReadError};
+use writer::{
+    AddMemosOutput, AddMemosParams, CreateArticleOutput, CreateArticleParams, McpWriteError,
+};
 
 #[derive(Clone)]
 struct ArticleMcpServer {
@@ -42,6 +46,46 @@ struct ListArticlesOutput {
 
 #[tool_router]
 impl ArticleMcpServer {
+    #[tool(
+        name = "create_article",
+        description = "Create an article with a title. Reusing request_id returns the same article ID without overwriting it.",
+        annotations(
+            read_only_hint = false,
+            idempotent_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_article(
+        &self,
+        Parameters(params): Parameters<CreateArticleParams>,
+    ) -> Result<Json<CreateArticleOutput>, rmcp::ErrorData> {
+        writer::create_article(&self.sync, params)
+            .await
+            .map(Json)
+            .map_err(to_mcp_write_error)
+    }
+
+    #[tool(
+        name = "add_memos",
+        description = "Append one or more memos to an article. Reusing request_id returns the same memo IDs without restoring or overwriting memos.",
+        annotations(
+            read_only_hint = false,
+            idempotent_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn add_memos(
+        &self,
+        Parameters(params): Parameters<AddMemosParams>,
+    ) -> Result<Json<AddMemosOutput>, rmcp::ErrorData> {
+        writer::add_memos(&self.sync, params)
+            .await
+            .map(Json)
+            .map_err(to_mcp_write_error)
+    }
+
     #[tool(
         name = "list_articles",
         description = "Search article titles and bodies. Trashed articles are excluded.",
@@ -108,6 +152,21 @@ fn to_mcp_error(error: McpReadError) -> rmcp::ErrorData {
         error @ (McpReadError::Sync(_) | McpReadError::Decode(_) | McpReadError::Update(_)) => {
             tracing::error!(%error, "MCP article read failed without article id");
             rmcp::ErrorData::internal_error("failed to read article data", None)
+        }
+    }
+}
+
+fn to_mcp_write_error(error: McpWriteError) -> rmcp::ErrorData {
+    match error {
+        McpWriteError::InvalidInput(message) => rmcp::ErrorData::invalid_params(message, None),
+        McpWriteError::NotFound => rmcp::ErrorData::resource_not_found("article not found", None),
+        error @ (McpWriteError::Sync(_) | McpWriteError::Decode(_) | McpWriteError::Update(_)) => {
+            tracing::error!(%error, "MCP article write failed");
+            rmcp::ErrorData::internal_error("failed to write article data", None)
+        }
+        error @ McpWriteError::InvalidRequestRecord => {
+            tracing::error!(%error, "MCP article write failed");
+            rmcp::ErrorData::internal_error("failed to write article data", None)
         }
     }
 }
