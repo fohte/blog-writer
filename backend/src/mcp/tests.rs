@@ -383,6 +383,63 @@ async fn mcp_http_proposes_body_edits_without_changing_the_body() -> TestResult 
 }
 
 #[tokio::test]
+async fn mcp_http_proposes_an_insertion_into_an_empty_body() -> TestResult {
+    let (app, sync) = make_mcp_app_with_sync(false, vec!["127.0.0.1:3000".to_owned()]).await?;
+    let create_request_id = "request-create-empty-proposal-article";
+    let article_id = format!(
+        "mcp-article-{}",
+        sha256_hex(format!("blog-writer:mcp:create-article:{create_request_id}").as_bytes())
+    );
+    let created = call_tool(
+        &app,
+        80,
+        "create_article",
+        json!({"title": "Empty article", "request_id": create_request_id}),
+    )
+    .await?;
+    let request_id = "request-propose-empty-body";
+    let proposal_id = format!(
+        "mcp-proposal-{}-0",
+        sha256_hex(format!("blog-writer:mcp:propose-edits:{request_id}").as_bytes())
+    );
+    let proposed = call_tool(
+        &app,
+        81,
+        "propose_edits",
+        json!({
+            "id": article_id,
+            "edits": [{"original": "", "replacement": "A new opening.", "note": "Start the article with its central point."}],
+            "request_id": request_id
+        }),
+    )
+    .await?;
+    let body = call_tool(&app, 82, "get_body", json!({"id": article_id})).await?;
+    let proposals = read_proposals_from_sync(&sync, &article_id).await?;
+    let positions = read_proposal_positions_from_sync(&sync, &article_id, &proposal_id).await?;
+    let expected_positions: Value = serde_json::from_str(include_str!(
+        "../../../frontend/src/article/empty-proposal-position-fixture.json"
+    ))?;
+
+    assert_eq!(
+        (
+            normalize_tool_call_response(created)?,
+            normalize_tool_call_response(proposed)?,
+            normalize_tool_call_response(body)?,
+            proposals,
+            positions,
+        ),
+        (
+            expected_tool_call_response(80, json!({"id": article_id})),
+            expected_tool_call_response(81, json!({"ids": [proposal_id.clone()]})),
+            expected_tool_call_response(82, json!({"body": "", "revision": sha256_hex(b"")})),
+            vec![(proposal_id, "pending".to_owned())],
+            expected_positions["positions"].clone(),
+        )
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn mcp_http_propose_edits_updates_the_article_timestamp() -> TestResult {
     let app = make_mcp_app(true).await?;
     let proposed = call_tool(
@@ -671,7 +728,6 @@ async fn mcp_http_counts_overlapping_matches_as_ambiguous() -> TestResult {
 
 #[rstest]
 #[case::no_edits(json!([]))]
-#[case::empty_original(json!([{"original": " ", "replacement": "text", "note": "Explain the change."}]))]
 #[case::empty_note(json!([{"original": "本文です。", "replacement": "text", "note": " "}]))]
 #[tokio::test]
 async fn mcp_http_reports_invalid_proposal_inputs(#[case] edits: Value) -> TestResult {
@@ -690,9 +746,86 @@ async fn mcp_http_reports_invalid_proposal_inputs(#[case] edits: Value) -> TestR
             "id": 28,
             "error": {
                 "code": -32602,
-                "message": "edits must contain at least one non-empty original text and reason"
+                "message": "edits must contain at least one edit and every edit must include a non-empty reason"
             }
         })
+    );
+    Ok(())
+}
+
+#[rstest]
+#[case::nonempty_body_with_empty_original("existing text", vec![""])]
+#[case::multiple_empty_originals_on_empty_body("", vec!["", ""])]
+#[case::whitespace_original_on_empty_body("", vec![" "])]
+#[tokio::test]
+async fn mcp_http_rejects_empty_originals_outside_a_single_empty_body_insertion(
+    #[case] body_text: &str,
+    #[case] originals: Vec<&str>,
+) -> TestResult {
+    let (app, sync) = make_mcp_app_with_sync(false, vec!["127.0.0.1:3000".to_owned()]).await?;
+    let create_request_id = "request-create-invalid-empty-original-article";
+    let article_id = format!(
+        "mcp-article-{}",
+        sha256_hex(format!("blog-writer:mcp:create-article:{create_request_id}").as_bytes())
+    );
+    let created = call_tool(
+        &app,
+        83,
+        "create_article",
+        json!({"title": "Empty article", "request_id": create_request_id}),
+    )
+    .await?;
+    if !body_text.is_empty() {
+        append_document_text(&sync, &article_id, "body", body_text, OffsetKind::Utf16).await?;
+    }
+    let article_document = sync.open_document(article_id.clone()).await?;
+    let index_document = sync.open_document("article-index".to_owned()).await?;
+    let mut article_updates = article_document.subscribe_updates();
+    let mut index_updates = index_document.subscribe_updates();
+    let edits = originals
+        .iter()
+        .map(|original| json!({"original": original, "replacement": "draft", "note": "Explain the proposal."}))
+        .collect::<Vec<_>>();
+    let response = call_tool(
+        &app,
+        84,
+        "propose_edits",
+        json!({"id": article_id, "edits": edits, "request_id": "request-invalid-empty-original"}),
+    )
+    .await?;
+    let body = call_tool(&app, 85, "get_body", json!({"id": article_id})).await?;
+
+    assert_eq!(
+        (
+            normalize_tool_call_response(created)?,
+            response,
+            normalize_tool_call_response(body)?,
+            matches!(
+                article_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+            matches!(
+                index_updates.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+        ),
+        (
+            expected_tool_call_response(83, json!({"id": article_id})),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 84,
+                "error": {
+                    "code": -32602,
+                    "message": "an empty original is only allowed for one edit on an empty article body"
+                }
+            }),
+            expected_tool_call_response(
+                85,
+                json!({"body": body_text, "revision": sha256_hex(body_text.as_bytes())})
+            ),
+            true,
+            true,
+        )
     );
     Ok(())
 }
@@ -2958,19 +3091,19 @@ fn expected_tool_list() -> Value {
                 },
                 {
                     "name": "propose_edits",
-                    "description": "Propose changes to an article's body for review in the editor. The article body remains unchanged until each proposal is accepted.",
+                    "description": "Propose changes to an article's body for review in the editor. The article body remains unchanged until each proposal is accepted. For an empty article body, submit one edit with an empty original to propose its opening text.",
                     "inputSchema": {
                         "$schema": "https://json-schema.org/draft/2020-12/schema",
                         "required": ["id", "edits", "request_id"],
                         "type": "object",
                         "properties": {
                             "id": {"description": "Article ID.", "type": "string"},
-                            "edits": {"description": "One or more text replacements to propose without changing the article body.", "type": "array", "items": {"$ref": "#/$defs/ProposedEdit"}},
+                            "edits": {"description": "One or more text replacements to propose without changing the article body. A single edit may use an empty original to propose an insertion when the article body is empty.", "type": "array", "items": {"$ref": "#/$defs/ProposedEdit"}},
                             "request_id": {"description": "Stable request ID used to make retries idempotent.", "type": "string"}
                         },
                         "$defs": {
                             "ProposedEdit": {"type": "object", "properties": {
-                                "original": {"description": "Exact non-empty text to replace. It must occur exactly once in the current body.", "type": "string"},
+                                "original": {"description": "Exact text to replace. It must occur exactly once in the current body. Use an empty string only for a single insertion into an empty article body.", "type": "string"},
                                 "replacement": {"description": "Replacement text. Use an empty string to propose deleting the original text.", "type": "string"},
                                 "note": {"description": "Reason for the proposed edit.", "type": "string"}
                             }, "required": ["original", "replacement", "note"]}

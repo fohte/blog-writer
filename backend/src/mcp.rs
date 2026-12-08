@@ -139,7 +139,7 @@ impl ArticleMcpServer {
 
     #[tool(
         name = "propose_edits",
-        description = "Propose changes to an article's body for review in the editor. The article body remains unchanged until each proposal is accepted.",
+        description = "Propose changes to an article's body for review in the editor. The article body remains unchanged until each proposal is accepted. For an empty article body, submit one edit with an empty original to propose its opening text.",
         annotations(
             read_only_hint = false,
             idempotent_hint = true,
