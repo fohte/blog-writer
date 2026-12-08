@@ -11,9 +11,7 @@ use crate::{
 };
 
 use super::{
-    ARTICLE_INDEX_ID,
-    article::{active_article, bump_updated_at},
-    timestamp,
+    ARTICLE_INDEX_ID, timestamp,
     writer::{self, McpWriteError},
 };
 
@@ -151,9 +149,9 @@ async fn add_source_inner(
                 (article_id.clone(), OffsetKind::Utf16),
             ],
             move |documents| {
-                let index = document(documents, ARTICLE_INDEX_ID)?;
-                let article_doc = document(documents, &article_id)?;
-                let article_entry = active_article(index, &article_id)?;
+                let index = writer::find_document(documents, ARTICLE_INDEX_ID)?;
+                let article_doc = writer::find_document(documents, &article_id)?;
+                let article_entry = writer::require_live_article(index, &article_id)?;
                 if let Some(output) = read_request_record(article_doc, &request_record_key)? {
                     return Ok(output);
                 }
@@ -187,7 +185,7 @@ async fn add_source_inner(
                     request_record_key.as_str(),
                     Any::from(encoded_output),
                 );
-                bump_updated_at(index, &article_entry);
+                writer::update_article_timestamp(index, &article_entry);
                 Ok(output)
             },
         )
@@ -254,25 +252,14 @@ async fn check_article_and_retry(
             (article_id.to_owned(), OffsetKind::Utf16),
         ],
         |documents| {
-            let index = document(documents, ARTICLE_INDEX_ID)?;
-            let article_doc = document(documents, article_id)?;
-            active_article(index, article_id)?;
+            let index = writer::find_document(documents, ARTICLE_INDEX_ID)?;
+            let article_doc = writer::find_document(documents, article_id)?;
+            writer::require_live_article(index, article_id)?;
             read_request_record(article_doc, request_key)
         },
     )
     .await
     .map_err(writer::map_mutation_error)
-}
-
-fn document<'a>(
-    documents: &'a [(String, yrs::Doc)],
-    id: &str,
-) -> Result<&'a yrs::Doc, McpWriteError> {
-    documents
-        .iter()
-        .find(|(document_id, _)| document_id == id)
-        .map(|(_, doc)| doc)
-        .ok_or(McpWriteError::NotFound)
 }
 
 fn read_request_record(
