@@ -28,9 +28,8 @@ use crate::{app::AppState, sync::SyncService};
 use reader::{ArticleDetail, ArticleSummary, BodyContent, McpReadError};
 use source::{AddSourceOutput, AddSourceParams};
 use writer::{
-    AddMemosOutput, AddMemosParams, CreateArticleOutput, CreateArticleParams, EditBodyOutput,
-    EditBodyParams, McpWriteError, ProposeEditsOutput, ProposeEditsParams, UpdateArticleOutput,
-    UpdateArticleParams,
+    AddMemosOutput, AddMemosParams, CreateArticleOutput, CreateArticleParams, McpWriteError,
+    ProposeEditsOutput, ProposeEditsParams,
 };
 
 #[derive(Clone)]
@@ -140,7 +139,7 @@ impl ArticleMcpServer {
 
     #[tool(
         name = "propose_edits",
-        description = "Propose changes to an article's body for review in the editor. Use this tool by default when asked to edit article text; it leaves the body unchanged until each proposal is accepted. For an empty article body, submit one edit with an empty original to propose its opening text.",
+        description = "Propose changes to an article's body for review in the editor. The article body remains unchanged until each proposal is accepted. For an empty article body, submit one edit with an empty original to propose its opening text.",
         annotations(
             read_only_hint = false,
             idempotent_hint = true,
@@ -153,46 +152,6 @@ impl ArticleMcpServer {
         Parameters(params): Parameters<ProposeEditsParams>,
     ) -> Result<Json<ProposeEditsOutput>, rmcp::ErrorData> {
         writer::propose_edits(&self.sync, params)
-            .await
-            .map(Json)
-            .map_err(to_mcp_write_error)
-    }
-
-    #[tool(
-        name = "edit_body",
-        description = "Edit an article body only when the user directly asks you to make the edit. For normal suggestions, use propose_edits when available or reply with the suggested text in the conversation. Call get_body first and provide its revision plus unique before/after text replacements.",
-        annotations(
-            read_only_hint = false,
-            idempotent_hint = true,
-            destructive_hint = true,
-            open_world_hint = false
-        )
-    )]
-    async fn edit_body(
-        &self,
-        Parameters(params): Parameters<EditBodyParams>,
-    ) -> Result<Json<EditBodyOutput>, rmcp::ErrorData> {
-        writer::edit_body(&self.sync, params)
-            .await
-            .map(Json)
-            .map_err(to_mcp_write_error)
-    }
-
-    #[tool(
-        name = "update_article",
-        description = "Change an article title or premise only when the user directly asks you to make the edit. For normal suggestions, use propose_edits when available or reply with the suggestion in the conversation. Call get_article first and provide the current before value for each field you change.",
-        annotations(
-            read_only_hint = false,
-            idempotent_hint = true,
-            destructive_hint = true,
-            open_world_hint = false
-        )
-    )]
-    async fn update_article(
-        &self,
-        Parameters(params): Parameters<UpdateArticleParams>,
-    ) -> Result<Json<UpdateArticleOutput>, rmcp::ErrorData> {
-        writer::update_article(&self.sync, params)
             .await
             .map(Json)
             .map_err(to_mcp_write_error)
@@ -278,9 +237,6 @@ fn to_mcp_write_error(error: McpWriteError) -> rmcp::ErrorData {
         }
         McpWriteError::OriginalTextAmbiguous { .. } => {
             rmcp::ErrorData::new(rmcp::model::ErrorCode(-32011), message, None)
-        }
-        McpWriteError::Conflict(message) => {
-            rmcp::ErrorData::new(rmcp::model::ErrorCode(-32009), message, None)
         }
         McpWriteError::Sync(_)
         | McpWriteError::InvalidRequestRecord
