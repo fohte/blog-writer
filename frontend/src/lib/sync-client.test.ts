@@ -344,6 +344,29 @@ describe('createSyncClient', () => {
     provider?.emitSync(true)
     const sourceDoc = client.openDocument(sourceId)._unsafeUnwrap()
     setBody(sourceDoc, 'A paragraph.\n')
+    const proposal = new Y.Map<unknown>()
+    proposal.set(
+      'from',
+      Y.relativePositionToJSON(
+        Y.createRelativePositionFromTypeIndex(sourceDoc.getText('body'), 0, 1),
+      ),
+    )
+    proposal.set(
+      'to',
+      Y.relativePositionToJSON(
+        Y.createRelativePositionFromTypeIndex(
+          sourceDoc.getText('body'),
+          'A paragraph.'.length,
+          -1,
+        ),
+      ),
+    )
+    proposal.set('original', 'A paragraph.')
+    proposal.set('replacement', 'A paragraph with a revision.')
+    proposal.set('note', 'Clarify the sentence.')
+    proposal.set('status', 'pending')
+    proposal.set('createdAt', '2026-12-01T00:00:00.000Z')
+    sourceDoc.getMap<Y.Map<unknown>>('proposals').set('proposal-a', proposal)
     setPremise(sourceDoc, 'audience', 'Gardeners')
     addSource(sourceDoc, {
       id: 'source-a',
@@ -382,6 +405,7 @@ describe('createSyncClient', () => {
     const copiedSources = listSources(copyDoc)
     const copiedFindings = listFindings(copyDoc)
     const copiedEvidenceIds = [...copyDoc.getMap('evidence').keys()]
+    const copiedProposalIds = [...copyDoc.getMap('proposals').keys()]
     setBody(copyDoc, 'An edited copy.\n')
 
     const readOutput = () => ({
@@ -392,6 +416,7 @@ describe('createSyncClient', () => {
       copiedSources,
       copiedFindings,
       copiedEvidenceIds,
+      copiedProposalIds,
       sourceBodyAfterEditingCopy: readBody(sourceDoc),
     })
     expect(readOutput()).toEqual({
@@ -419,6 +444,7 @@ describe('createSyncClient', () => {
       copiedSources: [],
       copiedFindings: [],
       copiedEvidenceIds: [],
+      copiedProposalIds: [],
       sourceBodyAfterEditingCopy: 'A paragraph.\n',
     })
     client.destroy()

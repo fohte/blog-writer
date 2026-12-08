@@ -5,6 +5,7 @@ import * as Y from 'yjs'
 import { readBody } from '#article/body'
 import { DEFAULT_ARTICLE_TITLE, TRASH_RETENTION_MS } from '#article/constants'
 import { listMemos } from '#article/memos'
+import { clearProposals } from '#article/proposals'
 import { clearResearch } from '#article/sources'
 import type { ArticleFileSyncStatus } from '#lib/file-sync-api'
 import {
@@ -204,6 +205,7 @@ class SyncClient implements SyncClientApi {
     return this.addArticle(`${article.title} のコピー`, (copy) => {
       Y.applyUpdate(copy, Y.encodeStateAsUpdate(source.doc))
       clearResearch(copy)
+      clearProposals(copy)
     })
   }
 
