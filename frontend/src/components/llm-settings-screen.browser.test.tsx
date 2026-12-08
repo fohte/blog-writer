@@ -1,3 +1,9 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -65,9 +71,16 @@ const mountSettingsScreen = async (onBack: () => void = () => {}) => {
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
+  const route = createRootRoute({
+    component: () => <LlmSettingsScreen onBack={onBack} />,
+  })
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+    routeTree: route,
+  })
 
   act(() => {
-    root?.render(<LlmSettingsScreen onBack={onBack} />)
+    root?.render(<RouterProvider router={router} />)
   })
 
   await settle()

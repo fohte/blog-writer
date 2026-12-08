@@ -1,11 +1,20 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import { createMemoryHistory, RouterProvider } from '@tanstack/react-router'
 import { http, HttpResponse } from 'msw'
+import { useState } from 'react'
 
-import { App } from '#App'
+import { createAppRouter } from '#app-router'
+
+function AppStory() {
+  const [router] = useState(() =>
+    createAppRouter(createMemoryHistory({ initialEntries: ['/'] })),
+  )
+  return <RouterProvider router={router} />
+}
 
 const meta = {
-  component: App,
-} satisfies Meta<typeof App>
+  component: AppStory,
+} satisfies Meta<typeof AppStory>
 
 export default meta
 

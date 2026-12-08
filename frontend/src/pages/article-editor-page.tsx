@@ -35,6 +35,10 @@ export function ArticleEditorPage({
   editorExtensions,
   articleNotice,
   exportScreen,
+  exportActive,
+  exportSection,
+  onOpenExport,
+  onCloseExport,
   onViewChange,
   outlineRenderer,
   premisePanel,
@@ -68,6 +72,10 @@ export function ArticleEditorPage({
       fetchOgp={getOgp}
       articleNotice={articleNotice}
       exportScreen={exportScreen}
+      exportActive={exportActive}
+      exportSection={exportSection}
+      onOpenExport={onOpenExport}
+      onCloseExport={onCloseExport}
       onBack={onBack}
       onOpenSettings={onOpenSettings}
       onViewChange={onViewChange}

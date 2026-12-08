@@ -1,10 +1,11 @@
 import '#index.css'
 
+import { RouterProvider } from '@tanstack/react-router'
 import { ResultAsync } from 'neverthrow'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
-import { App } from '#App'
+import { createAppRouter } from '#app-router'
 
 const runBestEffort = (operation: Promise<unknown>, message: string) => {
   void ResultAsync.fromPromise(
@@ -49,7 +50,7 @@ const rootElement = document.getElementById('root')
 if (rootElement) {
   createRoot(rootElement).render(
     <StrictMode>
-      <App />
+      <RouterProvider router={createAppRouter()} />
     </StrictMode>,
   )
 }
