@@ -11,7 +11,7 @@ use rmcp::{
     tool, tool_handler, tool_router,
 };
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{app::AppState, sync::SyncService};
 use reader::{ArticleDetail, ArticleSummary, BodyContent, McpReadError};
@@ -35,6 +35,11 @@ struct ArticleIdParams {
     id: String,
 }
 
+#[derive(Debug, Serialize, JsonSchema)]
+struct ListArticlesOutput {
+    articles: Vec<ArticleSummary>,
+}
+
 #[tool_router]
 impl ArticleMcpServer {
     #[tool(
@@ -45,10 +50,10 @@ impl ArticleMcpServer {
     async fn list_articles(
         &self,
         Parameters(params): Parameters<ListArticlesParams>,
-    ) -> Result<Json<Vec<ArticleSummary>>, rmcp::ErrorData> {
+    ) -> Result<Json<ListArticlesOutput>, rmcp::ErrorData> {
         reader::list_articles(&self.sync, params.query.as_deref())
             .await
-            .map(Json)
+            .map(|articles| Json(ListArticlesOutput { articles }))
             .map_err(to_mcp_error)
     }
 

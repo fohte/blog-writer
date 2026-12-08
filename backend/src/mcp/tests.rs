@@ -82,20 +82,22 @@ async fn mcp_http_lists_live_articles_and_searches_titles_and_bodies() -> TestRe
         normalize_tool_call_response(all_articles)?,
         expected_tool_call_response(
             8,
-            json!([
-                {
-                    "id": ARTICLE_ID,
-                    "title": "設計メモ 😀",
-                    "created_at": 10,
-                    "updated_at": 20
-                },
-                {
-                    "id": SECOND_ARTICLE_ID,
-                    "title": "MCP Planning",
-                    "created_at": 30,
-                    "updated_at": null
-                }
-            ]),
+            json!({
+                "articles": [
+                    {
+                        "id": ARTICLE_ID,
+                        "title": "設計メモ 😀",
+                        "created_at": 10,
+                        "updated_at": 20
+                    },
+                    {
+                        "id": SECOND_ARTICLE_ID,
+                        "title": "MCP Planning",
+                        "created_at": 30,
+                        "updated_at": null
+                    }
+                ]
+            }),
         )
     );
 
@@ -104,12 +106,14 @@ async fn mcp_http_lists_live_articles_and_searches_titles_and_bodies() -> TestRe
         normalize_tool_call_response(title_match)?,
         expected_tool_call_response(
             9,
-            json!([{
-                "id": SECOND_ARTICLE_ID,
-                "title": "MCP Planning",
-                "created_at": 30,
-                "updated_at": null
-            }]),
+            json!({
+                "articles": [{
+                    "id": SECOND_ARTICLE_ID,
+                    "title": "MCP Planning",
+                    "created_at": 30,
+                    "updated_at": null
+                }]
+            }),
         )
     );
 
@@ -118,19 +122,21 @@ async fn mcp_http_lists_live_articles_and_searches_titles_and_bodies() -> TestRe
         normalize_tool_call_response(body_match)?,
         expected_tool_call_response(
             10,
-            json!([{
-                "id": ARTICLE_ID,
-                "title": "設計メモ 😀",
-                "created_at": 10,
-                "updated_at": 20
-            }]),
+            json!({
+                "articles": [{
+                    "id": ARTICLE_ID,
+                    "title": "設計メモ 😀",
+                    "created_at": 10,
+                    "updated_at": 20
+                }]
+            }),
         )
     );
 
     let no_match = call_tool(&app, 11, "list_articles", json!({"query": "missing term"})).await?;
     assert_eq!(
         normalize_tool_call_response(no_match)?,
-        expected_tool_call_response(11, json!([]))
+        expected_tool_call_response(11, json!({"articles": []}))
     );
     Ok(())
 }
@@ -266,11 +272,69 @@ async fn mcp_http_distinguishes_invalid_and_missing_article_ids(
     Ok(())
 }
 
+#[rstest]
+#[case::get_article("get_article")]
+#[case::get_body("get_body")]
+#[tokio::test]
+async fn mcp_http_rejects_trashed_articles(#[case] tool_name: &str) -> TestResult {
+    let app = make_mcp_app(true).await?;
+    let response = call_tool(
+        &app,
+        15,
+        tool_name,
+        json!({"id": "fixture-trashed-article"}),
+    )
+    .await?;
+    assert_eq!(
+        response,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 15,
+            "error": {"code": -32002, "message": "article not found"}
+        })
+    );
+    Ok(())
+}
+
+#[rstest]
+#[case::allowed_public_host("mcp.example.com", StatusCode::OK)]
+#[case::rejects_unlisted_public_host("unlisted.example.com", StatusCode::FORBIDDEN)]
+#[tokio::test]
+async fn mcp_endpoint_enforces_allowed_public_hosts(
+    #[case] request_host: &str,
+    #[case] expected_status: StatusCode,
+) -> TestResult {
+    let allowed_hosts = vec!["mcp.example.com".to_owned()];
+    let app = make_mcp_app_with_allowed_hosts(false, allowed_hosts).await?;
+    let response = mcp_http_response(
+        &app,
+        "initialize",
+        json!({
+            "jsonrpc": "2.0",
+            "id": 16,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2026-07-28",
+                "capabilities": {},
+                "clientInfo": {"name": "fixture-client", "version": "1"}
+            }
+        }),
+        request_host,
+    )
+    .await?;
+    assert_eq!(response.status(), expected_status);
+    Ok(())
+}
+
 #[tokio::test]
 async fn mcp_endpoint_is_disabled_by_default() -> TestResult {
-    let app = crate::app::router(
+    let allowed_hosts = vec!["127.0.0.1:3000".to_owned()];
+    let app = crate::app_for_config(
         AppState::default(),
-        HostOriginPolicy::new(vec!["127.0.0.1:3000".to_owned()], vec![]),
+        false,
+        false,
+        allowed_hosts.clone(),
+        HostOriginPolicy::new(allowed_hosts, vec![]),
     );
     let response = app
         .oneshot(
@@ -308,13 +372,19 @@ async fn mcp_endpoint_is_unavailable_in_llm_api_only_mode() -> TestResult {
 }
 
 async fn make_mcp_app(seed_articles: bool) -> TestResult<axum::Router> {
+    make_mcp_app_with_allowed_hosts(seed_articles, vec!["127.0.0.1:3000".to_owned()]).await
+}
+
+async fn make_mcp_app_with_allowed_hosts(
+    seed_articles: bool,
+    allowed_hosts: Vec<String>,
+) -> TestResult<axum::Router> {
     let pool = crate::db::initialize(Some("sqlite::memory:")).await?;
     let state = AppState::new(None, LlmConfig::default(), Some(pool))?;
     if seed_articles {
         let sync = state.sync.as_ref().ok_or("sync service is missing")?;
         seed_articles_for_mcp(sync).await?;
     }
-    let allowed_hosts = vec!["127.0.0.1:3000".to_owned()];
     Ok(crate::app_for_config(
         state,
         false,
@@ -324,7 +394,23 @@ async fn make_mcp_app(seed_articles: bool) -> TestResult<axum::Router> {
     ))
 }
 
-async fn send_mcp(app: &axum::Router, method: &str, mut payload: Value) -> TestResult<Value> {
+async fn send_mcp(app: &axum::Router, method: &str, payload: Value) -> TestResult<Value> {
+    let response = mcp_http_response(app, method, payload, "127.0.0.1:3000").await?;
+    let bytes = to_bytes(response.into_body(), usize::MAX).await?;
+    let text = std::str::from_utf8(&bytes)?;
+    if let Some(data) = text.lines().find_map(|line| line.strip_prefix("data: ")) {
+        Ok(serde_json::from_str(data)?)
+    } else {
+        Ok(serde_json::from_str(text)?)
+    }
+}
+
+async fn mcp_http_response(
+    app: &axum::Router,
+    method: &str,
+    mut payload: Value,
+    host: &str,
+) -> TestResult<axum::response::Response> {
     if method != "initialize"
         && let Some(params) = payload.get_mut("params").and_then(Value::as_object_mut)
     {
@@ -339,7 +425,7 @@ async fn send_mcp(app: &axum::Router, method: &str, mut payload: Value) -> TestR
     let mut builder = Request::builder()
         .method("POST")
         .uri("/mcp")
-        .header("host", "127.0.0.1:3000")
+        .header("host", host)
         .header("content-type", "application/json")
         .header("accept", "application/json, text/event-stream")
         .header("mcp-protocol-version", "2026-07-28")
@@ -349,17 +435,10 @@ async fn send_mcp(app: &axum::Router, method: &str, mut payload: Value) -> TestR
     {
         builder = builder.header("mcp-name", name);
     }
-    let response = app
+    Ok(app
         .clone()
         .oneshot(builder.body(Body::from(serde_json::to_vec(&payload)?))?)
-        .await?;
-    let bytes = to_bytes(response.into_body(), usize::MAX).await?;
-    let text = std::str::from_utf8(&bytes)?;
-    if let Some(data) = text.lines().find_map(|line| line.strip_prefix("data: ")) {
-        Ok(serde_json::from_str(data)?)
-    } else {
-        Ok(serde_json::from_str(text)?)
-    }
+        .await?)
 }
 
 async fn call_tool(app: &axum::Router, id: u64, name: &str, arguments: Value) -> TestResult<Value> {
@@ -522,8 +601,12 @@ fn expected_tool_list() -> Value {
                             "created_at": {"type": "integer", "format": "int64"},
                             "updated_at": {"type": ["integer", "null"], "format": "int64"}
                         }, "required": ["id", "title", "created_at"]}},
-                        "type": "array",
-                        "items": {"$ref": "#/$defs/ArticleSummary"}
+                        "type": "object",
+                        "properties": {"articles": {
+                            "type": "array",
+                            "items": {"$ref": "#/$defs/ArticleSummary"}
+                        }},
+                        "required": ["articles"]
                     },
                     "annotations": {"readOnlyHint": true}
                 }
