@@ -72,6 +72,7 @@ export {
 export { getPremise, setPremise } from '#article/premise'
 export type { UnapplicableProposal } from '#article/proposals'
 export {
+  clearProposals,
   listPendingProposalSuggestions,
   listUnapplicableProposals,
   observeProposals,

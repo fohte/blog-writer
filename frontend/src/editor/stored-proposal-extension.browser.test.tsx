@@ -13,7 +13,10 @@ import { createMoveHistory } from '#outline/index'
 
 const cleanups: (() => Promise<void>)[] = []
 
-function writeProposal(doc: Y.Doc) {
+function writeProposal(
+  doc: Y.Doc,
+  { id = 'proposal-a', note = 'Keep the central point.' } = {},
+) {
   const content = getBody(doc).toJSON()
   const proposal = new Y.Map<unknown>()
   proposal.set(
@@ -30,10 +33,10 @@ function writeProposal(doc: Y.Doc) {
   )
   proposal.set('original', 'clear sentence.')
   proposal.set('replacement', 'focused sentence.')
-  proposal.set('note', 'Keep the central point.')
+  proposal.set('note', note)
   proposal.set('status', 'pending')
   proposal.set('createdAt', '2026-12-01T00:00:00.000Z')
-  doc.getMap<Y.Map<unknown>>('proposals').set('proposal-a', proposal)
+  doc.getMap<Y.Map<unknown>>('proposals').set(id, proposal)
 }
 
 function createEditor({
@@ -169,6 +172,35 @@ describe('stored proposal extension', () => {
     }
     expect(readOutput()).toEqual(expected)
     peer.destroy()
+  })
+
+  it('shows only the first of two overlapping stored proposals', async () => {
+    const { doc, host } = createEditor({ includeProposal: false })
+    act(() => {
+      writeProposal(doc, { id: 'proposal-a', note: 'First reason.' })
+      writeProposal(doc, { id: 'proposal-b', note: 'Second reason.' })
+    })
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const readOutput = () => ({
+      notes: [...host.querySelectorAll('.suggestion-diff-note')].map(
+        (element) => element.textContent,
+      ),
+      statuses: [...doc.getMap<Y.Map<unknown>>('proposals').entries()].map(
+        ([id, proposal]) => ({ id, status: proposal.get('status') }),
+      ),
+    })
+    const expected = {
+      notes: ['First reason.'],
+      statuses: [
+        { id: 'proposal-a', status: 'pending' },
+        { id: 'proposal-b', status: 'pending' },
+      ],
+    }
+    expect(readOutput()).toEqual(expected)
   })
 
   it('shows a proposal again after its overlapping layer is rejected', async () => {

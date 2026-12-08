@@ -2,7 +2,6 @@ import { Button } from '@fohte/ui/button'
 import { useEffect, useState } from 'react'
 import type * as Y from 'yjs'
 
-import { getBody } from '#article/body'
 import {
   listUnapplicableProposals,
   observeProposals,
@@ -20,12 +19,9 @@ export function UnapplicableProposalsNotice({ doc }: { doc: Y.Doc }) {
       setProposals(listUnapplicableProposals(doc))
     }
     const unobserve = observeProposals(doc, update)
-    const body = getBody(doc)
-    body.observe(update)
     update()
     return () => {
       unobserve()
-      body.unobserve(update)
     }
   }, [doc])
 

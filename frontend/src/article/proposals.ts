@@ -27,10 +27,17 @@ function getProposalsMap(doc: Y.Doc): Y.Map<Y.Map<unknown>> {
 
 export function observeProposals(doc: Y.Doc, listener: () => void): () => void {
   const proposals = getProposalsMap(doc)
+  const body = getBody(doc)
   proposals.observeDeep(listener)
+  body.observe(listener)
   return () => {
     proposals.unobserveDeep(listener)
+    body.unobserve(listener)
   }
+}
+
+export function clearProposals(doc: Y.Doc): void {
+  getProposalsMap(doc).clear()
 }
 
 function readProposal(
@@ -86,7 +93,10 @@ function resolveProposalRange(
   const from = Y.createAbsolutePositionFromRelativePosition(proposal.from, doc)
   const to = Y.createAbsolutePositionFromRelativePosition(proposal.to, doc)
   if (!from || !to || from.type !== body || to.type !== body) return undefined
-  if (to.index < from.index) return undefined
+  if (to.index < from.index) {
+    if (proposal.original !== '') return undefined
+    return { from: to.index, to: to.index }
+  }
   return { from: from.index, to: to.index }
 }
 
@@ -94,15 +104,37 @@ function inspectProposal(
   doc: Y.Doc,
   id: string,
   data: Y.Map<unknown>,
+  markdown: string,
 ):
   | { kind: 'applicable'; suggestion: TextSuggestion }
   | { kind: 'unapplicable'; proposal: UnapplicableProposal }
   | { kind: 'hidden' } {
   const proposal = readProposal(id, data)
-  if (!proposal || proposal.status !== 'pending') return { kind: 'hidden' }
+  if (data.get('status') !== 'pending') return { kind: 'hidden' }
+  if (!proposal) {
+    return {
+      kind: 'unapplicable',
+      proposal: { id, note: asString(data.get('note')) },
+    }
+  }
   const range = resolveProposalRange(doc, proposal)
-  if (!range) return { kind: 'hidden' }
-  const markdown = getBody(doc).toJSON()
+  if (!range) {
+    return {
+      kind: 'unapplicable',
+      proposal: { id, note: proposal.note },
+    }
+  }
+  return inspectResolvedProposal(proposal, id, range, markdown)
+}
+
+function inspectResolvedProposal(
+  proposal: StoredProposal,
+  id: string,
+  range: { from: number; to: number },
+  markdown: string,
+):
+  | { kind: 'applicable'; suggestion: TextSuggestion }
+  | { kind: 'unapplicable'; proposal: UnapplicableProposal } {
   const current = markdown.slice(range.from, range.to)
   const restoredRange =
     proposal.original.length > 0 &&
@@ -128,10 +160,15 @@ function inspectProposal(
   }
 }
 
+function asString(value: unknown): string {
+  return typeof value === 'string' ? value : ''
+}
+
 export function listPendingProposalSuggestions(doc: Y.Doc): TextSuggestion[] {
   const proposals = getProposalsMap(doc)
+  const markdown = getBody(doc).toJSON()
   return [...proposals.entries()]
-    .map(([id, data]) => inspectProposal(doc, id, data))
+    .map(([id, data]) => inspectProposal(doc, id, data, markdown))
     .flatMap((result) =>
       result.kind === 'applicable' ? [result.suggestion] : [],
     )
@@ -145,8 +182,9 @@ export function listPendingProposalSuggestions(doc: Y.Doc): TextSuggestion[] {
 
 export function listUnapplicableProposals(doc: Y.Doc): UnapplicableProposal[] {
   const proposals = getProposalsMap(doc)
+  const markdown = getBody(doc).toJSON()
   return [...proposals.entries()]
-    .map(([id, data]) => inspectProposal(doc, id, data))
+    .map(([id, data]) => inspectProposal(doc, id, data, markdown))
     .flatMap((result) =>
       result.kind === 'unapplicable' ? [result.proposal] : [],
     )

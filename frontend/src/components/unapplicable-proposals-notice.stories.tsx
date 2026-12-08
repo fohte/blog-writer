@@ -5,7 +5,7 @@ import * as Y from 'yjs'
 import { setBody } from '#article/body'
 import { UnapplicableProposalsNotice } from '#components/unapplicable-proposals-notice'
 
-function createDoc(proposalCount: number) {
+function createDoc(proposalCount: number, emptyNote: boolean) {
   const doc = new Y.Doc()
   const body = 'The opening is different. The closing is different.'
   setBody(doc, body)
@@ -39,9 +39,11 @@ function createDoc(proposalCount: number) {
     proposal.set('replacement', 'A revised phrase')
     proposal.set(
       'note',
-      index === 0
-        ? 'The paragraph now uses a different opening.'
-        : 'The closing sentence has changed.',
+      emptyNote
+        ? ''
+        : index === 0
+          ? 'The paragraph now uses a different opening.'
+          : 'The closing sentence has changed.',
     )
     proposal.set('status', 'pending')
     proposal.set('createdAt', '2026-12-01T00:00:00.000Z')
@@ -52,8 +54,17 @@ function createDoc(proposalCount: number) {
   return doc
 }
 
-function NoticePreview({ proposalCount }: { proposalCount: number }) {
-  const doc = useMemo(() => createDoc(proposalCount), [proposalCount])
+function NoticePreview({
+  emptyNote,
+  proposalCount,
+}: {
+  emptyNote: boolean
+  proposalCount: number
+}) {
+  const doc = useMemo(
+    () => createDoc(proposalCount, emptyNote),
+    [emptyNote, proposalCount],
+  )
   useEffect(() => {
     return () => {
       doc.destroy()
@@ -64,18 +75,28 @@ function NoticePreview({ proposalCount }: { proposalCount: number }) {
 
 const meta = {
   title: 'Components/UnapplicableProposalsNotice',
-  render: (args) => <NoticePreview proposalCount={args.proposalCount} />,
-} satisfies Meta<{ proposalCount: number }>
+  render: (args) => (
+    <NoticePreview
+      emptyNote={args.emptyNote}
+      proposalCount={args.proposalCount}
+    />
+  ),
+} satisfies Meta<{ emptyNote: boolean; proposalCount: number }>
 
 export default meta
 type Story = StoryObj<typeof meta>
 
 export const OneProposal: Story = {
   name: 'one changed proposal can be discarded from the notice.',
-  args: { proposalCount: 1 },
+  args: { emptyNote: false, proposalCount: 1 },
 }
 
 export const SeveralProposals: Story = {
   name: 'the notice counts each changed proposal and offers a separate discard action.',
-  args: { proposalCount: 2 },
+  args: { emptyNote: false, proposalCount: 2 },
+}
+
+export const MissingReason: Story = {
+  name: 'the notice explains when a changed proposal has no reason.',
+  args: { emptyNote: true, proposalCount: 1 },
 }

@@ -98,12 +98,18 @@ describe('UnapplicableProposalsNotice', () => {
     act(() => {
       root?.render(<UnapplicableProposalsNotice doc={articleDoc} />)
     })
+    const before =
+      container.querySelector('[aria-label="適用できない提案"]') !== null
     act(() => {
       setBody(articleDoc, 'A clean sentence.')
     })
 
-    expect(container.querySelector('[aria-label="適用できない提案"]')).toEqual(
-      null,
-    )
+    const readOutput = () => ({
+      after:
+        container.querySelector('[aria-label="適用できない提案"]') !== null,
+      before,
+    })
+    const expected = { after: false, before: true }
+    expect(readOutput()).toEqual(expected)
   })
 })

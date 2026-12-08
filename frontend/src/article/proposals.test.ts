@@ -19,9 +19,10 @@ function writeProposal(
     original: string
     replacement: string
     note: string
+    relativePositionText?: Y.Text
   },
 ): void {
-  const body = getBody(doc)
+  const body = input.relativePositionText ?? getBody(doc)
   const proposal = new Y.Map<unknown>()
   proposal.set(
     'from',
@@ -131,16 +132,66 @@ describe('stored proposals', () => {
       note: 'Add a starting sentence.',
     })
 
-    expect(listPendingProposalSuggestions(first)).toEqual([
-      {
-        from: 0,
-        id: 'proposal-a',
-        note: 'Add a starting sentence.',
-        replacement: 'A new opening.',
-        to: 0,
+    const initial = listPendingProposalSuggestions(first)
+    setBody(first, 'x')
+
+    const readOutput = () => ({
+      afterTyping: {
+        pending: listPendingProposalSuggestions(first),
+        unapplicable: listUnapplicableProposals(first),
       },
-    ])
+      initial,
+    })
+    const expected = {
+      afterTyping: {
+        pending: [
+          {
+            from: 0,
+            id: 'proposal-a',
+            note: 'Add a starting sentence.',
+            replacement: 'A new opening.',
+            to: 0,
+          },
+        ],
+        unapplicable: [],
+      },
+      initial: [
+        {
+          from: 0,
+          id: 'proposal-a',
+          note: 'Add a starting sentence.',
+          replacement: 'A new opening.',
+          to: 0,
+        },
+      ],
+    }
+    expect(readOutput()).toEqual(expected)
     first.destroy()
+  })
+
+  it('makes a proposal with an unresolved body range discardable', () => {
+    const doc = new Y.Doc()
+    setBody(doc, 'A clear sentence.')
+    writeProposal(doc, {
+      id: 'proposal-a',
+      from: 0,
+      to: 1,
+      original: 'A',
+      replacement: 'An',
+      note: 'Keep the sentence readable.',
+      relativePositionText: doc.getText('other'),
+    })
+
+    const readOutput = () => ({
+      pending: listPendingProposalSuggestions(doc),
+      unapplicable: listUnapplicableProposals(doc),
+    })
+    const expected = {
+      pending: [],
+      unapplicable: [{ id: 'proposal-a', note: 'Keep the sentence readable.' }],
+    }
+    expect(readOutput()).toEqual(expected)
+    doc.destroy()
   })
 
   it.each(['accepted', 'rejected'] as const)(

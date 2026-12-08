@@ -3,8 +3,8 @@ import { ViewPlugin } from '@codemirror/view'
 import * as Y from 'yjs'
 
 import {
-  getBody,
   listPendingProposalSuggestions,
+  observeProposals,
   setProposalStatus,
 } from '#article/index'
 import type { TextSuggestion } from '#editor/suggestion-layer'
@@ -62,7 +62,9 @@ export function storedProposalExtension(doc: Y.Doc): Extension {
         if (sameSuggestions(layer.getSuggestions(), applicable)) return
         layer.setSuggestions(applicable).match(
           () => undefined,
-          () => undefined,
+          (error) => {
+            console.warn('Could not refresh stored article proposals', error)
+          },
         )
       }
       const scheduleRefresh = () => {
@@ -70,20 +72,23 @@ export function storedProposalExtension(doc: Y.Doc): Extension {
         refreshQueued = true
         queueMicrotask(refresh)
       }
-      const body = getBody(doc)
-      const proposals = doc.getMap('proposals')
-      body.observe(scheduleRefresh)
-      proposals.observeDeep(scheduleRefresh)
+      const unobserve = observeProposals(doc, scheduleRefresh)
       queueMicrotask(scheduleRefresh)
 
       return {
-        update: () => {
-          scheduleRefresh()
+        update: (update) => {
+          if (
+            update.docChanged ||
+            update.transactions.some(
+              (transaction) => transaction.effects.length > 0,
+            )
+          ) {
+            scheduleRefresh()
+          }
         },
         destroy: () => {
           destroyed = true
-          body.unobserve(scheduleRefresh)
-          proposals.unobserveDeep(scheduleRefresh)
+          unobserve()
         },
       }
     }),
