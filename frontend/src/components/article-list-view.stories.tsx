@@ -79,6 +79,11 @@ export const Empty: Story = {
   name: 'the list shows its empty state before any articles are created.',
 }
 
+export const LoadingArticles: Story = {
+  name: 'the list shows a loading state while a deep link waits for its article index.',
+  args: { loading: true, canCreate: false },
+}
+
 export const WithArticles: Story = {
   name: 'the list shows each title with its creation date and only the states that need attention, most recently edited first.',
   args: { articles, statuses },

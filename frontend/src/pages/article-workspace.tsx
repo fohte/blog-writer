@@ -16,18 +16,19 @@ export type ArticleWorkspaceProps = {
   client?: SyncClientApi | undefined
   error?: string | undefined
   ready: boolean
+  loadingArticle?: boolean | undefined
   requiresAuthentication: boolean
   onCreateArticle: () => Article | undefined
   onDuplicateArticle: (id: string) => void
   onTrashArticle: (id: string) => void
   onRestoreArticle: (id: string) => void
   onOpenSettings: () => void
-  onOpenArticle?: ((id: string | undefined) => void) | undefined
-  selectedArticleId?: string | null | undefined
-  exportActive?: boolean | undefined
+  onOpenArticle: (id: string | undefined) => void
+  selectedArticleId: string | null
+  exportActive: boolean
   exportSection?: ArticleExportSection | undefined
-  onOpenExport?: ((section?: ArticleExportSection) => void) | undefined
-  onCloseExport?: (() => void) | undefined
+  onOpenExport: (section?: ArticleExportSection) => void
+  onCloseExport: () => void
   readArticlePull: ArticlePulls['read']
 } & ArticleEditorIntegrationProps
 
@@ -37,6 +38,7 @@ export function ArticleWorkspace({
   client,
   error,
   ready,
+  loadingArticle = false,
   requiresAuthentication,
   onCreateArticle,
   onDuplicateArticle,
@@ -44,7 +46,7 @@ export function ArticleWorkspace({
   onRestoreArticle,
   onOpenSettings,
   onOpenArticle,
-  selectedArticleId: controlledArticleId,
+  selectedArticleId,
   exportActive,
   exportSection,
   onOpenExport,
@@ -60,19 +62,12 @@ export function ArticleWorkspace({
   readArticlePull,
   sourcesPanel,
 }: ArticleWorkspaceProps) {
-  const [localArticleId, setLocalArticleId] = useState<string>()
   // Lives here because the list unmounts while an article is open.
   const [searchQuery, setSearchQuery] = useState('')
   const [sortOrder, setSortOrder] = useState<ArticleSortOrder>('edited')
   const online = useOnline()
-  const selectedArticleId =
-    controlledArticleId === undefined ? localArticleId : controlledArticleId
   const selectArticle = (id: string | undefined) => {
-    if (onOpenArticle) {
-      onOpenArticle(id)
-    } else {
-      setLocalArticleId(id)
-    }
+    onOpenArticle(id)
   }
   const article = articles.find(({ id }) => id === selectedArticleId)
 
@@ -113,6 +108,7 @@ export function ArticleWorkspace({
   return (
     <ArticleListView
       articles={articles}
+      loading={loadingArticle}
       canCreate={ready && client !== undefined}
       error={error}
       onCreateArticle={() => {

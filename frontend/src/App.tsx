@@ -1,4 +1,4 @@
-import { useRouter, useRouterState } from '@tanstack/react-router'
+import { useParams, useRouter, useRouterState } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 
 import { ArticleExportContainer } from '#components/article-export-container'
@@ -15,6 +15,7 @@ import {
   transitionProposalEditorExtensions,
 } from '#editor/index'
 import { useArticlePulls } from '#hooks/use-article-pulls'
+import { useOnline } from '#hooks/use-online'
 import {
   ExportApiError,
   type ExportDestination,
@@ -41,14 +42,16 @@ const MAX_CLAIM_CONTEXT_CHARS = 1000
 
 export function App() {
   const router = useRouter()
-  const pathname = useRouterState({
-    select: (state) => state.location.pathname,
+  const routeId = useRouterState({
+    select: (state) => state.matches.at(-1)?.routeId,
   })
+  const { articleId } = useParams({ strict: false })
+  const online = useOnline()
   const retainedArticleId = useRef<string | undefined>(undefined)
+  const exportHistoryArticleId = useRef<string | undefined>(undefined)
   const [exportSection, setExportSection] = useState<ArticleExportSection>()
-  const showSettings = pathname === '/settings'
-  const exportActive = pathname.endsWith('/export')
-  const articleId = pathname.match(/^\/articles\/([^/]+)(?:\/export)?$/)?.[1]
+  const showSettings = routeId === '/settings'
+  const exportActive = routeId === '/articles/$articleId/export'
   const {
     cancelResearch,
     progress: researchProgress,
@@ -77,16 +80,21 @@ export function App() {
     restoreArticle,
   } = useSyncClient()
   const articlePulls = useArticlePulls(exportDestinations)
+  const articleIndexState = client?.getArticleIndexState()
+  const articleExists = articles.some(({ id }) => id === articleId)
+  const articleIndexReady =
+    ready &&
+    (client === undefined ||
+      articleIndexState === 'synced' ||
+      (articleIndexState === 'local' && !online))
+  const loadingArticle =
+    articleId !== undefined && !articleExists && !articleIndexReady
 
   useEffect(() => {
-    if (
-      articleId !== undefined &&
-      ready &&
-      !articles.some(({ id }) => id === articleId)
-    ) {
+    if (articleId !== undefined && articleIndexReady && !articleExists) {
       void router.navigate({ to: '/', replace: true })
     }
-  }, [articleId, articles, ready, router])
+  }, [articleExists, articleId, articleIndexReady, router])
 
   useEffect(() => {
     let active = true
@@ -137,6 +145,7 @@ export function App() {
           articles={articles}
           client={client}
           error={error}
+          loadingArticle={loadingArticle}
           onRequest={(context) => {
             openBodyRequest(context.doc)
           }}
@@ -263,6 +272,8 @@ export function App() {
           exportActive={exportActive}
           exportSection={exportSection}
           onOpenExport={(section) => {
+            if (articleId !== undefined)
+              exportHistoryArticleId.current = articleId
             setExportSection(section)
             if (articleId !== undefined) {
               void router.navigate({
@@ -273,11 +284,15 @@ export function App() {
           }}
           onCloseExport={() => {
             if (articleId !== undefined) {
-              void router.navigate({
-                to: '/articles/$articleId',
-                params: { articleId },
-                replace: true,
-              })
+              if (exportHistoryArticleId.current === articleId) {
+                router.history.back()
+              } else {
+                void router.navigate({
+                  to: '/articles/$articleId',
+                  params: { articleId },
+                  replace: true,
+                })
+              }
             }
           }}
           onOpenSettings={() => {

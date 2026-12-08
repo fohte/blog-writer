@@ -43,6 +43,7 @@ const reload = vi.fn<() => void>()
 function createClient(currentDoc: Y.Doc): SyncClientApi {
   return {
     start: () => okAsync(undefined),
+    getArticleIndexState: () => 'synced',
     openDocument: () => ok(currentDoc),
     createArticle: () => ok(article),
     duplicateArticle: () => ok(article),

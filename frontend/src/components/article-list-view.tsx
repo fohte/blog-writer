@@ -29,6 +29,7 @@ export interface ArticleListViewProps {
   error?: string | undefined
   offline: boolean
   requiresAuthentication: boolean
+  loading?: boolean | undefined
   canCreate: boolean
   readArticleBody: (id: string) => string
   readArticleSummary: (id: string) => ArticleSummary | undefined
@@ -74,6 +75,7 @@ export function ArticleListView({
   error,
   offline,
   requiresAuthentication,
+  loading = false,
   canCreate,
   readArticleBody,
   readArticleSummary,
@@ -197,7 +199,11 @@ export function ArticleListView({
           </p>
         ) : null}
 
-        {activeArticles.length === 0 ? (
+        {loading ? (
+          <p className="border border-border px-3 py-4 text-sm" role="status">
+            記事を読み込み中…
+          </p>
+        ) : activeArticles.length === 0 ? (
           <p className="border border-border px-3 py-4 text-sm">
             記事はまだありません
           </p>

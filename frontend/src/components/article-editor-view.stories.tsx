@@ -106,6 +106,10 @@ function ArticleEditorPreview({
             : undefined
         }
         exportScreen={integrations ? () => null : undefined}
+        exportActive={false}
+        exportSection={undefined}
+        onOpenExport={() => {}}
+        onCloseExport={() => {}}
         onRequest={integrations ? () => {} : undefined}
         initialOutlineMode={outlineMode}
         initialPanel={initialPanel}

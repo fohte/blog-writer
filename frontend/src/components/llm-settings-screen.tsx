@@ -56,8 +56,6 @@ export function LlmSettingsScreen({
   )
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [locked, setLocked] = useState(false)
-  const [confirmingLeave, setConfirmingLeave] = useState(false)
-  const skipBlockRef = useRef(false)
   // Stored as the URL so the error hides while another URL is being edited.
   const [unreachableBridgeUrl, setUnreachableBridgeUrl] = useState<string>()
   const latestBridgeProbe = useRef(0)
@@ -92,13 +90,7 @@ export function LlmSettingsScreen({
     settings.route !== savedSettings.route ||
     settings.bridgeUrl !== savedSettings.bridgeUrl
   const blocker = useBlocker({
-    shouldBlockFn: () => {
-      if (skipBlockRef.current) {
-        skipBlockRef.current = false
-        return false
-      }
-      return unsaved
-    },
+    shouldBlockFn: () => unsaved,
     enableBeforeUnload: false,
     withResolver: true,
   })
@@ -124,10 +116,7 @@ export function LlmSettingsScreen({
         fileSyncDirectory={fileSyncDirectory}
         fileSyncConfigurationError={fileSyncConfigurationError}
         locked={locked}
-        onBack={() => {
-          if (unsaved) setConfirmingLeave(true)
-          else onBack()
-        }}
+        onBack={onBack}
         onBridgeUrlChange={(bridgeUrl) => {
           setSettings({ ...settings, bridgeUrl })
         }}
@@ -154,17 +143,11 @@ export function LlmSettingsScreen({
       <UnsavedSettingsDialog
         onLeave={() => {
           if (blocker.status === 'blocked') blocker.proceed()
-          else {
-            skipBlockRef.current = confirmingLeave
-            setConfirmingLeave(false)
-            onBack()
-          }
         }}
         onStay={() => {
-          setConfirmingLeave(false)
           if (blocker.status === 'blocked') blocker.reset()
         }}
-        open={confirmingLeave || blocker.status === 'blocked'}
+        open={blocker.status === 'blocked'}
       />
     </>
   )

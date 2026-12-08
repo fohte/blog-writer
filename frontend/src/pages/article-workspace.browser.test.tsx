@@ -1,7 +1,7 @@
 import '#index.css'
 
 import { ok, okAsync } from 'neverthrow'
-import { act } from 'react'
+import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
@@ -43,6 +43,7 @@ function renderWorkspace(listedArticles = articles) {
   }
   const client: SyncClientApi = {
     start: () => okAsync(undefined),
+    getArticleIndexState: () => 'synced',
     openDocument: (id) => ok(id === 'older' ? olderDoc : newerDoc),
     createArticle: () => ok(olderArticle),
     duplicateArticle: () => ok(olderArticle),
@@ -59,22 +60,37 @@ function renderWorkspace(listedArticles = articles) {
     subscribe: () => () => {},
     destroy: () => {},
   }
-  act(() => {
-    root.render(
+
+  function WorkspaceHarness() {
+    const [selectedArticleId, setSelectedArticleId] = useState<string | null>(
+      null,
+    )
+    return (
       <ArticleWorkspace
         readArticlePull={() => undefined}
         articles={listedArticles}
         client={client}
-        onCreateArticle={() => undefined}
+        exportActive={false}
+        onCloseExport={() => {}}
+        onOpenExport={() => {}}
+        onCreateArticle={() => olderArticle}
         onDuplicateArticle={handlers.onDuplicateArticle}
+        onOpenArticle={(id) => {
+          setSelectedArticleId(id ?? null)
+        }}
         onOpenSettings={() => {}}
         onRestoreArticle={handlers.onRestoreArticle}
         onTrashArticle={handlers.onTrashArticle}
         ready
         requiresAuthentication={false}
+        selectedArticleId={selectedArticleId}
         statuses={{}}
-      />,
+      />
     )
+  }
+
+  act(() => {
+    root.render(<WorkspaceHarness />)
   })
   return handlers
 }
