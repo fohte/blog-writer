@@ -9,10 +9,9 @@ use utoipa::ToSchema;
 use crate::{
     app::AppState,
     error::{ApiJson, AppError, ErrorResponse},
-    html,
 };
 
-use super::{extractor, storage};
+use super::{SourceBodyFetchError, fetch_source_body, storage};
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct FetchSourceBodyRequest {
@@ -76,50 +75,42 @@ pub async fn fetch_from_url(
     ApiJson(request): ApiJson<FetchSourceBodyRequest>,
 ) -> Result<Json<FetchSourceBodyResponse>, AppError> {
     let pool = database(&state)?;
-    let response = state
-        .safe_fetch
-        .fetch(&request.url)
+    let fetched = fetch_source_body(state.safe_fetch.as_ref(), &request.url)
         .await
-        .map_err(|error| {
-            tracing::warn!(reason = error.code(), "source URL fetch failed");
-            if error.requires_login() {
-                return AppError::Client {
-                    status: StatusCode::FAILED_DEPENDENCY,
-                    message: "Source URL requires a login".to_owned(),
-                };
+        .map_err(|error| match error {
+            SourceBodyFetchError::Fetch(error) => {
+                tracing::warn!(reason = error.code(), "source URL fetch failed");
+                if error.requires_login() {
+                    return AppError::Client {
+                        status: StatusCode::FAILED_DEPENDENCY,
+                        message: "Source URL requires a login".to_owned(),
+                    };
+                }
+                AppError::Client {
+                    status: StatusCode::BAD_GATEWAY,
+                    message: "Source URL could not be fetched".to_owned(),
+                }
             }
-            AppError::Client {
-                status: StatusCode::BAD_GATEWAY,
-                message: "Source URL could not be fetched".to_owned(),
+            SourceBodyFetchError::NotHtml => AppError::Client {
+                status: StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                message: "Source URL did not return HTML".to_owned(),
+            },
+            SourceBodyFetchError::Unreadable => AppError::Client {
+                status: StatusCode::UNPROCESSABLE_ENTITY,
+                message: "Readable article content could not be extracted".to_owned(),
+            },
+            SourceBodyFetchError::ExtractionTask(error) => {
+                tracing::error!(error = %error, "source content extraction task failed");
+                AppError::Internal("Source content extraction failed".to_owned())
             }
         })?;
-    if !html::is_html_content_type(response.content_type.as_deref()) {
-        return Err(AppError::Client {
-            status: StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            message: "Source URL did not return HTML".to_owned(),
-        });
-    }
 
-    let final_url = response.final_url.to_string();
-    let html = html::decode_html(&response.body, response.content_type.as_deref());
-    let document_url = final_url.clone();
-    let extracted = tokio::task::spawn_blocking(move || extractor::extract(&html, &document_url))
-        .await
-        .map_err(|error| {
-            tracing::error!(error = %error, "source content extraction task failed");
-            AppError::Internal("Source content extraction failed".to_owned())
-        })?
-        .map_err(|_| AppError::Client {
-            status: StatusCode::UNPROCESSABLE_ENTITY,
-            message: "Readable article content could not be extracted".to_owned(),
-        })?;
-
-    store_body(pool, &source_id, &article_id, &extracted.body).await?;
+    store_body(pool, &source_id, &article_id, &fetched.body).await?;
     Ok(Json(FetchSourceBodyResponse {
         source_id,
-        title: extracted.title,
-        published_at: extracted.published_at,
-        final_url,
+        title: fetched.title,
+        published_at: fetched.published_at,
+        final_url: fetched.final_url.to_string(),
     }))
 }
 

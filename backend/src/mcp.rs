@@ -1,5 +1,7 @@
 mod headings;
 mod reader;
+mod source;
+mod timestamp;
 mod writer;
 
 const ARTICLE_INDEX_ID: &str = "article-index";
@@ -7,6 +9,11 @@ const DEFAULT_ARTICLE_TITLE: &str = "Untitled article";
 
 #[cfg(test)]
 mod tests;
+
+use std::{
+    collections::HashMap,
+    sync::{Arc, Weak},
+};
 
 use rmcp::{
     ServerHandler,
@@ -19,6 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{app::AppState, sync::SyncService};
 use reader::{ArticleDetail, ArticleSummary, BodyContent, McpReadError};
+use source::{AddSourceOutput, AddSourceParams};
 use writer::{
     AddMemosOutput, AddMemosParams, CreateArticleOutput, CreateArticleParams, EditBodyOutput,
     EditBodyParams, McpWriteError, ProposeEditsOutput, ProposeEditsParams, UpdateArticleOutput,
@@ -28,6 +36,9 @@ use writer::{
 #[derive(Clone)]
 struct ArticleMcpServer {
     sync: SyncService,
+    safe_fetch: std::sync::Arc<dyn crate::safe_fetch::SafeFetchService>,
+    database: Option<sqlx::AnyPool>,
+    source_locks: Arc<tokio::sync::Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -51,6 +62,42 @@ struct ListArticlesOutput {
 
 #[tool_router]
 impl ArticleMcpServer {
+    #[tool(
+        name = "add_source",
+        description = "Add a URL source and save only key points whose quotes appear in its fetched body. Reusing request_id returns the original result without restoring or overwriting data.",
+        annotations(
+            read_only_hint = false,
+            idempotent_hint = true,
+            destructive_hint = false,
+            open_world_hint = true
+        )
+    )]
+    async fn add_source(
+        &self,
+        Parameters(params): Parameters<AddSourceParams>,
+    ) -> Result<Json<AddSourceOutput>, rmcp::ErrorData> {
+        let request_lock = {
+            let mut locks = self.source_locks.lock().await;
+            locks.retain(|_, lock| lock.strong_count() > 0);
+            let lock = locks
+                .get(&params.request_id)
+                .and_then(Weak::upgrade)
+                .unwrap_or_else(|| Arc::new(tokio::sync::Mutex::new(())));
+            locks.insert(params.request_id.clone(), Arc::downgrade(&lock));
+            lock
+        };
+        let _guard = request_lock.lock().await;
+        source::add_source(
+            &self.sync,
+            self.safe_fetch.as_ref(),
+            self.database.as_ref(),
+            params,
+        )
+        .await
+        .map(Json)
+        .map_err(to_mcp_write_error)
+    }
+
     #[tool(
         name = "create_article",
         description = "Create an article with a title. Reusing request_id returns the same article ID without overwriting it.",
@@ -237,13 +284,20 @@ fn to_mcp_write_error(error: McpWriteError) -> rmcp::ErrorData {
         }
         McpWriteError::Sync(_)
         | McpWriteError::InvalidRequestRecord
-        | McpWriteError::ProposalRangeEncoding(_) => {
+        | McpWriteError::ProposalRangeEncoding(_)
+        | McpWriteError::SourceBodyStorage(_)
+        | McpWriteError::SourceBodyStorageUnavailable
+        | McpWriteError::SourceExtractionFailed(_) => {
             rmcp::ErrorData::internal_error("failed to write article data", None)
         }
     }
 }
 
-pub(crate) fn router(sync: SyncService, allowed_hosts: Vec<String>) -> axum::Router<AppState> {
+pub(crate) fn router(
+    state: AppState,
+    sync: SyncService,
+    allowed_hosts: Vec<String>,
+) -> axum::Router<AppState> {
     use rmcp::transport::streamable_http_server::{
         session::never::NeverSessionManager,
         tower::{StreamableHttpServerConfig, StreamableHttpService},
@@ -251,8 +305,16 @@ pub(crate) fn router(sync: SyncService, allowed_hosts: Vec<String>) -> axum::Rou
 
     let mut config = StreamableHttpServerConfig::default().with_legacy_session_mode(false);
     config.allowed_hosts = allowed_hosts;
+    let source_locks = Arc::new(tokio::sync::Mutex::new(HashMap::new()));
     let service = StreamableHttpService::new(
-        move || Ok(ArticleMcpServer { sync: sync.clone() }),
+        move || {
+            Ok(ArticleMcpServer {
+                sync: sync.clone(),
+                safe_fetch: state.safe_fetch.clone(),
+                database: state.database.clone(),
+                source_locks: source_locks.clone(),
+            })
+        },
         NeverSessionManager::default().into(),
         config,
     );

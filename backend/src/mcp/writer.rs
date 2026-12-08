@@ -38,6 +38,12 @@ pub(super) enum McpWriteError {
     OriginalTextAmbiguous { indexes: String },
     #[error("failed to encode proposal relative position: {0}")]
     ProposalRangeEncoding(#[source] serde_json::Error),
+    #[error("source body storage is not configured")]
+    SourceBodyStorageUnavailable,
+    #[error("source body storage failed")]
+    SourceBodyStorage(#[source] sqlx::Error),
+    #[error("source content extraction task failed")]
+    SourceExtractionFailed(#[source] tokio::task::JoinError),
     #[error("{0}")]
     Conflict(&'static str),
 }
@@ -228,11 +234,11 @@ fn validate_request_id(request_id: &str) -> Result<(), McpWriteError> {
     }
 }
 
-fn request_key(operation: &str, request_id: &str) -> String {
+pub(super) fn request_key(operation: &str, request_id: &str) -> String {
     sha256_hex(format!("blog-writer:mcp:{operation}:{request_id}").as_bytes())
 }
 
-fn now_millis() -> i64 {
+pub(super) fn now_millis() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |duration| {
@@ -240,7 +246,7 @@ fn now_millis() -> i64 {
         })
 }
 
-fn update_article_timestamp(index: &yrs::Doc, article_entry: &MapRef) {
+pub(super) fn update_article_timestamp(index: &yrs::Doc, article_entry: &MapRef) {
     let previous_updated_at = match article_entry.get(&index.transact(), "updatedAt") {
         Some(Out::Any(Any::Number(Number::Int(value)))) => Some(value),
         Some(Out::Any(Any::Number(Number::Float(value)))) if value.is_finite() => {
@@ -254,7 +260,7 @@ fn update_article_timestamp(index: &yrs::Doc, article_entry: &MapRef) {
     article_entry.insert(&mut index.transact_mut(), "updatedAt", updated_at as f64);
 }
 
-fn find_document<'a>(
+pub(super) fn find_document<'a>(
     documents: &'a [(String, yrs::Doc)],
     document_id: &str,
 ) -> Result<&'a yrs::Doc, McpWriteError> {
@@ -265,7 +271,10 @@ fn find_document<'a>(
         .ok_or(McpWriteError::NotFound)
 }
 
-fn require_live_article(index: &yrs::Doc, article_id: &str) -> Result<MapRef, McpWriteError> {
+pub(super) fn require_live_article(
+    index: &yrs::Doc,
+    article_id: &str,
+) -> Result<MapRef, McpWriteError> {
     let transaction = index.transact();
     transaction
         .get_map("articles")
@@ -289,7 +298,7 @@ fn log_write_error(tool: &'static str, article_id: &str, error: McpWriteError) -
     error
 }
 
-fn map_mutation_error(error: DocumentMutationError<McpWriteError>) -> McpWriteError {
+pub(super) fn map_mutation_error(error: DocumentMutationError<McpWriteError>) -> McpWriteError {
     match error {
         DocumentMutationError::Mutation(error) => error,
         DocumentMutationError::Sync(error) => McpWriteError::Sync(error),

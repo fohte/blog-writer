@@ -7,7 +7,7 @@
 - `BACKEND_BIND_ADDR` sets the listening address. It defaults to `127.0.0.1:3000`; the container image defaults to `0.0.0.0:3000`.
 - `DATABASE_URL` is required to start the backend unless `LLM_API_ONLY` is set. `postgres://` and `postgresql://` URLs connect to PostgreSQL; `sqlite://` URLs use a SQLite file, which is created when it does not exist. Migrations run automatically at startup.
 - `LLM_API_ONLY=true` starts the backend without a database, embedded frontend, or non-LLM API routes. `true` and `1` enable the mode; `false` and `0` disable it. It must listen on `127.0.0.1`; `BACKEND_BIND_ADDR` can set its port.
-- `BACKEND_MCP_ENABLED=true` enables the Streamable HTTP MCP endpoint at `/mcp`, which can read articles, create articles, append memos, propose body edits for review in the editor, and directly edit article bodies, titles, and premises. It defaults to `false` and is unavailable in `LLM_API_ONLY` mode. `1` and `true` enable it; `0` and `false` disable it.
+- `BACKEND_MCP_ENABLED=true` enables the Streamable HTTP MCP endpoint at `/mcp`, which can read articles, create articles, append memos, add URL sources, propose body edits for review in the editor, and directly edit article bodies, titles, and premises. It saves readable source page content with each URL source. It defaults to `false` and is unavailable in `LLM_API_ONLY` mode. `1` and `true` enable it; `0` and `false` disable it.
 - `BACKEND_ALLOWED_HOSTS` sets comma-separated Host values, including ports when needed.
 - `BACKEND_ALLOWED_ORIGINS` sets comma-separated origins in `scheme://host[:port]` form.
 - `LLM_PROVIDER` selects the LLM provider. Supported values are `claude_code` (the default) and `openai_compatible`.
