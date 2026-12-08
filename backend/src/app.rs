@@ -130,7 +130,20 @@ pub fn openapi() -> ApiDocument {
 }
 
 pub fn router(state: AppState, host_origin_policy: HostOriginPolicy) -> Router {
-    router_with_frontend_fallback(state, get(frontend::serve), host_origin_policy)
+    router_with_frontend_fallback(state, get(frontend::serve), host_origin_policy, None)
+}
+
+pub fn router_with_mcp(
+    state: AppState,
+    host_origin_policy: HostOriginPolicy,
+    allowed_hosts: Vec<String>,
+) -> Router {
+    router_with_frontend_fallback(
+        state,
+        get(frontend::serve),
+        host_origin_policy,
+        Some(allowed_hosts),
+    )
 }
 
 pub fn llm_api_router(state: AppState, host_origin_policy: HostOriginPolicy) -> Router {
@@ -169,17 +182,28 @@ fn router_with_frontend_fallback(
     state: AppState,
     frontend_fallback: MethodRouter,
     host_origin_policy: HostOriginPolicy,
+    mcp_allowed_hosts: Option<Vec<String>>,
 ) -> Router {
     let (api_router, _) = api_routes().split_for_parts();
     let api_router = api_router
         .fallback(api_not_found)
         .method_not_allowed_fallback(api_method_not_allowed);
 
-    Router::new()
+    let mut router = Router::new()
         .route("/api", any(api_not_found))
         .route("/api/", any(api_not_found))
         .nest("/api", api_router)
-        .fallback_service(frontend_fallback)
+        .fallback_service(frontend_fallback);
+    if let Some(mcp_allowed_hosts) = mcp_allowed_hosts {
+        if let Some(sync) = &state.sync {
+            router = router.merge(crate::mcp::router(sync.clone(), mcp_allowed_hosts));
+        } else {
+            tracing::warn!(
+                "BACKEND_MCP_ENABLED is set but article synchronization has no database"
+            );
+        }
+    }
+    router
         .with_state(state)
         .layer(middleware::from_fn_with_state(
             host_origin_policy,
@@ -680,6 +704,7 @@ mod tests {
             AppState::default(),
             get(|| async { "frontend shell" }),
             policy,
+            None,
         )
         .oneshot(
             Request::builder()

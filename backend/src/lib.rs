@@ -12,6 +12,7 @@ pub(crate) mod images;
 mod llm;
 pub mod llm_context;
 pub mod local_file_sync;
+pub mod mcp;
 pub mod ogp;
 pub(crate) mod proposal_body_request;
 pub(crate) mod proposal_outline;
@@ -53,6 +54,7 @@ async fn serve_with_database(
     }
     let (shutdown_sender, shutdown_receiver) = watch::channel(false);
     let llm_api_only = config.llm_api_only;
+    let mcp_enabled = config.mcp_enabled;
     let host_origin_policy = host_origin::HostOriginPolicy::new(
         config.allowed_hosts.clone(),
         config.allowed_origins.clone(),
@@ -67,7 +69,13 @@ async fn serve_with_database(
     if let Some(file_sync) = &state.file_sync {
         file_sync.start().await?;
     }
-    let app = app_for_config(state, llm_api_only, host_origin_policy);
+    let app = app_for_config(
+        state,
+        llm_api_only,
+        mcp_enabled,
+        config.allowed_hosts,
+        host_origin_policy,
+    );
     let listener = TcpListener::bind(config.bind_addr).await?;
 
     tracing::info!(address = %config.bind_addr, "backend listening");
@@ -84,10 +92,14 @@ async fn serve_with_database(
 fn app_for_config(
     state: AppState,
     llm_api_only: bool,
+    mcp_enabled: bool,
+    allowed_hosts: Vec<String>,
     host_origin_policy: host_origin::HostOriginPolicy,
 ) -> axum::Router {
     if llm_api_only {
         app::llm_api_router(state, host_origin_policy)
+    } else if mcp_enabled {
+        app::router_with_mcp(state, host_origin_policy, allowed_hosts)
     } else {
         app::router(state, host_origin_policy)
     }
@@ -163,7 +175,13 @@ mod tests {
             config.allowed_hosts.clone(),
             config.allowed_origins.clone(),
         );
-        let router = app_for_config(AppState::default(), config.llm_api_only, host_origin_policy);
+        let router = app_for_config(
+            AppState::default(),
+            config.llm_api_only,
+            config.mcp_enabled,
+            config.allowed_hosts,
+            host_origin_policy,
+        );
         let mut actual = Vec::new();
 
         for uri in ["/api/health", "/"] {

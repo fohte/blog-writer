@@ -23,6 +23,7 @@ const DEFAULT_BIND_ADDR: &str = "127.0.0.1:3000";
 const BIND_ADDR_ENV: &str = "BACKEND_BIND_ADDR";
 const DATABASE_URL_ENV: &str = "DATABASE_URL";
 const LLM_API_ONLY_ENV: &str = "LLM_API_ONLY";
+const MCP_ENABLED_ENV: &str = "BACKEND_MCP_ENABLED";
 const ALLOWED_HOSTS_ENV: &str = "BACKEND_ALLOWED_HOSTS";
 const ALLOWED_ORIGINS_ENV: &str = "BACKEND_ALLOWED_ORIGINS";
 const EXPORT_DESTINATIONS_ENV: &str = "BLOG_EXPORT_DESTINATIONS";
@@ -35,6 +36,7 @@ const OCTO_STS_SA_TOKEN_PATH_ENV: &str = "BLOG_EXPORT_OCTO_STS_SA_TOKEN_PATH";
 pub struct Config {
     pub bind_addr: SocketAddr,
     pub llm_api_only: bool,
+    pub mcp_enabled: bool,
     pub database_url: Option<String>,
     pub allowed_hosts: Vec<String>,
     pub allowed_origins: Vec<String>,
@@ -47,6 +49,7 @@ pub struct Config {
 struct ConfigValues<'a> {
     bind_addr: Option<&'a str>,
     llm_api_only: bool,
+    mcp_enabled: bool,
     database_url: Option<&'a str>,
     allowed_hosts: Option<&'a str>,
     allowed_origins: Option<&'a str>,
@@ -78,6 +81,10 @@ pub enum ConfigError {
     NonUnicodeDatabaseUrl,
     #[error("{LLM_API_ONLY_ENV} must contain valid Unicode")]
     NonUnicodeLlmApiOnly,
+    #[error("{MCP_ENABLED_ENV} must contain valid Unicode")]
+    NonUnicodeMcpEnabled,
+    #[error("{MCP_ENABLED_ENV} must be one of 1, 0, true, or false")]
+    InvalidMcpEnabled,
     #[error("{ALLOWED_HOSTS_ENV} must contain valid Unicode")]
     NonUnicodeAllowedHosts,
     #[error("{ALLOWED_ORIGINS_ENV} must contain valid Unicode")]
@@ -160,6 +167,18 @@ impl Config {
         })
         .transpose()?
         .unwrap_or(false);
+        let mcp_enabled = read_env(
+            MCP_ENABLED_ENV,
+            ConfigError::NonUnicodeMcpEnabled,
+            &read_env_value,
+        )?
+        .map(|value| match value.to_ascii_lowercase().as_str() {
+            "1" | "true" => Ok(true),
+            "0" | "false" => Ok(false),
+            _ => Err(ConfigError::InvalidMcpEnabled),
+        })
+        .transpose()?
+        .unwrap_or(false);
         let allowed_hosts = read_env(
             ALLOWED_HOSTS_ENV,
             ConfigError::NonUnicodeAllowedHosts,
@@ -225,6 +244,7 @@ impl Config {
             ConfigValues {
                 bind_addr: value.as_deref(),
                 llm_api_only,
+                mcp_enabled,
                 database_url: database_url.as_deref(),
                 allowed_hosts: allowed_hosts.as_deref(),
                 allowed_origins: allowed_origins.as_deref(),
@@ -286,6 +306,7 @@ impl Config {
         Ok(Self {
             bind_addr,
             llm_api_only: values.llm_api_only,
+            mcp_enabled: values.mcp_enabled,
             database_url: values.database_url.map(str::to_owned),
             allowed_hosts: parse_list(values.allowed_hosts.unwrap_or(&default_hosts)),
             allowed_origins: parse_list(values.allowed_origins.unwrap_or(&default_origins)),
@@ -335,7 +356,7 @@ mod tests {
     use super::{
         Config, ConfigError, ConfigValues, DATABASE_URL_ENV, LLM_API_KEY_ENV, LLM_API_ONLY_ENV,
         LLM_BASE_URL_ENV, LLM_MODEL_ENV, LLM_PROVIDER_ENV, LLM_PROVIDER_LOCKED_ENV, LlmConfig,
-        LlmValues, OpenAiCompatibleConfig, ProviderName, SYNC_DIRECTORY_ENV,
+        LlmValues, MCP_ENABLED_ENV, OpenAiCompatibleConfig, ProviderName, SYNC_DIRECTORY_ENV,
     };
 
     #[rstest]
@@ -344,6 +365,7 @@ mod tests {
         Ok(Config {
             bind_addr: "127.0.0.1:3000".parse::<SocketAddr>().unwrap(),
             llm_api_only: false,
+            mcp_enabled: false,
             database_url: None,
             allowed_hosts: vec![
                 "localhost:3000".to_owned(),
@@ -365,6 +387,7 @@ mod tests {
         Ok(Config {
             bind_addr: "0.0.0.0:8080".parse::<SocketAddr>().unwrap(),
             llm_api_only: false,
+            mcp_enabled: false,
             database_url: None,
             allowed_hosts: vec![
                 "localhost:8080".to_owned(),
@@ -480,6 +503,29 @@ mod tests {
         assert_eq!(actual, expected);
     }
 
+    #[rstest]
+    #[case::unset(None, Ok(false))]
+    #[case::enabled_one(Some("1"), Ok(true))]
+    #[case::enabled_true(Some("true"), Ok(true))]
+    #[case::disabled_zero(Some("0"), Ok(false))]
+    #[case::disabled_false(Some("false"), Ok(false))]
+    #[case::invalid(Some("unexpected"), Err(ConfigError::InvalidMcpEnabled))]
+    fn reads_mcp_enabled_from_environment(
+        #[case] value: Option<&str>,
+        #[case] expected: Result<bool, ConfigError>,
+    ) {
+        let actual = Config::from_env_with(|name| {
+            if name == MCP_ENABLED_ENV {
+                value.map(OsString::from)
+            } else {
+                None
+            }
+        })
+        .map(|config| config.mcp_enabled);
+
+        assert_eq!(actual, expected);
+    }
+
     #[test]
     fn reads_openai_compatible_provider_settings_from_environment() {
         let actual = Config::from_env_with(|name| match name {
@@ -582,6 +628,7 @@ mod tests {
         Ok(Config {
             bind_addr: "127.0.0.1:4312".parse::<SocketAddr>().unwrap(),
             llm_api_only: false,
+            mcp_enabled: false,
             database_url: None,
             allowed_hosts: vec!["Editor.Example".to_owned(), "preview.example:4312".to_owned()],
             allowed_origins: vec![
@@ -600,6 +647,7 @@ mod tests {
         Ok(Config {
             bind_addr: "127.0.0.1:4312".parse::<SocketAddr>().unwrap(),
             llm_api_only: false,
+            mcp_enabled: false,
             database_url: None,
             allowed_hosts: vec![],
             allowed_origins: vec![],
