@@ -196,7 +196,11 @@ fn router_with_frontend_fallback(
         .fallback_service(frontend_fallback);
     if let Some(mcp_allowed_hosts) = mcp_allowed_hosts {
         if let Some(sync) = &state.sync {
-            router = router.merge(crate::mcp::router(sync.clone(), mcp_allowed_hosts));
+            router = router.merge(crate::mcp::router(
+                state.clone(),
+                sync.clone(),
+                mcp_allowed_hosts,
+            ));
         } else {
             tracing::warn!(
                 "BACKEND_MCP_ENABLED is set but article synchronization has no database"
