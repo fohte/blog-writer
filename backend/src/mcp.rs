@@ -29,7 +29,8 @@ use reader::{ArticleDetail, ArticleSummary, BodyContent, McpReadError};
 use source::{AddSourceOutput, AddSourceParams};
 use writer::{
     AddMemosOutput, AddMemosParams, CreateArticleOutput, CreateArticleParams, EditBodyOutput,
-    EditBodyParams, McpWriteError, UpdateArticleOutput, UpdateArticleParams,
+    EditBodyParams, McpWriteError, ProposeEditsOutput, ProposeEditsParams, UpdateArticleOutput,
+    UpdateArticleParams,
 };
 
 #[derive(Clone)]
@@ -138,6 +139,26 @@ impl ArticleMcpServer {
     }
 
     #[tool(
+        name = "propose_edits",
+        description = "Propose changes to an article's body for review in the editor. Use this tool by default when asked to edit article text; it leaves the body unchanged until each proposal is accepted.",
+        annotations(
+            read_only_hint = false,
+            idempotent_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn propose_edits(
+        &self,
+        Parameters(params): Parameters<ProposeEditsParams>,
+    ) -> Result<Json<ProposeEditsOutput>, rmcp::ErrorData> {
+        writer::propose_edits(&self.sync, params)
+            .await
+            .map(Json)
+            .map_err(to_mcp_write_error)
+    }
+
+    #[tool(
         name = "edit_body",
         description = "Edit an article body only when the user directly asks you to make the edit. For normal suggestions, use propose_edits when available or reply with the suggested text in the conversation. Call get_body first and provide its revision plus unique before/after text replacements.",
         annotations(
@@ -194,7 +215,7 @@ impl ArticleMcpServer {
 
     #[tool(
         name = "get_article",
-        description = "Read an article's title, premise, headings, memos, sources, and findings.",
+        description = "Read an article's title, premise, headings, memos, sources, findings, and body change proposals with their statuses.",
         annotations(read_only_hint = true)
     )]
     async fn get_article(
@@ -248,14 +269,22 @@ fn to_mcp_error(error: McpReadError) -> rmcp::ErrorData {
 }
 
 fn to_mcp_write_error(error: McpWriteError) -> rmcp::ErrorData {
+    let message = error.to_string();
     match error {
         McpWriteError::InvalidInput(message) => rmcp::ErrorData::invalid_params(message, None),
         McpWriteError::NotFound => rmcp::ErrorData::resource_not_found("article not found", None),
+        McpWriteError::OriginalTextNotFound { .. } => {
+            rmcp::ErrorData::new(rmcp::model::ErrorCode(-32010), message, None)
+        }
+        McpWriteError::OriginalTextAmbiguous { .. } => {
+            rmcp::ErrorData::new(rmcp::model::ErrorCode(-32011), message, None)
+        }
         McpWriteError::Conflict(message) => {
             rmcp::ErrorData::new(rmcp::model::ErrorCode(-32009), message, None)
         }
         McpWriteError::Sync(_)
         | McpWriteError::InvalidRequestRecord
+        | McpWriteError::ProposalRangeEncoding(_)
         | McpWriteError::SourceBodyStorage(_)
         | McpWriteError::SourceBodyStorageUnavailable
         | McpWriteError::SourceExtractionFailed(_) => {

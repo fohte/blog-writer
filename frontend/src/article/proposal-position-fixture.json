@@ -1,0 +1,8 @@
+{
+  "body": "導入 😀\n# 見出し ☕️\n本文です。\n```md\n# コード内\n```\n## 次の節\n",
+  "original": "本文です。",
+  "positions": {
+    "from": { "item": { "clock": 15, "client": 2 }, "assoc": 0 },
+    "to": { "item": { "client": 2, "clock": 19 }, "assoc": -1 }
+  }
+}

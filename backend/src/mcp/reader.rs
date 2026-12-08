@@ -69,6 +69,16 @@ pub(super) struct ArticleDetail {
     pub memos: Vec<Memo>,
     pub sources: Vec<Source>,
     pub findings: Vec<Finding>,
+    pub proposals: Vec<Proposal>,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub(super) struct Proposal {
+    pub id: String,
+    pub original: String,
+    pub replacement: String,
+    pub note: String,
+    pub status: String,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -171,6 +181,7 @@ pub(super) async fn get_article(
         memos: read_memos(&transaction, &headings),
         sources: read_sources(&transaction),
         findings: read_findings(&transaction),
+        proposals: read_proposals(&transaction),
         headings,
     })
 }
@@ -395,6 +406,31 @@ fn read_findings<T: ReadTxn>(transaction: &T) -> Vec<Finding> {
             })
         })
         .collect()
+}
+
+fn read_proposals<T: ReadTxn>(transaction: &T) -> Vec<Proposal> {
+    let Some(proposals) = transaction.get_map("proposals") else {
+        return Vec::new();
+    };
+    let mut result = proposals
+        .iter(transaction)
+        .filter_map(|(id, value)| {
+            let proposal = MapRef::try_from(value).ok()?;
+            let status = map_string(&proposal, transaction, "status")?;
+            if !matches!(status.as_str(), "pending" | "accepted" | "rejected") {
+                return None;
+            }
+            Some(Proposal {
+                id: id.to_string(),
+                original: map_string(&proposal, transaction, "original")?,
+                replacement: map_string(&proposal, transaction, "replacement")?,
+                note: map_string(&proposal, transaction, "note")?,
+                status,
+            })
+        })
+        .collect::<Vec<_>>();
+    result.sort_by(|left, right| left.id.cmp(&right.id));
+    result
 }
 
 pub(super) fn map_string<T: ReadTxn>(map: &MapRef, transaction: &T, key: &str) -> Option<String> {

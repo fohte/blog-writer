@@ -11,12 +11,13 @@ use crate::{
 use super::{ARTICLE_INDEX_ID, DEFAULT_ARTICLE_TITLE};
 
 mod edit;
+mod proposal;
 
 pub(super) use edit::{
     EditBodyOutput, EditBodyParams, UpdateArticleOutput, UpdateArticleParams, edit_body,
     update_article,
 };
-
+pub(super) use proposal::{ProposeEditsOutput, ProposeEditsParams, propose_edits};
 #[derive(Debug, Error)]
 pub(super) enum McpWriteError {
     #[error("{0}")]
@@ -27,6 +28,16 @@ pub(super) enum McpWriteError {
     Sync(#[from] SyncError),
     #[error("stored MCP request record is invalid")]
     InvalidRequestRecord,
+    #[error(
+        "edit {indexes} original text was not found; reread the article body and retry with the current text"
+    )]
+    OriginalTextNotFound { indexes: String },
+    #[error(
+        "edit {indexes} original text occurs more than once; reread the article body and make the text unique"
+    )]
+    OriginalTextAmbiguous { indexes: String },
+    #[error("failed to encode proposal relative position: {0}")]
+    ProposalRangeEncoding(#[source] serde_json::Error),
     #[error("source body storage is not configured")]
     SourceBodyStorageUnavailable,
     #[error("source body storage failed")]
@@ -139,20 +150,10 @@ pub(super) async fn add_memos(
             let request_records = article_doc.get_or_insert_map("mcpMemoRequests");
             let existing = {
                 let transaction = article_doc.transact();
-                request_records.get(&transaction, request_key.as_str())
+                existing_request_ids(&request_records, &transaction, &request_key)?
             };
-            match existing {
-                Some(Out::Any(Any::Array(ids))) => {
-                    return ids
-                        .iter()
-                        .map(|id| match id {
-                            Any::String(id) => Ok(id.to_string()),
-                            _ => Err(McpWriteError::InvalidRequestRecord),
-                        })
-                        .collect::<Result<Vec<_>, _>>();
-                }
-                Some(_) => return Err(McpWriteError::InvalidRequestRecord),
-                None => {}
+            if let Some(ids) = existing {
+                return Ok(ids);
             }
 
             let memos = article_doc.get_or_insert_map("memos");
@@ -204,6 +205,25 @@ pub(super) async fn add_memos(
     .map(|ids| AddMemosOutput { ids })
     .map_err(map_mutation_error)
     .map_err(|error| log_write_error("add_memos", &log_article_id, error))
+}
+
+pub(super) fn existing_request_ids<T: ReadTxn>(
+    request_records: &MapRef,
+    transaction: &T,
+    request_key: &str,
+) -> Result<Option<Vec<String>>, McpWriteError> {
+    match request_records.get(transaction, request_key) {
+        Some(Out::Any(Any::Array(ids))) => ids
+            .iter()
+            .map(|id| match id {
+                Any::String(id) => Ok(id.to_string()),
+                _ => Err(McpWriteError::InvalidRequestRecord),
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some),
+        Some(_) => Err(McpWriteError::InvalidRequestRecord),
+        None => Ok(None),
+    }
 }
 
 fn validate_request_id(request_id: &str) -> Result<(), McpWriteError> {
@@ -267,7 +287,11 @@ pub(super) fn require_live_article(
 fn log_write_error(tool: &'static str, article_id: &str, error: McpWriteError) -> McpWriteError {
     if !matches!(
         &error,
-        McpWriteError::InvalidInput(_) | McpWriteError::NotFound | McpWriteError::Conflict(_)
+        McpWriteError::InvalidInput(_)
+            | McpWriteError::NotFound
+            | McpWriteError::Conflict(_)
+            | McpWriteError::OriginalTextNotFound { .. }
+            | McpWriteError::OriginalTextAmbiguous { .. }
     ) {
         tracing::error!(tool, article_id = %article_id, %error, "MCP article write failed");
     }
