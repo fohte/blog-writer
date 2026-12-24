@@ -2,7 +2,7 @@ import type { Extension } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@fohte/ui/tabs'
 import { err, ok } from 'neverthrow'
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { getBody } from '#article/index'
 import { ArticleBody } from '#components/article-body'
@@ -15,6 +15,7 @@ import {
 } from '#components/article-editor-document'
 import { ArticleEditorHeader } from '#components/article-editor-header'
 import { ArticleEditorMobileToolbar } from '#components/article-editor-mobile-toolbar'
+import { listEditorPanels } from '#components/article-editor-panel-list'
 import {
   type ArticleEditorPanel,
   type ArticleEditorViewProps,
@@ -251,41 +252,11 @@ export function ArticleEditorView({
     )
   }
 
-  const availablePanels: Array<{
-    value: ArticleEditorPanel
-    label: string
-    badge?: ReactNode
-  }> = [
-    { value: 'memo', label: 'メモ' },
-    { value: 'outline', label: '構成' },
-    { value: 'body', label: '本文' },
-    {
-      value: 'premise',
-      label: '前提',
-      badge:
-        premiseProposalCount > 0 ? (
-          <span className="font-mono text-xs text-tint-green-foreground">
-            {' '}
-            提案 {premiseProposalCount}
-          </span>
-        ) : null,
-    },
-    ...(sourcesPanel == null
-      ? []
-      : [
-          {
-            value: 'sources' as const,
-            label: '資料',
-            badge:
-              sourceCount > 0 ? (
-                <span className="font-mono text-xs text-muted-foreground">
-                  {' '}
-                  {sourceCount}
-                </span>
-              ) : null,
-          },
-        ]),
-  ]
+  const availablePanels = listEditorPanels({
+    premiseProposalCount,
+    hasSources: sourcesPanel != null,
+    sourceCount,
+  })
   const sidePanels = availablePanels.filter(({ value }) => isSidePanel(value))
   const selectedPanel = availablePanels.some(({ value }) => value === panel)
     ? panel
