@@ -2,10 +2,16 @@ import { Button } from '@fohte/ui/button'
 import { Kbd } from '@fohte/ui/kbd'
 import type { ReactNode } from 'react'
 
+import {
+  ArticleTitle,
+  type ArticleTitleProposal,
+} from '#components/article-title'
 import { writeMemoKeyLabel } from '#lib/key-labels'
 
 type ArticleBodyProps = {
   title: string
+  titleProposal?: ArticleTitleProposal | undefined
+  onNextSuggestion?: (() => boolean) | undefined
   loading: boolean
   empty: boolean
   children?: ReactNode
@@ -18,6 +24,8 @@ const skeletonLineWidths = ['w-3/5', 'w-full', 'w-11/12', 'w-4/5', 'w-2/3']
 
 export function ArticleBody({
   title,
+  titleProposal,
+  onNextSuggestion,
   loading,
   empty,
   children,
@@ -27,14 +35,11 @@ export function ArticleBody({
 }: ArticleBodyProps) {
   return (
     <article className="mx-auto flex w-full max-w-175 flex-col gap-4">
-      <input
-        aria-label="タイトル"
-        className="w-full bg-transparent text-3xl leading-snug font-bold outline-none placeholder:text-muted-foreground"
-        onChange={(event) => {
-          onTitleChange(event.currentTarget.value)
-        }}
-        placeholder="タイトル"
-        value={title}
+      <ArticleTitle
+        onTitleChange={onTitleChange}
+        onNextSuggestion={onNextSuggestion}
+        proposal={titleProposal}
+        title={title}
       />
       {loading ? (
         <div aria-busy="true" className="flex flex-col gap-3" role="status">

@@ -145,7 +145,7 @@ function ArticleEditorPreview({
               )
             : undefined
         }
-        onTitleChange={() => {}}
+        onTitleChange={() => true}
         premisePanel={
           initialPanel === 'premise'
             ? ({ doc: articleDoc }) => (

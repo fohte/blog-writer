@@ -74,7 +74,8 @@ export interface ArticleEditorViewProps {
   syncError?: string | undefined
   requiresAuthentication?: boolean | undefined
   onLoginAgain?: (() => void) | undefined
-  onTitleChange: (title: string) => void
+  /** Returns false when the title could not be saved. */
+  onTitleChange: (title: string) => boolean
   onBack: () => void
   onOpenSettings: () => void
 }
