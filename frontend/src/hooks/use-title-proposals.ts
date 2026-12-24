@@ -8,6 +8,7 @@ import {
   observeTitleProposals,
   rejectTitleProposal,
   type TitleProposal,
+  withoutCurrentTitle,
 } from '#article/title-proposals'
 import type { ArticleTitleProposal } from '#components/article-title'
 import {
@@ -48,7 +49,7 @@ export function useTitleProposals({
     }
   }, [doc])
 
-  const proposals = pending.filter(({ replacement }) => replacement !== title)
+  const proposals = withoutCurrentTitle(pending, title)
   const openIndex = proposals.findIndex(({ id }) => id === openId)
   const open = proposals[openIndex]
   // Otherwise a suggestion that comes back would replace the title field while it is being typed in.

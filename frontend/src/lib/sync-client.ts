@@ -13,6 +13,7 @@ import { clearResearch } from '#article/sources'
 import {
   clearTitleProposals,
   listPendingTitleProposals,
+  withoutCurrentTitle,
 } from '#article/title-proposals'
 import { withoutOverlaps } from '#editor/suggestion-layer-range'
 import type { ArticleFileSyncStatus } from '#lib/file-sync-api'
@@ -308,13 +309,15 @@ class SyncClient implements SyncClientApi {
   getArticleSummary(id: string) {
     const document = this.loadedDocument(id)
     if (!document) return undefined
-    const title = this.listArticles().find(
-      (article) => article.id === id,
-    )?.title
+    const title = this.index.doc
+      .getMap<Y.Map<unknown>>('articles')
+      .get(id)
+      ?.get('title')
     return {
       proposalCount:
-        listPendingTitleProposals(document.doc).filter(
-          ({ replacement }) => replacement !== title,
+        withoutCurrentTitle(
+          listPendingTitleProposals(document.doc),
+          typeof title === 'string' ? title : DEFAULT_ARTICLE_TITLE,
         ).length +
         withoutOverlaps(listPendingProposalSuggestions(document.doc)).length,
       unorganizedMemoCount: listMemos(document.doc).filter(
