@@ -20,6 +20,7 @@ import {
 } from '#editor/suggestion-layer-controller-utils'
 import {
   indentListOrMoveToNextSuggestion,
+  leadingSuggestions,
   moveToAdjacentSuggestion,
   moveToNextSuggestion,
   type SuggestionDirection,
@@ -177,7 +178,12 @@ export class SuggestionLayerController<Metadata = unknown> {
       provide: (field) => {
         return [
           EditorView.decorations.compute(
-            [field, suggestionActionsPresentation, suggestionStops],
+            [
+              field,
+              suggestionActionsPresentation,
+              suggestionStops,
+              leadingSuggestions,
+            ],
             (state) =>
               createSuggestionDecorations(
                 state.field(field),

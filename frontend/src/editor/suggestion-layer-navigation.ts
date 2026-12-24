@@ -20,16 +20,47 @@ export const suggestionStops = Facet.define<
       .sort((left, right) => left.from - right.from || left.to - right.to),
 })
 
+type LeadingSuggestions = {
+  count: number
+  /** No suggestion in the editor shows as open while one of these is. */
+  open: boolean
+  enter: (direction: SuggestionDirection) => void
+}
+
+/** Suggestions outside the editor that come before the body in the moving order. */
+export const leadingSuggestions = Facet.define<
+  LeadingSuggestions,
+  LeadingSuggestions
+>({
+  combine: (values) =>
+    values[0] ?? { count: 0, open: false, enter: () => undefined },
+})
+
 function adjacentStop(
   stops: readonly SuggestionPosition[],
   head: number,
   direction: SuggestionDirection,
 ): SuggestionPosition | undefined {
-  if (direction === 'next') {
-    return stops.find(({ from }) => from > head) ?? stops[0]
-  }
+  if (direction === 'next') return stops.find(({ from }) => from > head)
   const start = suggestionAtCursor(stops, head)?.from ?? head
-  return stops.findLast(({ from }) => from < start) ?? stops.at(-1)
+  return stops.findLast(({ from }) => from < start)
+}
+
+function moveToStop(view: EditorView, stop: SuggestionPosition): void {
+  view.dispatch({ selection: { anchor: stop.from }, scrollIntoView: true })
+  view.focus()
+}
+
+/** Moves to the first body suggestion going `next`, or to the last going `previous`. */
+export function enterBodySuggestions(
+  view: EditorView,
+  direction: SuggestionDirection,
+): boolean {
+  const stops = view.state.facet(suggestionStops)
+  const stop = direction === 'next' ? stops[0] : stops.at(-1)
+  if (!stop) return false
+  moveToStop(view, stop)
+  return true
 }
 
 export function moveToAdjacentSuggestion(
@@ -41,9 +72,13 @@ export function moveToAdjacentSuggestion(
     view.state.selection.main.head,
     direction,
   )
-  if (!stop) return false
-  view.dispatch({ selection: { anchor: stop.from }, scrollIntoView: true })
-  view.focus()
+  if (stop) {
+    moveToStop(view, stop)
+    return true
+  }
+  const leading = view.state.facet(leadingSuggestions)
+  if (leading.count === 0) return enterBodySuggestions(view, direction)
+  leading.enter(direction)
   return true
 }
 
