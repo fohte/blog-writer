@@ -28,7 +28,6 @@ export function ArticlePremisePanel({
   doc,
   discussion,
 }: ArticlePremisePanelProps) {
-  // One state, so that a field and its cards always render together.
   const [{ premise, proposals }, setPanel] = useState(() => readPanel(doc))
   const rootRef = useRef<HTMLDivElement>(null)
 

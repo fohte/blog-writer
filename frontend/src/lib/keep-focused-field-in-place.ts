@@ -11,6 +11,7 @@ function findScroller(element: Element): Element {
 /**
  * Applies `update` and scrolls so that the textarea being written in stays
  * where it is on screen, even when content above it grows.
+ * May leave a `min-height` on `root` to make room for that scroll.
  */
 export function keepFocusedFieldInPlace(
   root: HTMLElement | null,
