@@ -1,6 +1,6 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use yrs::{Any, Assoc, GetString, IndexedSequence, Map, OffsetKind, Out, Transact};
+use yrs::{Any, Assoc, GetString, IndexedSequence, Map, MapRef, OffsetKind, Out, Transact};
 
 use crate::sync::SyncService;
 
@@ -160,26 +160,16 @@ pub async fn propose_edits(
                     ))?;
                 let from = encode_sticky_index(from)?;
                 let to = encode_sticky_index(to)?;
-                let proposal = proposals.insert(
-                    &mut article_doc.transact_mut(),
-                    proposal_ids[index].as_str(),
-                    yrs::MapPrelim::default(),
+                let proposal = insert_proposal(
+                    article_doc,
+                    &proposals,
+                    &proposal_ids[index],
+                    &edit.original,
+                    &edit.replacement,
+                    &edit.note,
                 );
                 proposal.insert(&mut article_doc.transact_mut(), "from", from);
                 proposal.insert(&mut article_doc.transact_mut(), "to", to);
-                proposal.insert(
-                    &mut article_doc.transact_mut(),
-                    "original",
-                    edit.original.as_str(),
-                );
-                proposal.insert(
-                    &mut article_doc.transact_mut(),
-                    "replacement",
-                    edit.replacement.as_str(),
-                );
-                proposal.insert(&mut article_doc.transact_mut(), "note", edit.note.as_str());
-                proposal.insert(&mut article_doc.transact_mut(), "status", "pending");
-                proposal.insert(&mut article_doc.transact_mut(), "createdAt", now_iso8601());
             }
             request_records.insert(
                 &mut article_doc.transact_mut(),
@@ -271,28 +261,14 @@ pub async fn propose_title(
 
             let proposal_id = format!("mcp-title-proposal-{request_key}");
             let proposals = article_doc.get_or_insert_map("titleProposals");
-            let proposal = proposals.insert(
-                &mut article_doc.transact_mut(),
-                proposal_id.as_str(),
-                yrs::MapPrelim::default(),
+            insert_proposal(
+                article_doc,
+                &proposals,
+                &proposal_id,
+                &current_title,
+                &params.title,
+                &params.note,
             );
-            proposal.insert(
-                &mut article_doc.transact_mut(),
-                "original",
-                current_title.as_str(),
-            );
-            proposal.insert(
-                &mut article_doc.transact_mut(),
-                "replacement",
-                params.title.as_str(),
-            );
-            proposal.insert(
-                &mut article_doc.transact_mut(),
-                "note",
-                params.note.as_str(),
-            );
-            proposal.insert(&mut article_doc.transact_mut(), "status", "pending");
-            proposal.insert(&mut article_doc.transact_mut(), "createdAt", now_iso8601());
             request_records.insert(
                 &mut article_doc.transact_mut(),
                 request_key.as_str(),
@@ -307,6 +283,28 @@ pub async fn propose_title(
     .map(|id| ProposeTitleOutput { id })
     .map_err(map_mutation_error)
     .map_err(|error| log_write_error("propose_title", &log_article_id, error))
+}
+
+/// Writes the fields that body and title proposals share.
+fn insert_proposal(
+    article_doc: &yrs::Doc,
+    proposals: &MapRef,
+    id: &str,
+    original: &str,
+    replacement: &str,
+    note: &str,
+) -> MapRef {
+    let proposal = proposals.insert(
+        &mut article_doc.transact_mut(),
+        id,
+        yrs::MapPrelim::default(),
+    );
+    proposal.insert(&mut article_doc.transact_mut(), "original", original);
+    proposal.insert(&mut article_doc.transact_mut(), "replacement", replacement);
+    proposal.insert(&mut article_doc.transact_mut(), "note", note);
+    proposal.insert(&mut article_doc.transact_mut(), "status", "pending");
+    proposal.insert(&mut article_doc.transact_mut(), "createdAt", now_iso8601());
+    proposal
 }
 
 fn encode_sticky_index(index: yrs::StickyIndex) -> Result<Any, McpWriteError> {
