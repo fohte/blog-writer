@@ -149,6 +149,11 @@ jobs:
         if: steps.lefthook.outcome == 'failure'
         run: exit 1
 
+      - name: Run Rust Clippy
+        if: ${{ !cancelled() && steps.lefthook.outcome != 'skipped' }}
+        working-directory: backend
+        run: cargo clippy --all-targets -- -D warnings
+
   # Build the unit-test matrix at runtime: branch protection pins the fixed-name
   # `unit-test` gate below, so the per-package legs are enumerated here instead.
   setup:
