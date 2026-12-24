@@ -525,4 +525,49 @@ describe('title suggestions in the article editor', () => {
       })
     })
   })
+
+  const opened = openedTitle('Oldtitle title', titleBar('title'))
+  const untouched = closed('Old title')
+
+  // The keys as macOS reports them, where `code` depends on the physical layout.
+  it.each([
+    {
+      name: 'Option+] on a US keyboard',
+      init: { key: '‘', code: 'BracketRight' },
+      shown: opened,
+    },
+    {
+      name: 'Option+] on a JIS keyboard',
+      init: { key: '‘', code: 'Backslash' },
+      shown: opened,
+    },
+    {
+      name: 'Option+[ on a JIS keyboard',
+      init: { key: '“', code: 'BracketRight' },
+      shown: untouched,
+    },
+    {
+      name: 'Option+Shift+] on a US keyboard',
+      init: { key: '’', code: 'BracketRight', shiftKey: true },
+      shown: untouched,
+    },
+  ])('matches the key from the title field: $name', async ({ init, shown }) => {
+    writeTitleProposal('title')
+    render()
+    await focusInput()
+    await expectScreen(untouched)
+
+    act(() => {
+      titleInput()?.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          ...init,
+          altKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+    })
+
+    await expectScreen(shown)
+  })
 })

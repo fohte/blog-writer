@@ -2,6 +2,7 @@ import { type KeyboardEvent, useEffect, useRef } from 'react'
 
 import { SuggestionActionBar } from '#components/suggestion-action-bar'
 import { SuggestionDiff } from '#components/suggestion-diff'
+import { nextSuggestionKeys } from '#editor/suggestion-layer-navigation'
 
 export type ArticleTitleProposal = {
   id: string
@@ -40,14 +41,16 @@ const markerPosition = {
   sheet: 'bottom-full left-0',
 }
 
-// macOS reports the character Option+] types as the key, so only the code identifies it.
-function isNextSuggestionKey({
-  altKey,
-  ctrlKey,
-  metaKey,
-  code,
-}: KeyboardEvent) {
-  return altKey && !ctrlKey && !metaKey && code === 'BracketRight'
+// Matches the keys bound in the editor, since `code` names another physical key on a JIS keyboard.
+// shortcut: no fallback to the physical key as CodeMirror has for non-Latin layouts on Windows and Linux; add it if such a layout is used.
+function isNextSuggestionKey(event: KeyboardEvent) {
+  return (
+    event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    nextSuggestionKeys.includes(event.key)
+  )
 }
 
 export function ArticleTitle({
