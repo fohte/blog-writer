@@ -5,9 +5,16 @@ import * as Y from 'yjs'
 import { readBody } from '#article/body'
 import { DEFAULT_ARTICLE_TITLE, TRASH_RETENTION_MS } from '#article/constants'
 import { listMemos } from '#article/memos'
-import { clearProposals } from '#article/proposals'
+import {
+  clearProposals,
+  listPendingProposalSuggestions,
+} from '#article/proposals'
 import { clearResearch } from '#article/sources'
-import { clearTitleProposals } from '#article/title-proposals'
+import {
+  clearTitleProposals,
+  listPendingTitleProposals,
+} from '#article/title-proposals'
+import { withoutOverlaps } from '#editor/suggestion-layer-range'
 import type { ArticleFileSyncStatus } from '#lib/file-sync-api'
 import {
   buildSyncDocument,
@@ -52,6 +59,7 @@ export type TrashedArticle = Article & { trashedAt: number }
 export type ArticleSummary = {
   unorganizedMemoCount: number
   bodyIsEmpty: boolean
+  proposalCount: number
 }
 
 type ArticleExportSettings = {
@@ -300,7 +308,15 @@ class SyncClient implements SyncClientApi {
   getArticleSummary(id: string) {
     const document = this.loadedDocument(id)
     if (!document) return undefined
+    const title = this.listArticles().find(
+      (article) => article.id === id,
+    )?.title
     return {
+      proposalCount:
+        listPendingTitleProposals(document.doc).filter(
+          ({ replacement }) => replacement !== title,
+        ).length +
+        withoutOverlaps(listPendingProposalSuggestions(document.doc)).length,
       unorganizedMemoCount: listMemos(document.doc).filter(
         ({ state }) => state.kind === 'unorganized',
       ).length,

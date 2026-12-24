@@ -117,6 +117,18 @@ export function rangesOverlap(
   return first.from < second.to && second.from < first.to
 }
 
+/** Drops each range that overlaps an earlier one, because only one of them can be shown at a time. */
+export function withoutOverlaps<T extends SuggestionPosition>(
+  ranges: readonly T[],
+): T[] {
+  return ranges.filter(
+    (range, index) =>
+      !ranges
+        .slice(0, index)
+        .some((previous) => rangesOverlap(previous, range)),
+  )
+}
+
 export function hasOverlappingRange(
   suggestions: readonly SuggestionPosition[],
   position: SuggestionPosition | null | undefined,

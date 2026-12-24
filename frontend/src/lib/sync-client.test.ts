@@ -7,6 +7,7 @@ import {
   addMemo,
   addSource,
   dismissMemo,
+  getBody,
   getPremise,
   listFindings,
   listSources,
@@ -19,6 +20,47 @@ import {
 } from '#article/index'
 import type { Article, SyncClientOptions } from '#lib/sync-client'
 import { createSyncClient } from '#lib/sync-client'
+
+function addTitleProposal(doc: Y.Doc, id: string, replacement: string) {
+  doc.getMap('titleProposals').set(
+    id,
+    new Y.Map(
+      Object.entries({
+        original: 'Old title',
+        replacement,
+        note: 'A reason.',
+        status: 'pending',
+        createdAt: '2026-12-01T00:00:00.000Z',
+      }),
+    ),
+  )
+}
+
+function addBodyProposal(
+  doc: Y.Doc,
+  id: string,
+  from: number,
+  original: string,
+) {
+  const position = (index: number, assoc: number): unknown =>
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(getBody(doc), index, assoc),
+    )
+  doc.getMap('proposals').set(
+    id,
+    new Y.Map<unknown>(
+      Object.entries({
+        from: position(from, 1),
+        to: position(from + original.length, -1),
+        original,
+        replacement: 'Replacement',
+        note: 'A reason.',
+        status: 'pending',
+        createdAt: '2026-12-01T00:00:00.000Z',
+      }),
+    ),
+  )
+}
 
 class FakePersistence {
   synced = false
@@ -512,6 +554,31 @@ describe('createSyncClient', () => {
     expect(client.getArticleSummary(article.id)).toEqual({
       unorganizedMemoCount: 2,
       bodyIsEmpty: false,
+      proposalCount: 0,
+    })
+    client.destroy()
+  })
+
+  it('counts the suggestions that the writing screen offers', async () => {
+    const { client, providers } = createFixture()
+    const article = client.createArticle()._unsafeUnwrap()
+    await Promise.resolve()
+    const provider = providers.at(-1)
+    provider?.emitStatus('connected')
+    provider?.emitSync(true)
+    const doc = client.openDocument(article.id)._unsafeUnwrap()
+    setBody(doc, 'First sentence. Second sentence.')
+    addTitleProposal(doc, 'new-title', 'A better title')
+    addTitleProposal(doc, 'current-title', article.title)
+    addBodyProposal(doc, 'applicable', 0, 'First')
+    addBodyProposal(doc, 'overlapping', 0, 'First sentence.')
+    addBodyProposal(doc, 'separate', 16, 'Second')
+    addBodyProposal(doc, 'rewritten', 23, 'paragraph')
+
+    expect(client.getArticleSummary(article.id)).toEqual({
+      unorganizedMemoCount: 0,
+      bodyIsEmpty: false,
+      proposalCount: 3,
     })
     client.destroy()
   })
@@ -526,6 +593,7 @@ describe('createSyncClient', () => {
     expect(client.getArticleSummary(article.id)).toEqual({
       unorganizedMemoCount: 0,
       bodyIsEmpty: true,
+      proposalCount: 0,
     })
     client.destroy()
   })
