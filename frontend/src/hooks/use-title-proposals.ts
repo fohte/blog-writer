@@ -89,6 +89,13 @@ export function useTitleProposals({
     else enter(direction)
   }
 
+  /** Moves on from the title field. Returns false when there is nothing to move to. */
+  const onNextSuggestion = (): boolean => {
+    if (count === 0) return view !== null && enterBodySuggestions(view, 'next')
+    enter('next')
+    return true
+  }
+
   const shown = open ?? proposals[0]
   const total = count + bodyCount
   const proposal: ArticleTitleProposal | undefined =
@@ -127,5 +134,5 @@ export function useTitleProposals({
         }
       : undefined
 
-  return { proposal, editorExtension }
+  return { proposal, onNextSuggestion, editorExtension }
 }

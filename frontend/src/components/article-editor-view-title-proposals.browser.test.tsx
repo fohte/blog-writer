@@ -144,14 +144,27 @@ async function click(name: string) {
   })
 }
 
-async function openFromInput() {
+async function focusInput() {
   await vi.waitFor(() => {
-    expect(screen().marked).toBe(true)
+    expect(titleInput()).not.toBeNull()
   })
   act(() => {
     titleInput()?.focus()
   })
+}
+
+async function openFromInput() {
+  await vi.waitFor(() => {
+    expect(screen().marked).toBe(true)
+  })
+  await focusInput()
   await press('{Tab}')
+}
+
+function focusButton(name: string) {
+  act(() => {
+    page.getByRole('button', { name, exact: true }).element().focus()
+  })
 }
 
 const nextKey = '{Alt>}]{/Alt}'
@@ -381,5 +394,135 @@ describe('title suggestions in the article editor', () => {
     })
 
     await expectScreen(closed('Old title'))
+  })
+
+  it.each([
+    { name: 'accepting the title', key: '{Tab}', title: 'title title' },
+    { name: 'rejecting it', key: '{Escape}', title: 'Old title' },
+  ])(
+    'moves on to the body with Option+] right after $name',
+    async ({ key, title }) => {
+      writeBodyProposal('first', 'First paragraph.')
+      writeTitleProposal('title')
+      render()
+
+      await openFromInput()
+      await press(key)
+      await vi.waitFor(() => {
+        expect(document.activeElement).toBe(titleInput())
+      })
+      await press(nextKey)
+
+      const readOutput = () => ({
+        screen: screen(),
+        focused: document.activeElement?.getAttribute('aria-label'),
+      })
+      await vi.waitFor(() => {
+        expect(readOutput()).toEqual({
+          screen: {
+            ...closed(title, false),
+            actions: [bar('段落を置き換え', 'first')],
+          },
+          focused: '本文',
+        })
+      })
+    },
+  )
+
+  it('opens the title suggestion with Option+] from the title field', async () => {
+    writeTitleProposal('title')
+    render()
+
+    await focusInput()
+    await press(nextKey)
+
+    await expectScreen(openedTitle('Oldtitle title', titleBar('title')))
+  })
+
+  it('leaves Option+] to the title field when there is no suggestion', async () => {
+    render()
+    const prevented: boolean[] = []
+    const record = (event: KeyboardEvent) => {
+      if (event.code === 'BracketRight') prevented.push(event.defaultPrevented)
+    }
+    window.addEventListener('keydown', record)
+
+    await focusInput()
+    await press(nextKey)
+    window.removeEventListener('keydown', record)
+
+    expect(prevented).toEqual([false])
+  })
+
+  it.each([
+    {
+      name: 'rejects with Escape',
+      key: '{Escape}',
+      shown: {
+        ...closed('Old title', false),
+        actions: [bar('段落を置き換え', 'first')],
+      },
+      expected: { title: 'rejected' },
+    },
+    {
+      name: 'moves on with Option+]',
+      key: nextKey,
+      shown: inBody(bar('段落を置き換え', 'first', ' · 2 / 2')),
+      expected: { title: 'pending' },
+    },
+  ])(
+    '$name while a button of the bar has the focus',
+    async ({ key, shown, expected }) => {
+      writeBodyProposal('first', 'First paragraph.')
+      writeTitleProposal('title')
+      render()
+
+      await openFromInput()
+      focusButton('却下 Esc')
+      await press(key)
+
+      await vi.waitFor(() => {
+        expect(outcome()).toEqual({ screen: shown, statuses: expected })
+      })
+    },
+  )
+
+  it('only moves the focus with Tab on a button of the bar', async () => {
+    writeTitleProposal('title')
+    render()
+
+    await openFromInput()
+    focusButton('却下 Esc')
+    await press('{Tab}')
+
+    const readOutput = () => ({
+      ...outcome(),
+      focused: document.activeElement?.textContent,
+    })
+    expect(readOutput()).toEqual({
+      screen: openedTitle('Oldtitle title', titleBar('title')),
+      statuses: { title: 'pending' },
+      focused: '採用 Tab',
+    })
+  })
+
+  it('leaves the title field unfocused after deciding on the phone', async () => {
+    await page.viewport(375, 667)
+    writeTitleProposal('title')
+    render({ layout: 'mobile' })
+
+    await openFromInput()
+    await click('却下')
+
+    const readOutput = () => ({
+      screen: screen(),
+      focused: document.activeElement?.tagName,
+    })
+    await vi.waitFor(() => {
+      expect(readOutput()).toEqual({
+        screen: closed('Old title', false),
+        focused: 'BODY',
+      })
+    })
   })
 })

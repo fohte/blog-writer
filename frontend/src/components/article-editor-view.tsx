@@ -238,6 +238,7 @@ export function ArticleEditorView({
         }}
         onTitleChange={onTitleChange}
         titleProposal={titleProposals.proposal}
+        onNextSuggestion={titleProposals.onNextSuggestion}
         onWriteMemo={writeMemo}
         title={title}
       >

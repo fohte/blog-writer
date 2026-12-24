@@ -30,6 +30,8 @@ export type ArticleTitleProps = {
   title: string
   proposal?: ArticleTitleProposal | undefined
   onTitleChange: (title: string) => void
+  /** Moves on from the title field. Returns false when there is no suggestion to move to. */
+  onNextSuggestion?: (() => boolean) | undefined
 }
 
 const markerPosition = {
@@ -38,45 +40,62 @@ const markerPosition = {
   sheet: 'bottom-full left-0',
 }
 
+// macOS reports the character Option+] types as the key, so only the code identifies it.
+function isNextSuggestionKey({
+  altKey,
+  ctrlKey,
+  metaKey,
+  code,
+}: KeyboardEvent) {
+  return altKey && !ctrlKey && !metaKey && code === 'BracketRight'
+}
+
 export function ArticleTitle({
   title,
   proposal,
   onTitleChange,
+  onNextSuggestion,
 }: ArticleTitleProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const diffRef = useRef<HTMLDivElement>(null)
   const openId = proposal?.open === true ? proposal.id : undefined
-  const previousOpenId = useRef<string>(undefined)
+  const openPresentation =
+    proposal?.open === true ? proposal.presentation : undefined
+  const previousPresentation = useRef<typeof openPresentation>(undefined)
 
   useEffect(() => {
     if (openId !== undefined) diffRef.current?.focus()
     // Closing unmounts whatever had focus, unless the writer already moved somewhere else.
+    // Focusing the field on a phone would raise the soft keyboard.
     else if (
-      previousOpenId.current !== undefined &&
+      previousPresentation.current === 'inline' &&
       document.activeElement === document.body
     )
       inputRef.current?.focus()
-    previousOpenId.current = openId
-  }, [openId])
+    previousPresentation.current = openPresentation
+  }, [openId, openPresentation])
 
   if (proposal?.open === true) {
     const { original, replacement, note, presentation, navigation } = proposal
     const stale = title !== original
     const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-      if (event.target !== event.currentTarget) return
       if (event.key === 'Escape') proposal.onReject()
-      // A rewritten title is only replaced by pressing the button.
-      else if (event.key === 'Tab' && !event.shiftKey && !stale)
+      else if (isNextSuggestionKey(event) && navigation) navigation.onNext()
+      // Tab on a button of the bar moves the focus as usual, and a rewritten
+      // title is only replaced by pressing the button.
+      else if (
+        event.key === 'Tab' &&
+        !event.shiftKey &&
+        !stale &&
+        event.target === diffRef.current
+      )
         proposal.onAccept()
-      // macOS reports the character Option+] types as the key.
-      else if (event.altKey && event.code === 'BracketRight' && navigation)
-        navigation.onNext()
       else return
       event.preventDefault()
     }
 
     return (
-      <div>
+      <div onKeyDown={handleKeyDown}>
         <div className="relative">
           {presentation === 'inline' ? (
             <span
@@ -89,7 +108,6 @@ export function ArticleTitle({
           <div
             aria-label="タイトルの提案"
             className="text-3xl leading-snug font-bold break-words outline-1 outline-offset-8 outline-border outline-solid"
-            onKeyDown={handleKeyDown}
             ref={diffRef}
             role="group"
             tabIndex={-1}
@@ -133,18 +151,20 @@ export function ArticleTitle({
           onTitleChange(event.currentTarget.value)
         }}
         onKeyDown={(event) => {
-          if (
-            !proposal ||
-            event.key !== 'Tab' ||
-            event.shiftKey ||
-            event.altKey ||
-            event.ctrlKey ||
-            event.metaKey ||
-            event.nativeEvent.isComposing
-          )
-            return
+          if (event.nativeEvent.isComposing) return
+          if (isNextSuggestionKey(event)) {
+            if (onNextSuggestion?.() !== true) return
+          } else if (
+            proposal &&
+            event.key === 'Tab' &&
+            !event.shiftKey &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey
+          ) {
+            proposal.onOpen()
+          } else return
           event.preventDefault()
-          proposal.onOpen()
         }}
         placeholder="タイトル"
         ref={inputRef}

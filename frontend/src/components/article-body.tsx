@@ -11,6 +11,7 @@ import { writeMemoKeyLabel } from '#lib/key-labels'
 type ArticleBodyProps = {
   title: string
   titleProposal?: ArticleTitleProposal | undefined
+  onNextSuggestion?: (() => boolean) | undefined
   loading: boolean
   empty: boolean
   children?: ReactNode
@@ -24,6 +25,7 @@ const skeletonLineWidths = ['w-3/5', 'w-full', 'w-11/12', 'w-4/5', 'w-2/3']
 export function ArticleBody({
   title,
   titleProposal,
+  onNextSuggestion,
   loading,
   empty,
   children,
@@ -35,6 +37,7 @@ export function ArticleBody({
     <article className="mx-auto flex w-full max-w-175 flex-col gap-4">
       <ArticleTitle
         onTitleChange={onTitleChange}
+        onNextSuggestion={onNextSuggestion}
         proposal={titleProposal}
         title={title}
       />
