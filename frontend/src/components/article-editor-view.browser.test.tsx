@@ -567,6 +567,67 @@ First paragraph.
     expect(readResult()).toEqual({ withoutSources: '資料', added: '資料 1' })
   })
 
+  it.each([
+    {
+      layout: 'desktop',
+      width: 1280,
+      height: 800,
+      readIndicator: () =>
+        [...(host?.querySelectorAll('[role="tab"]') ?? [])].find((tab) =>
+          tab.textContent.startsWith('前提'),
+        )?.textContent,
+      empty: '前提',
+      flagged: '前提 提案 1',
+    },
+    {
+      layout: 'mobile',
+      width: 375,
+      height: 812,
+      readIndicator: () =>
+        host
+          ?.querySelector('[aria-label^="その他"]')
+          ?.getAttribute('aria-label'),
+      empty: 'その他',
+      flagged: 'その他 (前提の提案 1 件)',
+    },
+  ])(
+    'flags premise proposals on $layout as they arrive',
+    async ({ width, height, readIndicator, empty, flagged }) => {
+      await page.viewport(width, height)
+      const article: Article = {
+        id: 'article-premise-count',
+        title: 'A useful article',
+        createdAt: Date.UTC(2026, 0, 15),
+      }
+      const articleDoc = new Y.Doc()
+      doc = articleDoc
+      renderWorkspace(article, articleDoc)
+      await act(async () => {
+        await userEvent.click(page.getByRole('button', { name: article.title }))
+      })
+      const before = readIndicator()
+
+      act(() => {
+        articleDoc.getMap('fieldProposals').set(
+          'proposal-a',
+          new Y.Map<unknown>(
+            Object.entries({
+              field: 'claim',
+              original: '',
+              replacement: 'A focused article is easier to follow',
+              note: '',
+              status: 'pending',
+              createdAt: '2026-12-08T21:40:00',
+            }),
+          ),
+        )
+      })
+
+      const readResult = () => ({ before, after: readIndicator() })
+      expect(readResult()).toEqual({ before: empty, after: flagged })
+    },
+  )
+
   it('keeps a long desktop outline within a scrollable left column', async () => {
     await page.viewport(1280, 800)
     const article: Article = {

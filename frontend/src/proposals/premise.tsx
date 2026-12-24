@@ -6,6 +6,7 @@ import {
   deriveHeadingTree,
   getBody,
   getPremise,
+  rejectPremiseProposals,
   setPremise,
 } from '#article/index'
 import type { PremiseField } from '#article/types'
@@ -204,7 +205,10 @@ export function PremiseDiscussionPanel({ doc }: PremiseDiscussionPanelProps) {
   const acceptProposal = (field: PremiseField) => {
     const replacement = proposals[field]
     if (replacement === undefined) return
-    setPremise(doc, field, replacement.length > 0 ? replacement : null)
+    doc.transact(() => {
+      setPremise(doc, field, replacement.length > 0 ? replacement : null)
+      rejectPremiseProposals(doc, field)
+    })
     setPremiseState(getPremise(doc))
     setProposals((current) => {
       return { ...current, [field]: undefined }

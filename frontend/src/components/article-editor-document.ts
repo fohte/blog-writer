@@ -2,7 +2,12 @@ import type { Extension } from '@codemirror/state'
 import { useCallback, useSyncExternalStore } from 'react'
 import type * as Y from 'yjs'
 
-import { countSources, getBody, listMemos } from '#article/index'
+import {
+  countSources,
+  getBody,
+  listMemos,
+  listPremiseProposals,
+} from '#article/index'
 import { createMoveHistory, type MoveHistory } from '#outline/index'
 
 // Extension instances may hold article state and must survive StrictMode replays.
@@ -54,5 +59,11 @@ export function useEmptyArticle(doc: Y.Doc | undefined) {
 export function useSourceCount(doc: Y.Doc | undefined) {
   return useSyncExternalStore(useDocumentUpdates(doc), () =>
     doc === undefined ? 0 : countSources(doc),
+  )
+}
+
+export function usePremiseProposalCount(doc: Y.Doc | undefined) {
+  return useSyncExternalStore(useDocumentUpdates(doc), () =>
+    doc === undefined ? 0 : listPremiseProposals(doc).length,
   )
 }

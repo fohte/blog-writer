@@ -368,6 +368,7 @@ describe('createSyncClient', () => {
     proposal.set('createdAt', '2026-12-01T00:00:00.000Z')
     sourceDoc.getMap<Y.Map<unknown>>('proposals').set('proposal-a', proposal)
     setPremise(sourceDoc, 'audience', 'Gardeners')
+    sourceDoc.getMap('fieldProposals').set('field-proposal-a', new Y.Map())
     addSource(sourceDoc, {
       id: 'source-a',
       kind: 'url',
@@ -406,6 +407,7 @@ describe('createSyncClient', () => {
     const copiedFindings = listFindings(copyDoc)
     const copiedEvidenceIds = [...copyDoc.getMap('evidence').keys()]
     const copiedProposalIds = [...copyDoc.getMap('proposals').keys()]
+    const copiedFieldProposalIds = [...copyDoc.getMap('fieldProposals').keys()]
     setBody(copyDoc, 'An edited copy.\n')
 
     const readOutput = () => ({
@@ -417,6 +419,7 @@ describe('createSyncClient', () => {
       copiedFindings,
       copiedEvidenceIds,
       copiedProposalIds,
+      copiedFieldProposalIds,
       sourceBodyAfterEditingCopy: readBody(sourceDoc),
     })
     expect(readOutput()).toEqual({
@@ -445,6 +448,7 @@ describe('createSyncClient', () => {
       copiedFindings: [],
       copiedEvidenceIds: [],
       copiedProposalIds: [],
+      copiedFieldProposalIds: [],
       sourceBodyAfterEditingCopy: 'A paragraph.\n',
     })
     client.destroy()

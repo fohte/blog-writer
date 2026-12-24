@@ -37,3 +37,19 @@ export const MenuOpen: Story = {
   name: 'the more menu lists the premise, sources, export, and settings.',
   args: { defaultMenuOpen: true },
 }
+
+const menuItemsWithProposals = [
+  { label: '前提', proposalCount: 2, onSelect: () => {} },
+  { label: '資料', onSelect: () => {} },
+  { label: '設定', onSelect: () => {} },
+]
+
+export const Proposals: Story = {
+  name: 'the more button carries a badge with the number of premise proposals',
+  args: { menuItems: menuItemsWithProposals },
+}
+
+export const ProposalsMenuOpen: Story = {
+  name: 'the more menu shows the number of proposals next to the premise',
+  args: { menuItems: menuItemsWithProposals, defaultMenuOpen: true },
+}

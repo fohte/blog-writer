@@ -2,8 +2,10 @@ import { Button } from '@fohte/ui/button'
 import { Input } from '@fohte/ui/input'
 import { Textarea } from '@fohte/ui/textarea'
 
+import type { PremiseProposal } from '#article/field-proposals'
+import { formatLocalDate, formatLocalTime } from '#article/format-local-date'
 import type { PremiseField } from '#article/types'
-import { SuggestionDiff } from '#components/suggestion-diff'
+import { ProposalCard } from '#components/proposal-card'
 import { SuggestionGeneratingBar } from '#components/suggestion-generating-bar'
 
 export type PremiseConversationMessage = {
@@ -30,6 +32,19 @@ export interface PremisePanelViewProps {
   values: Record<PremiseField, string>
   onValueChange: (field: PremiseField, value: string) => void
   discussion?: PremiseDiscussion | undefined
+  /** Proposals stored in the article, newest first. */
+  received?:
+    | {
+        proposals: readonly PremiseProposal[]
+        onAccept: (id: string) => void
+        onReject: (id: string) => void
+      }
+    | undefined
+}
+
+function formatProposedAt(createdAt: string) {
+  const time = Date.parse(createdAt)
+  return `${formatLocalDate(time).slice(5)} ${formatLocalTime(time)}`
 }
 
 const premiseFields: Array<{ field: PremiseField; label: string }> = [
@@ -42,6 +57,7 @@ export function PremisePanelView({
   values,
   onValueChange,
   discussion,
+  received,
 }: PremisePanelViewProps) {
   const replied =
     discussion?.messages.some(({ role }) => role === 'assistant') ?? false
@@ -74,44 +90,45 @@ export function PremisePanelView({
               value={values[field]}
             />
             {discussion && proposal !== undefined ? (
-              <div
-                aria-label={`${label}の修正案`}
-                className="flex flex-col gap-2 border border-dashed border-tint-green-foreground p-2.5 text-sm leading-relaxed"
-                role="group"
-              >
-                <span className="font-mono text-xs text-muted-foreground">
-                  {values[field].length === 0 ? '修正案 (新規)' : '修正案'}
-                </span>
-                <SuggestionDiff
-                  original={values[field]}
-                  replacement={proposal}
-                />
-                <div className="flex justify-end gap-2">
-                  <Button
-                    onClick={() => {
-                      discussion.onReject(field)
-                    }}
-                    size="sm"
-                    type="button"
-                    variant="outline"
-                  >
-                    却下
-                  </Button>
-                  <Button
-                    onClick={() => {
-                      discussion.onAccept(field)
-                    }}
-                    size="sm"
-                    type="button"
-                    variant="solid"
-                  >
-                    採用
-                  </Button>
-                </div>
-              </div>
+              <ProposalCard
+                ariaLabel={`${label}の修正案`}
+                label="修正案 · この対話"
+                onAccept={() => {
+                  discussion.onAccept(field)
+                }}
+                onReject={() => {
+                  discussion.onReject(field)
+                }}
+                original={values[field]}
+                replacement={proposal}
+              />
             ) : replied ? (
               <span className="text-xs text-muted-foreground">修正案なし</span>
             ) : null}
+            {received?.proposals
+              .filter((candidate) => candidate.field === field)
+              .map(({ id, original, replacement, note, createdAt }) => {
+                const cardLabel = `${original.length === 0 ? '提案 (新規)' : '提案'} · ${formatProposedAt(createdAt)}`
+                return (
+                  <ProposalCard
+                    ariaLabel={`${label}の${cardLabel}`}
+                    key={id}
+                    label={cardLabel}
+                    note={note}
+                    onAccept={() => {
+                      received.onAccept(id)
+                    }}
+                    onReject={() => {
+                      received.onReject(id)
+                    }}
+                    original={values[field]}
+                    replacement={replacement}
+                    staleOriginal={
+                      values[field] === original ? undefined : original
+                    }
+                  />
+                )
+              })}
           </div>
         )
       })}

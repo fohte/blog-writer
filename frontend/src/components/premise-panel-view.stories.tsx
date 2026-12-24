@@ -106,3 +106,39 @@ export const RequestFailed: Story = {
     },
   },
 }
+
+export const ReceivedProposals: Story = {
+  name: 'stored proposals stack under the conversation suggestion for the same field',
+  args: {
+    discussion: {
+      ...discussion,
+      messages: repliedMessages,
+      proposals: {
+        audience:
+          '週末にウェブアプリを作っていて、同期の方式をまだ決めていない人',
+      },
+    },
+    received: {
+      proposals: [
+        {
+          id: 'proposal-a',
+          field: 'audience',
+          original: '週末にウェブアプリを作っている人',
+          replacement: '週末にオフラインでも使えるウェブアプリを作っている人',
+          note: '本文が圏外での利用を前提に書かれているため',
+          createdAt: '2026-12-08T21:40:00',
+        },
+        {
+          id: 'proposal-b',
+          field: 'claim',
+          original: '',
+          replacement: '競合を人に選ばせない同期にすると書く手が止まらない',
+          note: '結論を主張として置くため',
+          createdAt: '2026-12-08T09:12:00',
+        },
+      ],
+      onAccept: () => {},
+      onReject: () => {},
+    },
+  },
+}

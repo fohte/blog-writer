@@ -94,6 +94,17 @@ describe('premise discussion panel', () => {
     setPremise(articleDoc, 'audience', 'Existing readers')
     setPremise(articleDoc, 'purpose', 'Explain a useful process')
     setPremise(articleDoc, 'claim', 'A clear process reduces confusion')
+    const receivedProposal = new Y.Map<unknown>(
+      Object.entries({
+        field: 'claim',
+        original: 'A clear process reduces confusion',
+        replacement: 'A received claim',
+        note: '',
+        status: 'pending',
+        createdAt: '2026-12-08T21:40:00',
+      }),
+    )
+    articleDoc.getMap('fieldProposals').set('proposal-a', receivedProposal)
 
     const responses: PremiseResponse[] = [
       {
@@ -171,6 +182,7 @@ describe('premise discussion panel', () => {
     const actual = () => ({
       acceptedPremise,
       persistedPremise: getPremise(articleDoc),
+      receivedProposalStatus: receivedProposal.get('status'),
       requestPayloads: requests,
       body: getBody(articleDoc).toJSON(),
       renderedState: {
@@ -200,6 +212,7 @@ describe('premise discussion panel', () => {
         purpose: 'Explain a useful process',
         claim: 'A short checklist helps new maintainers catch risky changes',
       },
+      receivedProposalStatus: 'rejected',
       requestPayloads: [
         {
           premise: {

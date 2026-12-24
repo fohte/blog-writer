@@ -21,6 +21,15 @@ export {
   removeEvidence,
   setEvidence,
 } from '#article/evidence'
+export type { PremiseProposal } from '#article/field-proposals'
+export {
+  acceptPremiseProposal,
+  clearFieldProposals,
+  listPremiseProposals,
+  observeFieldProposals,
+  rejectPremiseProposal,
+  rejectPremiseProposals,
+} from '#article/field-proposals'
 export type { HeadingWithDepth } from '#article/headings'
 export {
   deriveHeadingTree,

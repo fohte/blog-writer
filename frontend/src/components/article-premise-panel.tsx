@@ -1,47 +1,70 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type * as Y from 'yjs'
 
-import { getPremise, setPremise } from '#article/index'
+import {
+  acceptPremiseProposal,
+  getPremise,
+  listPremiseProposals,
+  observeFieldProposals,
+  rejectPremiseProposal,
+  setPremise,
+} from '#article/index'
 import {
   type PremiseDiscussion,
   PremisePanelView,
 } from '#components/premise-panel-view'
+import { keepFocusedFieldInPlace } from '#lib/keep-focused-field-in-place'
 
 type ArticlePremisePanelProps = {
   doc: Y.Doc
   discussion?: PremiseDiscussion | undefined
 }
 
+function readPanel(doc: Y.Doc) {
+  return { premise: getPremise(doc), proposals: listPremiseProposals(doc) }
+}
+
 export function ArticlePremisePanel({
   doc,
   discussion,
 }: ArticlePremisePanelProps) {
-  const [premise, setPremiseValue] = useState(() => getPremise(doc))
+  // One state, so that a field and its cards always render together.
+  const [{ premise, proposals }, setPanel] = useState(() => readPanel(doc))
+  const rootRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const premiseMap = doc.getMap('premise')
-    const refresh = () => {
-      setPremiseValue(getPremise(doc))
-    }
-    premiseMap.observe(refresh)
-    refresh()
-    return () => {
-      premiseMap.unobserve(refresh)
-    }
+    const stopObserving = observeFieldProposals(doc, () => {
+      const next = readPanel(doc)
+      keepFocusedFieldInPlace(rootRef.current, () => {
+        setPanel(next)
+      })
+    })
+    setPanel(readPanel(doc))
+    return stopObserving
   }, [doc])
 
   return (
-    <PremisePanelView
-      discussion={discussion}
-      onValueChange={(field, value) => {
-        setPremise(doc, field, value.length > 0 ? value : null)
-        setPremiseValue(getPremise(doc))
-      }}
-      values={{
-        audience: premise.audience ?? '',
-        purpose: premise.purpose ?? '',
-        claim: premise.claim ?? '',
-      }}
-    />
+    <div ref={rootRef}>
+      <PremisePanelView
+        discussion={discussion}
+        onValueChange={(field, value) => {
+          setPremise(doc, field, value.length > 0 ? value : null)
+        }}
+        received={{
+          proposals,
+          onAccept: (id) => {
+            acceptPremiseProposal(doc, id)
+          },
+          onReject: (id) => {
+            rejectPremiseProposal(doc, id)
+          },
+        }}
+        values={{
+          audience: premise.audience ?? '',
+          purpose: premise.purpose ?? '',
+          claim: premise.claim ?? '',
+        }}
+      />
+    </div>
   )
 }

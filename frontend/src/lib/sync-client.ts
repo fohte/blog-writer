@@ -4,6 +4,7 @@ import * as Y from 'yjs'
 
 import { readBody } from '#article/body'
 import { DEFAULT_ARTICLE_TITLE, TRASH_RETENTION_MS } from '#article/constants'
+import { clearFieldProposals } from '#article/field-proposals'
 import { listMemos } from '#article/memos'
 import { clearProposals } from '#article/proposals'
 import { clearResearch } from '#article/sources'
@@ -212,6 +213,7 @@ class SyncClient implements SyncClientApi {
       Y.applyUpdate(copy, Y.encodeStateAsUpdate(source.doc))
       clearResearch(copy)
       clearProposals(copy)
+      clearFieldProposals(copy)
     })
   }
 
