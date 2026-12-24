@@ -82,16 +82,18 @@ export function ArticleEditorPage({
       onLoginAgain={onLoginAgain}
       outlineRenderer={outlineRenderer}
       premisePanel={premisePanel}
-      onTitleChange={(title) => {
+      onTitleChange={(title) =>
         client.updateArticleTitle(article.id, title).match(
           () => {
             setError(undefined)
+            return true
           },
           (updateError) => {
             setError(updateError.message)
+            return false
           },
         )
-      }}
+      }
       sourcesPanel={sourcesPanel}
       syncError={syncError}
       syncStatus={syncStatus}

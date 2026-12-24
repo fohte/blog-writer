@@ -27,8 +27,25 @@ export interface SuggestionActionBarProps {
   showsMarkupAsText?: boolean | undefined
   /** Left out when this is the only suggestion, since there is nowhere to move. */
   navigation?: SuggestionNavigation | undefined
+  /** The value the suggestion was made for, given only when it has been rewritten since. */
+  staleOriginal?: string | undefined
   onAccept: () => void
   onReject: () => void
+}
+
+function StaleWarning({ original }: { original: string }) {
+  return (
+    <span className="basis-full text-xs leading-relaxed text-muted-foreground">
+      <span className="text-foreground">
+        <span aria-hidden="true" className="font-mono text-primary">
+          !
+        </span>{' '}
+        提案のあとに書き換えられています。上は今の値との差分です。
+      </span>
+      <br />
+      提案時: {original.length > 0 ? original : '(空)'}
+    </span>
+  )
 }
 
 export function SuggestionActionBar({
@@ -39,6 +56,7 @@ export function SuggestionActionBar({
   note,
   showsMarkupAsText = false,
   navigation,
+  staleOriginal,
   onAccept,
   onReject,
 }: SuggestionActionBarProps) {
@@ -88,6 +106,9 @@ export function SuggestionActionBar({
             )}
           </div>
         ) : null}
+        {staleOriginal === undefined ? null : (
+          <StaleWarning original={staleOriginal} />
+        )}
         {note !== undefined && note.length > 0 ? (
           <span className="suggestion-diff-note truncate text-xs text-muted-foreground">
             {note}
@@ -113,7 +134,11 @@ export function SuggestionActionBar({
             type="button"
             variant="solid"
           >
-            {variant === 'seam' ? '採用 (前後 2 文)' : '採用'}
+            {variant === 'seam'
+              ? '採用 (前後 2 文)'
+              : staleOriginal === undefined
+                ? '採用'
+                : '今の値を置き換える'}
           </Button>
         </div>
       </div>
@@ -159,7 +184,7 @@ export function SuggestionActionBar({
   return (
     <div
       aria-label="提案の操作"
-      className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border border-border bg-card px-2.5 py-2 text-xs text-muted-foreground"
+      className={`mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border bg-card px-2.5 py-2 text-xs text-muted-foreground ${staleOriginal === undefined ? 'border-border' : 'border-muted-foreground'}`}
       role="group"
     >
       {label !== undefined && label.length > 0 ? (
@@ -170,6 +195,9 @@ export function SuggestionActionBar({
           {label}
         </span>
       ) : null}
+      {staleOriginal === undefined ? null : (
+        <StaleWarning original={staleOriginal} />
+      )}
       {details.length > 0 ? <span>{details}</span> : null}
       {note !== undefined && note.length > 0 ? (
         <span className="suggestion-diff-note">{note}</span>
@@ -199,7 +227,13 @@ export function SuggestionActionBar({
         type="button"
         variant="solid"
       >
-        採用 <Kbd>Tab</Kbd>
+        {staleOriginal === undefined ? (
+          <>
+            採用 <Kbd>Tab</Kbd>
+          </>
+        ) : (
+          '今の値を置き換える'
+        )}
       </Button>
     </div>
   )

@@ -20,8 +20,10 @@ import {
 } from '#editor/suggestion-layer-controller-utils'
 import {
   indentListOrMoveToNextSuggestion,
+  leadingSuggestions,
   moveToAdjacentSuggestion,
   moveToNextSuggestion,
+  nextSuggestionKeys,
   type SuggestionDirection,
   suggestionStops,
 } from '#editor/suggestion-layer-navigation'
@@ -177,7 +179,12 @@ export class SuggestionLayerController<Metadata = unknown> {
       provide: (field) => {
         return [
           EditorView.decorations.compute(
-            [field, suggestionActionsPresentation, suggestionStops],
+            [
+              field,
+              suggestionActionsPresentation,
+              suggestionStops,
+              leadingSuggestions,
+            ],
             (state) =>
               createSuggestionDecorations(
                 state.field(field),
@@ -252,9 +259,10 @@ export class SuggestionLayerController<Metadata = unknown> {
         keymap.of([
           { key: 'Tab', run: indentListOrMoveToNextSuggestion },
           { key: 'Escape', run: () => this.rejectFocusedSuggestion() },
-          { key: 'Alt-]', run: moveToNextSuggestion },
-          // macOS reports the character Option+] types, and CodeMirror does not fall back to the key's base name there.
-          { key: 'Alt-‘', run: moveToNextSuggestion },
+          ...nextSuggestionKeys.map((key) => ({
+            key: `Alt-${key}`,
+            run: moveToNextSuggestion,
+          })),
         ]),
       ),
       suggestionLayerTheme,

@@ -12,6 +12,7 @@ import { SuggestionActionBar } from '#components/suggestion-action-bar'
 import { SuggestionDiff } from '#components/suggestion-diff'
 import { SuggestionGeneratingBar } from '#components/suggestion-generating-bar'
 import {
+  leadingSuggestions,
   type SuggestionDirection,
   suggestionStops,
 } from '#editor/suggestion-layer-navigation'
@@ -76,10 +77,11 @@ export function createSuggestionDecorations<Metadata = unknown>(
   const { doc } = editorState
   const decorations: Range<Decoration>[] = []
   const linesWithMarker = new Set<number>()
+  const leading = editorState.facet(leadingSuggestions)
 
   for (const suggestion of state.suggestions) {
     const { from, to } = suggestion
-    if (suggestion.id === state.focusedId) {
+    if (suggestion.id === state.focusedId && !leading.open) {
       decorations.push(
         ...focusedDecorations(
           suggestion,
@@ -88,6 +90,7 @@ export function createSuggestionDecorations<Metadata = unknown>(
           display,
           editorState.facet(suggestionActionsPresentation),
           editorState.facet(suggestionStops),
+          leading.count,
         ),
       )
     } else if (display === 'seam') {
@@ -144,6 +147,7 @@ function focusedDecorations(
   display: SuggestionDisplay,
   presentation: SuggestionActionsPresentation,
   stops: readonly SuggestionPosition[],
+  leadingCount: number,
 ): Range<Decoration>[] {
   const { from, to } = suggestion
   const block = isFullLineRange(doc, from, to)
@@ -172,8 +176,8 @@ function focusedDecorations(
         target,
         display,
         presentation,
-        stops.indexOf(suggestion) + 1,
-        stops.length,
+        leadingCount + stops.indexOf(suggestion) + 1,
+        leadingCount + stops.length,
         controller,
       ),
     }).range(actionsBeforeLine ? to : endLine.to),

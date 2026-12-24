@@ -32,6 +32,7 @@ import {
 } from '#editor/index'
 import { useMobileViewport } from '#hooks/use-mobile-viewport'
 import { useOutlineMode } from '#hooks/use-outline-mode'
+import { useTitleProposals } from '#hooks/use-title-proposals'
 import { useVisualViewportArea } from '#hooks/use-visual-viewport-area'
 import { useWriteMemo } from '#hooks/use-write-memo'
 import { uploadArticleImage } from '#lib/article-image-api'
@@ -126,6 +127,18 @@ export function ArticleEditorView({
           ]
         : [],
     [doc, history, isMobile, suppliedExtensions],
+  )
+  const titleProposals = useTitleProposals({
+    doc,
+    title,
+    view,
+    presentation: isMobile ? 'sheet' : 'inline',
+    onTitleChange,
+  })
+  // Kept apart from the memo above, which would recreate its extensions and drop their state.
+  const editorViewExtensions = useMemo(
+    () => [...extensions, titleProposals.editorExtension],
+    [extensions, titleProposals.editorExtension],
   )
 
   useEffect(() => {
@@ -224,6 +237,8 @@ export function ArticleEditorView({
           setPanel('premise')
         }}
         onTitleChange={onTitleChange}
+        titleProposal={titleProposals.proposal}
+        onNextSuggestion={titleProposals.onNextSuggestion}
         onWriteMemo={writeMemo}
         title={title}
       >
@@ -234,7 +249,7 @@ export function ArticleEditorView({
               articleId={articleId}
               // The negative margin offsets the editor's wide start padding, which holds the suggestion markers in the page margin.
               className="min-h-96 -ms-7"
-              extensions={extensions}
+              extensions={editorViewExtensions}
               fetchOgp={fetchOgp}
               history={history}
               onViewChange={handleViewChange}
