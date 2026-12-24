@@ -1,10 +1,10 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use yrs::{Any, Assoc, GetString, IndexedSequence, Map, OffsetKind, Transact};
+use yrs::{Any, Assoc, GetString, IndexedSequence, Map, MapRef, OffsetKind, Out, Transact};
 
 use crate::sync::SyncService;
 
-use super::super::ARTICLE_INDEX_ID;
+use super::super::{ARTICLE_INDEX_ID, DEFAULT_ARTICLE_TITLE};
 use super::{
     McpWriteError, existing_request_ids, find_document, log_write_error, map_mutation_error,
     now_millis, request_key, require_live_article, update_article_timestamp, validate_request_id,
@@ -160,26 +160,16 @@ pub async fn propose_edits(
                     ))?;
                 let from = encode_sticky_index(from)?;
                 let to = encode_sticky_index(to)?;
-                let proposal = proposals.insert(
-                    &mut article_doc.transact_mut(),
-                    proposal_ids[index].as_str(),
-                    yrs::MapPrelim::default(),
+                let proposal = insert_proposal(
+                    article_doc,
+                    &proposals,
+                    &proposal_ids[index],
+                    &edit.original,
+                    &edit.replacement,
+                    &edit.note,
                 );
                 proposal.insert(&mut article_doc.transact_mut(), "from", from);
                 proposal.insert(&mut article_doc.transact_mut(), "to", to);
-                proposal.insert(
-                    &mut article_doc.transact_mut(),
-                    "original",
-                    edit.original.as_str(),
-                );
-                proposal.insert(
-                    &mut article_doc.transact_mut(),
-                    "replacement",
-                    edit.replacement.as_str(),
-                );
-                proposal.insert(&mut article_doc.transact_mut(), "note", edit.note.as_str());
-                proposal.insert(&mut article_doc.transact_mut(), "status", "pending");
-                proposal.insert(&mut article_doc.transact_mut(), "createdAt", now_iso8601());
             }
             request_records.insert(
                 &mut article_doc.transact_mut(),
@@ -195,6 +185,126 @@ pub async fn propose_edits(
     .map(|ids| ProposeEditsOutput { ids })
     .map_err(map_mutation_error)
     .map_err(|error| log_write_error("propose_edits", &log_article_id, error))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ProposeTitleParams {
+    #[schemars(description = "Article ID.")]
+    id: String,
+    #[schemars(description = "Proposed title, as a single line.")]
+    title: String,
+    #[schemars(description = "Reason for the proposed title.")]
+    note: String,
+    #[schemars(description = "Stable request ID used to make retries idempotent.")]
+    request_id: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ProposeTitleOutput {
+    pub id: String,
+}
+
+pub async fn propose_title(
+    sync: &SyncService,
+    params: ProposeTitleParams,
+) -> Result<ProposeTitleOutput, McpWriteError> {
+    if params.id.trim().is_empty() {
+        return Err(McpWriteError::InvalidInput("article id must not be empty"));
+    }
+    validate_request_id(&params.request_id)?;
+    if params.title.trim().is_empty() || params.title.contains(['\n', '\r']) {
+        return Err(McpWriteError::InvalidInput(
+            "title must be a non-empty single line",
+        ));
+    }
+    if params.note.trim().is_empty() {
+        return Err(McpWriteError::InvalidInput("note must not be empty"));
+    }
+
+    let request_key = request_key("propose-title", &params.request_id);
+    let article_id = params.id;
+    let log_article_id = article_id.clone();
+
+    sync.mutate_documents(
+        vec![
+            (ARTICLE_INDEX_ID.to_owned(), OffsetKind::Bytes),
+            (article_id.clone(), OffsetKind::Utf16),
+        ],
+        move |documents| {
+            let index = find_document(documents, ARTICLE_INDEX_ID)?;
+            let article_doc = find_document(documents, &article_id)?;
+            let article_entry = require_live_article(index, &article_id)?;
+
+            let request_records = article_doc.get_or_insert_map("mcpProposalRequests");
+            let existing = {
+                let transaction = article_doc.transact();
+                existing_request_ids(&request_records, &transaction, &request_key)?
+            };
+            // Must precede the current-title check: a retry after acceptance matches the title.
+            if let Some(ids) = existing {
+                return ids
+                    .into_iter()
+                    .next()
+                    .ok_or(McpWriteError::InvalidRequestRecord);
+            }
+
+            // Same fallback as the reader and the editor, so a missing title is not seen as rewritten.
+            let current_title = match article_entry.get(&index.transact(), "title") {
+                Some(Out::Any(Any::String(title))) => title.to_string(),
+                _ => DEFAULT_ARTICLE_TITLE.to_owned(),
+            };
+            if params.title == current_title {
+                return Err(McpWriteError::InvalidInput(
+                    "title must differ from the current title",
+                ));
+            }
+
+            let proposal_id = format!("mcp-title-proposal-{request_key}");
+            let proposals = article_doc.get_or_insert_map("titleProposals");
+            insert_proposal(
+                article_doc,
+                &proposals,
+                &proposal_id,
+                &current_title,
+                &params.title,
+                &params.note,
+            );
+            request_records.insert(
+                &mut article_doc.transact_mut(),
+                request_key.as_str(),
+                Any::Array([Any::from(proposal_id.clone())].into()),
+            );
+
+            update_article_timestamp(index, &article_entry);
+            Ok(proposal_id)
+        },
+    )
+    .await
+    .map(|id| ProposeTitleOutput { id })
+    .map_err(map_mutation_error)
+    .map_err(|error| log_write_error("propose_title", &log_article_id, error))
+}
+
+/// Writes the fields that body and title proposals share.
+fn insert_proposal(
+    article_doc: &yrs::Doc,
+    proposals: &MapRef,
+    id: &str,
+    original: &str,
+    replacement: &str,
+    note: &str,
+) -> MapRef {
+    let proposal = proposals.insert(
+        &mut article_doc.transact_mut(),
+        id,
+        yrs::MapPrelim::default(),
+    );
+    proposal.insert(&mut article_doc.transact_mut(), "original", original);
+    proposal.insert(&mut article_doc.transact_mut(), "replacement", replacement);
+    proposal.insert(&mut article_doc.transact_mut(), "note", note);
+    proposal.insert(&mut article_doc.transact_mut(), "status", "pending");
+    proposal.insert(&mut article_doc.transact_mut(), "createdAt", now_iso8601());
+    proposal
 }
 
 fn encode_sticky_index(index: yrs::StickyIndex) -> Result<Any, McpWriteError> {

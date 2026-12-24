@@ -70,6 +70,7 @@ pub(super) struct ArticleDetail {
     pub sources: Vec<Source>,
     pub findings: Vec<Finding>,
     pub proposals: Vec<Proposal>,
+    pub title_proposals: Vec<Proposal>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -181,7 +182,8 @@ pub(super) async fn get_article(
         memos: read_memos(&transaction, &headings),
         sources: read_sources(&transaction),
         findings: read_findings(&transaction),
-        proposals: read_proposals(&transaction),
+        proposals: read_proposals(&transaction, "proposals"),
+        title_proposals: read_proposals(&transaction, "titleProposals"),
         headings,
     })
 }
@@ -408,8 +410,8 @@ fn read_findings<T: ReadTxn>(transaction: &T) -> Vec<Finding> {
         .collect()
 }
 
-fn read_proposals<T: ReadTxn>(transaction: &T) -> Vec<Proposal> {
-    let Some(proposals) = transaction.get_map("proposals") else {
+fn read_proposals<T: ReadTxn>(transaction: &T, map_name: &str) -> Vec<Proposal> {
+    let Some(proposals) = transaction.get_map(map_name) else {
         return Vec::new();
     };
     let mut result = proposals
