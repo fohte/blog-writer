@@ -209,3 +209,61 @@ async fn mcp_http_rejects_title_proposals_for_missing_or_trashed_articles(
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn mcp_http_treats_a_missing_title_as_the_default_title() -> TestResult {
+    let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
+    sync.mutate_documents(
+        vec![("article-index".to_owned(), OffsetKind::Bytes)],
+        |documents| {
+            let index = &documents[0].1;
+            let articles = index.get_or_insert_map("articles");
+            let entry = articles
+                .get(&index.transact(), ARTICLE_ID)
+                .and_then(|entry| MapRef::try_from(entry).ok())
+                .ok_or("fixture entry is missing")?;
+            entry.remove(&mut index.transact_mut(), "title");
+            Ok::<_, &str>(())
+        },
+    )
+    .await
+    .map_err(|_| "failed to remove the title")?;
+    let proposal_id = title_proposal_id("request-default-title");
+
+    let same = call_tool(
+        &app,
+        1,
+        "propose_title",
+        json!({"id": ARTICLE_ID, "title": "Untitled article", "note": "reason", "request_id": "request-same-as-default"}),
+    )
+    .await?;
+    let proposed = call_tool(
+        &app,
+        2,
+        "propose_title",
+        json!({"id": ARTICLE_ID, "title": "新しい題名", "note": "reason", "request_id": "request-default-title"}),
+    )
+    .await?;
+
+    assert_eq!(
+        (
+            same,
+            normalize_tool_call_response(proposed)?,
+            read_title_proposals_from_sync(&sync).await?,
+        ),
+        (
+            json!({"jsonrpc": "2.0", "id": 1, "error": {"code": -32602, "message": "title must differ from the current title"}}),
+            expected_tool_call_response(2, json!({"id": proposal_id})),
+            json!({
+                proposal_id.clone(): {
+                    "original": "Untitled article",
+                    "replacement": "新しい題名",
+                    "note": "reason",
+                    "status": "pending",
+                    "createdAt": "<timestamp>"
+                }
+            }),
+        )
+    );
+    Ok(())
+}
