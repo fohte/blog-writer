@@ -32,6 +32,8 @@ use crate::{
     sync::{SyncService, test_support},
 };
 
+mod title_proposal;
+
 type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
 struct McpWebSocketServer {
@@ -285,7 +287,8 @@ async fn mcp_http_reads_article_details_and_memo_states() -> TestResult {
                     "text": "要点",
                     "quote": "短い引用"
                 }],
-                "proposals": []
+                "proposals": [],
+                "title_proposals": []
             }),
         )
     );
@@ -986,7 +989,8 @@ async fn mcp_http_creates_articles_idempotently_under_concurrent_requests() -> T
                     "memos": [],
                     "sources": [],
                     "findings": [],
-                    "proposals": []
+                    "proposals": [],
+                    "title_proposals": []
                 }),
             ),
         )
@@ -1027,7 +1031,8 @@ async fn mcp_http_creates_articles_with_the_default_title_when_title_is_blank() 
                     "memos": [],
                     "sources": [],
                     "findings": [],
-                    "proposals": []
+                    "proposals": [],
+                    "title_proposals": []
                 }),
             ),
         )
@@ -1106,7 +1111,8 @@ async fn mcp_http_persists_article_and_memos_across_sync_service_restart() -> Te
                     ],
                     "sources": [],
                     "findings": [],
-                    "proposals": []
+                    "proposals": [],
+                    "title_proposals": []
                 }),
             ),
             expected_tool_call_response(
@@ -2764,7 +2770,8 @@ fn fixture_article_detail(memos: Vec<Value>) -> Value {
             "text": "要点",
             "quote": "短い引用"
         }],
-        "proposals": []
+        "proposals": [],
+        "title_proposals": []
     })
 }
 
@@ -2973,7 +2980,7 @@ fn expected_tool_list() -> Value {
                 },
                 {
                     "name": "get_article",
-                    "description": "Read an article's title, premise, headings, memos, sources, findings, and body change proposals with their statuses.",
+                    "description": "Read an article's title, premise, headings, memos, sources, findings, and body and title change proposals with their statuses.",
                     "inputSchema": {
                         "$schema": "https://json-schema.org/draft/2020-12/schema",
                         "required": ["id"],
@@ -3038,9 +3045,10 @@ fn expected_tool_list() -> Value {
                             "memos": {"type": "array", "items": {"$ref": "#/$defs/Memo"}},
                             "sources": {"type": "array", "items": {"$ref": "#/$defs/Source"}},
                             "findings": {"type": "array", "items": {"$ref": "#/$defs/Finding"}},
-                            "proposals": {"type": "array", "items": {"$ref": "#/$defs/Proposal"}}
+                            "proposals": {"type": "array", "items": {"$ref": "#/$defs/Proposal"}},
+                            "title_proposals": {"type": "array", "items": {"$ref": "#/$defs/Proposal"}}
                         },
-                        "required": ["id", "title", "premise", "headings", "memos", "sources", "findings", "proposals"]
+                        "required": ["id", "title", "premise", "headings", "memos", "sources", "findings", "proposals", "title_proposals"]
                     },
                     "annotations": {"readOnlyHint": true}
                 },
@@ -3114,6 +3122,28 @@ fn expected_tool_list() -> Value {
                         "required": ["ids"],
                         "type": "object",
                         "properties": {"ids": {"type": "array", "items": {"type": "string"}}}
+                    },
+                    "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+                },
+                {
+                    "name": "propose_title",
+                    "description": "Propose a new title for an article for review in the editor. The article title remains unchanged until the proposal is accepted.",
+                    "inputSchema": {
+                        "$schema": "https://json-schema.org/draft/2020-12/schema",
+                        "required": ["id", "title", "note", "request_id"],
+                        "type": "object",
+                        "properties": {
+                            "id": {"description": "Article ID.", "type": "string"},
+                            "title": {"description": "Proposed title, as a single line.", "type": "string"},
+                            "note": {"description": "Reason for the proposed title.", "type": "string"},
+                            "request_id": {"description": "Stable request ID used to make retries idempotent.", "type": "string"}
+                        }
+                    },
+                    "outputSchema": {
+                        "$schema": "https://json-schema.org/draft/2020-12/schema",
+                        "required": ["id"],
+                        "type": "object",
+                        "properties": {"id": {"type": "string"}}
                     },
                     "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
                 }

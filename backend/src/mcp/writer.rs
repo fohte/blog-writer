@@ -12,7 +12,10 @@ use super::{ARTICLE_INDEX_ID, DEFAULT_ARTICLE_TITLE};
 
 mod proposal;
 
-pub(super) use proposal::{ProposeEditsOutput, ProposeEditsParams, propose_edits};
+pub(super) use proposal::{
+    ProposeEditsOutput, ProposeEditsParams, ProposeTitleOutput, ProposeTitleParams, propose_edits,
+    propose_title,
+};
 #[derive(Debug, Error)]
 pub(super) enum McpWriteError {
     #[error("{0}")]

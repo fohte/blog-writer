@@ -29,7 +29,7 @@ use reader::{ArticleDetail, ArticleSummary, BodyContent, McpReadError};
 use source::{AddSourceOutput, AddSourceParams};
 use writer::{
     AddMemosOutput, AddMemosParams, CreateArticleOutput, CreateArticleParams, McpWriteError,
-    ProposeEditsOutput, ProposeEditsParams,
+    ProposeEditsOutput, ProposeEditsParams, ProposeTitleOutput, ProposeTitleParams,
 };
 
 #[derive(Clone)]
@@ -158,6 +158,26 @@ impl ArticleMcpServer {
     }
 
     #[tool(
+        name = "propose_title",
+        description = "Propose a new title for an article for review in the editor. The article title remains unchanged until the proposal is accepted.",
+        annotations(
+            read_only_hint = false,
+            idempotent_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn propose_title(
+        &self,
+        Parameters(params): Parameters<ProposeTitleParams>,
+    ) -> Result<Json<ProposeTitleOutput>, rmcp::ErrorData> {
+        writer::propose_title(&self.sync, params)
+            .await
+            .map(Json)
+            .map_err(to_mcp_write_error)
+    }
+
+    #[tool(
         name = "list_articles",
         description = "Search article titles and bodies. Trashed articles are excluded.",
         annotations(read_only_hint = true)
@@ -174,7 +194,7 @@ impl ArticleMcpServer {
 
     #[tool(
         name = "get_article",
-        description = "Read an article's title, premise, headings, memos, sources, findings, and body change proposals with their statuses.",
+        description = "Read an article's title, premise, headings, memos, sources, findings, and body and title change proposals with their statuses.",
         annotations(read_only_hint = true)
     )]
     async fn get_article(
