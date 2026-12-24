@@ -1,5 +1,5 @@
 import { EditorView } from '@codemirror/view'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type * as Y from 'yjs'
 
 import {
@@ -57,9 +57,12 @@ export function useTitleProposals({
   const count = proposals.length
   const firstId = proposals[0]?.id
   const lastId = proposals.at(-1)?.id
-  const enter = (direction: SuggestionDirection) => {
-    setOpenId(direction === 'next' ? firstId : lastId)
-  }
+  const enter = useCallback(
+    (direction: SuggestionDirection) => {
+      setOpenId(direction === 'next' ? firstId : lastId)
+    },
+    [firstId, lastId],
+  )
 
   const bodyListener = useMemo(
     () =>
@@ -75,17 +78,8 @@ export function useTitleProposals({
   )
   const isOpen = open !== undefined
   const editorExtension = useMemo(
-    () => [
-      bodyListener,
-      leadingSuggestions.of({
-        count,
-        open: isOpen,
-        enter: (direction) => {
-          setOpenId(direction === 'next' ? firstId : lastId)
-        },
-      }),
-    ],
-    [bodyListener, count, isOpen, firstId, lastId],
+    () => [bodyListener, leadingSuggestions.of({ count, open: isOpen, enter })],
+    [bodyListener, count, isOpen, enter],
   )
 
   const step = (direction: SuggestionDirection) => {

@@ -163,8 +163,33 @@ const closed = (input: string, marked = true) => ({
   actions: [],
 })
 
-const titleBar = (id: string, count: string) =>
-  `タイトルを置き換え${count}${id}${count === '' ? '' : `${altLabel}] 次の提案`}却下 Esc採用 Tab`
+/** The text of the inline action bar, which offers to move only when there is a count. */
+const bar = (target: string, note: string, count = '') =>
+  `${target}${count}${note}${count === '' ? '' : `${altLabel}] 次の提案`}却下 Esc採用 Tab`
+
+const titleBar = (note: string, count?: string) =>
+  bar('タイトルを置き換え', note, count)
+
+/** The text of the phone sheet. */
+const sheet = (target: string, note: string, count: string) =>
+  `${target}‹${count}›${note}却下採用`
+
+const openedTitle = (diff: string, action: string) => ({
+  input: undefined,
+  marked: false,
+  diff,
+  actions: [action],
+})
+
+const inBody = (action: string) => ({
+  ...closed('Old title'),
+  actions: [action],
+})
+
+const outcome = () => ({
+  screen: screen(),
+  statuses: statuses('titleProposals'),
+})
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -196,35 +221,37 @@ describe('title suggestions in the article editor', () => {
     await press('{Tab}')
 
     await expectScreen(closed('newer title', false))
-    const readOutput = () => ({
-      afterOpen,
-      statuses: statuses('titleProposals'),
-    })
+    const readOutput = () => ({ afterOpen, ...outcome() })
     expect(readOutput()).toEqual({
-      afterOpen: {
-        input: undefined,
-        marked: false,
-        diff: 'Oldnewer title',
-        actions: [titleBar('newer', ' · 1 / 2')],
-      },
+      afterOpen: openedTitle('Oldnewer title', titleBar('newer', ' · 1 / 2')),
+      screen: closed('newer title', false),
       statuses: { older: 'rejected', newer: 'accepted' },
     })
   })
 
-  it('rejects one suggestion with Escape and shows the next one', async () => {
+  it.each([
+    {
+      name: 'shows the older one after rejecting the newest',
+      keys: ['{Escape}'],
+      shown: openedTitle('Oldolder title', titleBar('older')),
+      expected: { older: 'pending', newer: 'rejected' },
+    },
+    {
+      name: 'goes back to the newer one after rejecting the last',
+      keys: [nextKey, '{Escape}'],
+      shown: openedTitle('Oldnewer title', titleBar('newer')),
+      expected: { older: 'rejected', newer: 'pending' },
+    },
+  ])('$name', async ({ keys, shown, expected }) => {
     writeTitleProposal('older')
     writeTitleProposal('newer', { createdAt: '2026-12-02T00:00:00.000Z' })
     render()
 
     await openFromInput()
-    await press('{Escape}')
+    for (const key of keys) await press(key)
 
     await vi.waitFor(() => {
-      expect(screen().actions).toEqual([titleBar('older', '')])
-    })
-    expect(statuses('titleProposals')).toEqual({
-      older: 'pending',
-      newer: 'rejected',
+      expect(outcome()).toEqual({ screen: shown, statuses: expected })
     })
   })
 
@@ -244,29 +271,21 @@ describe('title suggestions in the article editor', () => {
 
   it('moves through the title and the body suggestions as one list', async () => {
     writeBodyProposal('first', 'First paragraph.')
-    writeBodyProposal('second', 'Second paragraph.')
-    writeTitleProposal('title')
+    writeTitleProposal('older')
+    writeTitleProposal('newer', { createdAt: '2026-12-02T00:00:00.000Z' })
     render()
+    const newer = openedTitle('Oldnewer title', titleBar('newer', ' · 1 / 3'))
 
     await openFromInput()
-    const counts = []
-    for (const expected of ['1 / 3', '2 / 3', '3 / 3', '1 / 3']) {
-      await vi.waitFor(() => {
-        expect(screen().actions).toEqual([expect.stringContaining(expected)])
-      })
-      counts.push({
-        count: expected,
-        titleOpen: screen().diff !== undefined,
-      })
-      await press(nextKey)
-    }
-
-    expect(counts).toEqual([
-      { count: '1 / 3', titleOpen: true },
-      { count: '2 / 3', titleOpen: false },
-      { count: '3 / 3', titleOpen: false },
-      { count: '1 / 3', titleOpen: true },
-    ])
+    await expectScreen(newer)
+    await press(nextKey)
+    await expectScreen(
+      openedTitle('Oldolder title', titleBar('older', ' · 2 / 3')),
+    )
+    await press(nextKey)
+    await expectScreen(inBody(bar('段落を置き換え', 'first', ' · 3 / 3')))
+    await press(nextKey)
+    await expectScreen(newer)
   })
 
   it('moves backwards across the title with the phone sheet', async () => {
@@ -274,19 +293,17 @@ describe('title suggestions in the article editor', () => {
     writeBodyProposal('first', 'First paragraph.')
     writeTitleProposal('title')
     render({ layout: 'mobile' })
+    const title = openedTitle(
+      'Oldtitle title',
+      sheet('タイトルを置き換え', 'title', '1/2'),
+    )
 
     await openFromInput()
+    await expectScreen(title)
     await click('前の提案')
-    await vi.waitFor(() => {
-      expect(screen().diff).toBeUndefined()
-      expect(screen().actions).toEqual([expect.stringContaining('2/2')])
-    })
+    await expectScreen(inBody(sheet('段落を置き換え', 'first', '2/2')))
     await click('前の提案')
-
-    await vi.waitFor(() => {
-      expect(screen().actions).toEqual([expect.stringContaining('1/2')])
-      expect(screen().diff).toBeDefined()
-    })
+    await expectScreen(title)
   })
 
   it('replaces a rewritten title only when the button is pressed', async () => {
