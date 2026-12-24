@@ -83,20 +83,29 @@ describe('article list summaries', () => {
   it.each<[string, ArticleSummary | undefined, string]>([
     [
       'unorganized memos',
-      { unorganizedMemoCount: 7, bodyIsEmpty: false },
+      { unorganizedMemoCount: 7, bodyIsEmpty: false, proposalCount: 0 },
       '未整理メモ 7',
     ],
     [
       'a missing body',
-      { unorganizedMemoCount: 0, bodyIsEmpty: true },
+      { unorganizedMemoCount: 0, bodyIsEmpty: true, proposalCount: 0 },
       '本文なし',
     ],
     [
       'both',
-      { unorganizedMemoCount: 3, bodyIsEmpty: true },
+      { unorganizedMemoCount: 3, bodyIsEmpty: true, proposalCount: 0 },
       '未整理メモ 3 · 本文なし',
     ],
-    ['neither', { unorganizedMemoCount: 0, bodyIsEmpty: false }, ''],
+    [
+      'pending suggestions before the memo count',
+      { unorganizedMemoCount: 7, bodyIsEmpty: false, proposalCount: 5 },
+      '提案 5未整理メモ 7',
+    ],
+    [
+      'neither',
+      { unorganizedMemoCount: 0, bodyIsEmpty: false, proposalCount: 0 },
+      '',
+    ],
     ['content that has not loaded yet', undefined, ''],
   ])('labels a row with %s', (_name, summary, label) => {
     renderList({

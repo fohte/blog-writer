@@ -60,6 +60,14 @@ function readPendingProposals(doc: Y.Doc) {
     )
 }
 
+/** A suggestion for the title the article already has offers nothing to accept. */
+export function withoutCurrentTitle(
+  proposals: readonly TitleProposal[],
+  title: string,
+): TitleProposal[] {
+  return proposals.filter(({ replacement }) => replacement !== title)
+}
+
 /** Newest first. */
 export function listPendingTitleProposals(doc: Y.Doc): TitleProposal[] {
   return readPendingProposals(doc).map(({ proposal }) => proposal)

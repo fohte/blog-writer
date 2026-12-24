@@ -9,7 +9,7 @@ import {
 } from '#article/index'
 import type { TextSuggestion } from '#editor/suggestion-layer'
 import { createSuggestionLayer } from '#editor/suggestion-layer'
-import { rangesOverlap } from '#editor/suggestion-layer-range'
+import { withoutOverlaps } from '#editor/suggestion-layer-range'
 
 function sameSuggestions(
   left: readonly TextSuggestion[],
@@ -52,13 +52,9 @@ export function storedProposalExtension(doc: Y.Doc): Extension {
       const refresh = () => {
         refreshQueued = false
         if (destroyed) return
-        const applicable = listPendingProposalSuggestions(doc).filter(
-          (suggestion, index, suggestions) =>
-            !suggestions
-              .slice(0, index)
-              .some((previous) => rangesOverlap(previous, suggestion)) &&
-            !layer.overlapsOtherLayer(suggestion),
-        )
+        const applicable = withoutOverlaps(
+          listPendingProposalSuggestions(doc),
+        ).filter((suggestion) => !layer.overlapsOtherLayer(suggestion))
         if (sameSuggestions(layer.getSuggestions(), applicable)) return
         layer.setSuggestions(applicable).match(
           () => undefined,

@@ -111,14 +111,30 @@ export const NoSearchResults: Story = {
 }
 
 const summaries: Record<string, ArticleSummary> = {
-  'article-a': { unorganizedMemoCount: 7, bodyIsEmpty: false },
-  'article-b': { unorganizedMemoCount: 3, bodyIsEmpty: true },
-  'article-c': { unorganizedMemoCount: 0, bodyIsEmpty: true },
-  'article-d': { unorganizedMemoCount: 0, bodyIsEmpty: false },
+  'article-a': {
+    unorganizedMemoCount: 7,
+    bodyIsEmpty: false,
+    proposalCount: 5,
+  },
+  'article-b': {
+    unorganizedMemoCount: 3,
+    bodyIsEmpty: true,
+    proposalCount: 0,
+  },
+  'article-c': {
+    unorganizedMemoCount: 0,
+    bodyIsEmpty: true,
+    proposalCount: 0,
+  },
+  'article-d': {
+    unorganizedMemoCount: 0,
+    bodyIsEmpty: false,
+    proposalCount: 2,
+  },
 }
 
 export const WithSummaries: Story = {
-  name: 'the list shows the unorganized memo count and a missing body only on the rows they apply to.',
+  name: 'the list shows the suggestion count, the unorganized memo count, and a missing body only on the rows they apply to.',
   args: { articles, readArticleSummary: (id) => summaries[id] },
 }
 

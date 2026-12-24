@@ -58,7 +58,7 @@ const sortOptions: Array<{ value: ArticleSortOrder; label: string }> = [
 function formatArticleSummary({
   unorganizedMemoCount,
   bodyIsEmpty,
-}: ArticleSummary) {
+}: Omit<ArticleSummary, 'proposalCount'>) {
   return [
     ...(unorganizedMemoCount > 0
       ? [`未整理メモ ${String(unorganizedMemoCount)}`]
@@ -255,6 +255,11 @@ export function ArticleListView({
                         >
                           {title}
                         </button>
+                        {summary !== undefined && summary.proposalCount > 0 ? (
+                          <span className="font-mono text-xs text-tint-green-foreground">
+                            提案 {summary.proposalCount}
+                          </span>
+                        ) : null}
                         <span className="font-mono text-xs text-muted-foreground-strong empty:hidden">
                           {summary !== undefined
                             ? formatArticleSummary(summary)
