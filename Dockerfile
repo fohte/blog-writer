@@ -1,5 +1,5 @@
 # Keep these versions aligned with .mise.toml and backend/rust-toolchain.toml.
-FROM node:24.22.1-bookworm-slim AS node
+FROM node:24.24.0-bookworm-slim AS node
 
 FROM rust:1.98.1-slim-bookworm AS build
 
