@@ -35,9 +35,9 @@ yrs = { version = "=0.28.2", features = ["sync"] }
 rmcp = { version = "=3.1.4", features = ["macros", "schemars", "server", "transport-streamable-http-server"] }
 
 [dev-dependencies]
-tokio = { version = "=1.54.1", features = ["test-util"] }
+tokio = { version = "=1.54.2", features = ["test-util"] }
 rstest = "=0.28.0"
-indoc = "=2.0.8"
+indoc = "=2.0.9"
 tower = { version = "=0.5.3", features = ["util"] }
 wiremock = "=0.6.5"
 tokio-tungstenite = "=0.28.0"
