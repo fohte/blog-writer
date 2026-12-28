@@ -1,7 +1,7 @@
 # Keep these versions aligned with .mise.toml and backend/rust-toolchain.toml.
 FROM node:24.24.0-bookworm-slim AS node
 
-FROM rust:1.98.1-slim-bookworm AS build
+FROM rust:1.100.1-slim-bookworm AS build
 
 COPY --from=node /usr/local/ /usr/local/
 
