@@ -518,9 +518,9 @@ async fn mcp_http_propose_edits_returns_existing_ids_without_restoring_proposals
     let body = call_tool(&app, 22, "get_body", json!({"id": ARTICLE_ID})).await?;
 
     let mut expected_article = fixture_article_detail(vec![
-        json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
-        json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
-        json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
+        memo_json("fixture-adopted-memo", "採用する", 1.0),
+        memo_json("fixture-unorganized-memo", "確認する", 3.0),
+        memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
     ]);
     expected_article["proposals"] = json!([{
         "id": proposal_id,
@@ -1141,11 +1141,11 @@ async fn mcp_http_add_memos_serializes_concurrent_requests() -> TestResult {
             expected_tool_call_response(
                 49,
                 fixture_article_detail(vec![
-                    json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
-                    json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
-                    json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
-                    json!({"id": memo_ids[0], "text": "日本語のメモ 😀", "order": 5.0}),
-                    json!({"id": memo_ids[1], "text": "絵文字 ☕️", "order": 6.0})
+                    memo_json("fixture-adopted-memo", "採用する", 1.0),
+                    memo_json("fixture-unorganized-memo", "確認する", 3.0),
+                    memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
+                    memo_json(&memo_ids[0], "日本語のメモ 😀", 5.0),
+                    memo_json(&memo_ids[1], "絵文字 ☕️", 6.0)
                 ]),
             ),
         )
@@ -1425,10 +1425,10 @@ async fn mcp_http_retries_preserve_edited_and_deleted_memos() -> TestResult {
             expected_tool_call_response(
                 53,
                 fixture_article_detail(vec![
-                    json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
-                    json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
-                    json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
-                    json!({"id": memo_ids[0], "text": "ユーザーが更新したメモ 😀", "order": 5.0})
+                    memo_json("fixture-adopted-memo", "採用する", 1.0),
+                    memo_json("fixture-unorganized-memo", "確認する", 3.0),
+                    memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
+                    memo_json(&memo_ids[0], "ユーザーが更新したメモ 😀", 5.0)
                 ]),
             ),
         )
@@ -1511,9 +1511,9 @@ async fn mcp_http_add_source_saves_verified_findings_and_preserves_retries() -> 
 
     let article = call_tool(&app, 83, "get_article", json!({"id": ARTICLE_ID})).await?;
     let mut expected_article = fixture_article_detail(vec![
-        json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
-        json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
-        json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
+        memo_json("fixture-adopted-memo", "採用する", 1.0),
+        memo_json("fixture-unorganized-memo", "確認する", 3.0),
+        memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
     ]);
     expected_article["sources"]
         .as_array_mut()
@@ -1664,9 +1664,9 @@ async fn mcp_http_add_source_saves_verified_findings_and_preserves_retries() -> 
         (
             expected_tool_call_response(86, output),
             fixture_article_detail(vec![
-                json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
-                json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
-                json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
+                memo_json("fixture-adopted-memo", "採用する", 1.0),
+                memo_json("fixture-unorganized-memo", "確認する", 3.0),
+                memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
             ])["sources"]
                 .clone(),
             None,
@@ -1836,9 +1836,9 @@ async fn mcp_http_records_login_required_sources_without_key_points() -> TestRes
     .fetch_optional(&pool)
     .await?;
     let mut expected_article = fixture_article_detail(vec![
-        json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
-        json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
-        json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
+        memo_json("fixture-adopted-memo", "採用する", 1.0),
+        memo_json("fixture-unorganized-memo", "確認する", 3.0),
+        memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
     ]);
     expected_article["sources"]
         .as_array_mut()
@@ -2122,9 +2122,9 @@ async fn mcp_http_rejects_invalid_add_source_inputs_without_writing(
             expected_tool_call_response(
                 96,
                 fixture_article_detail(vec![
-                    json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
-                    json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
-                    json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0})
+                    memo_json("fixture-adopted-memo", "採用する", 1.0),
+                    memo_json("fixture-unorganized-memo", "確認する", 3.0),
+                    memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0)
                 ])
             ),
         )
@@ -2690,19 +2690,6 @@ fn normalize_created_article_timestamps(mut response: Value, article_id: &str) -
 }
 
 fn fixture_article_detail(memos: Vec<Value>) -> Value {
-    let memos = memos
-        .into_iter()
-        .map(|mut memo| {
-            if let Some(memo) = memo.as_object_mut()
-                && let Some(text) = memo.remove("text")
-            {
-                memo.insert("title".to_owned(), text);
-                memo.insert("content".to_owned(), Value::String(String::new()));
-            }
-            memo
-        })
-        .collect::<Vec<_>>();
-
     json!({
         "id": ARTICLE_ID,
         "title": "設計メモ 😀",
@@ -2740,6 +2727,15 @@ fn fixture_article_detail(memos: Vec<Value>) -> Value {
         }],
         "proposals": [],
         "title_proposals": []
+    })
+}
+
+fn memo_json(id: &str, title: &str, order: f64) -> Value {
+    json!({
+        "id": id,
+        "title": title,
+        "content": "",
+        "order": order
     })
 }
 
