@@ -3,8 +3,8 @@ use serde::Serialize;
 use std::cmp::Ordering;
 use thiserror::Error;
 use yrs::{
-    Any, Doc, GetString, Map, MapRef, Number, OffsetKind, Options, Out, ReadTxn, Transact, Update,
-    updates::decoder::Decode,
+    Any, Doc, GetString, Map, MapRef, Number, OffsetKind, Options, Out, ReadTxn, TextRef, Transact,
+    Update, updates::decoder::Decode,
 };
 
 use super::headings::{Heading, derive_headings};
@@ -92,7 +92,8 @@ pub(super) struct Premise {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub(super) struct Memo {
     pub id: String,
-    pub text: String,
+    pub title: String,
+    pub content: String,
     pub order: f64,
 }
 
@@ -303,7 +304,12 @@ fn read_memos<T: ReadTxn>(transaction: &T) -> Vec<Memo> {
 fn read_memo<T: ReadTxn>(id: String, memo: MapRef, transaction: &T) -> Memo {
     Memo {
         id,
-        text: map_string(&memo, transaction, "text").unwrap_or_default(),
+        title: map_string(&memo, transaction, "title").unwrap_or_default(),
+        content: memo
+            .get(transaction, "content")
+            .and_then(|content| TextRef::try_from(content).ok())
+            .map(|content| content.get_string(transaction))
+            .unwrap_or_default(),
         order: map_float(&memo, transaction, "order").unwrap_or_default(),
     }
 }

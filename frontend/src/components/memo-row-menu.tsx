@@ -24,6 +24,7 @@ export function MemoRowMenu({
     {
       label: '上へ',
       disabled: !canMoveUp,
+      closeOnSelect: false,
       onSelect: () => {
         onMove('up')
       },
@@ -31,11 +32,17 @@ export function MemoRowMenu({
     {
       label: '下へ',
       disabled: !canMoveDown,
+      closeOnSelect: false,
       onSelect: () => {
         onMove('down')
       },
     },
-    { label: '削除', disabled: false, onSelect: onDelete },
+    {
+      label: '削除',
+      disabled: false,
+      closeOnSelect: true,
+      onSelect: onDelete,
+    },
   ]
 
   return (
@@ -52,13 +59,13 @@ export function MemoRowMenu({
         className="flex w-30 flex-col gap-0.5 p-1 pointer-coarse:w-40"
         role="menu"
       >
-        {items.map(({ disabled, label, onSelect }) => (
+        {items.map(({ closeOnSelect, disabled, label, onSelect }) => (
           <Button
             className="h-9 w-full justify-start px-2.5 text-sm pointer-coarse:h-11"
             disabled={disabled}
             key={label}
             onClick={() => {
-              setOpen(false)
+              if (closeOnSelect) setOpen(false)
               onSelect()
             }}
             role="menuitem"

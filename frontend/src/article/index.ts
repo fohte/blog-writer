@@ -33,6 +33,7 @@ export {
   observeMemos,
   restoreMemo,
   updateMemoOrder,
+  updateMemoTitle,
 } from '#article/memos'
 export type {
   BlockMoved,

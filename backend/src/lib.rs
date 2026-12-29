@@ -13,6 +13,7 @@ mod llm;
 pub mod llm_context;
 pub mod local_file_sync;
 pub mod mcp;
+pub(crate) mod memo_text;
 pub mod ogp;
 pub(crate) mod proposal_body_request;
 pub(crate) mod proposal_outline;

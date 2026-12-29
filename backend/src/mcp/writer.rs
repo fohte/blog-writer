@@ -1,10 +1,11 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use yrs::{Any, Map, MapRef, Number, OffsetKind, Out, ReadTxn, Transact};
+use yrs::{Any, Map, MapRef, Number, OffsetKind, Out, ReadTxn, TextPrelim, Transact};
 
 use crate::{
     local_file_sync::sha256_hex,
+    memo_text::split_title_and_content,
     sync::{DocumentMutationError, SyncError, SyncService},
 };
 
@@ -130,7 +131,11 @@ pub(super) async fn add_memos(
 
     let request_key = request_key("add-memos", &params.request_id);
     let article_id = params.id;
-    let texts = params.texts;
+    let memo_texts = params
+        .texts
+        .iter()
+        .map(|text| split_title_and_content(text))
+        .collect::<Vec<_>>();
     let log_article_id = article_id.clone();
 
     sync.mutate_documents(
@@ -169,18 +174,23 @@ pub(super) async fn add_memos(
                         next.max(order + 1.0)
                     })
             };
-            let ids = texts
+            let ids = memo_texts
                 .iter()
                 .enumerate()
                 .map(|(index, _)| format!("mcp-memo-{request_key}-{index}"))
                 .collect::<Vec<_>>();
-            for (index, (id, text)) in ids.iter().zip(&texts).enumerate() {
+            for (index, (id, (title, content))) in ids.iter().zip(&memo_texts).enumerate() {
                 let memo = memos.insert(
                     &mut article_doc.transact_mut(),
                     id.as_str(),
                     yrs::MapPrelim::default(),
                 );
-                memo.insert(&mut article_doc.transact_mut(), "text", text.as_str());
+                memo.insert(&mut article_doc.transact_mut(), "title", title.as_str());
+                memo.insert(
+                    &mut article_doc.transact_mut(),
+                    "content",
+                    TextPrelim::new(content.as_str()),
+                );
                 memo.insert(
                     &mut article_doc.transact_mut(),
                     "order",

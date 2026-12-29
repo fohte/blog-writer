@@ -11,6 +11,7 @@ import {
   observeMemos,
   restoreMemo,
   updateMemoOrder,
+  updateMemoTitle,
 } from '#article/index'
 
 type MemoSnapshot = {
@@ -37,7 +38,9 @@ function haveSameMemos(left: Memo[], right: Memo[]): boolean {
       return (
         otherMemo !== undefined &&
         memo.id === otherMemo.id &&
-        memo.text === otherMemo.text &&
+        memo.title === otherMemo.title &&
+        memo.content?.toJSON() === otherMemo.content?.toJSON() &&
+        memo.legacyText === otherMemo.legacyText &&
         memo.order === otherMemo.order &&
         memo.state.kind === otherMemo.state.kind
       )
@@ -152,6 +155,10 @@ export function useMemos(doc: Y.Doc) {
     },
     restore: (id: string): string | undefined => {
       const result = restoreMemo(doc, id)
+      return toOperationError(result)
+    },
+    updateTitle: (id: string, title: string): string | undefined => {
+      const result = updateMemoTitle(doc, id, title)
       return toOperationError(result)
     },
   }

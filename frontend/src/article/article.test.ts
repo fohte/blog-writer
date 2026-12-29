@@ -20,7 +20,17 @@ import {
   setBody,
   setPremise,
   updateMemoOrder,
+  updateMemoTitle,
 } from '#article/index'
+
+function readMemoOutput(doc: Y.Doc) {
+  return listMemos(doc).map(({ content, legacyText, ...memo }) => ({
+    ...memo,
+    ...(content === undefined
+      ? { legacyText: legacyText ?? '' }
+      : { content: content.toJSON() }),
+  }))
+}
 
 describe('article model', () => {
   it('maps a remote edit inside a moved block back to its source before undo', () => {
@@ -175,7 +185,7 @@ Beta text
       },
     )
     const movedBody = readBody(doc)
-    const movedMemos = listMemos(doc)
+    const movedMemos = readMemoOutput(doc)
     const metadataAfterMove = legacyMemoMetadataIsPreserved()
     const moveTransactionCount = transactionCount
     const moveTransactionOrigin = transactionOrigin
@@ -240,7 +250,8 @@ Nested text
       memo: [
         {
           id: 'memo-a',
-          text: 'nested note',
+          title: 'nested note',
+          content: '',
           order: 0,
           state: { kind: 'unorganized' },
         },
@@ -975,12 +986,82 @@ C
   it('adds a memo', () => {
     const doc = new Y.Doc()
     addMemo(doc, { id: 'memo-a', text: 'first memo', order: 2 })
+    const storedMemo = doc.getMap<Y.Map<unknown>>('memos').get('memo-a')
 
-    expect(listMemos(doc)).toEqual([
+    expect(
+      Object.fromEntries([
+        ['memos', readMemoOutput(doc)],
+        ['storedKeys', storedMemo ? [...storedMemo.keys()].sort() : null],
+      ]),
+    ).toEqual({
+      memos: [
+        {
+          id: 'memo-a',
+          title: 'first memo',
+          content: '',
+          order: 2,
+          state: { kind: 'unorganized' },
+        },
+      ],
+      storedKeys: ['content', 'order', 'title'],
+    })
+  })
+
+  it.each([
+    {
+      name: 'a short first line and leading blank lines',
+      text: '題名\n\n\n本文',
+      expected: { title: '題名', content: '本文' },
+    },
+    {
+      name: 'a CRLF separator and leading blank lines',
+      text: 'Title\r\n\r\nBody',
+      expected: { title: 'Title', content: 'Body' },
+    },
+    {
+      name: 'a trailing whitespace-only body line',
+      text: 'Title\n  ',
+      expected: { title: 'Title', content: '' },
+    },
+    {
+      name: 'a first line at the character limit',
+      text: `${'あ'.repeat(60)}\n本文`,
+      expected: { title: 'あ'.repeat(60), content: '本文' },
+    },
+    {
+      name: 'a first line over the character limit',
+      text: `${'あ'.repeat(61)}\n本文`,
+      expected: { title: '', content: `${'あ'.repeat(61)}\n本文` },
+    },
+    {
+      name: 'a first line with emoji counted as Unicode characters',
+      text: `${'😀'.repeat(60)}\n本文`,
+      expected: { title: '😀'.repeat(60), content: '本文' },
+    },
+    {
+      name: 'Japanese and emoji in the title and body',
+      text: '日本語🙂\n\n本文 😀',
+      expected: { title: '日本語🙂', content: '本文 😀' },
+    },
+    {
+      name: 'a blank first line',
+      text: '\n本文',
+      expected: { title: '', content: '\n本文' },
+    },
+    {
+      name: 'a whitespace-only first line',
+      text: '   \n本文',
+      expected: { title: '', content: '   \n本文' },
+    },
+  ])('splits memo text using $name', ({ text, expected }) => {
+    const doc = new Y.Doc()
+    addMemo(doc, { id: 'memo-a', text, order: 0 })
+
+    expect(readMemoOutput(doc)).toEqual([
       {
         id: 'memo-a',
-        text: 'first memo',
-        order: 2,
+        ...expected,
+        order: 0,
         state: { kind: 'unorganized' },
       },
     ])
@@ -1009,17 +1090,39 @@ C
     addMemo(doc, { id: 'memo-b', text: 'second memo', order: 1 })
     updateMemoOrder(doc, 'memo-a', 0)
 
-    expect(listMemos(doc)).toEqual([
+    expect(readMemoOutput(doc)).toEqual([
       {
         id: 'memo-a',
-        text: 'first memo',
+        title: 'first memo',
+        content: '',
         order: 0,
         state: { kind: 'unorganized' },
       },
       {
         id: 'memo-b',
-        text: 'second memo',
+        title: 'second memo',
+        content: '',
         order: 1,
+        state: { kind: 'unorganized' },
+      },
+    ])
+  })
+
+  it('updates a memo title without changing its Markdown body', () => {
+    const doc = new Y.Doc()
+    addMemo(doc, {
+      id: 'memo-a',
+      text: 'A title\n\nA Markdown body.',
+      order: 0,
+    })
+    updateMemoTitle(doc, 'memo-a', 'An updated title')
+
+    expect(readMemoOutput(doc)).toEqual([
+      {
+        id: 'memo-a',
+        title: 'An updated title',
+        content: 'A Markdown body.',
+        order: 0,
         state: { kind: 'unorganized' },
       },
     ])
@@ -1052,7 +1155,8 @@ C
       memos: [
         {
           id: 'memo-a',
-          text: 'existing memo',
+          title: 'existing memo',
+          content: '',
           order: 0,
           state: { kind: 'unorganized' },
         },
@@ -1073,7 +1177,7 @@ C
             (error) => error.name,
           ),
         ],
-        ['memos', listMemos(doc)],
+        ['memos', readMemoOutput(doc)],
       ]),
     ).toEqual({ result: error, memos })
   })
@@ -1105,14 +1209,15 @@ C
             (updateError) => updateError.name,
           ),
         ],
-        ['memos', listMemos(doc)],
+        ['memos', readMemoOutput(doc)],
       ]),
     ).toEqual({
       result: error,
       memos: [
         {
           id: 'memo-a',
-          text: 'first memo',
+          title: 'first memo',
+          content: '',
           order: 0,
           state: { kind: 'unorganized' },
         },
@@ -1124,18 +1229,19 @@ C
     const doc = new Y.Doc()
     addMemo(doc, { id: 'memo-a', text: 'first memo', order: 0 })
     dismissMemo(doc, 'memo-a')
-    const deletedMemos = listMemos(doc)
+    const deletedMemos = readMemoOutput(doc)
     restoreMemo(doc, 'memo-a')
     const readOutput = () => ({
       deletedMemos,
-      restoredMemos: listMemos(doc),
+      restoredMemos: readMemoOutput(doc),
     })
 
     expect(readOutput()).toEqual({
       deletedMemos: [
         {
           id: 'memo-a',
-          text: 'first memo',
+          title: 'first memo',
+          content: '',
           order: 0,
           state: { kind: 'dismissed' },
         },
@@ -1143,7 +1249,8 @@ C
       restoredMemos: [
         {
           id: 'memo-a',
-          text: 'first memo',
+          title: 'first memo',
+          content: '',
           order: 0,
           state: { kind: 'unorganized' },
         },
@@ -1154,22 +1261,24 @@ C
   it('keeps legacy adoption metadata when a memo is deleted and restored', () => {
     const doc = new Y.Doc()
     setBody(doc, '# Section')
-    addMemo(doc, { id: 'memo-a', text: 'section note', order: 0 })
-    const memo = doc.getMap<Y.Map<unknown>>('memos').get('memo-a')
-    if (!memo) throw new Error('The memo was not added')
+    const memo = new Y.Map<unknown>()
+    memo.set('text', 'section note')
+    memo.set('order', 0)
+    doc.getMap<Y.Map<unknown>>('memos').set('memo-a', memo)
     const legacyAdoptedTo = { legacy: 'section heading position' }
     const legacyAdoptedAt = '2026-01-02T03:04:05.000Z'
     memo.set('adoptedTo', legacyAdoptedTo)
     memo.set('adoptedAt', legacyAdoptedAt)
-    const activeMemo = listMemos(doc)
+    const activeMemo = readMemoOutput(doc)
     dismissMemo(doc, 'memo-a')
-    const deletedMemo = listMemos(doc)
+    const deletedMemo = readMemoOutput(doc)
     restoreMemo(doc, 'memo-a')
 
     const readOutput = () => ({
       activeMemo,
       deletedMemo,
-      restoredMemo: listMemos(doc),
+      restoredMemo: readMemoOutput(doc),
+      legacyText: memo.get('text'),
       legacyMetadata: {
         adoptedTo: memo.get('adoptedTo'),
         adoptedAt: memo.get('adoptedAt'),
@@ -1179,7 +1288,8 @@ C
       activeMemo: [
         {
           id: 'memo-a',
-          text: 'section note',
+          title: '',
+          legacyText: 'section note',
           order: 0,
           state: { kind: 'unorganized' },
         },
@@ -1187,7 +1297,8 @@ C
       deletedMemo: [
         {
           id: 'memo-a',
-          text: 'section note',
+          title: '',
+          legacyText: 'section note',
           order: 0,
           state: { kind: 'dismissed' },
         },
@@ -1195,11 +1306,13 @@ C
       restoredMemo: [
         {
           id: 'memo-a',
-          text: 'section note',
+          title: '',
+          legacyText: 'section note',
           order: 0,
           state: { kind: 'unorganized' },
         },
       ],
+      legacyText: 'section note',
       legacyMetadata: {
         adoptedTo: legacyAdoptedTo,
         adoptedAt: legacyAdoptedAt,
