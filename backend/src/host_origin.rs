@@ -151,7 +151,13 @@ pub async fn enforce_host_origin(
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use axum::{Router, body::Body, http::Request, middleware, routing::get};
+    use axum::{
+        Router,
+        body::Body,
+        http::{HeaderMap, HeaderValue, Request},
+        middleware,
+        routing::get,
+    };
     use rstest::{fixture, rstest};
     use serde_json::{Value, json};
     use tower::ServiceExt;
@@ -223,28 +229,34 @@ mod tests {
             .with_target(false)
             .finish();
 
-        let request = Request::builder()
+        let mut headers = HeaderMap::new();
+        headers.append("host", HeaderValue::from_static("localhost:3000"));
+        headers.append("sec-fetch-site", HeaderValue::from_static("same-origin"));
+        headers.append("sec-fetch-site", HeaderValue::from_static("cross-site"));
+        headers.append("sec-fetch-mode", HeaderValue::from_static("navigate"));
+        headers.append("sec-fetch-dest", HeaderValue::from_static("empty"));
+        let mut request = Request::builder()
             .method("GET")
-            .uri("/articles/example?token=secret")
-            .header("host", "localhost:3000")
-            .header("sec-fetch-site", "same-origin")
-            .header("sec-fetch-site", "cross-site")
-            .header("sec-fetch-mode", "navigate")
-            .header("sec-fetch-dest", "empty");
+            .uri("/articles/example?token=secret");
+        request.headers_mut().unwrap().extend(headers);
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .unwrap();
-        tracing::subscriber::with_default(subscriber, || {
+        let response = tracing::subscriber::with_default(subscriber, || {
             runtime.block_on(response(
                 test_router(),
                 request.body(Body::empty()).unwrap(),
-            ));
+            ))
         });
 
         assert_eq!(
-            logs.contents(),
-            "rejected request with untrusted host or origin host=Some(\"localhost:3000\") origin=None method=GET path=\"/articles/example\" sec_fetch_site=[\"same-origin\", \"cross-site\"] sec_fetch_mode=[\"navigate\"] sec_fetch_dest=[\"empty\"]\n"
+            (response.0, response.1, logs.contents()),
+            (
+                403,
+                json!({"error": "Forbidden"}),
+                "rejected request with untrusted host or origin host=Some(\"localhost:3000\") origin=None method=GET path=\"/articles/example\" sec_fetch_site=[\"same-origin\", \"cross-site\"] sec_fetch_mode=[\"navigate\"] sec_fetch_dest=[\"empty\"]\n".to_owned(),
+            )
         );
     }
 
