@@ -7,7 +7,6 @@ import {
   blockMoved,
   deriveHeadingTree,
   dismissMemo,
-  getMemoState,
   getPremise,
   getReverseMoveChange,
   listMemos,
@@ -1121,34 +1120,34 @@ C
     })
   })
 
-  it('dismisses a memo', () => {
+  it('lists a memo as deleted and restored after dismissal', () => {
     const doc = new Y.Doc()
     addMemo(doc, { id: 'memo-a', text: 'first memo', order: 0 })
     dismissMemo(doc, 'memo-a')
-
-    expect(
-      getMemoState(doc, 'memo-a').match(
-        (state) => state,
-        (error) => error.name,
-      ),
-    ).toEqual({
-      kind: 'dismissed',
-    })
-  })
-
-  it('restores a dismissed memo to unorganized', () => {
-    const doc = new Y.Doc()
-    addMemo(doc, { id: 'memo-a', text: 'first memo', order: 0 })
-    dismissMemo(doc, 'memo-a')
+    const deletedMemos = listMemos(doc)
     restoreMemo(doc, 'memo-a')
+    const readOutput = () => ({
+      deletedMemos,
+      restoredMemos: listMemos(doc),
+    })
 
-    expect(
-      getMemoState(doc, 'memo-a').match(
-        (state) => state,
-        (error) => error.name,
-      ),
-    ).toEqual({
-      kind: 'unorganized',
+    expect(readOutput()).toEqual({
+      deletedMemos: [
+        {
+          id: 'memo-a',
+          text: 'first memo',
+          order: 0,
+          state: { kind: 'dismissed' },
+        },
+      ],
+      restoredMemos: [
+        {
+          id: 'memo-a',
+          text: 'first memo',
+          order: 0,
+          state: { kind: 'unorganized' },
+        },
+      ],
     })
   })
 
@@ -1172,9 +1171,7 @@ C
       deletedMemo,
       restoredMemo: listMemos(doc),
       legacyMetadata: {
-        adoptedToPreserved:
-          JSON.stringify(memo.get('adoptedTo')) ===
-          JSON.stringify(legacyAdoptedTo),
+        adoptedTo: memo.get('adoptedTo'),
         adoptedAt: memo.get('adoptedAt'),
       },
     })
@@ -1204,7 +1201,7 @@ C
         },
       ],
       legacyMetadata: {
-        adoptedToPreserved: true,
+        adoptedTo: legacyAdoptedTo,
         adoptedAt: legacyAdoptedAt,
       },
     })

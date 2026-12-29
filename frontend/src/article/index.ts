@@ -3,7 +3,6 @@ export {
   ArticleError,
   InvalidBlockMoveError,
   InvalidEvidenceError,
-  InvalidHeadingError,
   InvalidMemoError,
   InvalidSourceError,
   MemoAlreadyExistsError,
@@ -30,7 +29,6 @@ export {
 export {
   addMemo,
   dismissMemo,
-  getMemoState,
   listMemos,
   observeMemos,
   restoreMemo,

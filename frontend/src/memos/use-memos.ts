@@ -89,7 +89,7 @@ function toOperationError<T, E>(result: Result<T, E>): string | undefined {
   )
 }
 
-export function useMemos(doc: Y.Doc | undefined) {
+export function useMemoSnapshot(doc: Y.Doc | undefined): Memo[] {
   const store = useMemo(
     () => (doc === undefined ? EMPTY_MEMO_STORE : createMemoStore(doc)),
     [doc],
@@ -100,10 +100,15 @@ export function useMemos(doc: Y.Doc | undefined) {
     store.getSnapshot,
   )
 
+  return memos
+}
+
+export function useMemos(doc: Y.Doc) {
+  const memos = useMemoSnapshot(doc)
+
   return {
     memos,
     add: (text: string): string | undefined => {
-      if (doc === undefined) return OPERATION_ERROR
       const result = addMemo(doc, {
         id: v7(),
         text,
@@ -113,7 +118,6 @@ export function useMemos(doc: Y.Doc | undefined) {
       return toOperationError(result)
     },
     move: (id: string, direction: 'up' | 'down'): string | undefined => {
-      if (doc === undefined) return OPERATION_ERROR
       const current = listMemos(doc)
       const memo = current.find((candidate) => candidate.id === id)
       if (memo === undefined) return undefined
@@ -143,12 +147,10 @@ export function useMemos(doc: Y.Doc | undefined) {
       return errors.find((error) => error !== undefined)
     },
     dismiss: (id: string): string | undefined => {
-      if (doc === undefined) return OPERATION_ERROR
       const result = dismissMemo(doc, id)
       return toOperationError(result)
     },
     restore: (id: string): string | undefined => {
-      if (doc === undefined) return OPERATION_ERROR
       const result = restoreMemo(doc, id)
       return toOperationError(result)
     },

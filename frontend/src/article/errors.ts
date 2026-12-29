@@ -19,12 +19,6 @@ export class MemoAlreadyExistsError extends ArticleError {
   }
 }
 
-export class InvalidHeadingError extends ArticleError {
-  constructor(index: number) {
-    super(`No ATX heading marker at body index ${index.toString()}`)
-  }
-}
-
 export class InvalidBlockMoveError extends ArticleError {}
 
 export class InvalidSourceError extends ArticleError {}

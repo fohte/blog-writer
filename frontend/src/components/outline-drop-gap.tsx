@@ -4,7 +4,6 @@ import { useEffect, useRef } from 'react'
 import type { MoveBlockInput } from '#article/index'
 
 export type OutlineGapDropTarget = {
-  kind: 'block'
   beforeFrom?: number
 }
 
@@ -35,10 +34,7 @@ export function OutlineDropGap({
       source: { data: Record<string, unknown> }
     }) => {
       if (source.data['kind'] !== 'block') return
-      onDragChange({
-        kind: 'block',
-        ...(beforeFrom === undefined ? {} : { beforeFrom }),
-      })
+      onDragChange(beforeFrom === undefined ? {} : { beforeFrom })
     }
     return dropTargetForElements({
       element,

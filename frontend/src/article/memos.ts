@@ -115,10 +115,3 @@ export function restoreMemo(
     memo.delete('dismissed')
   })
 }
-
-export function getMemoState(
-  doc: Y.Doc,
-  id: string,
-): Result<MemoState, MemoNotFoundError> {
-  return requireMemo(doc, id).map(memoState)
-}

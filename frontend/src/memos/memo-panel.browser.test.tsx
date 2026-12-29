@@ -185,46 +185,74 @@ describe('MemoPanel', () => {
     })
   })
 
-  it('moves active memos while leaving deleted memos in the deleted list', () => {
-    const doc = new Y.Doc()
-    addMemo(doc, { id: 'memo-a', text: '最初の案', order: 0 })
-    addMemo(doc, { id: 'memo-x', text: '削除済みの案', order: 1 })
-    addMemo(doc, { id: 'memo-b', text: '次の案', order: 2 })
-    dismissMemo(doc, 'memo-x')
-    mountMemoPanel(doc)
+  it.each([
+    { direction: 'up', memoId: 'memo-b', action: '上へ' },
+    { direction: 'down', memoId: 'memo-a', action: '下へ' },
+  ])(
+    'moves active memos $direction while leaving deleted memos in the deleted list',
+    ({ memoId, action }) => {
+      const doc = new Y.Doc()
+      addMemo(doc, { id: 'memo-a', text: '最初の案', order: 0 })
+      addMemo(doc, { id: 'memo-x', text: '削除済みの案', order: 1 })
+      addMemo(doc, { id: 'memo-b', text: '次の案', order: 2 })
+      dismissMemo(doc, 'memo-x')
+      mountMemoPanel(doc)
 
-    openMemoMenu('memo-b')
-    clickButton('上へ')
+      openMemoMenu(memoId)
+      clickButton(action)
 
-    expect(readPanelOutput(doc)).toEqual({
-      memos: [
-        {
-          id: 'memo-b',
-          text: '次の案',
-          order: 0,
-          state: { kind: 'unorganized' },
-        },
-        {
-          id: 'memo-a',
-          text: '最初の案',
-          order: 1,
-          state: { kind: 'unorganized' },
-        },
-        {
-          id: 'memo-x',
-          text: '削除済みの案',
-          order: 2,
-          state: { kind: 'dismissed' },
-        },
-      ],
-      activeRows: ['次の案', '最初の案'],
-      deletedRows: [],
-      deletedExpanded: false,
-      deletedEmptyMessage: null,
-      draft: '',
-      alert: undefined,
-    })
-  })
+      expect(readPanelOutput(doc)).toEqual({
+        memos:
+          action === '上へ'
+            ? [
+                {
+                  id: 'memo-b',
+                  text: '次の案',
+                  order: 0,
+                  state: { kind: 'unorganized' },
+                },
+                {
+                  id: 'memo-a',
+                  text: '最初の案',
+                  order: 1,
+                  state: { kind: 'unorganized' },
+                },
+                {
+                  id: 'memo-x',
+                  text: '削除済みの案',
+                  order: 2,
+                  state: { kind: 'dismissed' },
+                },
+              ]
+            : [
+                {
+                  id: 'memo-x',
+                  text: '削除済みの案',
+                  order: 0,
+                  state: { kind: 'dismissed' },
+                },
+                {
+                  id: 'memo-b',
+                  text: '次の案',
+                  order: 1,
+                  state: { kind: 'unorganized' },
+                },
+                {
+                  id: 'memo-a',
+                  text: '最初の案',
+                  order: 2,
+                  state: { kind: 'unorganized' },
+                },
+              ],
+        activeRows: ['次の案', '最初の案'],
+        deletedRows: [],
+        deletedExpanded: false,
+        deletedEmptyMessage: null,
+        draft: '',
+        alert: undefined,
+      })
+    },
+  )
 
   it('deletes and restores a memo without changing legacy adoption metadata', () => {
     const doc = new Y.Doc()
@@ -238,29 +266,29 @@ describe('MemoPanel', () => {
     memo.set('adoptedAt', legacyAdoptedAt)
     mountMemoPanel(doc)
 
-    const metadataIsPreserved = () =>
-      JSON.stringify(memo.get('adoptedTo')) ===
-        JSON.stringify(legacyAdoptedTo) &&
-      memo.get('adoptedAt') === legacyAdoptedAt
+    const readLegacyMetadata = () => ({
+      adoptedTo: memo.get('adoptedTo'),
+      adoptedAt: memo.get('adoptedAt'),
+    })
     const snapshots = []
     openMemoMenu('memo-a')
     clickButton('削除')
     snapshots.push({
       action: 'deleted',
       panel: readPanelOutput(doc),
-      metadataIsPreserved: metadataIsPreserved(),
+      legacyMetadata: readLegacyMetadata(),
     })
     openDeletedMemos()
     snapshots.push({
       action: 'expanded',
       panel: readPanelOutput(doc),
-      metadataIsPreserved: metadataIsPreserved(),
+      legacyMetadata: readLegacyMetadata(),
     })
     clickButton('戻す')
     snapshots.push({
       action: 'restored',
       panel: readPanelOutput(doc),
-      metadataIsPreserved: metadataIsPreserved(),
+      legacyMetadata: readLegacyMetadata(),
     })
 
     expect(snapshots).toEqual([
@@ -282,7 +310,10 @@ describe('MemoPanel', () => {
           draft: '',
           alert: undefined,
         },
-        metadataIsPreserved: true,
+        legacyMetadata: {
+          adoptedTo: { legacy: 'section heading position' },
+          adoptedAt: '2026-01-02T03:04:05.000Z',
+        },
       },
       {
         action: 'expanded',
@@ -302,7 +333,10 @@ describe('MemoPanel', () => {
           draft: '',
           alert: undefined,
         },
-        metadataIsPreserved: true,
+        legacyMetadata: {
+          adoptedTo: { legacy: 'section heading position' },
+          adoptedAt: '2026-01-02T03:04:05.000Z',
+        },
       },
       {
         action: 'restored',
@@ -322,7 +356,10 @@ describe('MemoPanel', () => {
           draft: '',
           alert: undefined,
         },
-        metadataIsPreserved: true,
+        legacyMetadata: {
+          adoptedTo: { legacy: 'section heading position' },
+          adoptedAt: '2026-01-02T03:04:05.000Z',
+        },
       },
     ])
   })

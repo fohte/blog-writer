@@ -37,7 +37,7 @@ import { useVisualViewportArea } from '#hooks/use-visual-viewport-area'
 import { useWriteMemo } from '#hooks/use-write-memo'
 import { uploadArticleImage } from '#lib/article-image-api'
 import { MemoPanel } from '#memos/memo-panel'
-import { useMemos } from '#memos/use-memos'
+import { useMemoSnapshot } from '#memos/use-memos'
 import { ArticleOutline, createOutlineEditorExtension } from '#outline/index'
 
 export type {
@@ -108,7 +108,7 @@ export function ArticleEditorView({
   )
   const isEmpty = useEmptyArticle(doc)
   const sourceCount = useSourceCount(doc)
-  const { memos } = useMemos(doc)
+  const memos = useMemoSnapshot(doc)
   const memoCount = memos.filter(
     (memo) => memo.state.kind !== 'dismissed',
   ).length
@@ -439,7 +439,7 @@ export function ArticleEditorView({
               className={
                 isMobile
                   ? ''
-                  : // TabsPanel takes no className; stretching it fills the sidebar.
+                  : // TabsPanel takes no className; stretching it keeps deleted memos at the bottom.
                     'flex flex-col border-t border-border lg:w-85 lg:shrink-0 lg:overflow-y-auto lg:border-t-0 lg:border-l [&>[role=tabpanel]]:flex [&>[role=tabpanel]]:flex-1 [&>[role=tabpanel]]:flex-col'
               }
             >
