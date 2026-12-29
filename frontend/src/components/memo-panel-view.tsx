@@ -36,12 +36,13 @@ export function MemoPanelView({
 }: MemoPanelViewProps) {
   const activeMemos = memos.filter((memo) => memo.state.kind === 'unorganized')
   const deletedMemos = memos.filter((memo) => memo.state.kind === 'dismissed')
+  const horizontalInset = isMobile ? 'px-4.5' : 'px-3.5'
 
   return (
     <section aria-label="メモ" className="flex flex-1 flex-col">
       <form
-        className={`flex flex-col gap-1.5 ${
-          isMobile ? 'px-4.5 py-3' : 'px-3.5 pt-3.5 pb-2.5'
+        className={`flex flex-col gap-1.5 ${horizontalInset} ${
+          isMobile ? 'py-3' : 'pt-3.5 pb-2.5'
         }`}
         onSubmit={(event) => {
           event.preventDefault()
@@ -66,28 +67,28 @@ export function MemoPanelView({
         />
       </form>
 
-      {error === undefined ? null : <p role="alert">{error}</p>}
+      {error === undefined ? null : (
+        <p className={`${horizontalInset} mt-4 mb-4`} role="alert">
+          {error}
+        </p>
+      )}
 
       <div className="flex flex-col">
         {activeMemos.length === 0 ? (
           <p
-            className={`pt-2 pb-1 text-sm text-muted-foreground ${
-              isMobile ? 'px-4.5' : 'px-3.5'
-            }`}
+            className={`pt-2 pb-1 text-sm text-muted-foreground ${horizontalInset}`}
             data-empty-memos
           >
             メモはありません。
           </p>
-        ) : null}
-
-        {activeMemos.length === 0 ? null : (
+        ) : (
           <div className={isMobile ? '' : 'px-1.5'}>
             <List aria-label="メモ一覧">
               {activeMemos.map((memo, index) => (
                 <div
                   className={`flex border-b border-border ${
                     isMobile
-                      ? 'min-h-13 items-center gap-2.5 py-0 pl-4.5 pr-2'
+                      ? 'min-h-13 items-center gap-2.5 py-1.5 pl-4.5 pr-2'
                       : 'items-start gap-2 px-2 py-2'
                   }`}
                   data-memo-id={memo.id}
@@ -146,7 +147,7 @@ export function MemoPanelView({
                     <div
                       className={`flex items-center border-t border-border ${
                         isMobile
-                          ? 'gap-2.5 py-0 pl-4.5 pr-2'
+                          ? 'gap-2.5 py-1.5 pl-4.5 pr-2'
                           : 'gap-2 px-2 py-2'
                       }`}
                       data-memo-id={memo.id}
