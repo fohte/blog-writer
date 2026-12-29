@@ -8,7 +8,6 @@ import * as Y from 'yjs'
 
 import { getBody, setBody } from '#article/body'
 import { storedProposalExtension } from '#editor/stored-proposal-extension'
-import { createSuggestionLayer } from '#editor/suggestion-layer'
 import { createMoveHistory } from '#outline/index'
 
 const cleanups: (() => Promise<void>)[] = []
@@ -41,26 +40,12 @@ function writeProposal(
 
 function createEditor({
   includeProposal = true,
-  blockProposal = false,
-}: { includeProposal?: boolean; blockProposal?: boolean } = {}) {
+}: { includeProposal?: boolean } = {}) {
   const doc = new Y.Doc()
   const content = 'A clear sentence.'
   setBody(doc, content)
   const body = getBody(doc)
   if (includeProposal) writeProposal(doc)
-  const blockingLayer = blockProposal
-    ? createSuggestionLayer({
-        initialSuggestions: [
-          {
-            id: 'blocking-suggestion',
-            from: 2,
-            to: content.length,
-            replacement: 'blocked sentence.',
-          },
-        ],
-      })
-    : undefined
-
   const history = createMoveHistory(doc)
   const host = document.createElement('div')
   document.body.append(host)
@@ -75,7 +60,6 @@ function createEditor({
           indentUnit.of('  '),
           history.extension,
           yCollab(body, null, { undoManager: false }),
-          ...(blockingLayer ? [blockingLayer.extension] : []),
           storedProposalExtension(doc),
         ],
       }),
@@ -92,7 +76,7 @@ function createEditor({
     doc.destroy()
     host.remove()
   })
-  return { body, blockingLayer, doc, host }
+  return { body, doc, host }
 }
 
 beforeEach(() => {
@@ -203,33 +187,84 @@ describe('stored proposal extension', () => {
     expect(readOutput()).toEqual(expected)
   })
 
-  it('shows a proposal again after its overlapping layer is rejected', async () => {
-    const { blockingLayer, doc, host } = createEditor({ blockProposal: true })
-    if (!blockingLayer) throw new Error('The blocking layer did not mount')
+  it('shows the next overlapping proposal after the first is rejected', async () => {
+    const { doc, host } = createEditor({ includeProposal: false })
+    act(() => {
+      writeProposal(doc, { id: 'proposal-a', note: 'First reason.' })
+      writeProposal(doc, { id: 'proposal-b', note: 'Second reason.' })
+    })
     await act(async () => {
       await Promise.resolve()
+      await Promise.resolve()
     })
-    const hiddenNote = host.querySelector('.suggestion-diff-note')?.textContent
+
+    const rejectButton = [...host.querySelectorAll('button')].find((button) =>
+      button.textContent.startsWith('却下'),
+    )
+    if (!rejectButton) throw new Error('Could not find the rejection button')
     await act(async () => {
-      blockingLayer.reject('blocking-suggestion')
+      rejectButton.click()
       await Promise.resolve()
       await Promise.resolve()
     })
 
     const readOutput = () => ({
-      afterRejectingOverlap: host.querySelector('.suggestion-diff-note')
-        ?.textContent,
-      beforeResolvingOverlap: hiddenNote,
-      storedProposalStatus: doc
+      notes: [...host.querySelectorAll('.suggestion-diff-note')].map(
+        (element) => element.textContent,
+      ),
+      statuses: [...doc.getMap<Y.Map<unknown>>('proposals').entries()].map(
+        ([id, proposal]) => ({ id, status: proposal.get('status') }),
+      ),
+    })
+    const expected = {
+      notes: ['Second reason.'],
+      statuses: [
+        { id: 'proposal-a', status: 'rejected' },
+        { id: 'proposal-b', status: 'pending' },
+      ],
+    }
+    expect(readOutput()).toEqual(expected)
+  })
+
+  it('hides a proposal rejected by another editor', async () => {
+    const { doc, host } = createEditor()
+    const peer = new Y.Doc({ guid: doc.guid })
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc))
+    const proposal = peer.getMap<Y.Map<unknown>>('proposals').get('proposal-a')
+    if (!proposal) throw new Error('Could not find the shared proposal')
+
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    const readOutput = () => ({
+      notes: [...host.querySelectorAll('.suggestion-diff-note')].map(
+        (element) => element.textContent,
+      ),
+      status: doc
         .getMap<Y.Map<unknown>>('proposals')
         .get('proposal-a')
         ?.get('status'),
     })
-    const expected = {
-      afterRejectingOverlap: 'Keep the central point.',
-      beforeResolvingOverlap: undefined,
-      storedProposalStatus: 'pending',
-    }
-    expect(readOutput()).toEqual(expected)
+    const outputs = [readOutput()]
+    proposal.set('status', 'rejected')
+    await act(async () => {
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    outputs.push(readOutput())
+
+    expect(outputs).toEqual([
+      {
+        notes: ['Keep the central point.'],
+        status: 'pending',
+      },
+      {
+        notes: [],
+        status: 'rejected',
+      },
+    ])
+    peer.destroy()
   })
 })

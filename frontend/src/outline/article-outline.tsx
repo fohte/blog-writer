@@ -18,7 +18,6 @@ import {
   type OutlineWriting,
   useOutlineKeyboard,
 } from '#outline/use-outline-keyboard'
-import type { OutlineProposalState } from '#proposals/outline'
 
 export interface ArticleOutlineProps {
   doc: Y.Doc
@@ -29,10 +28,6 @@ export interface ArticleOutlineProps {
   mobile?: boolean
   writing?: OutlineWriting | undefined
   onHeadingSelected?: () => void
-  onActiveHeadingChange?: ((heading: Heading | undefined) => void) | undefined
-  proposalState?: OutlineProposalState
-  onProposalAccept?: (id: string) => void
-  onProposalReject?: (id: string) => void
 }
 
 const HISTORY_FAILURE_PRESENTATION = {
@@ -61,10 +56,6 @@ export function ArticleOutline({
   mobile = false,
   writing,
   onHeadingSelected,
-  onActiveHeadingChange,
-  proposalState,
-  onProposalAccept,
-  onProposalReject,
 }: ArticleOutlineProps) {
   const { headings, markdown } = useArticleHeadings(doc)
   const moveConflictCounts = useMoveConflictCounts(doc, headings)
@@ -149,14 +140,6 @@ export function ArticleOutline({
   )
   const selectedHeadingFrom = activeFrom ?? selectedFrom
 
-  useEffect(() => {
-    onActiveHeadingChange?.(
-      flattenHeadingTree(headings).find(
-        (heading) => heading.from === selectedHeadingFrom,
-      ),
-    )
-  }, [headings, onActiveHeadingChange, selectedHeadingFrom])
-
   const { editing, editRow } = useOutlineKeyboard({
     headings,
     history,
@@ -175,11 +158,8 @@ export function ArticleOutline({
           ? {}
           : { activeFrom: selectedHeadingFrom })}
         {...(error === undefined ? {} : { error })}
-        {...(proposalState === undefined ? {} : { proposalState })}
         moveConflictCounts={moveConflictCounts}
         onMove={handleMove}
-        {...(onProposalAccept === undefined ? {} : { onProposalAccept })}
-        {...(onProposalReject === undefined ? {} : { onProposalReject })}
         onSelect={(from) => {
           setError(undefined)
           if (writing) {

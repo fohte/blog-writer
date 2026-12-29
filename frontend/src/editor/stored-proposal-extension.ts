@@ -52,9 +52,7 @@ export function storedProposalExtension(doc: Y.Doc): Extension {
       const refresh = () => {
         refreshQueued = false
         if (destroyed) return
-        const applicable = withoutOverlaps(
-          listPendingProposalSuggestions(doc),
-        ).filter((suggestion) => !layer.overlapsOtherLayer(suggestion))
+        const applicable = withoutOverlaps(listPendingProposalSuggestions(doc))
         if (sameSuggestions(layer.getSuggestions(), applicable)) return
         layer.setSuggestions(applicable).match(
           () => undefined,

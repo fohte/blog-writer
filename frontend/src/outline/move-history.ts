@@ -17,11 +17,11 @@ import {
   blockMoved,
   mapMoveBlockPosition,
   moveBlock,
-  type MoveBlockResult,
   recordMoveConflictRestoration,
   resolveMoveBlockStart,
   reverseBlockMove,
 } from '#article/index'
+import type { MoveBlockResult } from '#article/move-block'
 import { mapRemoteHistoryEntries } from '#outline/move-history-remote'
 import { moveEntryForReverseStep } from '#outline/move-history-transitions'
 import type {

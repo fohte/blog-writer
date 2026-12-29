@@ -3,35 +3,17 @@ import { err, ok, type Result } from 'neverthrow'
 
 import { rangesOverlap } from '#editor/text-range-utils'
 
-export interface TextSuggestion<Metadata = unknown> {
+export interface TextSuggestion {
   id: string
   from: number
   to: number
   replacement: string
-  replacementMarks?: readonly SuggestionReplacementMark[]
-  metadata?: Metadata
   note?: string
-  label?: string
-}
-
-export type SuggestionReplacementMark = {
-  from: number
-  to: number
-  verdict: 'supported' | 'insufficient'
 }
 
 export interface SuggestionPosition {
   from: number
   to: number
-}
-
-export interface InFlightSuggestion extends SuggestionPosition {
-  label?: string
-}
-
-export interface TrackedSuggestionRange {
-  current(): SuggestionPosition | undefined
-  dispose(): void
 }
 
 export type SuggestionDecision = 'accept' | 'reject'
@@ -41,9 +23,8 @@ export type SuggestionLayerError =
   | { type: 'overlapping-ranges' }
   | { type: 'not-mounted' }
 
-export interface SuggestionLayerState<Metadata = unknown> {
-  suggestions: readonly TextSuggestion<Metadata>[]
-  inFlight: InFlightSuggestion | null
+export interface SuggestionLayerState {
+  suggestions: readonly TextSuggestion[]
   focusedId: string | null
 }
 
@@ -84,11 +65,7 @@ export function mapRange(
   }
 }
 
-export function isRangeValid(
-  from: number,
-  to: number,
-  docLength: number,
-): boolean {
+function isRangeValid(from: number, to: number, docLength: number): boolean {
   return (
     Number.isInteger(from) &&
     Number.isInteger(to) &&
@@ -98,9 +75,9 @@ export function isRangeValid(
   )
 }
 
-function orderSuggestions<Metadata>(
-  suggestions: readonly TextSuggestion<Metadata>[],
-): TextSuggestion<Metadata>[] {
+function orderSuggestions(
+  suggestions: readonly TextSuggestion[],
+): TextSuggestion[] {
   return [...suggestions].sort((a, b) => a.from - b.from || a.to - b.to)
 }
 
@@ -116,20 +93,10 @@ export function withoutOverlaps<T extends SuggestionPosition>(
   )
 }
 
-export function hasOverlappingRange(
-  suggestions: readonly SuggestionPosition[],
-  position: SuggestionPosition | null | undefined,
-): boolean {
-  return (
-    position != null &&
-    suggestions.some((range) => rangesOverlap(range, position))
-  )
-}
-
-export function validateSuggestions<Metadata = unknown>(
-  suggestions: readonly TextSuggestion<Metadata>[],
+export function validateSuggestions(
+  suggestions: readonly TextSuggestion[],
   docLength: number,
-): Result<TextSuggestion<Metadata>[], SuggestionLayerError> {
+): Result<TextSuggestion[], SuggestionLayerError> {
   const ids = new Set<string>()
   for (const suggestion of suggestions) {
     if (
@@ -162,8 +129,8 @@ export function suggestionAtCursor<Position extends SuggestionPosition>(
   )
 }
 
-export function focusForSelection<Metadata = unknown>(
-  suggestions: readonly TextSuggestion<Metadata>[],
+export function focusForSelection(
+  suggestions: readonly TextSuggestion[],
   head: number,
 ): string | null {
   return suggestionAtCursor(suggestions, head)?.id ?? null

@@ -9,17 +9,8 @@ import {
   type OutlineGapDropTarget,
 } from '#components/outline-drop-gap'
 import type { OutlineHeadingEditing } from '#components/outline-heading-input'
-import {
-  headingLevel,
-  OutlineProposalRow,
-  proposalHandlers,
-} from '#components/outline-proposal-row'
 import { OutlineRow } from '#components/outline-row'
-import {
-  type OutlineDropTarget,
-  outlineViewEntries,
-} from '#components/outline-view-utils'
-import type { OutlineProposalState } from '#proposals/outline'
+import type { OutlineDropTarget } from '#components/outline-view-utils'
 
 export interface OutlineViewProps {
   headings: Heading[]
@@ -32,11 +23,8 @@ export interface OutlineViewProps {
   error?: string
   /** Leftover move conflict counts keyed by the heading's `from`. */
   moveConflictCounts?: Readonly<Record<number, number>> | undefined
-  proposalState?: OutlineProposalState
   onSelect: (from: number) => void
   onMove: (input: MoveBlockInput) => void
-  onProposalAccept?: (id: string) => void
-  onProposalReject?: (id: string) => void
 }
 
 export function OutlineView({
@@ -48,11 +36,8 @@ export function OutlineView({
   dropTarget,
   error,
   moveConflictCounts,
-  proposalState,
   onSelect,
   onMove,
-  onProposalAccept,
-  onProposalReject,
 }: OutlineViewProps) {
   const flattened = useMemo(
     () => flattenHeadingTreeWithDepth(headings),
@@ -80,9 +65,6 @@ export function OutlineView({
   const isGapActive = (beforeFrom?: number) =>
     gapDropTarget?.kind === 'block-gap' &&
     gapDropTarget.beforeFrom === beforeFrom
-  const suggestions = proposalState?.suggestions ?? []
-  const handlers = proposalHandlers(onProposalAccept, onProposalReject)
-  const entries = outlineViewEntries(flattened, suggestions)
 
   return (
     <section
@@ -91,27 +73,13 @@ export function OutlineView({
     >
       <h2 className="flex justify-between px-2 text-xs font-bold tracking-wide text-muted-foreground">
         構成
-        {suggestions.length > 0 ? (
-          <span className="font-mono text-2xs font-normal">
-            修正案 {suggestions.length}
-          </span>
-        ) : null}
       </h2>
       {error !== undefined && error.length > 0 ? (
         <p className="px-2 text-xs text-destructive" role="alert">
           {error}
         </p>
       ) : null}
-      {proposalState?.generating === true ? (
-        <p
-          aria-live="polite"
-          className="px-2 text-xs text-muted-foreground"
-          role="status"
-        >
-          構成の修正案を作成中…
-        </p>
-      ) : null}
-      {entries.length === 0 ? (
+      {flattened.length === 0 ? (
         <>
           <p className="px-2 text-sm text-muted-foreground">
             本文に見出しを書くと、ここに並びます。
@@ -125,52 +93,34 @@ export function OutlineView({
         </>
       ) : (
         <List aria-label="Headings" role="listbox">
-          {entries.map((entry) =>
-            entry.kind === 'heading' ? (
-              <Fragment key={`heading-${String(entry.from)}`}>
-                <OutlineDropGap
-                  active={isGapActive(entry.heading.from)}
-                  beforeFrom={entry.heading.from}
-                  bodyLength={bodyLength}
-                  onDragChange={handleGapDragChange}
-                  onMove={onMove}
-                />
-                <OutlineRow
-                  active={entry.heading.from === activeFrom}
-                  allHeadings={flattened}
-                  bodyLength={bodyLength}
-                  depth={entry.depth}
-                  dropTarget={
-                    dropTarget?.kind === 'move' ? dropTarget : gapDropTarget
-                  }
-                  editing={
-                    editing?.from === entry.heading.from ? editing : undefined
-                  }
-                  heading={entry.heading}
-                  moveConflictCount={
-                    moveConflictCounts?.[entry.heading.from] ?? 0
-                  }
-                  onMove={onMove}
-                  {...handlers}
-                  onSelect={() => {
-                    onSelect(entry.heading.from)
-                  }}
-                  openMenu={openMenuFrom === entry.heading.from}
-                  {...(entry.proposal === undefined
-                    ? {}
-                    : { proposal: entry.proposal })}
-                />
-              </Fragment>
-            ) : (
-              <OutlineProposalRow
-                depth={entry.depth}
-                key={entry.proposal.id}
-                level={headingLevel(entry.proposal.replacement)}
-                {...handlers}
-                proposal={entry.proposal}
+          {flattened.map(({ heading, depth }) => (
+            <Fragment key={`heading-${String(heading.from)}`}>
+              <OutlineDropGap
+                active={isGapActive(heading.from)}
+                beforeFrom={heading.from}
+                bodyLength={bodyLength}
+                onDragChange={handleGapDragChange}
+                onMove={onMove}
               />
-            ),
-          )}
+              <OutlineRow
+                active={heading.from === activeFrom}
+                allHeadings={flattened}
+                bodyLength={bodyLength}
+                depth={depth}
+                dropTarget={
+                  dropTarget?.kind === 'move' ? dropTarget : gapDropTarget
+                }
+                editing={editing?.from === heading.from ? editing : undefined}
+                heading={heading}
+                moveConflictCount={moveConflictCounts?.[heading.from] ?? 0}
+                onMove={onMove}
+                onSelect={() => {
+                  onSelect(heading.from)
+                }}
+                openMenu={openMenuFrom === heading.from}
+              />
+            </Fragment>
+          ))}
           <OutlineDropGap
             active={isGapActive()}
             bodyLength={bodyLength}
@@ -179,11 +129,6 @@ export function OutlineView({
           />
         </List>
       )}
-      {suggestions.length > 0 ? (
-        <p className="px-2 text-xs leading-relaxed text-muted-foreground">
-          緑の破線は構成の修正案です。本文には入っていません。入力が止まったときだけ更新されます。
-        </p>
-      ) : null}
     </section>
   )
 }

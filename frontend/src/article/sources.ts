@@ -15,7 +15,7 @@ import type {
   SourceStatus,
 } from '#article/types'
 
-export type AddSourceInput = Omit<
+type AddSourceInput = Omit<
   Source,
   'publishedAt' | 'status' | 'summary' | 'addedAt'
 > & {
@@ -23,11 +23,6 @@ export type AddSourceInput = Omit<
   status?: SourceStatus
   summary?: string
 }
-
-export type AddFindingInput = Omit<
-  Finding,
-  'id' | 'sourceId' | 'researchedHeading'
-> & { id?: string; researchedHeading?: string }
 
 function getSourcesMap(doc: Y.Doc): Y.Map<SourceData> {
   return doc.getMap('sources')
@@ -119,12 +114,10 @@ export function countSources(doc: Y.Doc): number {
   return getSourcesMap(doc).size
 }
 
-export function listFindings(doc: Y.Doc, sourceId?: string): Finding[] {
-  return [...getFindingsMap(doc).entries()]
-    .map(([id, finding]) => readFinding(id, finding))
-    .filter(
-      (finding) => sourceId === undefined || finding.sourceId === sourceId,
-    )
+export function listFindings(doc: Y.Doc): Finding[] {
+  return [...getFindingsMap(doc).entries()].map(([id, finding]) =>
+    readFinding(id, finding),
+  )
 }
 
 export function addSource(
@@ -160,40 +153,6 @@ export function updateSource(
   if (!source) return err(new SourceNotFoundError(id))
   for (const [key, value] of Object.entries(update)) source.set(key, value)
   return ok(readSource(id, source))
-}
-
-export function setFindings(
-  doc: Y.Doc,
-  sourceId: string,
-  findings: AddFindingInput[],
-): Result<Finding[], SourceNotFoundError | InvalidSourceError> {
-  if (!getSourcesMap(doc).has(sourceId))
-    return err(new SourceNotFoundError(sourceId))
-  const normalized = findings.map((finding, index) => ({
-    ...finding,
-    id: finding.id ?? `${sourceId}-${index.toString()}`,
-  }))
-  if (normalized.some((finding) => finding.id.length === 0)) {
-    return err(new InvalidSourceError('Finding ID must not be empty'))
-  }
-
-  const findingMap = getFindingsMap(doc)
-  for (const [id, current] of findingMap.entries()) {
-    if (current.get('sourceId') === sourceId) findingMap.delete(id)
-  }
-  const result: Finding[] = []
-  for (const finding of normalized) {
-    const data = new Y.Map<unknown>()
-    data.set('sourceId', sourceId)
-    if (finding.researchedHeading != null) {
-      data.set('researchedHeading', finding.researchedHeading)
-    }
-    data.set('text', finding.text)
-    data.set('quote', finding.quote)
-    findingMap.set(finding.id, data)
-    result.push(readFinding(finding.id, data))
-  }
-  return ok(result)
 }
 
 export function deleteSource(

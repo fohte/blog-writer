@@ -22,7 +22,6 @@ const meta = {
     onPasteTarget: () => {},
     onPastedBodyChange: () => {},
     onSavePastedBody: () => {},
-    onRetrySource: () => {},
   },
 } satisfies Meta<typeof SourcePanelView>
 
@@ -88,14 +87,22 @@ export const LoginRequired: Story = {
   },
 }
 
-export const AnalysisFailed: Story = {
-  name: '本文保存後に要約と要点の作成に失敗した資料を示す',
+export const PreviouslyFailedAnalysis: Story = {
+  name: '以前に要約に失敗した資料を取得日と保存済みの要点で示す',
   args: {
     sources: [
       {
         ...readySource,
+        title: '保存済みの資料',
         status: 'analysisFailed',
-        summary: '',
+        summary: '前回の取得内容に基づく資料の概要です。',
+      },
+    ],
+    findings: [
+      {
+        ...firstFinding,
+        text: '保存時点の利用者数を示しています。',
+        quote: '前回取得時に保存された要点です。',
       },
     ],
     expandedSourceId: readySource.id,
@@ -140,7 +147,7 @@ export const Expanded: Story = {
 }
 
 export const ImportingExisting: Story = {
-  name: '要約のやり直しなどで取り込み直している既存資料は、行に取り込み中と表示する',
+  name: '既存資料の本文を更新している間は、行に取り込み中と表示する',
   args: {
     sources: [readySource],
     pending: [{ id: readySource.id, label: readySource.title }],
@@ -161,19 +168,6 @@ export const Error: Story = {
   name: '資料を登録できない理由を表示する',
   args: {
     error: '資料ページを取得できませんでした。',
-  },
-}
-
-export const RecheckErrorDuringResearch: Story = {
-  name: '別の調査を続けながら再判定できない理由を示す',
-  args: {
-    researchError: '別の調査が実行中のため、根拠を再判定できませんでした。',
-    researchProgress: {
-      status: 'running',
-      steps: [{ kind: 'search', query: '公開統計 2026' }],
-      target: '利用状況',
-      onCancel: () => {},
-    },
   },
 }
 
@@ -204,11 +198,5 @@ export const WithEvidence: Story = {
       { sourceId: 'source-b', needsReview: false, edited: false },
     ],
     pending: [{ id: 'pending-a', label: 'data.example.invalid/2026' }],
-    researchProgress: {
-      status: 'running',
-      steps: [{ kind: 'search', query: '公開統計 2026' }],
-      target: '利用状況',
-      onCancel: () => {},
-    },
   },
 }

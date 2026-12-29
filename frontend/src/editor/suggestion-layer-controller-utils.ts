@@ -6,32 +6,20 @@ import type {
   TextSuggestion,
 } from '#editor/suggestion-layer-range'
 
-export function findSuggestion<Metadata>(
+export function findSuggestion(
   view: EditorView | null,
-  stateField: StateField<SuggestionLayerState<Metadata>>,
+  stateField: StateField<SuggestionLayerState>,
   id: string,
-): TextSuggestion<Metadata> | undefined {
+): TextSuggestion | undefined {
   return view?.state
     .field(stateField, false)
     ?.suggestions.find((suggestion) => suggestion.id === id)
 }
 
-export function findFocusedSuggestion<Metadata>(
+export function findFocusedSuggestion(
   view: EditorView | null,
-  stateField: StateField<SuggestionLayerState<Metadata>>,
-): TextSuggestion<Metadata> | undefined {
+  stateField: StateField<SuggestionLayerState>,
+): TextSuggestion | undefined {
   const state = view?.state.field(stateField, false)
   return state?.suggestions.find(({ id }) => id === state.focusedId)
-}
-
-export function createSuggestionId<Metadata>(
-  suggestions: readonly TextSuggestion<Metadata>[],
-  nextGeneratedId: number,
-): { id: string; nextGeneratedId: number } {
-  let id = `in-flight-${String(nextGeneratedId)}`
-  while (suggestions.some((suggestion) => suggestion.id === id)) {
-    nextGeneratedId += 1
-    id = `in-flight-${String(nextGeneratedId)}`
-  }
-  return { id, nextGeneratedId: nextGeneratedId + 1 }
 }

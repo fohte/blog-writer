@@ -11,10 +11,6 @@ import {
 
 import type { Finding, Source } from '#article/index'
 import { isUnfetchedSource } from '#article/index'
-import {
-  ResearchProgress,
-  type ResearchProgressProps,
-} from '#components/research-progress'
 import { ResearchSourceCard } from '#components/research-source-card'
 import { formatCheckedAt, getSourceHost } from '#research/source-format'
 
@@ -46,16 +42,13 @@ type SourcePanelViewProps = {
   onPasteTarget: (id: string | null) => void
   onPastedBodyChange: (body: string) => void
   onSavePastedBody: (source: Source) => void
-  onRetrySource: (source: Source) => void
-  researchProgress?: ResearchProgressProps | undefined
-  researchError?: string | undefined
   /** ISO time this device last left the sources tab, or null if it never opened it. */
   seenAt?: string | null | undefined
 }
 
 // Mirrors the extensions the source body import accepts.
 const acceptedFileTypes = '.pdf,.md,.markdown,.txt'
-const importingLabel = '取り込み中 · 要点を抽出中'
+const importingLabel = '取り込み中'
 
 function getSourceLocation(source: Source): string {
   if (source.url !== null) {
@@ -74,7 +67,6 @@ function getSourceState(source: Source, importing: boolean): string {
   if (importing) return importingLabel
   if (source.status === 'unavailable') return '取得できず'
   if (source.status === 'loginRequired') return '取得できず (要ログイン)'
-  if (source.status === 'analysisFailed') return '要約失敗'
   const checkedAt = formatCheckedAt(source.checkedAt)
   return checkedAt === undefined ? '取得済み' : `取得 ${checkedAt}`
 }
@@ -108,9 +100,6 @@ export function SourcePanelView({
   onPasteTarget,
   onPastedBodyChange,
   onSavePastedBody,
-  onRetrySource,
-  researchProgress,
-  researchError,
   seenAt = null,
 }: SourcePanelViewProps) {
   const fileInput = useRef<HTMLInputElement>(null)
@@ -134,11 +123,7 @@ export function SourcePanelView({
       <h2 className="sr-only" id="source-panel-heading">
         資料
       </h2>
-      {researchError === undefined ? null : <p role="alert">{researchError}</p>}
       {error === undefined ? null : <p role="alert">{error}</p>}
-      {researchProgress === undefined ? null : (
-        <ResearchProgress {...researchProgress} />
-      )}
 
       <form className="flex gap-2" onSubmit={submitUrl}>
         <Input
@@ -173,7 +158,7 @@ export function SourcePanelView({
 
       {sources.length === 0 && pending.length === 0 ? (
         <p className="py-3 text-sm text-muted-foreground">
-          資料はありません。URL やファイルを追加すると、要約と要点を作ります。
+          資料はありません。URL やファイルを追加すると、本文を保存します。
         </p>
       ) : null}
 
@@ -203,8 +188,8 @@ export function SourcePanelView({
           )
           const counts = countEvidence(evidence, source.id)
           const isPending = pending.some((item) => item.id === source.id)
-          // Only an analyzed source has a summary and findings to open.
-          const openable = source.status === 'ready'
+          const openable =
+            source.status === 'ready' || source.status === 'analysisFailed'
           const expanded = openable && expandedSourceId === source.id
           const pasting = pasteTargetId === source.id
           const details = [
@@ -308,20 +293,6 @@ export function SourcePanelView({
                   ) : null}
                 </div>
               ) : null}
-              {source.status === 'analysisFailed' && !isPending ? (
-                <Button
-                  className="mt-1 self-start"
-                  onClick={() => {
-                    onRetrySource(source)
-                  }}
-                  size="xs"
-                  type="button"
-                  variant="outline"
-                >
-                  要約をやり直す
-                </Button>
-              ) : null}
-
               {expanded ? (
                 <div className="mt-2 flex flex-col gap-2 pl-2">
                   <p className="whitespace-pre-wrap text-muted-foreground">

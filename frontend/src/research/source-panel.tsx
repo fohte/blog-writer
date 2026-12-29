@@ -1,8 +1,7 @@
-import { errAsync } from 'neverthrow'
 import { useEffect, useRef, useState } from 'react'
 import * as Y from 'yjs'
 
-import type { AddSourceInput, Finding, Source } from '#article/index'
+import type { Finding, Source } from '#article/index'
 import {
   addSource,
   deleteSource,
@@ -12,31 +11,23 @@ import {
   listSources,
   observeEvidence,
   observeSources,
-  setFindings,
   updateSource,
 } from '#article/index'
-import type { ResearchProgressProps } from '#components/research-progress'
 import {
   type PendingSource,
   type SourceEvidence,
   SourcePanelView,
 } from '#components/source-panel-view'
 import { useSourcesSeenAt } from '#hooks/use-sources-seen-at'
-import { loadLlmSettings } from '#lib/llm-settings'
 import { deleteSourceBody, failedFetchStatus } from '#lib/source-api'
 import { getSourceHost } from '#research/source-format'
 import type { SourceInput } from '#research/source-ingestion'
-import {
-  importSource,
-  SourceAnalysisImportError,
-} from '#research/source-ingestion'
+import { importSource } from '#research/source-ingestion'
 
 type SourcePanelProps = {
   articleId: string
   doc: Y.Doc
   visible: boolean
-  researchProgress?: ResearchProgressProps | undefined
-  researchError?: string | undefined
 }
 
 type SourceSnapshot = {
@@ -83,12 +74,6 @@ function urlLabel(url: string): string {
   return getSourceHost(url) ?? url
 }
 
-function loadSettings() {
-  return loadLlmSettings(() => window.localStorage).mapErr(
-    (cause) => new Error('LLM 設定を読み込めませんでした。', { cause }),
-  )
-}
-
 function isEditableTarget(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLTextAreaElement ||
@@ -97,13 +82,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
   )
 }
 
-export function SourcePanel({
-  articleId,
-  doc,
-  visible,
-  researchProgress,
-  researchError,
-}: SourcePanelProps) {
+export function SourcePanel({ articleId, doc, visible }: SourcePanelProps) {
   const seenAt = useSourcesSeenAt(articleId, visible)
   const [snapshot, setSnapshot] = useState(() => getSnapshot(doc))
   const [pending, setPending] = useState<PendingSource[]>([])
@@ -161,12 +140,9 @@ export function SourcePanel({
     requests.current.set(id, controller)
     setError(undefined)
     setPending((current) => [...current, { id, label }])
-    const persistSource = (
-      fields: Omit<AddSourceInput, 'id'>,
-      existingFields?: Partial<Omit<Source, 'id'>>,
-    ) => {
+    const persistSource = (fields: Omit<Source, 'id' | 'addedAt'>) => {
       const saved = existingSource
-        ? updateSource(doc, id, existingFields ?? fields)
+        ? updateSource(doc, id, fields)
         : addSource(doc, { id, ...fields })
       saved.match(
         () => undefined,
@@ -175,40 +151,23 @@ export function SourcePanel({
         },
       )
     }
-    const importResult = loadSettings().match(
-      (settings) =>
-        importSource(fetch, articleId, id, input, settings, controller.signal),
-      (settingsError) => errAsync(settingsError),
-    )
-    void importResult
+    void importSource(fetch, articleId, id, input, controller.signal)
       .match(
         (imported) => {
           if (controller.signal.aborted) return
           const sourceFields = {
             ...imported,
+            kind: existingSource?.kind ?? imported.kind,
+            url: imported.url ?? existingSource?.url ?? null,
+            fileName: imported.fileName ?? existingSource?.fileName ?? null,
             checkedAt: new Date().toISOString(),
             status: 'ready' as const,
+            summary: existingSource?.summary ?? '',
+            publishedAt:
+              imported.publishedAt ?? existingSource?.publishedAt ?? null,
           }
           doc.transact(() => {
-            persistSource(sourceFields, {
-              status: 'ready',
-              summary: imported.summary,
-              checkedAt: sourceFields.checkedAt,
-            })
-            const findingsResult = setFindings(
-              doc,
-              id,
-              imported.findings.map((finding, index) => ({
-                id: `${id}-${index.toString()}`,
-                ...finding,
-              })),
-            )
-            findingsResult.match(
-              () => undefined,
-              () => {
-                setError('要点を保存できませんでした。')
-              },
-            )
+            persistSource(sourceFields)
           })
           setPastedBody('')
           setPasteTargetId(null)
@@ -216,45 +175,15 @@ export function SourcePanel({
         },
         (importError) => {
           if (controller.signal.aborted) return
-          const analysisFailed =
-            importError instanceof SourceAnalysisImportError
-          setError(
-            analysisFailed
-              ? `資料本文は保存済みですが、要約と要点の作成に失敗しました: ${importError.message}`
-              : importError.message,
-          )
-          if (analysisFailed) {
-            setPastedBody('')
-            setPasteTargetId(null)
-            const failedSource = {
-              ...importError.source,
-              checkedAt: new Date().toISOString(),
-              status: 'analysisFailed' as const,
-              summary: '',
-            }
-            doc.transact(() => {
-              persistSource(failedSource, {
-                status: 'analysisFailed',
-                summary: '',
-                checkedAt: failedSource.checkedAt,
-              })
-              if (existingSource) {
-                setFindings(doc, id, []).match(
-                  () => undefined,
-                  () => {
-                    setError('要点を保存できませんでした。')
-                  },
-                )
-              }
-            })
-            setExpandedSourceId(id)
-          } else if (!existingSource) {
+          setError(importError.message)
+          if (!existingSource) {
             doc.transact(() => {
               persistSource({
                 ...fallback,
                 checkedAt: null,
                 status: failedFetchStatus(importError),
                 summary: '',
+                publishedAt: null,
               })
             })
             setExpandedSourceId(id)
@@ -350,23 +279,6 @@ export function SourcePanel({
         setPasteTargetId(id)
         setPastedBody('')
       }}
-      onRetrySource={(source) => {
-        beginImport(
-          source.id,
-          source.title,
-          {
-            kind: 'stored',
-            source: {
-              kind: source.kind,
-              title: source.title,
-              url: source.url,
-              fileName: source.fileName,
-            },
-          },
-          source,
-          source,
-        )
-      }}
       onSavePastedBody={(source) => {
         const body = pastedBody.trim()
         if (body.length === 0) return
@@ -384,8 +296,6 @@ export function SourcePanel({
       pasteTargetId={pasteTargetId}
       pastedBody={pastedBody}
       pending={pending}
-      researchProgress={researchProgress}
-      researchError={researchError}
       seenAt={seenAt}
       sources={snapshot.sources}
     />

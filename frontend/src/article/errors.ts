@@ -1,4 +1,4 @@
-export class ArticleError extends Error {
+class ArticleError extends Error {
   constructor(message: string) {
     super(message)
     this.name = new.target.name
@@ -22,8 +22,6 @@ export class MemoAlreadyExistsError extends ArticleError {
 export class InvalidBlockMoveError extends ArticleError {}
 
 export class InvalidSourceError extends ArticleError {}
-
-export class InvalidEvidenceError extends ArticleError {}
 
 export class SourceAlreadyExistsError extends ArticleError {
   constructor(id: string) {

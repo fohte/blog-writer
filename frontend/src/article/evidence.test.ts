@@ -2,19 +2,50 @@ import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
 
 import {
-  addEvidence,
   addSource,
   deleteSource,
   getBody,
   listEvidence,
-  listEvidenceOverlapping,
   moveBlock,
   pruneEvidence,
   readBody,
   reverseBlockMove,
   setBody,
-  setEvidence,
 } from '#article/index'
+
+type EvidenceFixture = {
+  id: string
+  from: number
+  to: number
+  claim: string
+  sourceId: string | null
+  quote: string
+  verdict: 'supported' | 'insufficient' | 'outdated' | 'contradicted'
+  checkedAt: string
+}
+
+function seedEvidence(doc: Y.Doc, evidence: EvidenceFixture): void {
+  const body = getBody(doc)
+  const data = new Y.Map<unknown>()
+  data.set(
+    'from',
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(body, evidence.from, 1),
+    ),
+  )
+  data.set(
+    'to',
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(body, evidence.to, -1),
+    ),
+  )
+  data.set('claim', evidence.claim)
+  data.set('sourceId', evidence.sourceId)
+  data.set('quote', evidence.quote)
+  data.set('verdict', evidence.verdict)
+  data.set('checkedAt', evidence.checkedAt)
+  doc.getMap<Y.Map<unknown>>('evidence').set(evidence.id, data)
+}
 
 function makeSource(doc: Y.Doc): void {
   addSource(doc, {
@@ -26,116 +57,6 @@ function makeSource(doc: Y.Doc): void {
     checkedAt: '2026-02-01T00:00:00.000Z',
   })._unsafeUnwrap()
 }
-
-describe('listEvidenceOverlapping', () => {
-  it('returns evidence with a strict range overlap', () => {
-    const doc = new Y.Doc()
-    makeSource(doc)
-    setBody(doc, 'abcde')
-    for (const { from, to, id, quote } of [
-      { from: 0, to: 2, id: 'before', quote: 'touches before' },
-      { from: 1, to: 3, id: 'overlap', quote: 'overlaps left edge' },
-      { from: 2, to: 4, id: 'inside', quote: 'same range' },
-      { from: 4, to: 5, id: 'after', quote: 'touches after' },
-    ]) {
-      addEvidence(doc, {
-        id,
-        from,
-        to,
-        claim: 'claim',
-        sourceId: 'source-a',
-        quote,
-        verdict: 'supported',
-        checkedAt: '2026-01-01T00:00:00Z',
-      })._unsafeUnwrap()
-    }
-
-    const actual = listEvidenceOverlapping(doc, { from: 2, to: 4 }).map(
-      (evidence) => ({ ...evidence, from: '<position>', to: '<position>' }),
-    )
-
-    expect(actual).toEqual([
-      {
-        checkedAt: '2026-01-01T00:00:00Z',
-        claim: 'claim',
-        currentClaim: 'bc',
-        edited: true,
-        from: '<position>',
-        id: 'overlap',
-        quote: 'overlaps left edge',
-        sourceId: 'source-a',
-        to: '<position>',
-        verdict: 'supported',
-      },
-      {
-        checkedAt: '2026-01-01T00:00:00Z',
-        claim: 'claim',
-        currentClaim: 'cd',
-        edited: true,
-        from: '<position>',
-        id: 'inside',
-        quote: 'same range',
-        sourceId: 'source-a',
-        to: '<position>',
-        verdict: 'supported',
-      },
-    ])
-    doc.destroy()
-  })
-})
-
-describe('setEvidence', () => {
-  it('updates and deduplicates evidence for the same claim range', () => {
-    const doc = new Y.Doc()
-    const claim = 'A claim.'
-    setBody(doc, claim)
-    makeSource(doc)
-    for (const id of ['evidence-a', 'evidence-b']) {
-      addEvidence(doc, {
-        id,
-        from: 0,
-        to: claim.length,
-        claim,
-        sourceId: 'source-a',
-        quote: 'An earlier quote.',
-        verdict: 'outdated',
-        checkedAt: '2026-01-01T00:00:00.000Z',
-      })._unsafeUnwrap()
-    }
-    setEvidence(doc, {
-      from: 0,
-      to: claim.length,
-      claim,
-      sourceId: 'source-a',
-      quote: 'A current quote.',
-      verdict: 'supported',
-      checkedAt: '2026-02-01T00:00:00.000Z',
-    })._unsafeUnwrap()
-
-    expect(
-      listEvidence(doc).map(
-        ({ checkedAt, currentClaim, edited, id, quote, verdict }) => ({
-          checkedAt,
-          currentClaim,
-          edited,
-          id,
-          quote,
-          verdict,
-        }),
-      ),
-    ).toEqual([
-      {
-        checkedAt: '2026-02-01T00:00:00.000Z',
-        currentClaim: claim,
-        edited: false,
-        id: 'evidence-a',
-        quote: 'A current quote.',
-        verdict: 'supported',
-      },
-    ])
-    doc.destroy()
-  })
-})
 
 function readSyncedOutput(first: Y.Doc, second: Y.Doc) {
   const read = (doc: Y.Doc) =>
@@ -205,44 +126,6 @@ function readConcurrentSourceRemovalOutput(
   }
 }
 
-function readAddEvidenceOutput(
-  doc: Y.Doc,
-  result: ReturnType<typeof addEvidence>,
-) {
-  return {
-    result: result.match(
-      (evidence) => ({ kind: 'ok' as const, id: evidence.id }),
-      (error) => ({
-        kind: 'error' as const,
-        name: error.name,
-        message: error.message,
-      }),
-    ),
-    evidenceIds: [...doc.getMap('evidence').keys()],
-  }
-}
-
-function readSourceLessEvidenceOutput(
-  doc: Y.Doc,
-  result: ReturnType<typeof addEvidence>,
-) {
-  return {
-    result: result.match(
-      () => 'ok',
-      (error) => error.name,
-    ),
-    evidence: listEvidence(doc).map(
-      ({ currentClaim, quote, sourceId, verdict }) => ({
-        currentClaim,
-        quote,
-        sourceId,
-        verdict,
-      }),
-    ),
-    storedEvidenceIds: [...doc.getMap('evidence').keys()],
-  }
-}
-
 function readDelayedBodyOutput(
   visibleBeforeBody: ReturnType<typeof listEvidence>,
   storedBeforeBody: string[],
@@ -286,12 +169,26 @@ function readPartialEvidenceOutput(
   }
 }
 
+function readSourceLessEvidenceOutput(doc: Y.Doc) {
+  return {
+    evidence: listEvidence(doc).map(
+      ({ currentClaim, quote, sourceId, verdict }) => ({
+        currentClaim,
+        quote,
+        sourceId,
+        verdict,
+      }),
+    ),
+    storedEvidenceIds: [...doc.getMap('evidence').keys()],
+  }
+}
+
 describe('article evidence', () => {
   it('retains insufficient evidence without a source when pruning', () => {
     const doc = new Y.Doc()
     const claim = 'The measure reached a record.'
     setBody(doc, claim)
-    const result = addEvidence(doc, {
+    seedEvidence(doc, {
       id: 'evidence-without-source',
       from: 0,
       to: claim.length,
@@ -303,8 +200,7 @@ describe('article evidence', () => {
     })
     pruneEvidence(doc)
 
-    expect(readSourceLessEvidenceOutput(doc, result)).toEqual({
-      result: 'ok',
+    expect(readSourceLessEvidenceOutput(doc)).toEqual({
       evidence: [
         {
           currentClaim: claim,
@@ -318,125 +214,13 @@ describe('article evidence', () => {
     doc.destroy()
   })
 
-  it.each([
-    {
-      name: 'empty ID',
-      input: { id: '', from: 0, to: 'The result increased.'.length },
-      sourceExists: true,
-      duplicate: false,
-      expectedError: {
-        name: 'InvalidEvidenceError',
-        message: 'Invalid evidence range',
-      },
-      expectedEvidenceIds: [],
-    },
-    {
-      name: 'empty claim',
-      input: {
-        id: 'evidence-a',
-        claim: '',
-        from: 0,
-        to: 'The result increased.'.length,
-      },
-      sourceExists: true,
-      duplicate: false,
-      expectedError: {
-        name: 'InvalidEvidenceError',
-        message: 'Invalid evidence range',
-      },
-      expectedEvidenceIds: [],
-    },
-    {
-      name: 'empty range',
-      input: { id: 'evidence-a', from: 0, to: 0 },
-      sourceExists: true,
-      duplicate: false,
-      expectedError: {
-        name: 'InvalidEvidenceError',
-        message: 'Invalid evidence range',
-      },
-      expectedEvidenceIds: [],
-    },
-    {
-      name: 'out-of-bounds range',
-      input: {
-        id: 'evidence-a',
-        from: 0,
-        to: 'The result increased.'.length + 1,
-      },
-      sourceExists: true,
-      duplicate: false,
-      expectedError: {
-        name: 'InvalidEvidenceError',
-        message: 'Invalid evidence range',
-      },
-      expectedEvidenceIds: [],
-    },
-    {
-      name: 'duplicate ID',
-      input: {
-        id: 'evidence-a',
-        from: 0,
-        to: 'The result increased.'.length,
-      },
-      sourceExists: true,
-      duplicate: true,
-      expectedError: {
-        name: 'InvalidEvidenceError',
-        message: 'Evidence already exists',
-      },
-      expectedEvidenceIds: ['evidence-a'],
-    },
-    {
-      name: 'missing source',
-      input: {
-        id: 'evidence-a',
-        sourceId: 'source-missing',
-        from: 0,
-        to: 'The result increased.'.length,
-      },
-      sourceExists: false,
-      duplicate: false,
-      expectedError: {
-        name: 'SourceNotFoundError',
-        message: 'Source not found: source-missing',
-      },
-      expectedEvidenceIds: [],
-    },
-  ])('rejects evidence with $name', (scenario) => {
-    const doc = new Y.Doc()
-    const claim = 'The result increased.'
-    setBody(doc, claim)
-    if (scenario.sourceExists) makeSource(doc)
-    const defaults = {
-      id: 'evidence-a',
-      from: 0,
-      to: claim.length,
-      claim,
-      sourceId: 'source-a',
-      quote: 'A supporting quote.',
-      verdict: 'supported' as const,
-      checkedAt: '2026-02-01T00:00:00.000Z',
-    }
-    const input = { ...defaults, ...scenario.input }
-    if (scenario.duplicate) addEvidence(doc, input)._unsafeUnwrap()
-    if (!scenario.sourceExists) input.sourceId = 'source-missing'
-    const result = addEvidence(doc, input)
-
-    expect(readAddEvidenceOutput(doc, result)).toEqual({
-      result: { kind: 'error', ...scenario.expectedError },
-      evidenceIds: scenario.expectedEvidenceIds,
-    })
-    doc.destroy()
-  })
-
   it('syncs the evidence map and relative text range to another document', () => {
     const first = new Y.Doc({ guid: 'article-a' })
     const second = new Y.Doc({ guid: 'article-a' })
     const claim = 'The result increased.'
     setBody(first, claim)
     makeSource(first)
-    addEvidence(first, {
+    seedEvidence(first, {
       id: 'evidence-a',
       from: 0,
       to: claim.length,
@@ -445,7 +229,7 @@ describe('article evidence', () => {
       quote: 'A supporting quote.',
       verdict: 'supported',
       checkedAt: '2026-02-01T00:00:00.000Z',
-    })._unsafeUnwrap()
+    })
     Y.applyUpdate(second, Y.encodeStateAsUpdate(first))
 
     expect(readSyncedOutput(first, second)).toEqual({
@@ -482,7 +266,7 @@ describe('article evidence', () => {
     const claim = 'The result increased.'
     setBody(doc, claim)
     makeSource(doc)
-    addEvidence(doc, {
+    seedEvidence(doc, {
       id: 'evidence-a',
       from: 0,
       to: claim.length,
@@ -491,7 +275,7 @@ describe('article evidence', () => {
       quote: 'The result increased by a small amount.',
       verdict: 'supported',
       checkedAt: '2026-02-01T00:00:00.000Z',
-    })._unsafeUnwrap()
+    })
     const body = getBody(doc)
     body.delete(4, 6)
     const edited = listEvidence(doc).map(
@@ -544,7 +328,7 @@ describe('article evidence', () => {
     setBody(evidenceWriter, claim)
     makeSource(evidenceWriter)
     Y.applyUpdate(sourceRemover, Y.encodeStateAsUpdate(evidenceWriter))
-    addEvidence(evidenceWriter, {
+    seedEvidence(evidenceWriter, {
       id: 'evidence-a',
       from: 0,
       to: claim.length,
@@ -553,7 +337,7 @@ describe('article evidence', () => {
       quote: 'A supporting quote.',
       verdict: 'supported',
       checkedAt: '2026-02-01T00:00:00.000Z',
-    })._unsafeUnwrap()
+    })
     deleteSource(sourceRemover, 'source-a')._unsafeUnwrap()
     Y.applyUpdate(evidenceWriter, Y.encodeStateAsUpdate(sourceRemover))
     const visibleBeforePrune = listEvidence(evidenceWriter)
@@ -597,7 +381,7 @@ describe('article evidence', () => {
     Y.applyUpdate(evidenceWriter, sourceUpdate)
     Y.applyUpdate(evidenceWriter, bodyUpdate)
     const evidenceVector = Y.encodeStateVector(evidenceWriter)
-    addEvidence(evidenceWriter, {
+    seedEvidence(evidenceWriter, {
       id: 'evidence-a',
       from: 0,
       to: 'The result increased.'.length,
@@ -606,7 +390,7 @@ describe('article evidence', () => {
       quote: 'A supporting quote.',
       verdict: 'supported',
       checkedAt: '2026-02-01T00:00:00.000Z',
-    })._unsafeUnwrap()
+    })
     const evidenceUpdate = Y.encodeStateAsUpdate(evidenceWriter, evidenceVector)
 
     const reader = new Y.Doc({ guid: articleId })
@@ -690,7 +474,7 @@ describe('article evidence', () => {
     setBody(doc, markdown)
     makeSource(doc)
     const from = markdown.indexOf(claim)
-    addEvidence(doc, {
+    seedEvidence(doc, {
       id: 'evidence-a',
       from,
       to: markdown.length,
@@ -699,7 +483,7 @@ describe('article evidence', () => {
       quote: 'A supporting quote.',
       verdict: 'supported',
       checkedAt: '2026-02-01T00:00:00.000Z',
-    })._unsafeUnwrap()
+    })
     moveBlock(doc, {
       from: markdown.indexOf('# Beta'),
       destination: 0,
@@ -726,7 +510,7 @@ describe('article evidence', () => {
     makeSource(doc)
     const from = markdown.indexOf('First sentence.')
     const to = markdown.indexOf('Second sentence.') + 'Second sentence.'.length
-    addEvidence(doc, {
+    seedEvidence(doc, {
       id: 'evidence-a',
       from,
       to,
@@ -735,7 +519,7 @@ describe('article evidence', () => {
       quote: 'A supporting quote.',
       verdict: 'supported',
       checkedAt: '2026-02-01T00:00:00.000Z',
-    })._unsafeUnwrap()
+    })
     const moved = moveBlock(doc, {
       from: 0,
       destination: markdown.length,
@@ -771,7 +555,7 @@ describe('article evidence', () => {
     makeSource(doc)
     const from = markdown.indexOf('First sentence.')
     const to = from + 'First sentence.'.length
-    addEvidence(doc, {
+    seedEvidence(doc, {
       id: 'evidence-a',
       from,
       to,
@@ -780,7 +564,7 @@ describe('article evidence', () => {
       quote: 'A supporting quote.',
       verdict: 'supported',
       checkedAt: '2026-02-01T00:00:00.000Z',
-    })._unsafeUnwrap()
+    })
     const moved = moveBlock(doc, {
       from: 0,
       destination: markdown.length,
