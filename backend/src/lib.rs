@@ -27,20 +27,13 @@ pub fn dump_openapi() -> Result<String, serde_json::Error> {
 }
 
 pub async fn serve(config: Config) -> Result<(), Box<dyn Error + Send + Sync>> {
-    let database = initialize_database(&config).await?;
-    serve_with_database(config, database).await
-}
-
-async fn serve_with_database(
-    config: Config,
-    database: Option<sqlx::AnyPool>,
-) -> Result<(), Box<dyn Error + Send + Sync>> {
+    let database = db::initialize(config.database_url.as_deref()).await?;
     let mcp_enabled = config.mcp_enabled;
     let host_origin_policy = host_origin::HostOriginPolicy::new(
         config.allowed_hosts.clone(),
         config.allowed_origins.clone(),
     );
-    let state = AppState::new(config.export, database, config.sync_directory)?;
+    let state = AppState::new(config.export, Some(database), config.sync_directory)?;
     if let Some(file_sync) = &state.file_sync {
         file_sync.start().await?;
     }
@@ -66,12 +59,6 @@ fn app_for_config(
     } else {
         app::router(state, host_origin_policy)
     }
-}
-
-async fn initialize_database(config: &Config) -> Result<Option<sqlx::AnyPool>, db::DatabaseError> {
-    db::initialize(config.database_url.as_deref())
-        .await
-        .map(Some)
 }
 
 pub fn init_tracing() -> Result<(), Box<dyn Error + Send + Sync>> {

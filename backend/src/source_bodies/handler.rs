@@ -322,6 +322,13 @@ mod tests {
             call_json(
                 api.clone(),
                 Request::builder()
+                    .uri("/articles/article-test/source-bodies/source-test")
+                    .body(Body::empty())?,
+            )
+            .await?,
+            call_json(
+                api.clone(),
+                Request::builder()
                     .uri("/articles/article-other/source-bodies/source-test")
                     .body(Body::empty())?,
             )
@@ -351,9 +358,16 @@ mod tests {
             )
             .await?,
             call_json(
-                api,
+                api.clone(),
                 Request::builder()
                     .uri("/articles/article-test/source-bodies/source-test")
+                    .body(Body::empty())?,
+            )
+            .await?,
+            call_json(
+                api.clone(),
+                Request::builder()
+                    .uri("/articles/article-other/source-bodies/source-test")
                     .body(Body::empty())?,
             )
             .await?,
@@ -388,6 +402,14 @@ mod tests {
                     200,
                     json!({
                         "source_id": "source-test",
+                        "article_id": "article-test",
+                        "body": extracted_body
+                    })
+                ),
+                (
+                    200,
+                    json!({
+                        "source_id": "source-test",
                         "article_id": "article-other",
                         "body": "Other article body"
                     })
@@ -403,6 +425,14 @@ mod tests {
                 ),
                 (204, Value::Null),
                 (404, json!({"error": "Not Found"})),
+                (
+                    200,
+                    json!({
+                        "source_id": "source-test",
+                        "article_id": "article-other",
+                        "body": "Other article body"
+                    })
+                ),
             ]
         );
 
