@@ -228,9 +228,10 @@ export function SourcePanel({
           })
         }
       },
-      () => {
+      (loadError) => {
         if (active && !controller.signal.aborted) {
           loadedBodyKey.current = undefined
+          console.warn('Source body request failed', loadError)
           setBodyLoadState({
             articleId,
             doc,
