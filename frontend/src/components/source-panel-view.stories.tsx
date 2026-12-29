@@ -93,10 +93,18 @@ export const PreviouslyFailedAnalysis: Story = {
     sources: [
       {
         ...readySource,
+        title: '保存済みの資料',
         status: 'analysisFailed',
+        summary: '前回の取得内容に基づく資料の概要です。',
       },
     ],
-    findings: [firstFinding],
+    findings: [
+      {
+        ...firstFinding,
+        text: '保存時点の利用者数を示しています。',
+        quote: '前回取得時に保存された要点です。',
+      },
+    ],
     expandedSourceId: readySource.id,
   },
 }
