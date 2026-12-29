@@ -228,6 +228,7 @@ export function SourcePanelView({
               const pasting = pasteTargetId === source.id
               const isNew =
                 source.addedAt !== null && source.addedAt > (seenAt ?? '')
+              const canPaste = isUnfetchedSource(source) && !isPending
               const evidenceLabel =
                 counts.total > 0
                   ? `根拠 ${counts.total.toString()}${counts.needsReview > 0 ? ` · 要確認 ${counts.needsReview.toString()}` : ''}`
@@ -289,13 +290,13 @@ export function SourcePanelView({
                 </>
               )
               const rowContentClassName = isMobile
-                ? 'flex min-w-0 flex-1 flex-col items-start gap-0.5 py-3 text-left source-phone-row-text'
+                ? `flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left source-phone-row-text ${canPaste ? 'pt-3' : 'py-3'}`
                 : 'flex min-w-0 flex-1 flex-col items-start gap-0.5 px-2 py-2.5 text-left source-row-text'
               return (
                 <div
                   className={
                     isMobile
-                      ? 'ml-4.5 border-b border-border pr-4.5 last:border-b-0'
+                      ? 'ml-4.5 border-b border-border last:border-b-0'
                       : 'mx-1.5 border-b border-border last:border-b-0'
                   }
                   key={source.id}
@@ -305,7 +306,7 @@ export function SourcePanelView({
                     className={
                       isMobile
                         ? `flex ${openable ? 'items-center' : 'items-start'}`
-                        : 'flex items-start gap-2'
+                        : 'flex items-start'
                     }
                   >
                     {openable ? (
@@ -326,7 +327,7 @@ export function SourcePanelView({
                       className={
                         isMobile
                           ? `h-11 w-12 shrink-0 text-muted-foreground-strong ${openable ? '' : 'mt-2'}`
-                          : 'mt-2 h-6 w-6 shrink-0 text-muted-foreground-strong'
+                          : 'mr-2 mt-2 h-6 w-6 shrink-0 text-muted-foreground-strong'
                       }
                       disabled={isPending}
                       onClick={() => {
@@ -339,11 +340,11 @@ export function SourcePanelView({
                       ×
                     </Button>
                   </div>
-                  {isUnfetchedSource(source) && !isPending ? (
+                  {canPaste ? (
                     <div
                       className={
                         isMobile
-                          ? 'mb-3 flex flex-col items-start'
+                          ? 'mb-3 mt-0.5 flex flex-col items-start pr-4.5'
                           : 'mb-2 ml-2 flex flex-col items-start gap-2'
                       }
                     >

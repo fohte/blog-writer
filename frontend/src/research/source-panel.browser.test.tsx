@@ -1,3 +1,5 @@
+import '#index.css'
+
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -802,6 +804,113 @@ describe('SourcePanel', () => {
       '資料ページ example.invalid · 取得済み · 新規×',
     )
     doc.destroy()
+  })
+
+  it('aligns source controls with the desktop and iPhone list rows', () => {
+    const mobileDoc = new Y.Doc()
+    addSource(mobileDoc, {
+      id: 'source-a',
+      kind: 'url',
+      title: '取得できない資料',
+      url: 'https://data.example.invalid/report',
+      fileName: null,
+      checkedAt: null,
+      status: 'unavailable',
+    })._unsafeUnwrap()
+    mountSourcePanel(mobileDoc, { isMobile: true })
+
+    const readMobileLayout = () => {
+      const row = host?.querySelector<HTMLElement>('[role="listitem"]')
+      const deleteButton = row?.querySelector<HTMLButtonElement>(
+        'button[aria-label="資料「取得できない資料」を削除"]',
+      )
+      const metadata = row?.querySelector<HTMLElement>(
+        '.font-mono.source-meta-text',
+      )
+      const pasteButton = [...(row?.querySelectorAll('button') ?? [])].find(
+        (button) => button.textContent === '本文を貼り付けて登録',
+      )
+      const deleteBounds = deleteButton?.getBoundingClientRect()
+      const metadataBounds = metadata?.getBoundingClientRect()
+      const pasteBounds = pasteButton?.getBoundingClientRect()
+      return {
+        deleteCenterFromViewportRight:
+          deleteBounds === undefined
+            ? undefined
+            : Math.round(
+                window.innerWidth -
+                  (deleteBounds.left + deleteBounds.width / 2),
+              ),
+        deleteHeight:
+          deleteBounds === undefined
+            ? undefined
+            : Math.round(deleteBounds.height),
+        deleteWidth:
+          deleteBounds === undefined
+            ? undefined
+            : Math.round(deleteBounds.width),
+        pasteGap:
+          metadataBounds === undefined || pasteBounds === undefined
+            ? undefined
+            : Math.round(pasteBounds.top - metadataBounds.bottom),
+        pasteHeight:
+          pasteBounds === undefined
+            ? undefined
+            : Math.round(pasteBounds.height),
+      }
+    }
+    const mobileLayout = readMobileLayout()
+
+    act(() => root?.unmount())
+    root = undefined
+    host?.remove()
+    host = undefined
+
+    const desktopDoc = createCheckedSourceDoc()
+    mountSourcePanel(desktopDoc)
+    const readDesktopLayout = () => {
+      const row = host?.querySelector<HTMLElement>('[role="listitem"]')
+      const deleteButton = row?.querySelector<HTMLButtonElement>(
+        'button[aria-label="資料「資料ページ」を削除"]',
+      )
+      const evidence = [
+        ...(row?.querySelectorAll<HTMLElement>(
+          'span.font-mono.source-meta-text',
+        ) ?? []),
+      ].find((item) => item.textContent === '根拠 2 · 要確認 1')
+      const deleteBounds = deleteButton?.getBoundingClientRect()
+      const evidenceBounds = evidence?.getBoundingClientRect()
+      return {
+        deleteRightFromViewport:
+          deleteBounds === undefined
+            ? undefined
+            : Math.round(window.innerWidth - deleteBounds.right),
+        evidenceToDeleteGap:
+          evidenceBounds === undefined || deleteBounds === undefined
+            ? undefined
+            : Math.round(deleteBounds.left - evidenceBounds.right),
+      }
+    }
+
+    const readLayout = () => ({
+      mobile: mobileLayout,
+      desktop: readDesktopLayout(),
+    })
+    expect(readLayout()).toEqual({
+      mobile: {
+        deleteCenterFromViewportRight: 24,
+        deleteHeight: 44,
+        deleteWidth: 48,
+        pasteGap: 8,
+        pasteHeight: 44,
+      },
+      desktop: {
+        deleteRightFromViewport: 14,
+        evidenceToDeleteGap: 8,
+      },
+    })
+    mobileDoc.destroy()
+    desktopDoc.destroy()
   })
 
   it('counts the evidence of a source and the sentences that need review', () => {
