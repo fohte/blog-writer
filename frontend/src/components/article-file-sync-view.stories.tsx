@@ -42,7 +42,7 @@ export const Synced: Story = {
 export const SyncFolder: Story = {
   name: 'the sync folder path wraps when it is longer than the available width',
   args: {
-    directory: `/vault/${'long-directory-name'.repeat(8)}`,
+    directory: `/vault/${'unbreakabledirectoryname'.repeat(10)}`,
     path: 'notes/example.md',
     status: 'synced',
   },

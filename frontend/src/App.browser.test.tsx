@@ -409,7 +409,7 @@ describe('browser history navigation', () => {
   })
 
   it('shows the configured sync folder in the export section', async () => {
-    const directory = `/vault/${'long-directory-name'.repeat(8)}`
+    const directory = `/vault/${'unbreakabledirectoryname'.repeat(10)}`
     await page.viewport(320, 812)
     installFetch(() => Response.json({ status: 'unset', path: null }), false, {
       payload: { enabled: true, directory },
