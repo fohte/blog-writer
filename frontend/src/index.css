@@ -46,7 +46,8 @@ body[data-column-resizing] * {
 }
 
 @media (width < 64rem) {
-  .memo-detail-editor:not(.memo-detail-editor-phone) .cm-content {
+  .memo-detail-body-wide,
+  .memo-detail-body-wide .cm-content {
     min-height: 12rem;
   }
 }

@@ -140,7 +140,7 @@ export function MemoDetailView({
           />
           <div
             className={`relative flex-1 overflow-hidden ${
-              isMobile ? 'min-h-0' : 'min-h-48 lg:min-h-0'
+              isMobile ? 'min-h-0' : 'memo-detail-body-wide'
             }`}
             data-memo-body-container
           >
