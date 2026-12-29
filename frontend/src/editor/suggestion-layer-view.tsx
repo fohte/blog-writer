@@ -5,19 +5,17 @@ import {
   type EditorView,
   WidgetType,
 } from '@codemirror/view'
-import { type ReactNode, useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
 import { SuggestionActionBar } from '#components/suggestion-action-bar'
 import { SuggestionDiff } from '#components/suggestion-diff'
-import { SuggestionGeneratingBar } from '#components/suggestion-generating-bar'
 import {
   leadingSuggestions,
   type SuggestionDirection,
   suggestionStops,
 } from '#editor/suggestion-layer-navigation'
 import type {
-  InFlightSuggestion,
   SuggestionLayerState,
   SuggestionPosition,
   TextSuggestion,
@@ -39,8 +37,6 @@ const rootsByDOM = new WeakMap<HTMLElement, Root>()
 
 interface SuggestionControllerActions {
   accept(id: string): void
-  cancelInFlight(): boolean
-  readonly inFlightCancellable: boolean
   focus(id: string): void
   moveFocus(direction: SuggestionDirection): void
   reject(id: string): void
@@ -49,9 +45,6 @@ interface SuggestionControllerActions {
 const targetMark = Decoration.mark({ class: 'cm-suggestion-target' })
 const focusedLine = Decoration.line({ class: 'cm-suggestion-focused-line' })
 const markerLine = Decoration.line({ class: 'cm-suggestion-marker-line' })
-const inFlightTargetMark = Decoration.mark({
-  class: 'cm-suggestion-in-flight-target',
-})
 
 function isFullLineRange(
   doc: EditorState['doc'],
@@ -125,18 +118,6 @@ export function createSuggestionDecorations<Metadata = unknown>(
     }
   }
 
-  if (state.inFlight) {
-    const { from, to } = state.inFlight
-    if (from < to) decorations.push(inFlightTargetMark.range(from, to))
-    decorations.push(
-      Decoration.widget({
-        block: true,
-        side: 1,
-        widget: new InFlightWidget(state.inFlight, controller),
-      }).range(doc.lineAt(to).to),
-    )
-  }
-
   return Decoration.set(decorations, true)
 }
 
@@ -182,34 +163,6 @@ function focusedDecorations(
       ),
     }).range(actionsBeforeLine ? to : endLine.to),
   ]
-}
-
-function InFlightBar({
-  label,
-  onCancel,
-}: {
-  label: string | undefined
-  onCancel: (() => void) | undefined
-}) {
-  const [startedAt] = useState(() => Date.now())
-  const [now, setNow] = useState(startedAt)
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setNow(Date.now())
-    }, 1000)
-    return () => {
-      window.clearInterval(timer)
-    }
-  }, [])
-
-  return (
-    <SuggestionGeneratingBar
-      elapsedSeconds={Math.floor((now - startedAt) / 1000)}
-      label={label}
-      onCancel={onCancel}
-    />
-  )
 }
 
 function setRangeData(dom: HTMLElement, { from, to }: SuggestionPosition) {
@@ -367,52 +320,6 @@ class SuggestionActionsWidget extends ReactWidget {
         showsMarkupAsText={/<[a-z/!]|\]\(/iu.test(replacement)}
         target={this.target}
         variant={this.display === 'seam' ? 'seam' : 'band'}
-      />
-    )
-  }
-}
-
-class InFlightWidget extends ReactWidget {
-  constructor(
-    readonly position: InFlightSuggestion,
-    private readonly controller: SuggestionControllerActions,
-  ) {
-    super()
-  }
-
-  override eq(other: WidgetType): boolean {
-    return (
-      other instanceof InFlightWidget &&
-      other.position.label === this.position.label &&
-      other.position.from === this.position.from &&
-      other.position.to === this.position.to
-    )
-  }
-
-  override updateDOM(dom: HTMLElement, _view: EditorView, from: this): boolean {
-    if (from.position.label !== this.position.label) return false
-    setRangeData(dom, this.position)
-    return true
-  }
-
-  protected createDOM(): HTMLElement {
-    const dom = document.createElement('div')
-    dom.className = 'cm-suggestion-widget'
-    setRangeData(dom, this.position)
-    return dom
-  }
-
-  protected render(): ReactNode {
-    return (
-      <InFlightBar
-        label={this.position.label}
-        onCancel={
-          this.controller.inFlightCancellable
-            ? () => {
-                this.controller.cancelInFlight()
-              }
-            : undefined
-        }
       />
     )
   }

@@ -16,8 +16,7 @@ class SourceLoginRequiredError extends Error {
 
 /** The status to store for a source whose page could not be fetched. */
 export function failedFetchStatus(error: Error): SourceStatus {
-  return error instanceof SourceLoginRequiredError ||
-    error.cause instanceof SourceLoginRequiredError
+  return error instanceof SourceLoginRequiredError
     ? 'loginRequired'
     : 'unavailable'
 }

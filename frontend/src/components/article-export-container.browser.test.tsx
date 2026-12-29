@@ -86,7 +86,6 @@ function mount({
     history: (history = createMoveHistory(currentDoc)),
     view: null,
     replaceBody: () => ok(undefined),
-    showSources: () => {},
     sourcesVisible: false,
     openExport: () => {},
     section,

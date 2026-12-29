@@ -4,13 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
 
 import {
-  addEvidence,
   addSource,
   getBody,
   listEvidence,
   listFindings,
   listSources,
-  setFindings,
   updateSource,
 } from '#article/index'
 import { isRecord } from '#lib/guards'
@@ -24,6 +22,64 @@ let fetchMock: ReturnType<typeof sourceFetchMock>
 let deleteStatus = 204
 let urlStatus = 200
 let savedBodies: string[] = []
+
+function seedEvidence(
+  doc: Y.Doc,
+  evidence: {
+    id: string
+    from: number
+    to: number
+    claim: string
+    sourceId: string | null
+    quote: string
+    verdict: 'supported' | 'insufficient' | 'outdated' | 'contradicted'
+    checkedAt: string
+  },
+): void {
+  const body = getBody(doc)
+  const data = new Y.Map<unknown>()
+  data.set(
+    'from',
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(body, evidence.from, 1),
+    ),
+  )
+  data.set(
+    'to',
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(body, evidence.to, -1),
+    ),
+  )
+  data.set('claim', evidence.claim)
+  data.set('sourceId', evidence.sourceId)
+  data.set('quote', evidence.quote)
+  data.set('verdict', evidence.verdict)
+  data.set('checkedAt', evidence.checkedAt)
+  doc.getMap<Y.Map<unknown>>('evidence').set(evidence.id, data)
+}
+
+function seedFindings(
+  doc: Y.Doc,
+  findings: {
+    id: string
+    sourceId: string
+    researchedHeading?: string
+    text: string
+    quote: string
+  }[],
+): void {
+  const data = doc.getMap<Y.Map<unknown>>('findings')
+  for (const finding of findings) {
+    const item = new Y.Map<unknown>()
+    item.set('sourceId', finding.sourceId)
+    if (finding.researchedHeading !== undefined) {
+      item.set('researchedHeading', finding.researchedHeading)
+    }
+    item.set('text', finding.text)
+    item.set('quote', finding.quote)
+    data.set(finding.id, item)
+  }
+}
 
 function mountSourcePanel(doc: Y.Doc) {
   host = document.createElement('div')
@@ -212,7 +268,7 @@ function createCheckedSourceDoc(): Y.Doc {
     checkedAt,
     status: 'ready',
   })
-  addEvidence(doc, {
+  seedEvidence(doc, {
     id: 'evidence-a',
     from: 0,
     to: 12,
@@ -222,7 +278,7 @@ function createCheckedSourceDoc(): Y.Doc {
     verdict: 'supported',
     checkedAt,
   })
-  addEvidence(doc, {
+  seedEvidence(doc, {
     id: 'evidence-b',
     from: 13,
     to: 26,
@@ -299,16 +355,6 @@ function readImportFailureOutput(doc: Y.Doc) {
     alert: host?.querySelector('[role="alert"]')?.textContent,
     fetchCalls: readFetchCalls(),
   }
-}
-
-function findElementWithText(selector: string, text: string) {
-  return [...(host?.querySelectorAll(selector) ?? [])].find(
-    (element) => element.textContent === text,
-  )
-}
-
-function hasElementWithText(selector: string, text: string) {
-  return findElementWithText(selector, text) !== undefined
 }
 
 function readBodyRecoveryOutput(doc: Y.Doc) {
@@ -652,9 +698,10 @@ describe('SourcePanel', () => {
       checkedAt: null,
       publishedAt: null,
     })
-    setFindings(doc, 'source-a', [
+    seedFindings(doc, [
       {
         id: 'finding-a',
+        sourceId: 'source-a',
         text: '要点',
         quote: '引用',
       },
@@ -846,13 +893,14 @@ describe('SourcePanel', () => {
       status: 'analysisFailed',
       summary: '保存済みの要約です。',
     })._unsafeUnwrap()
-    setFindings(doc, 'source-old', [
+    seedFindings(doc, [
       {
         id: 'finding-old',
+        sourceId: 'source-old',
         text: '保存済みの要点です。',
         quote: '保存済みの引用です。',
       },
-    ])._unsafeUnwrap()
+    ])
     mountSourcePanel(doc)
 
     act(() => {
@@ -861,23 +909,12 @@ describe('SourcePanel', () => {
         ?.click()
     })
 
-    const readOutput = () => {
-      const row = host?.querySelector('[role="listitem"]')
-      return {
-        sourceStatus: row?.querySelector('p')?.textContent,
-        summaryVisible:
-          row?.textContent.includes('保存済みの要約です。') ?? false,
-        findingVisible:
-          row?.textContent.includes('保存済みの要点です。') ?? false,
-        retryVisible: hasElementWithText('button', '要約をやり直す'),
-        findings: listFindings(doc),
-      }
-    }
+    const readOutput = () => ({
+      row: readSourceRow(),
+      findings: listFindings(doc),
+    })
     expect(readOutput()).toEqual({
-      sourceStatus: 'data.example.invalid · 取得 2026-01-14',
-      summaryVisible: true,
-      findingVisible: true,
-      retryVisible: false,
+      row: '資料ページ×data.example.invalid · 取得 2026-01-14保存済みの要約です。保存済みの要点です。',
       findings: [
         {
           id: 'finding-old',
@@ -904,14 +941,15 @@ describe('SourcePanel', () => {
       status: 'unavailable',
       summary: '保存済みの要約です。',
     })._unsafeUnwrap()
-    setFindings(doc, 'source-a', [
+    seedFindings(doc, [
       {
         id: 'finding-a',
+        sourceId: 'source-a',
         text: '保存済みの要点です。',
         quote: '保存済みの引用です。',
       },
-    ])._unsafeUnwrap()
-    addEvidence(doc, {
+    ])
+    seedEvidence(doc, {
       id: 'evidence-a',
       from: 0,
       to: claim.length,
@@ -920,7 +958,7 @@ describe('SourcePanel', () => {
       quote: '根拠の引用です。',
       verdict: 'supported',
       checkedAt: '2026-01-14T00:00:00.000Z',
-    })._unsafeUnwrap()
+    })
     mountSourcePanel(doc)
     const textarea = openPasteField()
     if (!textarea) throw new Error('paste field is not rendered')

@@ -4,10 +4,6 @@ export const suggestionLayerTheme = EditorView.baseTheme({
   '.cm-suggestion-widget': {
     whiteSpace: 'normal',
   },
-  '.cm-suggestion-in-flight-target': {
-    textDecoration: 'underline dotted var(--muted-foreground)',
-    textUnderlineOffset: '5px',
-  },
   '.cm-suggestion-target': {
     textDecoration: 'underline dotted var(--tint-green-foreground)',
     textUnderlineOffset: '5px',

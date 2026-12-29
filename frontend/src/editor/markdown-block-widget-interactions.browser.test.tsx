@@ -3,12 +3,47 @@ import { EditorView } from '@codemirror/view'
 import { act } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import * as Y from 'yjs'
 
-import { addEvidence } from '#article/evidence'
 import { mountMarkdownEditor } from '#editor/__tests__/markdown-editor-setup.test'
 import { DomWidget } from '#editor/dom-widget'
 import { SuggestionLayerController } from '#editor/suggestion-layer'
 import { dispatchDragEvents } from '#test-support/browser.test-support.test'
+
+function seedEvidence(
+  doc: Y.Doc,
+  evidence: {
+    id: string
+    from: number
+    to: number
+    claim: string
+    sourceId: string | null
+    quote: string
+    verdict: 'supported' | 'insufficient' | 'outdated' | 'contradicted'
+    checkedAt: string
+  },
+): void {
+  const body = doc.getText('body')
+  const data = new Y.Map<unknown>()
+  data.set(
+    'from',
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(body, evidence.from, 1),
+    ),
+  )
+  data.set(
+    'to',
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(body, evidence.to, -1),
+    ),
+  )
+  data.set('claim', evidence.claim)
+  data.set('sourceId', evidence.sourceId)
+  data.set('quote', evidence.quote)
+  data.set('verdict', evidence.verdict)
+  data.set('checkedAt', evidence.checkedAt)
+  doc.getMap<Y.Map<unknown>>('evidence').set(evidence.id, data)
+}
 
 const tableSource = [
   '| Feature | Offline |',
@@ -525,7 +560,7 @@ describe('Markdown block widget interactions', () => {
       const from = source.indexOf(markdown)
       const { body, content } = mountMarkdownEditor(source, [], undefined, {
         prepareDoc: (doc) => {
-          addEvidence(doc, {
+          seedEvidence(doc, {
             id: `evidence-${block}`,
             from,
             to: from + markdown.length,
@@ -534,7 +569,7 @@ describe('Markdown block widget interactions', () => {
             quote: 'The block provides supporting information.',
             verdict: 'supported',
             checkedAt: '2026-02-01T00:00:00.000Z',
-          })._unsafeUnwrap()
+          })
         },
       })
       if (!content) throw new Error('The Markdown editor did not mount')

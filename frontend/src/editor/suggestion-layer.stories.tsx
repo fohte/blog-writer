@@ -15,7 +15,6 @@ interface StoryArgs {
   content: string
   suggestion?: TextSuggestion
   initialSelectionHead: number
-  initialInFlight?: NonNullable<SuggestionLayerOptions['initialInFlight']>
   display?: SuggestionLayerOptions['display']
   width?: string
 }
@@ -24,7 +23,6 @@ function SuggestionEditorPreview({
   content,
   suggestion,
   initialSelectionHead,
-  initialInFlight,
   display,
   width,
 }: StoryArgs) {
@@ -35,12 +33,10 @@ function SuggestionEditorPreview({
     const history = createMoveHistory(doc)
     const layer = createSuggestionLayer({
       initialSuggestions: suggestion ? [suggestion] : [],
-      onCancelInFlight: () => undefined,
-      ...(initialInFlight ? { initialInFlight } : {}),
       ...(display ? { display } : {}),
     })
     return { body, doc, history, layer }
-  }, [content, display, initialInFlight, initialSelectionHead, suggestion])
+  }, [content, display, initialSelectionHead, suggestion])
 
   useEffect(() => {
     return () => {
@@ -105,19 +101,6 @@ export const UnfocusedWholeLine: Story = {
     content,
     suggestion: fullLineSuggestion,
     initialSelectionHead: content.length,
-  },
-}
-
-export const Generating: Story = {
-  name: 'the editor underlines the requested paragraph and shows its generating bar below it.',
-  args: {
-    content,
-    initialSelectionHead: content.length,
-    initialInFlight: {
-      from: content.lastIndexOf('\n') + 1,
-      to: content.length,
-      label: 'Make it concise',
-    },
   },
 }
 

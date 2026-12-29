@@ -1,13 +1,9 @@
 import type { EditorView } from '@codemirror/view'
 
-import type {
-  InFlightSuggestion,
-  SuggestionPosition,
-} from '#editor/suggestion-layer-range'
+import type { SuggestionPosition } from '#editor/suggestion-layer-range'
 
 type SuggestionLayerSnapshot = {
   suggestions: readonly SuggestionPosition[]
-  inFlight: InFlightSuggestion | null
 }
 
 export type GetSuggestionLayerSnapshot = () => SuggestionLayerSnapshot

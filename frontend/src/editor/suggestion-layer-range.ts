@@ -23,10 +23,6 @@ export interface SuggestionPosition {
   to: number
 }
 
-export interface InFlightSuggestion extends SuggestionPosition {
-  label?: string
-}
-
 export interface TrackedSuggestionRange {
   current(): SuggestionPosition | undefined
   dispose(): void
@@ -41,7 +37,6 @@ export type SuggestionLayerError =
 
 export interface SuggestionLayerState<Metadata = unknown> {
   suggestions: readonly TextSuggestion<Metadata>[]
-  inFlight: InFlightSuggestion | null
   focusedId: string | null
 }
 
@@ -82,11 +77,7 @@ export function mapRange(
   }
 }
 
-export function isRangeValid(
-  from: number,
-  to: number,
-  docLength: number,
-): boolean {
+function isRangeValid(from: number, to: number, docLength: number): boolean {
   return (
     Number.isInteger(from) &&
     Number.isInteger(to) &&
@@ -126,16 +117,6 @@ export function withoutOverlaps<T extends SuggestionPosition>(
       !ranges
         .slice(0, index)
         .some((previous) => rangesOverlap(previous, range)),
-  )
-}
-
-export function hasOverlappingRange(
-  suggestions: readonly SuggestionPosition[],
-  position: SuggestionPosition | null | undefined,
-): boolean {
-  return (
-    position != null &&
-    suggestions.some((range) => rangesOverlap(range, position))
   )
 }
 

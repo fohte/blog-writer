@@ -1,5 +1,4 @@
 import type {
-  InFlightSuggestion,
   SuggestionDecision,
   TextSuggestion,
   TrackedSuggestionRange,
@@ -8,7 +7,6 @@ import type { SuggestionDisplay } from '#editor/suggestion-layer-view'
 
 export interface SuggestionLayerOptions<Metadata = unknown> {
   initialSuggestions?: readonly TextSuggestion<Metadata>[]
-  initialInFlight?: InFlightSuggestion
   display?: SuggestionDisplay
   trackAcceptedRanges?: boolean
   onResolve?: (
@@ -16,6 +14,4 @@ export interface SuggestionLayerOptions<Metadata = unknown> {
     decision: SuggestionDecision,
     acceptedRange?: TrackedSuggestionRange,
   ) => void
-  onCancelInFlight?: () => void
-  onInFlightRangeEdited?: () => void
 }

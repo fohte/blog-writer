@@ -3,15 +3,61 @@ import * as Y from 'yjs'
 
 import type { Finding, Source } from '#article/index'
 import {
-  addEvidence,
   addSource,
   deleteSource,
   listFindings,
   listSources,
   setBody,
-  setFindings,
   updateSource,
 } from '#article/index'
+
+type EvidenceFixture = {
+  id: string
+  from: number
+  to: number
+  claim: string
+  sourceId: string | null
+  quote: string
+  verdict: 'supported' | 'insufficient' | 'outdated' | 'contradicted'
+  checkedAt: string
+}
+
+function seedEvidence(doc: Y.Doc, evidence: EvidenceFixture): void {
+  const body = doc.getText('body')
+  const data = new Y.Map<unknown>()
+  data.set(
+    'from',
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(body, evidence.from, 1),
+    ),
+  )
+  data.set(
+    'to',
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(body, evidence.to, -1),
+    ),
+  )
+  data.set('claim', evidence.claim)
+  data.set('sourceId', evidence.sourceId)
+  data.set('quote', evidence.quote)
+  data.set('verdict', evidence.verdict)
+  data.set('checkedAt', evidence.checkedAt)
+  doc.getMap<Y.Map<unknown>>('evidence').set(evidence.id, data)
+}
+
+function seedFindings(doc: Y.Doc, findings: Finding[]): void {
+  const data = doc.getMap<Y.Map<unknown>>('findings')
+  for (const finding of findings) {
+    const item = new Y.Map<unknown>()
+    item.set('sourceId', finding.sourceId)
+    if (finding.researchedHeading !== undefined) {
+      item.set('researchedHeading', finding.researchedHeading)
+    }
+    item.set('text', finding.text)
+    item.set('quote', finding.quote)
+    data.set(finding.id, item)
+  }
+}
 
 function readStoredSourceOutput(
   doc: Y.Doc,
@@ -93,21 +139,19 @@ describe('article sources', () => {
       checkedAt: '2026-01-14T00:00:00.000Z',
       publishedAt: '2025-12-01',
     })
-    const findings = setFindings(doc, 'source-a', [
+    seedFindings(doc, [
       {
         id: 'finding-a',
+        sourceId: 'source-a',
         researchedHeading: '研究対象の見出し',
         text: '利用者数は増加しました。',
         quote: '利用者数は 12% 増加しました。',
       },
     ])
+    const findings = listFindings(doc, 'source-a')
 
     expect(
-      readStoredSourceOutput(
-        doc,
-        source._unsafeUnwrap(),
-        findings._unsafeUnwrap(),
-      ),
+      readStoredSourceOutput(doc, source._unsafeUnwrap(), findings),
     ).toEqual({
       source: {
         id: 'source-a',
@@ -169,9 +213,10 @@ describe('article sources', () => {
       fileName: null,
       checkedAt: null,
     })
-    setFindings(doc, 'source-a', [
+    seedFindings(doc, [
       {
         id: 'finding-a',
+        sourceId: 'source-a',
         researchedHeading: '研究対象の見出し',
         text: '要点です。',
         quote: '本文の引用です。',
@@ -254,15 +299,16 @@ describe('article sources', () => {
       fileName: 'overview.pdf',
       checkedAt: null,
     })
-    setFindings(first, 'source-a', [
+    seedFindings(first, [
       {
         id: 'finding-a',
+        sourceId: 'source-a',
         text: '要点です。',
         quote: '本文の引用です。',
       },
     ])
     setBody(first, 'x')
-    addEvidence(first, {
+    seedEvidence(first, {
       id: 'evidence-a',
       from: 0,
       to: 1,
@@ -271,7 +317,7 @@ describe('article sources', () => {
       quote: 'A quote.',
       verdict: 'supported',
       checkedAt: '2026-02-01T00:00:00.000Z',
-    })._unsafeUnwrap()
+    })
     let transactionCount = 0
     first.on('afterTransaction', () => {
       transactionCount += 1

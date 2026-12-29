@@ -5,7 +5,6 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 import * as Y from 'yjs'
 
 import { getBody } from '#article/body'
-import { addEvidence } from '#article/evidence'
 import { addSource } from '#article/sources'
 import type { EvidenceVerdict } from '#article/types'
 import { MarkdownEditor } from '#components/markdown-editor'
@@ -25,6 +24,41 @@ interface StoryArgs {
   evidence?: StoryEvidence[]
   showMoveHandles?: boolean
   focusedBlockIndex?: number
+}
+
+function seedEvidence(
+  doc: Y.Doc,
+  evidence: {
+    id: string
+    from: number
+    to: number
+    claim: string
+    sourceId: string | null
+    quote: string
+    verdict: EvidenceVerdict
+    checkedAt: string
+  },
+): void {
+  const body = getBody(doc)
+  const data = new Y.Map<unknown>()
+  data.set(
+    'from',
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(body, evidence.from, 1),
+    ),
+  )
+  data.set(
+    'to',
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(body, evidence.to, -1),
+    ),
+  )
+  data.set('claim', evidence.claim)
+  data.set('sourceId', evidence.sourceId)
+  data.set('quote', evidence.quote)
+  data.set('verdict', evidence.verdict)
+  data.set('checkedAt', evidence.checkedAt)
+  doc.getMap<Y.Map<unknown>>('evidence').set(evidence.id, data)
 }
 
 const defaultContent = [
@@ -118,7 +152,7 @@ function MarkdownEditorPreview({
     }
     for (const [index, { claim, source, verdict }] of evidence.entries()) {
       const from = content.indexOf(claim)
-      addEvidence(doc, {
+      seedEvidence(doc, {
         id: `evidence-${index.toString()}`,
         from,
         to: from + claim.length,
@@ -127,7 +161,7 @@ function MarkdownEditorPreview({
         quote: 'The measured value changed during the study period.',
         verdict,
         checkedAt,
-      })._unsafeUnwrap()
+      })
     }
     const history = createMoveHistory(doc)
     const extensions = [

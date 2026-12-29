@@ -153,9 +153,6 @@ export function ArticleEditorView({
   const openExport = (section?: ArticleExportSection) => {
     onOpenExport(section)
   }
-  const showSources = () => {
-    setPanel('sources')
-  }
   const context =
     doc && history
       ? {
@@ -164,7 +161,6 @@ export function ArticleEditorView({
           history,
           view,
           replaceBody,
-          showSources,
           sourcesVisible: panel === 'sources',
           openExport,
         }

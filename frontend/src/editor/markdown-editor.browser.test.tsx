@@ -4,10 +4,44 @@ import { describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import * as Y from 'yjs'
 
-import { addEvidence } from '#article/evidence'
 import { getBody, listEvidence, readBody } from '#article/index'
 import { addSource } from '#article/sources'
 import { mountMarkdownEditor } from '#editor/__tests__/markdown-editor-setup.test'
+
+function seedEvidence(
+  doc: Y.Doc,
+  evidence: {
+    id: string
+    from: number
+    to: number
+    claim: string
+    sourceId: string | null
+    quote: string
+    verdict: 'supported' | 'insufficient' | 'outdated' | 'contradicted'
+    checkedAt: string
+  },
+): void {
+  const body = getBody(doc)
+  const data = new Y.Map<unknown>()
+  data.set(
+    'from',
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(body, evidence.from, 1),
+    ),
+  )
+  data.set(
+    'to',
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(body, evidence.to, -1),
+    ),
+  )
+  data.set('claim', evidence.claim)
+  data.set('sourceId', evidence.sourceId)
+  data.set('quote', evidence.quote)
+  data.set('verdict', evidence.verdict)
+  data.set('checkedAt', evidence.checkedAt)
+  doc.getMap<Y.Map<unknown>>('evidence').set(evidence.id, data)
+}
 
 function readEvidenceCardOutput(
   marker: HTMLButtonElement,
@@ -93,7 +127,7 @@ async function mountFootnoteEditor() {
       })._unsafeUnwrap()
     sentences.forEach(({ claim, sourceId, verdict }, index) => {
       const from = body.indexOf(claim)
-      addEvidence(doc, {
+      seedEvidence(doc, {
         id: `evidence-${index.toString()}`,
         from,
         to: from + claim.length,
@@ -102,7 +136,7 @@ async function mountFootnoteEditor() {
         quote: 'A quoted sentence.',
         verdict,
         checkedAt,
-      })._unsafeUnwrap()
+      })
     })
   })
   const readFootnotes = () => ({
@@ -209,7 +243,7 @@ describe('MarkdownEditor', () => {
         checkedAt: '2026-02-01T00:00:00.000Z',
         summary: 'A short source summary.',
       })._unsafeUnwrap()
-      addEvidence(doc, {
+      seedEvidence(doc, {
         id: 'evidence-example',
         from: 0,
         to: claim.length,
@@ -218,7 +252,7 @@ describe('MarkdownEditor', () => {
         quote: 'A quoted sentence.',
         verdict: 'supported',
         checkedAt: '2026-02-01T00:00:00.000Z',
-      })._unsafeUnwrap()
+      })
     })
     await vi.waitFor(() => {
       const rendered = host.querySelector('.cm-evidence-marker')
@@ -270,7 +304,7 @@ describe('MarkdownEditor', () => {
         fileName: null,
         checkedAt: '2026-02-01T00:00:00.000Z',
       })._unsafeUnwrap()
-      addEvidence(doc, {
+      seedEvidence(doc, {
         id: 'evidence-example',
         from: 0,
         to: claim.length,
@@ -279,7 +313,7 @@ describe('MarkdownEditor', () => {
         quote: 'A quoted sentence.',
         verdict: 'supported',
         checkedAt: '2026-02-01T00:00:00.000Z',
-      })._unsafeUnwrap()
+      })
     })
     await vi.waitFor(() => {
       if (!host.querySelector('.cm-evidence-marker'))
@@ -493,7 +527,7 @@ describe('MarkdownEditor', () => {
             fileName: null,
             checkedAt: '2026-02-01T00:00:00.000Z',
           })._unsafeUnwrap()
-          addEvidence(doc, {
+          seedEvidence(doc, {
             id: 'evidence-example',
             from: markdown.indexOf(claim),
             to: markdown.length,
@@ -502,7 +536,7 @@ describe('MarkdownEditor', () => {
             quote: 'A quoted sentence.',
             verdict: 'supported',
             checkedAt: '2026-02-01T00:00:00.000Z',
-          })._unsafeUnwrap()
+          })
         },
       },
     )
@@ -558,7 +592,7 @@ describe('MarkdownEditor', () => {
             fileName: null,
             checkedAt: '2026-02-01T00:00:00.000Z',
           })._unsafeUnwrap()
-          addEvidence(doc, {
+          seedEvidence(doc, {
             id: 'evidence-example',
             from,
             to,
@@ -567,7 +601,7 @@ describe('MarkdownEditor', () => {
             quote: 'A quoted sentence.',
             verdict: 'supported',
             checkedAt: '2026-02-01T00:00:00.000Z',
-          })._unsafeUnwrap()
+          })
         },
       },
     )

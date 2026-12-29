@@ -2,7 +2,6 @@ export { countBodyCharacters, getBody, readBody, setBody } from '#article/body'
 export {
   ArticleError,
   InvalidBlockMoveError,
-  InvalidEvidenceError,
   InvalidHeadingError,
   InvalidMemoError,
   InvalidSourceError,
@@ -11,15 +10,12 @@ export {
   SourceAlreadyExistsError,
   SourceNotFoundError,
 } from '#article/errors'
-export type { AddEvidenceInput } from '#article/evidence'
 export {
-  addEvidence,
   listEvidence,
   listEvidenceOverlapping,
   observeEvidence,
   pruneEvidence,
   removeEvidence,
-  setEvidence,
 } from '#article/evidence'
 export type { HeadingWithDepth } from '#article/headings'
 export {
@@ -78,7 +74,7 @@ export {
   observeProposals,
   setProposalStatus,
 } from '#article/proposals'
-export type { AddFindingInput, AddSourceInput } from '#article/sources'
+export type { AddSourceInput } from '#article/sources'
 export {
   addSource,
   countSources,
@@ -87,7 +83,6 @@ export {
   listFindings,
   listSources,
   observeSources,
-  setFindings,
   updateSource,
 } from '#article/sources'
 export type {
