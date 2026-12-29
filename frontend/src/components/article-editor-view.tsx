@@ -105,6 +105,7 @@ export function ArticleEditorView({
   const visibleArea = useVisualViewportArea()
   const mobileVisibleArea = isMobile ? visibleArea : undefined
   const [panel, setPanel] = useState<ArticleEditorPanel>(initialPanel)
+  const [sourceDetailOpen, setSourceDetailOpen] = useState(false)
   const writeMemo = useWriteMemo(setPanel)
   const { writingOutline, leaveOutlineMode } = useOutlineMode(
     initialOutlineMode,
@@ -176,6 +177,7 @@ export function ArticleEditorView({
           replaceBody,
           sourcesVisible: panel === 'sources',
           isMobile,
+          onSourceDetailOpenChange: setSourceDetailOpen,
           closePanel: () => {
             setPanel('body')
           },
@@ -285,6 +287,8 @@ export function ArticleEditorView({
   const selectedSidePanel = sidePanels.some(({ value }) => value === panel)
     ? panel
     : 'memo'
+  const sourceDetailVisible =
+    selectedSidePanel === 'sources' && sourceDetailOpen
   const desktopPanelProps = isMobile
     ? {}
     : { hidden: false, inert: false, style: { display: 'block' } }
@@ -444,7 +448,7 @@ export function ArticleEditorView({
                 className={
                   isMobile
                     ? 'w-full'
-                    : 'flex w-full flex-1 flex-col border-t border-border lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l'
+                    : `flex w-full flex-1 flex-col border-t border-border lg:min-h-0 ${sourceDetailVisible ? 'lg:overflow-hidden' : 'lg:overflow-y-auto'} lg:border-t-0 lg:border-l`
                 }
               >
                 {isMobile ? null : renderTabs(sidePanels)}
@@ -459,8 +463,22 @@ export function ArticleEditorView({
                   </div>
                 </TabsPanel>
                 {sourcesPanel == null ? null : (
-                  <TabsPanel keepMounted value="sources">
-                    <div className={isMobile ? 'p-4' : 'p-3.5'}>
+                  <TabsPanel
+                    render={
+                      !isMobile && sourceDetailVisible ? (
+                        <div className="flex min-h-0 flex-1 flex-col" />
+                      ) : undefined
+                    }
+                    keepMounted
+                    value="sources"
+                  >
+                    <div
+                      className={
+                        !isMobile && sourceDetailVisible
+                          ? 'flex min-h-0 flex-1 flex-col'
+                          : undefined
+                      }
+                    >
                       {renderPanel('sources')}
                     </div>
                   </TabsPanel>

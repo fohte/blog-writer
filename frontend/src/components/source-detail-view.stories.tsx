@@ -22,6 +22,13 @@ const finding = {
   quote: '記録された本文から抜き出した引用です。',
 } as const
 
+const anotherFinding = {
+  id: 'finding-b',
+  sourceId: source.id,
+  text: '調査方法の条件を要点として示します。',
+  quote: '記録された本文には複数の条件が記載されています。',
+} as const
+
 const body = `# 資料の本文
 
 本文は Markdown の記号を残して表示します。
@@ -35,7 +42,8 @@ const meta = {
   component: SourceDetailView,
   args: {
     source,
-    findings: [finding],
+    findings: [finding, anotherFinding],
+    editedEvidenceCount: 1,
     bodyState: { kind: 'loaded', body },
     isMobile: false,
     onBack: () => {},

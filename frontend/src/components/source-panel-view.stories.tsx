@@ -121,7 +121,7 @@ export const Ready: Story = {
 }
 
 export const NewlyAdded: Story = {
-  name: '資料タブを最後に見たあとに足された資料にだけ「新規」を付ける',
+  name: 'デスクトップでは新規表示を資料のタイトル行に置く',
   args: {
     seenAt: '2026-02-01T00:00:00.000Z',
     sources: [
@@ -137,6 +137,26 @@ export const NewlyAdded: Story = {
         title: '新しく足された資料',
         addedAt: '2026-02-02T00:00:00.000Z',
       },
+    ],
+  },
+}
+
+export const MobileList: Story = {
+  name: 'iPhone では新規表示をメタデータ行の末尾に置く',
+  args: {
+    isMobile: true,
+    seenAt: '2026-02-01T00:00:00.000Z',
+    sources: [
+      {
+        ...readySource,
+        title: '長いタイトルの資料',
+        url: 'https://research.example.invalid/a/long/path',
+        addedAt: '2026-02-02T00:00:00.000Z',
+      },
+    ],
+    evidence: [
+      { sourceId: readySource.id, needsReview: false, edited: false },
+      { sourceId: readySource.id, needsReview: true, edited: true },
     ],
   },
 }

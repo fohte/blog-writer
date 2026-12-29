@@ -35,6 +35,7 @@ type SourcePanelProps = {
   doc: Y.Doc
   visible: boolean
   isMobile: boolean
+  onDetailOpenChange?: ((open: boolean) => void) | undefined
   onCloseMobilePanel: () => void
 }
 
@@ -108,6 +109,7 @@ export function SourcePanel({
   doc,
   visible,
   isMobile,
+  onDetailOpenChange,
   onCloseMobilePanel,
 }: SourcePanelProps) {
   const online = useOnline()
@@ -171,6 +173,15 @@ export function SourcePanel({
       setSelectedSourceId(null)
     }
   }, [selectedSource, selectedSourceId])
+
+  useEffect(() => {
+    onDetailOpenChange?.(
+      selectedSourceId !== null &&
+        isSourceOpenable(selectedSource?.status ?? ''),
+    )
+  }, [onDetailOpenChange, selectedSource?.status, selectedSourceId])
+
+  useEffect(() => () => onDetailOpenChange?.(false), [onDetailOpenChange])
 
   useEffect(() => {
     if (
@@ -400,11 +411,17 @@ export function SourcePanel({
       }}
       onDrop={(event) => {
         if (isEditableTarget(event.target)) return
-        if (handleTransfer(event.dataTransfer)) event.preventDefault()
+        if (handleTransfer(event.dataTransfer)) {
+          event.preventDefault()
+          setSelectedSourceId(null)
+        }
       }}
       onPaste={(event) => {
         if (isEditableTarget(event.target)) return
-        if (handleTransfer(event.clipboardData)) event.preventDefault()
+        if (handleTransfer(event.clipboardData)) {
+          event.preventDefault()
+          setSelectedSourceId(null)
+        }
       }}
       onPastedBodyChange={setPastedBody}
       onPasteTarget={(id) => {

@@ -14,6 +14,7 @@ export type SourceDetailBodyState =
 type SourceDetailViewProps = {
   source: Source
   findings: Finding[]
+  editedEvidenceCount: number
   bodyState: SourceDetailBodyState
   isMobile: boolean
   onBack: () => void
@@ -29,18 +30,49 @@ function BodyState({
   onRetry: () => void
 }) {
   if (state.kind === 'loaded') {
-    return <div className="whitespace-pre-wrap break-words">{state.body}</div>
+    return (
+      <div className="whitespace-pre-wrap break-words">
+        {state.body.split(/(?<=\n)/u).map((line, index) => {
+          const content = line.endsWith('\n') ? line.slice(0, -1) : line
+          const ending = line.slice(content.length)
+          const heading = /^(#{1,6} )(.*)$/u.exec(content)
+          const listItem = /^(- )(.*)$/u.exec(content)
+
+          if (heading !== null) {
+            return (
+              <span key={index}>
+                <span className="font-mono text-destructive">{heading[1]}</span>
+                <strong>{heading[2]}</strong>
+                {ending}
+              </span>
+            )
+          }
+          if (listItem !== null) {
+            return (
+              <span key={index}>
+                <span className="font-mono text-destructive">
+                  {listItem[1]}
+                </span>
+                {listItem[2]}
+                {ending}
+              </span>
+            )
+          }
+          return <span key={index}>{line}</span>
+        })}
+      </div>
+    )
   }
   if (state.kind === 'loading') {
     return (
-      <p className="text-muted-foreground" role="status">
+      <p className="text-muted-foreground-strong" role="status">
         本文を読み込んでいます…
       </p>
     )
   }
   if (state.kind === 'offline') {
     return (
-      <p className="text-muted-foreground" role="status">
+      <p className="text-muted-foreground-strong" role="status">
         本文はつながってから読めます。
       </p>
     )
@@ -61,6 +93,7 @@ function BodyState({
 export function SourceDetailView({
   source,
   findings,
+  editedEvidenceCount,
   bodyState,
   isMobile,
   onBack,
@@ -83,12 +116,16 @@ export function SourceDetailView({
         className={
           isMobile
             ? 'flex h-13 shrink-0 items-center gap-2 border-b border-border px-2'
-            : 'flex h-10 shrink-0 items-center border-b border-border px-3.5 text-xs'
+            : 'flex h-10 shrink-0 items-center border-b border-accent px-3.5 text-xs'
         }
       >
         <button
           aria-label={isMobile ? '資料一覧に戻る' : '一覧に戻る'}
-          className={isMobile ? 'h-11 px-2 text-base' : 'h-10 pr-3 text-xs'}
+          className={
+            isMobile
+              ? 'h-11 px-2.5 source-phone-header-action'
+              : 'h-10 pr-3 text-xs'
+          }
           onClick={onBack}
           type="button"
         >
@@ -98,7 +135,9 @@ export function SourceDetailView({
         {source.url === null ? null : (
           <a
             className={
-              isMobile ? 'mr-auto min-w-0 truncate text-xs' : 'ml-auto'
+              isMobile
+                ? 'mr-auto min-w-0 truncate text-xs text-primary'
+                : 'ml-auto text-primary'
             }
             href={source.url}
             rel="noreferrer"
@@ -109,7 +148,7 @@ export function SourceDetailView({
         )}
         {isMobile ? (
           <button
-            className="h-11 px-2 text-sm text-muted-foreground"
+            className="h-11 px-2.5 text-sm text-muted-foreground-strong"
             onClick={onClose}
             type="button"
           >
@@ -128,24 +167,31 @@ export function SourceDetailView({
         <div
           className={
             isMobile
-              ? 'flex flex-col gap-4 text-base leading-relaxed'
-              : 'flex flex-col gap-3.5 text-sm leading-relaxed'
+              ? 'flex flex-col gap-4 source-phone-detail-text'
+              : 'flex flex-col gap-3.5 source-detail-text'
           }
         >
           <div className="flex flex-col gap-0.5">
             <h2
-              className={isMobile ? 'text-lg font-bold' : 'text-base font-bold'}
+              className={
+                isMobile
+                  ? 'source-phone-title font-bold'
+                  : 'source-detail-title font-bold'
+              }
               id="source-detail-title"
             >
               {source.title}
             </h2>
-            <p className="font-mono text-xs text-muted-foreground">
+            <p className="font-mono source-meta-text text-muted-foreground-strong">
               {location} · {state}
+              {editedEvidenceCount > 0
+                ? ` · 確認後に編集 ${editedEvidenceCount.toString()}`
+                : null}
             </p>
           </div>
 
           {source.summary.trim().length === 0 ? null : (
-            <p className="whitespace-pre-wrap text-muted-foreground">
+            <p className="whitespace-pre-wrap text-muted-foreground-strong">
               {source.summary}
             </p>
           )}

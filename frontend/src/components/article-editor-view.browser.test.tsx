@@ -806,6 +806,95 @@ describe('article editor screen', () => {
     })
   })
 
+  it('keeps the tablet source list stacked with document scrolling', async () => {
+    await page.viewport(900, 800)
+    await openArticle(createArticle('article-tablet-source-list'), {
+      sourcesPanel: (
+        <section aria-label="Long source list" style={{ height: 1200 }}>
+          Long source list
+        </section>
+      ),
+    })
+    await act(async () => {
+      await userEvent.click(page.getByRole('tab', { name: '資料' }))
+    })
+
+    const readTabletLayout = () => {
+      const main = host?.querySelector<HTMLElement>('main')
+      const aside = host?.querySelector<HTMLElement>('aside')
+      if (!main || !aside)
+        throw new Error('The editor columns were not rendered')
+      return {
+        asideBelowMain:
+          aside.getBoundingClientRect().top >=
+          main.getBoundingClientRect().bottom,
+        asideOverflow: window.getComputedStyle(aside).overflowY,
+        documentOverflows:
+          document.documentElement.scrollHeight > window.innerHeight,
+        sourceListText: aside.querySelector('[aria-label="Long source list"]')
+          ?.textContent,
+      }
+    }
+    expect(readTabletLayout()).toEqual({
+      asideBelowMain: true,
+      asideOverflow: 'visible',
+      documentOverflows: true,
+      sourceListText: 'Long source list',
+    })
+  })
+
+  it('keeps the source detail header and tabs fixed while its body scrolls', async () => {
+    await openArticle(createArticle('article-source-detail-layout'), {
+      sourcesPanel: (context) => (
+        <>
+          <button
+            onClick={() => {
+              context.onSourceDetailOpenChange?.(true)
+            }}
+            type="button"
+          >
+            Open source detail
+          </button>
+          <section aria-label="資料の詳細">
+            <div style={{ height: 1200 }}>Long source body</div>
+          </section>
+        </>
+      ),
+    })
+    await act(async () => {
+      await userEvent.click(page.getByRole('tab', { name: '資料' }))
+      await userEvent.click(
+        page.getByRole('button', { name: 'Open source detail' }),
+      )
+    })
+
+    const detail = host?.querySelector('[aria-label="資料の詳細"]')
+    const tabPanel = detail?.closest('[role="tabpanel"]')
+    const contentWrapper = detail?.parentElement
+    const readLayout = () => ({
+      asideOverflow: window.getComputedStyle(getSideColumn()).overflowY,
+      panel: {
+        flex: tabPanel?.classList.contains('flex'),
+        minHeight: tabPanel?.classList.contains('min-h-0'),
+        grow: tabPanel?.classList.contains('flex-1'),
+        column: tabPanel?.classList.contains('flex-col'),
+      },
+      contentWrapper: {
+        flex: contentWrapper?.classList.contains('flex'),
+        minHeight: contentWrapper?.classList.contains('min-h-0'),
+        grow: contentWrapper?.classList.contains('flex-1'),
+        column: contentWrapper?.classList.contains('flex-col'),
+      },
+      tabs: host?.querySelectorAll('[role="tab"]').length,
+    })
+    expect(readLayout()).toEqual({
+      asideOverflow: 'hidden',
+      panel: { flex: true, minHeight: true, grow: true, column: true },
+      contentWrapper: { flex: true, minHeight: true, grow: true, column: true },
+      tabs: 3,
+    })
+  })
+
   it('keeps the same width when switching side column tabs', async () => {
     const article = createArticle('article-tabs-share-width')
     await openArticle(article, {

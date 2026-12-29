@@ -204,6 +204,7 @@ export function App() {
               articleId={context.articleId}
               doc={context.doc}
               isMobile={context.isMobile}
+              onDetailOpenChange={context.onSourceDetailOpenChange}
               onCloseMobilePanel={context.closePanel}
               visible={context.sourcesVisible}
             />

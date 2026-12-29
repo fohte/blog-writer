@@ -22,6 +22,44 @@
   font-size: 13px;
 }
 
+@utility source-detail-text {
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+@utility source-row-text {
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+@utility source-phone-row-text {
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+@utility source-phone-detail-text {
+  font-size: 15px;
+  line-height: 1.8;
+}
+
+@utility source-detail-title {
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+@utility source-phone-title {
+  font-size: 19px;
+  line-height: 1.5;
+}
+
+@utility source-meta-text {
+  font-size: 11px;
+}
+
+@utility source-phone-header-action {
+  font-size: 15px;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

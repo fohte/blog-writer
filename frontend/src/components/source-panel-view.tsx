@@ -114,18 +114,27 @@ export function SourcePanelView({
       aria-label={selectedSource ? '資料の詳細' : undefined}
       aria-labelledby={selectedSource ? undefined : 'source-panel-heading'}
       className={
-        selectedSource ? 'flex h-full min-h-0 flex-col' : 'flex flex-col gap-3'
+        selectedSource
+          ? 'flex h-full min-h-0 flex-col'
+          : 'flex flex-col gap-2.5 pt-3.5'
       }
       onDragOver={onDragOver}
       onDrop={onDrop}
       onPaste={onPaste}
       tabIndex={0}
     >
-      {error === undefined ? null : <p role="alert">{error}</p>}
+      {error === undefined ? null : (
+        <p className={isMobile ? 'px-4.5' : 'px-3.5'} role="alert">
+          {error}
+        </p>
+      )}
 
       {selectedSource ? (
         <SourceDetailView
           bodyState={bodyState}
+          editedEvidenceCount={
+            countEvidence(evidence, selectedSource.id).edited
+          }
           findings={findings.filter(
             (finding) => finding.sourceId === selectedSource.id,
           )}
@@ -141,7 +150,10 @@ export function SourcePanelView({
             資料
           </h2>
 
-          <form className="flex gap-2" onSubmit={submitUrl}>
+          <form
+            className={isMobile ? 'flex gap-2 px-4.5' : 'flex gap-2 px-3.5'}
+            onSubmit={submitUrl}
+          >
             <Input
               aria-label="URL を追加"
               className="min-w-0 flex-1"
@@ -173,7 +185,13 @@ export function SourcePanelView({
           </form>
 
           {sources.length === 0 && pending.length === 0 ? (
-            <p className="py-3 text-sm text-muted-foreground">
+            <p
+              className={
+                isMobile
+                  ? 'px-4.5 py-3 source-phone-detail-text text-muted-foreground-strong'
+                  : 'px-3.5 py-3 source-detail-text text-muted-foreground-strong'
+              }
+            >
               資料はありません。URL やファイルを追加すると、本文を保存します。
             </p>
           ) : null}
@@ -183,15 +201,19 @@ export function SourcePanelView({
               .filter(({ id }) => !sources.some((source) => source.id === id))
               .map((item) => (
                 <div
-                  className="flex flex-col gap-0.5 border-b border-border px-2 py-2.5 text-sm last:border-b-0"
+                  className={
+                    isMobile
+                      ? 'ml-4.5 flex flex-col gap-0.5 border-b border-border py-3 pr-4.5 source-phone-row-text last:border-b-0'
+                      : 'mx-1.5 flex flex-col gap-0.5 border-b border-border px-2 py-2.5 source-row-text last:border-b-0'
+                  }
                   key={item.id}
                   role="listitem"
                 >
-                  <span className="truncate font-semibold text-muted-foreground">
+                  <span className="truncate font-semibold text-muted-foreground-strong">
                     {item.label}
                   </span>
                   <p
-                    className="font-mono text-xs text-muted-foreground"
+                    className="font-mono source-meta-text text-muted-foreground-strong"
                     role="status"
                   >
                     {sourceImportingLabel}
@@ -203,6 +225,8 @@ export function SourcePanelView({
               const isPending = pending.some((item) => item.id === source.id)
               const openable = isSourceOpenable(source.status)
               const pasting = pasteTargetId === source.id
+              const isNew =
+                source.addedAt !== null && source.addedAt > (seenAt ?? '')
               const details = [
                 getSourceLocation(source),
                 getSourceState(source, isPending),
@@ -210,65 +234,110 @@ export function SourcePanelView({
                   ? [`確認後に編集 ${counts.edited.toString()}`]
                   : []),
               ]
-              return (
-                <div
-                  className="flex flex-col gap-0.5 border-b border-border px-2 py-2.5 text-sm last:border-b-0"
-                  key={source.id}
-                  role="listitem"
-                >
-                  <div className="flex items-start gap-2">
-                    {openable ? (
-                      <button
-                        className="min-w-0 flex-1 text-left"
-                        onClick={() => {
-                          onSelectSource(source.id)
-                        }}
-                        type="button"
-                      >
-                        <span className="block truncate font-semibold">
-                          {source.title}
-                        </span>
-                      </button>
-                    ) : (
-                      <span className="min-w-0 flex-1 truncate font-semibold">
-                        {source.title}
-                      </span>
-                    )}
-                    {counts.total > 0 ? (
-                      <span className="shrink-0 font-mono text-xs text-muted-foreground">
+              const rowContent = (
+                <>
+                  <span
+                    className={
+                      isMobile
+                        ? 'block min-w-0 truncate font-semibold'
+                        : 'flex w-full min-w-0 items-start gap-2'
+                    }
+                  >
+                    <span className="block min-w-0 flex-1 truncate font-semibold">
+                      {source.title}
+                    </span>
+                    {!isMobile && counts.total > 0 ? (
+                      <span className="shrink-0 font-mono source-meta-text text-muted-foreground-strong">
+                        {' · '}
                         根拠 {counts.total}
                         {counts.needsReview > 0
                           ? ` · 要確認 ${counts.needsReview.toString()}`
                           : null}
                       </span>
                     ) : null}
-                    {source.addedAt !== null &&
-                    source.addedAt > (seenAt ?? '') ? (
-                      <span className="shrink-0 font-mono text-xs">新規</span>
+                    {!isMobile && isNew ? (
+                      <span className="shrink-0 font-mono source-meta-text text-muted-foreground-strong">
+                        {' · 新規'}
+                      </span>
                     ) : null}
+                  </span>{' '}
+                  <span
+                    className={
+                      isMobile
+                        ? 'break-words font-mono source-meta-text text-muted-foreground-strong'
+                        : 'font-mono source-meta-text text-muted-foreground-strong'
+                    }
+                    role={isPending ? 'status' : undefined}
+                  >
+                    {details.join(' · ')}
+                    {isMobile && isNew ? ' · 新規' : null}
+                  </span>
+                  {isMobile && counts.total > 0 ? (
+                    <>
+                      {' '}
+                      <span className="font-mono source-meta-text text-muted-foreground-strong">
+                        根拠 {counts.total}
+                        {counts.needsReview > 0
+                          ? ` · 要確認 ${counts.needsReview.toString()}`
+                          : null}
+                      </span>
+                    </>
+                  ) : null}
+                </>
+              )
+              const rowContentClassName = isMobile
+                ? 'flex min-w-0 flex-1 flex-col items-start gap-0.5 py-3 text-left source-phone-row-text'
+                : 'flex min-w-0 flex-1 flex-col items-start gap-0.5 px-2 py-2.5 text-left source-row-text'
+              return (
+                <div
+                  className={
+                    isMobile
+                      ? 'ml-4.5 border-b border-border pr-4.5 last:border-b-0'
+                      : 'mx-1.5 border-b border-border last:border-b-0'
+                  }
+                  key={source.id}
+                  role="listitem"
+                >
+                  <div
+                    className={
+                      isMobile ? 'flex items-start' : 'flex items-start gap-2'
+                    }
+                  >
+                    {openable ? (
+                      <button
+                        className={rowContentClassName}
+                        onClick={() => {
+                          onSelectSource(source.id)
+                        }}
+                        type="button"
+                      >
+                        {rowContent}
+                      </button>
+                    ) : (
+                      <div className={rowContentClassName}>{rowContent}</div>
+                    )}
                     <Button
                       aria-label={`資料「${source.title}」を削除`}
-                      className="-my-1"
+                      className={isMobile ? 'h-11 w-12 shrink-0' : '-my-1'}
                       disabled={isPending}
                       onClick={() => {
                         onDeleteSource(source.id)
                       }}
-                      size="icon-xs"
+                      size={isMobile ? 'icon' : 'icon-xs'}
                       type="button"
                       variant="ghost"
                     >
                       ×
                     </Button>
                   </div>
-                  <p
-                    className="truncate font-mono text-xs text-muted-foreground"
-                    role={isPending ? 'status' : undefined}
-                  >
-                    {details.join(' · ')}
-                  </p>
-
                   {isUnfetchedSource(source) && !isPending ? (
-                    <div className="mt-1 flex flex-col items-start gap-2">
+                    <div
+                      className={
+                        isMobile
+                          ? 'mb-3 flex flex-col items-start gap-2'
+                          : 'mb-2 ml-2 flex flex-col items-start gap-2'
+                      }
+                    >
                       <Button
                         onClick={() => {
                           onPasteTarget(pasting ? null : source.id)

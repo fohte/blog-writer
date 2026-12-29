@@ -330,7 +330,25 @@ function readSourceRow() {
 function clickSource(title: string) {
   act(() => {
     ;[...(host?.querySelectorAll('button') ?? [])]
-      .find((button) => button.textContent.trim() === title)
+      .find(
+        (button) =>
+          button
+            .querySelector<HTMLElement>('.font-semibold')
+            ?.innerText.trim() === title,
+      )
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+}
+
+function clickSourceMetadata(title: string) {
+  act(() => {
+    const button = [...(host?.querySelectorAll('button') ?? [])].find(
+      (item) =>
+        item.querySelector<HTMLElement>('.font-semibold')?.innerText.trim() ===
+        title,
+    )
+    button
+      ?.querySelector('.font-mono')
       ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   })
 }
@@ -386,6 +404,10 @@ function readDetailOutput() {
       ? { href: link.getAttribute('href'), target: link.target, rel: link.rel }
       : undefined,
   }
+}
+
+function readMobileSourceDetailOutput(row: string | undefined) {
+  return { row, detailTitle: readDetailOutput().title }
 }
 
 function readDetailText() {
@@ -479,6 +501,26 @@ function readImportFailureOutput(doc: Y.Doc) {
 
 function readBodyRecoveryOutput(doc: Y.Doc) {
   return { ...readOutput(doc), savedBodies, fetchCalls: readFetchCalls() }
+}
+
+function readTransferOutput(
+  pasteEvent: ClipboardEvent,
+  afterPaste: { detailOpen: boolean; pending: string | undefined },
+  pasteError: string | undefined,
+  dropEvent: DragEvent,
+  afterDrop: { detailOpen: boolean; pending: string | undefined },
+  doc: Y.Doc,
+) {
+  return {
+    pastePrevented: pasteEvent.defaultPrevented,
+    afterPaste,
+    pasteError,
+    dropPrevented: dropEvent.defaultPrevented,
+    afterDrop,
+    importedTitle: listSources(doc).find(
+      (source) => source.fileName === 'field-notes.md',
+    )?.title,
+  }
 }
 
 function readRecoveryCycleOutput(
@@ -706,8 +748,8 @@ describe('SourcePanel', () => {
     doc.destroy()
   })
 
-  const withMark = '資料ページ新規×example.invalid · 取得済み'
-  const withoutMark = '資料ページ×example.invalid · 取得済み'
+  const withMark = '資料ページ · 新規 example.invalid · 取得済み×'
+  const withoutMark = '資料ページ example.invalid · 取得済み×'
 
   it.each([
     ['added after the last visit', '2000-01-01T00:00:00.000Z', true, withMark],
@@ -738,12 +780,31 @@ describe('SourcePanel', () => {
     doc.destroy()
   })
 
+  it('places the new label at the end of mobile metadata', () => {
+    window.localStorage.setItem(seenKey, '2000-01-01T00:00:00.000Z')
+    const doc = new Y.Doc()
+    addSource(doc, {
+      id: 'source-new',
+      kind: 'url',
+      title: '資料ページ',
+      url: 'https://example.invalid/new',
+      fileName: null,
+      checkedAt: null,
+    })._unsafeUnwrap()
+    mountSourcePanel(doc, { isMobile: true })
+
+    expect(readSourceRow()).toEqual(
+      '資料ページ example.invalid · 取得済み · 新規×',
+    )
+    doc.destroy()
+  })
+
   it('counts the evidence of a source and the sentences that need review', () => {
     const doc = createCheckedSourceDoc()
     mountSourcePanel(doc)
 
     expect(readSourceRow()).toBe(
-      '資料ページ根拠 2 · 要確認 1×data.example.invalid · 取得 2026-01-14',
+      '資料ページ · 根拠 2 · 要確認 1 data.example.invalid · 取得 2026-01-14×',
     )
     doc.destroy()
   })
@@ -756,8 +817,23 @@ describe('SourcePanel', () => {
     })
 
     expect(readSourceRow()).toBe(
-      '資料ページ根拠 2 · 要確認 2×data.example.invalid · 取得 2026-01-14 · 確認後に編集 1',
+      '資料ページ · 根拠 2 · 要確認 2 data.example.invalid · 取得 2026-01-14 · 確認後に編集 1×',
     )
+    doc.destroy()
+  })
+
+  it('opens a source when the mobile metadata row is clicked', async () => {
+    const doc = createCheckedSourceDoc()
+    mountSourcePanel(doc, { isMobile: true })
+    const row = readSourceRow()
+
+    clickSourceMetadata('資料ページ')
+    await waitForLoadedBody()
+
+    expect(readMobileSourceDetailOutput(row)).toEqual({
+      row: '資料ページ data.example.invalid · 取得 2026-01-14 根拠 2 · 要確認 1×',
+      detailTitle: '資料ページ',
+    })
     doc.destroy()
   })
 
@@ -932,7 +1008,7 @@ describe('SourcePanel', () => {
       alert: host?.querySelector('[role="alert"]')?.textContent,
     })
     expect(readResult()).toEqual({
-      row: 'data.example.invalid×data.example.invalid · 取得できず (要ログイン)本文を貼り付けて登録',
+      row: 'data.example.invalid data.example.invalid · 取得できず (要ログイン)×本文を貼り付けて登録',
       alert: 'ログインが必要なページのため、資料ページを取得できませんでした。',
     })
     doc.destroy()
@@ -1065,7 +1141,7 @@ describe('SourcePanel', () => {
           rel: 'noreferrer',
         },
       },
-      listAfterBack: '資料ページ×data.example.invalid · 取得 2026-12-10',
+      listAfterBack: '資料ページ data.example.invalid · 取得 2026-12-10×',
       detailAfterBack: undefined,
       fetchCalls: [
         {
@@ -1073,6 +1149,85 @@ describe('SourcePanel', () => {
           method: 'GET',
         },
       ],
+    })
+    doc.destroy()
+  })
+
+  it('returns to the list for accepted paste and drop transfers from a detail', async () => {
+    const doc = new Y.Doc()
+    addReadySource(doc, 'source-a', '既存資料', null)
+    mountSourcePanel(doc)
+    clickSource('既存資料')
+    await waitForLoadedBody()
+
+    urlStatus = 500
+    const pasteEvent = dispatchPaste(
+      host?.querySelector('[aria-label="資料の詳細"]'),
+      'https://data.example.invalid/new',
+    )
+    const afterPaste = {
+      detailOpen:
+        host !== undefined &&
+        host.querySelector('[aria-label="資料の詳細"]') !== null,
+      pending: host?.querySelector('[aria-label="資料一覧"] [role="status"]')
+        ?.textContent,
+    }
+    await act(async () => {
+      await vi.waitFor(() => {
+        if (!listSources(doc).some((source) => source.status === 'unavailable'))
+          throw new Error('failed source is not in the list yet')
+      })
+    })
+    const pasteError = host?.querySelector('[role="alert"]')?.textContent
+
+    clickSource('既存資料')
+    await waitForLoadedBody()
+    const transfer = new DataTransfer()
+    transfer.items.add(
+      new File(['本文'], 'field-notes.md', { type: 'text/markdown' }),
+    )
+    const dropEvent = new DragEvent('drop', {
+      bubbles: true,
+      cancelable: true,
+      dataTransfer: transfer,
+    })
+    act(() => {
+      host?.querySelector('[aria-label="資料の詳細"]')?.dispatchEvent(dropEvent)
+    })
+    const afterDrop = {
+      detailOpen:
+        host !== undefined &&
+        host.querySelector('[aria-label="資料の詳細"]') !== null,
+      pending: host?.querySelector('[aria-label="資料一覧"] [role="status"]')
+        ?.textContent,
+    }
+    await act(async () => {
+      await vi.waitFor(() => {
+        if (
+          !listSources(doc).some(
+            (source) => source.fileName === 'field-notes.md',
+          )
+        )
+          throw new Error('dropped source is not in the list yet')
+      })
+    })
+
+    expect(
+      readTransferOutput(
+        pasteEvent,
+        afterPaste,
+        pasteError,
+        dropEvent,
+        afterDrop,
+        doc,
+      ),
+    ).toEqual({
+      pastePrevented: true,
+      afterPaste: { detailOpen: false, pending: '取り込み中' },
+      pasteError: '資料ページを取得できませんでした: HTTP 500',
+      dropPrevented: true,
+      afterDrop: { detailOpen: false, pending: '取り込み中' },
+      importedTitle: 'field-notes',
     })
     doc.destroy()
   })
