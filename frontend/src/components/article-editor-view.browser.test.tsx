@@ -442,6 +442,19 @@ describe('article editor screen', () => {
     })
   })
 
+  it('highlights the separator when focused with the pointer outside it', async () => {
+    await openArticle(createArticle('article-resize-focus-highlight'))
+    const separator = getSideColumnSeparator()
+    await act(async () => {
+      await userEvent.hover(document.body)
+    })
+    act(() => {
+      separator.focus()
+    })
+
+    expect(readSeparatorHighlight()).toEqual({ highlighted: true })
+  })
+
   it.each(['focused', 'hovered'] as const)(
     'clears the separator highlight after the desktop boundary is crossed while %s',
     async (interaction) => {
