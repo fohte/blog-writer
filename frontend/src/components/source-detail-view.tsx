@@ -29,7 +29,7 @@ const LoadedBody = memo(function LoadedBody({ body }: { body: string }) {
       {body.split(/(?<=\n)/u).map((line, index) => {
         const content = line.endsWith('\n') ? line.slice(0, -1) : line
         const ending = line.slice(content.length)
-        const marked = /^(#{1,6} |- )(.*)$/u.exec(content)
+        const marked = /^(#{1,6} |- )([\s\S]*)$/u.exec(content)
 
         if (marked === null) return <span key={index}>{line}</span>
 

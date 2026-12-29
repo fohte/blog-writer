@@ -753,7 +753,7 @@ describe('SourcePanel', () => {
     doc.destroy()
   })
 
-  const withMark = '資料ページ · 新規 example.invalid · 取得済み×'
+  const withMark = '資料ページ新規 example.invalid · 取得済み×'
   const withoutMark = '資料ページ example.invalid · 取得済み×'
 
   it.each([
@@ -809,7 +809,7 @@ describe('SourcePanel', () => {
     mountSourcePanel(doc)
 
     expect(readSourceRow()).toBe(
-      '資料ページ · 根拠 2 · 要確認 1 data.example.invalid · 取得 2026-01-14×',
+      '資料ページ根拠 2 · 要確認 1 data.example.invalid · 取得 2026-01-14×',
     )
     doc.destroy()
   })
@@ -822,7 +822,7 @@ describe('SourcePanel', () => {
     })
 
     expect(readSourceRow()).toBe(
-      '資料ページ · 根拠 2 · 要確認 2 data.example.invalid · 取得 2026-01-14 · 確認後に編集 1×',
+      '資料ページ根拠 2 · 要確認 2 data.example.invalid · 取得 2026-01-14 · 確認後に編集 1×',
     )
     doc.destroy()
   })
@@ -1291,6 +1291,36 @@ describe('SourcePanel', () => {
       },
       detailText:
         '‹ 一覧貼り付けた資料貼り付けた資料 · 取得 2026-12-10# Raw Markdown\n\n- First item',
+    })
+    doc.destroy()
+  })
+
+  it('decorates Markdown markers in a CRLF source body without changing its text', async () => {
+    const doc = new Y.Doc()
+    addReadySource(doc, 'source-a', '改行を含む資料', null)
+    const body = '# Heading\r\n- item\r\n'
+    sourceBodies.set('source-a', body)
+    mountSourcePanel(doc)
+    clickSource('改行を含む資料')
+    await waitForLoadedBody(body)
+
+    const readOutput = () => {
+      const loadedBody = host?.querySelector('.border-t .whitespace-pre-wrap')
+      return {
+        body: loadedBody?.textContent,
+        markers: [
+          ...(loadedBody?.querySelectorAll('.font-mono.text-destructive') ??
+            []),
+        ].map((marker) => marker.textContent),
+        headings: [...(loadedBody?.querySelectorAll('strong') ?? [])].map(
+          (heading) => heading.textContent,
+        ),
+      }
+    }
+    expect(readOutput()).toEqual({
+      body,
+      markers: ['# ', '- '],
+      headings: ['Heading\r'],
     })
     doc.destroy()
   })

@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import type { ArticleEditorPanel } from '#components/article-editor-types'
 import { ResizableSideColumn } from '#components/resizable-side-column'
 
-export type ArticleEditorSidePanelTab = {
+type ArticleEditorSidePanelTab = {
   value: ArticleEditorPanel
   label: string
   count?: number

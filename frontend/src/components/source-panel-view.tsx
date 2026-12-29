@@ -156,11 +156,12 @@ export function SourcePanelView({
           >
             <Input
               aria-label="URL を追加"
-              className="min-w-0 flex-1"
+              className={isMobile ? 'h-11 min-w-0 flex-1' : 'min-w-0 flex-1'}
               name="url"
               placeholder="URL を貼って追加"
             />
             <Button
+              className={isMobile ? 'h-11' : undefined}
               onClick={() => {
                 fileInput.current?.click()
               }}
@@ -252,13 +253,12 @@ export function SourcePanelView({
                     </span>
                     {!isMobile && evidenceLabel !== undefined ? (
                       <span className="shrink-0 font-mono source-meta-text text-muted-foreground-strong">
-                        {' · '}
                         {evidenceLabel}
                       </span>
                     ) : null}
                     {!isMobile && isNew ? (
-                      <span className="shrink-0 font-mono source-meta-text text-muted-foreground-strong">
-                        {' · 新規'}
+                      <span className="shrink-0 font-mono source-meta-text text-foreground">
+                        新規
                       </span>
                     ) : null}
                   </span>{' '}
@@ -271,7 +271,12 @@ export function SourcePanelView({
                     role={isPending ? 'status' : undefined}
                   >
                     {details.join(' · ')}
-                    {isMobile && isNew ? ' · 新規' : null}
+                    {isMobile && isNew ? (
+                      <>
+                        <span>{' · '}</span>
+                        <span className="text-foreground">新規</span>
+                      </>
+                    ) : null}
                   </span>
                   {isMobile && evidenceLabel !== undefined ? (
                     <>
@@ -298,7 +303,9 @@ export function SourcePanelView({
                 >
                   <div
                     className={
-                      isMobile ? 'flex items-start' : 'flex items-start gap-2'
+                      isMobile
+                        ? `flex ${openable ? 'items-center' : 'items-start'}`
+                        : 'flex items-start gap-2'
                     }
                   >
                     {openable ? (
@@ -316,7 +323,11 @@ export function SourcePanelView({
                     )}
                     <Button
                       aria-label={`資料「${source.title}」を削除`}
-                      className={isMobile ? 'h-11 w-12 shrink-0' : '-my-1'}
+                      className={
+                        isMobile
+                          ? `h-11 w-12 shrink-0 text-muted-foreground-strong ${openable ? '' : 'mt-2'}`
+                          : 'mt-2 h-6 w-6 shrink-0 text-muted-foreground-strong'
+                      }
                       disabled={isPending}
                       onClick={() => {
                         onDeleteSource(source.id)
@@ -332,15 +343,18 @@ export function SourcePanelView({
                     <div
                       className={
                         isMobile
-                          ? 'mb-3 flex flex-col items-start gap-2'
+                          ? 'mb-3 flex flex-col items-start'
                           : 'mb-2 ml-2 flex flex-col items-start gap-2'
                       }
                     >
                       <Button
+                        className={
+                          isMobile ? 'mt-1.5 h-11 px-3.5 text-sm' : undefined
+                        }
                         onClick={() => {
                           onPasteTarget(pasting ? null : source.id)
                         }}
-                        size="xs"
+                        size={isMobile ? 'sm' : 'xs'}
                         type="button"
                         variant="outline"
                       >

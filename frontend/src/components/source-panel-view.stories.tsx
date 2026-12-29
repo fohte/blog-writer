@@ -79,6 +79,21 @@ export const Unavailable: Story = {
   },
 }
 
+export const MobileUnavailable: Story = {
+  name: 'iPhone で取得できない資料に本文貼り付けを案内する',
+  tags: ['mobile-only'],
+  args: {
+    isMobile: true,
+    sources: [
+      {
+        ...readySource,
+        status: 'unavailable',
+        summary: '',
+      },
+    ],
+  },
+}
+
 export const LoginRequired: Story = {
   name: 'ログインが必要で取得できない資料に要ログインと表示する',
   args: {
