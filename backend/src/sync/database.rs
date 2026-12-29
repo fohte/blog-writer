@@ -204,6 +204,7 @@ fn migrate_premise(doc: &Doc) {
 fn premise_memo_id(values: &[String; 3]) -> String {
     let mut framed_values = Vec::new();
     for value in values {
+        let value = if value.trim().is_empty() { "" } else { value };
         framed_values.extend_from_slice(&(value.len() as u64).to_le_bytes());
         framed_values.extend_from_slice(value.as_bytes());
     }

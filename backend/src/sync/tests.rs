@@ -635,7 +635,7 @@ async fn migrates_premise_on_load(pool: AnyPool) -> TestResult {
         adopted_at: None,
     };
     let original_premise_memo = MemoSnapshot {
-        id: "premise-9d47a739f8692bde6413bc1b248dbc3fe3a7ecd59f207cf7cc287605fa17d231".to_owned(),
+        id: "premise-1c58cd896daf35ba7c7e5992ffb34ec54bc75bcd65b878849757f06666de6633".to_owned(),
         title: Some("前提".to_owned()),
         content: Some(
             indoc! {"
@@ -671,7 +671,7 @@ async fn migrates_premise_on_load(pool: AnyPool) -> TestResult {
         adopted_at: None,
     };
     let initial_snapshots = vec![existing_memo.clone(), original_premise_memo.clone()];
-    let updated_snapshots = vec![existing_memo, updated_premise_memo, original_premise_memo];
+    let updated_snapshots = vec![existing_memo, original_premise_memo, updated_premise_memo];
     assert_eq!(
         (
             first_snapshot,
@@ -760,6 +760,99 @@ async fn keeps_existing_premise_memo_unchanged(pool: AnyPool) -> TestResult {
     assert_eq!(
         (first_snapshot, second_snapshot),
         (expected.clone(), expected)
+    );
+    Ok(())
+}
+
+async fn reuses_premise_memo_when_blank_values_change(pool: AnyPool) -> TestResult {
+    let kind = super::database::DatabaseKind::from_pool(&pool)?;
+    let doc_id = "blank-premise-value-changes-document";
+    let source_doc = Doc::new();
+    let premise = source_doc.get_or_insert_map("premise");
+    premise.insert(&mut source_doc.transact_mut(), "audience", "仮の読者");
+    premise.insert(&mut source_doc.transact_mut(), "purpose", " \t ");
+    premise.insert(&mut source_doc.transact_mut(), "claim", "　");
+    let initial_state_vector = source_doc.transact().state_vector();
+    let initial_update = source_doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    super::database::append_update(&pool, kind, doc_id, &initial_update).await?;
+
+    let first_doc = super::database::load_and_compact(&pool, kind, doc_id).await?;
+    let first_update = first_doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    let first_snapshot = memo_snapshots_from_update(&first_update)?;
+    let first_values = premise_values_from_update(&first_update)?;
+    drop(first_doc);
+
+    premise.insert(&mut source_doc.transact_mut(), "purpose", "　");
+    let whitespace_update = source_doc.transact().encode_diff_v1(&initial_state_vector);
+    super::database::append_update(&pool, kind, doc_id, &whitespace_update).await?;
+
+    let second_doc = super::database::load_and_compact(&pool, kind, doc_id).await?;
+    let second_update = second_doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    let second_snapshot = memo_snapshots_from_update(&second_update)?;
+    let second_values = premise_values_from_update(&second_update)?;
+    drop(second_doc);
+
+    let whitespace_state_vector = source_doc.transact().state_vector();
+    premise.insert(&mut source_doc.transact_mut(), "purpose", "");
+    premise.insert(&mut source_doc.transact_mut(), "claim", "");
+    let empty_update = source_doc
+        .transact()
+        .encode_diff_v1(&whitespace_state_vector);
+    super::database::append_update(&pool, kind, doc_id, &empty_update).await?;
+
+    let third_doc = super::database::load_and_compact(&pool, kind, doc_id).await?;
+    let third_update = third_doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    let third_snapshot = memo_snapshots_from_update(&third_update)?;
+    let third_values = premise_values_from_update(&third_update)?;
+    drop(third_doc);
+
+    let expected = vec![MemoSnapshot {
+        id: "premise-75da75a0076a5776a32fc01fcd7412069ccd0dfcadc74f612d05e2d9f489bf0f".to_owned(),
+        title: Some("前提".to_owned()),
+        content: Some("想定読者: 仮の読者".to_owned()),
+        legacy_text: None,
+        order: Some(0.0),
+        dismissed: None,
+        adopted_to: None,
+        adopted_at: None,
+    }];
+    assert_eq!(
+        (
+            first_snapshot,
+            first_values,
+            second_snapshot,
+            second_values,
+            third_snapshot,
+            third_values,
+        ),
+        (
+            expected.clone(),
+            [
+                Some("仮の読者".to_owned()),
+                Some(" \t ".to_owned()),
+                Some("　".to_owned()),
+            ],
+            expected.clone(),
+            [
+                Some("仮の読者".to_owned()),
+                Some("　".to_owned()),
+                Some("　".to_owned()),
+            ],
+            expected,
+            [
+                Some("仮の読者".to_owned()),
+                Some(String::new()),
+                Some(String::new()),
+            ],
+        ),
     );
     Ok(())
 }
@@ -1365,6 +1458,18 @@ async fn keeps_existing_premise_memo_unchanged_over_postgres(pool: PgPool) -> Te
 async fn keeps_existing_premise_memo_unchanged_over_sqlite(pool: SqlitePool) -> TestResult {
     let url = pool.connect_options().to_url_lossy().to_string();
     keeps_existing_premise_memo_unchanged(any_pool(&url).await?).await
+}
+
+#[sqlx::test]
+async fn reuses_premise_memo_when_blank_values_change_over_postgres(pool: PgPool) -> TestResult {
+    let url = pool.connect_options().to_url_lossy().to_string();
+    reuses_premise_memo_when_blank_values_change(any_pool(&url).await?).await
+}
+
+#[sqlx::test]
+async fn reuses_premise_memo_when_blank_values_change_over_sqlite(pool: SqlitePool) -> TestResult {
+    let url = pool.connect_options().to_url_lossy().to_string();
+    reuses_premise_memo_when_blank_values_change(any_pool(&url).await?).await
 }
 
 #[sqlx::test]
