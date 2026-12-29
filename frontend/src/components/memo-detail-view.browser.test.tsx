@@ -237,6 +237,8 @@ describe('MemoDetailView', () => {
         text: 'A title',
       })
 
+      // The stacked layout has no definite height for percentage min-heights to resolve against.
+      frameElement.style.height = 'auto'
       const bodyEditor = page.getByRole('textbox', { name: 'メモの本文' })
       await bodyEditor.click({ position: { x: 8, y: 180 } })
 
