@@ -806,7 +806,7 @@ describe('SourcePanel', () => {
     doc.destroy()
   })
 
-  it('aligns source controls with the desktop and iPhone list rows', () => {
+  it('aligns the delete and paste buttons with an iPhone list row', () => {
     const mobileDoc = new Y.Doc()
     addSource(mobileDoc, {
       id: 'source-a',
@@ -859,13 +859,17 @@ describe('SourcePanel', () => {
             : Math.round(pasteBounds.height),
       }
     }
-    const mobileLayout = readMobileLayout()
+    expect(readMobileLayout()).toEqual({
+      deleteCenterFromViewportRight: 24,
+      deleteHeight: 44,
+      deleteWidth: 48,
+      pasteGap: 8,
+      pasteHeight: 44,
+    })
+    mobileDoc.destroy()
+  })
 
-    act(() => root?.unmount())
-    root = undefined
-    host?.remove()
-    host = undefined
-
+  it('aligns the delete button after the evidence count on desktop', () => {
     const desktopDoc = createCheckedSourceDoc()
     mountSourcePanel(desktopDoc)
     const readDesktopLayout = () => {
@@ -891,25 +895,10 @@ describe('SourcePanel', () => {
             : Math.round(deleteBounds.left - evidenceBounds.right),
       }
     }
-
-    const readLayout = () => ({
-      mobile: mobileLayout,
-      desktop: readDesktopLayout(),
+    expect(readDesktopLayout()).toEqual({
+      deleteRightFromViewport: 14,
+      evidenceToDeleteGap: 8,
     })
-    expect(readLayout()).toEqual({
-      mobile: {
-        deleteCenterFromViewportRight: 24,
-        deleteHeight: 44,
-        deleteWidth: 48,
-        pasteGap: 8,
-        pasteHeight: 44,
-      },
-      desktop: {
-        deleteRightFromViewport: 14,
-        evidenceToDeleteGap: 8,
-      },
-    })
-    mobileDoc.destroy()
     desktopDoc.destroy()
   })
 
