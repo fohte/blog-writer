@@ -49,15 +49,17 @@ function MemoDetailStory(args: StoryArgs) {
   useEffect(() => () => fixture.doc?.destroy(), [fixture])
 
   return (
-    <MemoDetailView
-      error={args.error}
-      isMobile={args.isMobile}
-      memo={fixture.memo}
-      onBack={args.onBack}
-      onClose={args.onClose}
-      onDelete={args.onDelete}
-      onTitleChange={args.onTitleChange}
-    />
+    <div className="h-dvh border border-border" style={{ minHeight: '600px' }}>
+      <MemoDetailView
+        error={args.error}
+        isMobile={args.isMobile}
+        memo={fixture.memo}
+        onBack={args.onBack}
+        onClose={args.onClose}
+        onDelete={args.onDelete}
+        onTitleChange={args.onTitleChange}
+      />
+    </div>
   )
 }
 

@@ -90,7 +90,7 @@ const mixedMemos: MemoStoryData[] = [
   {
     id: 'memo-b',
     title: '確認用 URL',
-    body: 'https://example.test/a-very-long-path-without-spaces-for-the-row-preview',
+    body: `https://example.test/${'long-path-segment-'.repeat(16)}`,
     order: 1,
     state: { kind: 'unorganized' },
   },

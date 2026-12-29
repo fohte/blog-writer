@@ -38,6 +38,7 @@ function haveSameMemos(left: Memo[], right: Memo[]): boolean {
       return (
         otherMemo !== undefined &&
         memo.id === otherMemo.id &&
+        memo.content === otherMemo.content &&
         memo.title === otherMemo.title &&
         memo.contentText === otherMemo.contentText &&
         memo.order === otherMemo.order &&

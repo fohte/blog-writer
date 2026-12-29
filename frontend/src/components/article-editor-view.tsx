@@ -452,8 +452,14 @@ export function ArticleEditorView({
                 }
               >
                 {isMobile ? null : renderTabs(sidePanels)}
-                <TabsPanel keepMounted value="memo">
-                  <div className="flex flex-1 flex-col">
+                <TabsPanel
+                  className={
+                    isMobile ? undefined : 'flex min-h-0 flex-1 flex-col'
+                  }
+                  keepMounted
+                  value="memo"
+                >
+                  <div className="flex min-h-0 flex-1 flex-col">
                     {renderPanel('memo')}
                   </div>
                 </TabsPanel>

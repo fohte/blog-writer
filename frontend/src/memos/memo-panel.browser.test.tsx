@@ -11,6 +11,8 @@ import {
   readBody,
   setBody,
 } from '#article/index'
+import { ArticleBody } from '#components/article-body'
+import { useWriteMemo } from '#hooks/use-write-memo'
 import { MemoPanel } from '#memos/memo-panel'
 
 const memoMocks = vi.hoisted(() => ({
@@ -45,6 +47,34 @@ const mountMemoPanel = (
 
   act(() => {
     root?.render(<MemoPanel doc={doc} isMobile={isMobile} onClose={onClose} />)
+  })
+}
+
+function MemoPanelWithWriteMemo({ doc }: { doc: Y.Doc }) {
+  const writeMemo = useWriteMemo(() => {})
+
+  return (
+    <>
+      <ArticleBody
+        empty
+        loading={false}
+        onDecidePremise={() => {}}
+        onTitleChange={() => {}}
+        onWriteMemo={writeMemo}
+        title="A fresh draft"
+      />
+      <MemoPanel doc={doc} isMobile={false} onClose={() => {}} />
+    </>
+  )
+}
+
+const mountMemoPanelWithWriteMemo = (doc: Y.Doc) => {
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+
+  act(() => {
+    root?.render(<MemoPanelWithWriteMemo doc={doc} />)
   })
 }
 
@@ -177,6 +207,12 @@ const readLegacyMemoOutput = (
 const readDetailAndPanelOutput = (doc: Y.Doc) => ({
   detail: readDetailOutput(),
   panel: readPanelOutput(doc),
+})
+
+const readMemoWriteOutput = () => ({
+  detailOpen: host?.querySelector('[aria-label="メモの詳細"]') !== null,
+  listVisible: host?.querySelector('[aria-label="メモ一覧"]') !== null,
+  focusedElementId: document.activeElement?.id,
 })
 
 const readPhoneDetailOutput = (
@@ -383,6 +419,104 @@ describe('MemoPanel', () => {
         draft: '',
         alert: undefined,
       },
+    })
+  })
+
+  it('switches a legacy memo with a 61-character first line to editable when content arrives', () => {
+    const doc = new Y.Doc()
+    const legacyText = 'a'.repeat(61)
+    const memo = new Y.Map<unknown>()
+    memo.set('text', legacyText)
+    memo.set('order', 0)
+    doc.getMap<Y.Map<unknown>>('memos').set('memo-long-legacy', memo)
+    mountMemoPanel(doc)
+    openMemo('memo-long-legacy')
+
+    const readOnly = readDetailOutput()
+    const content = new Y.Text()
+    act(() => {
+      doc.transact(() => {
+        memo.set('title', '')
+        memo.set('content', content)
+        content.insert(0, legacyText)
+      })
+    })
+
+    const editable = readDetailOutput()
+    clickButton('‹ 一覧')
+
+    expect(readLegacyMemoOutput(doc, readOnly, editable)).toEqual({
+      readOnly: {
+        isOpen: true,
+        backLabel: '‹ 一覧',
+        title: null,
+        titlePlaceholder: null,
+        readOnlyBody: legacyText,
+        editorVisible: false,
+        deleteVisible: false,
+      },
+      editable: {
+        isOpen: true,
+        backLabel: '‹ 一覧',
+        title: '',
+        titlePlaceholder: 'タイトル',
+        readOnlyBody: legacyText,
+        editorVisible: true,
+        deleteVisible: true,
+      },
+      list: {
+        memos: [
+          {
+            id: 'memo-long-legacy',
+            text: legacyText,
+            order: 0,
+            state: { kind: 'unorganized' },
+          },
+        ],
+        activeRows: [legacyText],
+        activeEmptyMessage: null,
+        deletedRows: [],
+        deletedToggleVisible: false,
+        deletedExpanded: false,
+        deletedIcon: null,
+        draft: '',
+        alert: undefined,
+      },
+    })
+  })
+
+  it('returns to the memo list and focuses the input after clicking “メモを書く” from a detail', async () => {
+    const doc = new Y.Doc()
+    addMemo(doc, { id: 'memo-a', text: 'A title\n\nA body.', order: 0 })
+    mountMemoPanelWithWriteMemo(doc)
+    openMemo('memo-a')
+
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: 'メモを書く' }))
+    })
+
+    expect(readMemoWriteOutput()).toEqual({
+      detailOpen: false,
+      listVisible: true,
+      focusedElementId: 'new-memo',
+    })
+  })
+
+  it('returns to the memo list and focuses the input after the memo shortcut from a detail', async () => {
+    const doc = new Y.Doc()
+    addMemo(doc, { id: 'memo-a', text: 'A title\n\nA body.', order: 0 })
+    mountMemoPanelWithWriteMemo(doc)
+    openMemo('memo-a')
+    const modifier = navigator.platform.includes('Mac') ? 'Meta' : 'Control'
+
+    await act(async () => {
+      await userEvent.keyboard(`{${modifier}>}{Shift>}M{/Shift}{/${modifier}}`)
+    })
+
+    expect(readMemoWriteOutput()).toEqual({
+      detailOpen: false,
+      listVisible: true,
+      focusedElementId: 'new-memo',
     })
   })
 

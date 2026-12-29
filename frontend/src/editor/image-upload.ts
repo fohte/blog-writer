@@ -97,9 +97,8 @@ class ImageUploadPlugin {
   paste(event: ClipboardEvent): boolean {
     const files = this.imageFiles(event.clipboardData?.files)
     const uploader = this.uploader()
-    if (files.length === 0) return false
+    if (files.length === 0 || !uploader) return false
     event.preventDefault()
-    if (!uploader) return true
     void this.upload(files, uploader, {
       from: this.view.state.selection.main.from,
       to: this.view.state.selection.main.to,
