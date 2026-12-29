@@ -72,6 +72,7 @@ useSyncClientMock.mockImplementation(() =>
 function installFetch(
   handle: (url: string, init: RequestInit) => Response | Promise<Response>,
   fileSyncEnabled = false,
+  fileSyncConfiguration?: { status?: number; payload: unknown },
 ) {
   fetchMock = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
     const url =
@@ -80,8 +81,17 @@ function installFetch(
         : input instanceof URL
           ? input.href
           : input.url
-    if (url === '/api/file-sync/configuration')
-      return Promise.resolve(Response.json({ enabled: fileSyncEnabled }))
+    if (url === '/api/file-sync/configuration') {
+      return Promise.resolve(
+        fileSyncConfiguration
+          ? Response.json(fileSyncConfiguration.payload, {
+              ...(fileSyncConfiguration.status === undefined
+                ? {}
+                : { status: fileSyncConfiguration.status }),
+            })
+          : Response.json({ enabled: fileSyncEnabled }),
+      )
+    }
     if (url === '/api/export/destinations')
       return Promise.resolve(new Response(JSON.stringify({ destinations: [] })))
     return Promise.resolve(handle(url, init))
@@ -206,28 +216,12 @@ function readArticleExportHistory(
   }
 }
 
-function readArticleSettingsHistory(editorStayedMounted: boolean) {
-  return {
-    path: router?.state.location.pathname,
-    browserPath: window.location.pathname,
-    editorStayedMounted,
-  }
-}
-
 function readRoutePaths() {
   return [router?.state.location.pathname, window.location.pathname]
 }
 
 function readRenderedRoute() {
   const path = router?.state.location.pathname
-  if (
-    [...(host?.querySelectorAll('main h1') ?? [])].some(
-      (heading) =>
-        heading.closest('[hidden]') === null &&
-        heading.textContent.startsWith('設定'),
-    )
-  )
-    return { path, screen: 'settings' }
   if (host?.querySelector('nav[aria-label="書き出しの形"]'))
     return { path, screen: 'export' }
   if (
@@ -328,37 +322,6 @@ describe('browser history navigation', () => {
     })
   })
 
-  it('returns from settings to the article in browser history', async () => {
-    installAppFetch()
-    await renderApp(doc, '/', true)
-    await openArticle()
-    await waitFor(() => {
-      if (router?.state.location.pathname !== '/articles/article-a')
-        throw new Error('The article route did not open')
-    })
-    const editor = host?.querySelector('.cm-content')
-    await act(async () => {
-      await userEvent.click(page.getByRole('button', { name: '設定' }))
-    })
-    await waitFor(() => {
-      if (router?.state.location.pathname !== '/settings')
-        throw new Error('The settings route did not open')
-    })
-    await navigateBack()
-    await waitFor(() => {
-      if (router?.state.location.pathname !== '/articles/article-a')
-        throw new Error('The article route did not return')
-    })
-
-    expect(
-      readArticleSettingsHistory(host?.querySelector('.cm-content') === editor),
-    ).toEqual({
-      path: '/articles/article-a',
-      browserPath: '/articles/article-a',
-      editorStayedMounted: true,
-    })
-  })
-
   it('returns to the list from the article header button', async () => {
     installAppFetch()
     await renderApp(doc, '/', true)
@@ -445,6 +408,74 @@ describe('browser history navigation', () => {
     })
   })
 
+  it('shows the configured sync folder in the export section', async () => {
+    const directory = `/vault/${'unbreakabledirectoryname'.repeat(10)}`
+    await page.viewport(320, 812)
+    installFetch(() => Response.json({ status: 'unset', path: null }), false, {
+      payload: { enabled: true, directory },
+    })
+    await renderApp(doc, '/articles/article-a/export', true)
+    await waitFor(() => {
+      const label = [...(host?.querySelectorAll('span') ?? [])].find(
+        (item) => item.textContent === '同期フォルダー',
+      )
+      if (label?.nextElementSibling?.textContent !== directory)
+        throw new Error('The sync folder did not render')
+    })
+
+    const readDirectory = () => {
+      const label = [...(host?.querySelectorAll('span') ?? [])].find(
+        (item) => item.textContent === '同期フォルダー',
+      )
+      const path = label?.nextElementSibling
+      return {
+        label: label?.textContent ?? null,
+        path: path?.textContent ?? null,
+        fits: path != null && path.scrollWidth <= path.clientWidth,
+      }
+    }
+    expect(readDirectory()).toEqual({
+      label: '同期フォルダー',
+      path: directory,
+      fits: true,
+    })
+  })
+
+  it('keeps the file sync option and shows the configuration error when it cannot load', async () => {
+    installFetch(() => Response.json({ status: 'unset', path: null }), false, {
+      status: 503,
+      payload: { error: 'The sync service is unavailable' },
+    })
+    await renderApp(doc, '/articles/article-a/export', true)
+    await waitFor(() => {
+      if (!host?.querySelector('[role="alert"]'))
+        throw new Error('The sync configuration error did not render')
+    })
+
+    const readFailure = () => ({
+      sections: [
+        ...(host?.querySelectorAll('nav[aria-label="書き出しの形"] button') ??
+          []),
+      ].map((button) =>
+        [...button.querySelectorAll('span')].map((span) => span.textContent),
+      ),
+      heading: host?.querySelector('main h1')?.textContent ?? null,
+      alert: host?.querySelector('[role="alert"]')?.textContent ?? null,
+      pathInputCount: [...(host?.querySelectorAll('main input') ?? [])].filter(
+        (input) => input.closest('[hidden]') === null,
+      ).length,
+    })
+    expect(readFailure()).toEqual({
+      sections: [
+        ['本文ファイルへ自動同期', '同期設定を読み込めませんでした'],
+        ['ファイルに保存', '.md / .mdx · frontmatter なし'],
+      ],
+      heading: '本文ファイルへ自動同期',
+      alert: '同期設定を読み込めませんでした: The sync service is unavailable',
+      pathInputCount: 0,
+    })
+  })
+
   it('keeps a deep article link while the article index is loading', async () => {
     installAppFetch()
     const app = await renderApp(doc, '/articles/article-a', true, {
@@ -478,7 +509,8 @@ describe('browser history navigation', () => {
   it.each([
     ['/articles/article-a', '/articles/article-a', 'article'],
     ['/articles/article-a/export', '/articles/article-a/export', 'export'],
-    ['/settings', '/settings', 'settings'],
+    ['/settings', '/settings', 'list'],
+    ['/unknown-page', '/unknown-page', 'list'],
     ['/articles/missing', '/', 'list'],
   ] as const)(
     'opens %s directly and resolves to %s',

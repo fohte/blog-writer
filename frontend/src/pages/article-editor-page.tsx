@@ -12,7 +12,6 @@ type ArticleEditorPageProps = {
   article: Article
   client: SyncClientApi
   onBack: () => void
-  onOpenSettings: () => void
   error?: string | undefined
   syncStatus?: SyncState | undefined
   syncedAt?: number | undefined
@@ -24,7 +23,6 @@ export function ArticleEditorPage({
   article,
   client,
   onBack,
-  onOpenSettings,
   error: syncError,
   syncStatus,
   syncedAt,
@@ -71,7 +69,6 @@ export function ArticleEditorPage({
       onOpenExport={onOpenExport}
       onCloseExport={onCloseExport}
       onBack={onBack}
-      onOpenSettings={onOpenSettings}
       onViewChange={onViewChange}
       onLoginAgain={onLoginAgain}
       onTitleChange={(title) =>

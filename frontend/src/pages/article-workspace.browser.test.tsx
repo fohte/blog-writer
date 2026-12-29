@@ -78,7 +78,6 @@ function renderWorkspace(listedArticles = articles) {
         onOpenArticle={(id) => {
           setSelectedArticleId(id ?? null)
         }}
-        onOpenSettings={() => {}}
         onRestoreArticle={handlers.onRestoreArticle}
         onTrashArticle={handlers.onTrashArticle}
         ready

@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'react'
 import { ArticleExportContainer } from '#components/article-export-container'
 import type { ArticleExportSection } from '#components/article-export-screen'
 import { ArticleFileSyncBanner } from '#components/article-file-sync-banner'
-import { SettingsView } from '#components/settings-view'
 import { UnapplicableProposalsNotice } from '#components/unapplicable-proposals-notice'
 import { storedProposalExtension } from '#editor/index'
 import { useArticlePulls } from '#hooks/use-article-pulls'
@@ -29,10 +28,8 @@ export function App() {
   })
   const { articleId } = useParams({ strict: false })
   const online = useOnline()
-  const retainedArticleId = useRef<string | undefined>(undefined)
   const exportHistoryArticleId = useRef<string | undefined>(undefined)
   const [exportSection, setExportSection] = useState<ArticleExportSection>()
-  const showSettings = routeId === '/settings'
   const exportActive = routeId === '/articles/$articleId/export'
   const [fileSyncConfiguration, setFileSyncConfiguration] =
     useState<FileSyncConfiguration>()
@@ -115,116 +112,96 @@ export function App() {
   }, [])
 
   return (
-    <>
-      <div hidden={showSettings}>
-        <ArticleWorkspace
-          articles={articles}
+    <ArticleWorkspace
+      articles={articles}
+      client={client}
+      error={error}
+      loadingArticle={loadingArticle}
+      editorExtensions={({ doc }) => [storedProposalExtension(doc)]}
+      articleNotice={(context) => {
+        const article = articles.find(({ id }) => id === context.articleId)
+        return (
+          <>
+            <UnapplicableProposalsNotice doc={context.doc} />
+            {fileSyncConfiguration?.enabled === true ? (
+              <ArticleFileSyncBanner
+                context={context}
+                initialPath={article?.syncFilePath}
+                initialStatus={article?.syncFileStatus ?? 'unset'}
+              />
+            ) : null}
+          </>
+        )
+      }}
+      exportScreen={(context) => (
+        <ArticleExportContainer
+          article={articles.find(({ id }) => id === context.articleId)}
+          articlePulls={articlePulls}
           client={client}
-          error={error}
-          loadingArticle={loadingArticle}
-          editorExtensions={({ doc }) => [storedProposalExtension(doc)]}
-          articleNotice={(context) => {
-            const article = articles.find(({ id }) => id === context.articleId)
-            return (
-              <>
-                <UnapplicableProposalsNotice doc={context.doc} />
-                {fileSyncConfiguration?.enabled === true ? (
-                  <ArticleFileSyncBanner
-                    context={context}
-                    initialPath={article?.syncFilePath}
-                    initialStatus={article?.syncFileStatus ?? 'unset'}
-                  />
-                ) : null}
-              </>
-            )
-          }}
-          exportScreen={(context) => (
-            <ArticleExportContainer
-              article={articles.find(({ id }) => id === context.articleId)}
-              articlePulls={articlePulls}
-              client={client}
-              context={context}
-              destinationError={exportDestinationsError}
-              destinations={exportDestinations}
-              fileSyncEnabled={fileSyncConfiguration?.enabled === true}
-            />
-          )}
-          onCreateArticle={createArticle}
-          onDuplicateArticle={duplicateArticle}
-          onRestoreArticle={restoreArticle}
-          onTrashArticle={trashArticle}
-          onOpenArticle={(id) => {
-            setExportSection(undefined)
-            if (id === undefined) {
-              void router.navigate({ to: '/' })
-              return
-            }
-            void router.navigate({
-              to: '/articles/$articleId',
-              params: { articleId: id },
-            })
-          }}
-          selectedArticleId={
-            showSettings
-              ? (retainedArticleId.current ?? null)
-              : (articleId ?? null)
-          }
-          exportActive={exportActive}
-          exportSection={exportSection}
-          onOpenExport={(section) => {
-            if (articleId !== undefined)
-              exportHistoryArticleId.current = articleId
-            setExportSection(section)
-            if (articleId !== undefined) {
-              void router.navigate({
-                to: '/articles/$articleId/export',
-                params: { articleId },
-              })
-            }
-          }}
-          onCloseExport={() => {
-            if (articleId !== undefined) {
-              if (exportHistoryArticleId.current === articleId) {
-                router.history.back()
-              } else {
-                void router.navigate({
-                  to: '/articles/$articleId',
-                  params: { articleId },
-                  replace: true,
-                })
-              }
-            }
-          }}
-          onOpenSettings={() => {
-            if (articleId !== undefined) retainedArticleId.current = articleId
-            void router.navigate({ to: '/settings' })
-          }}
-          sourcesPanel={(context) => (
-            <SourcePanel
-              articleId={context.articleId}
-              doc={context.doc}
-              visible={context.sourcesVisible}
-            />
-          )}
-          readArticlePull={articlePulls.read}
-          ready={canCreate}
-          requiresAuthentication={requiresAuthentication}
-          statuses={statuses}
-        />
-      </div>
-      {showSettings ? (
-        <SettingsView
+          context={context}
+          destinationError={exportDestinationsError}
+          destinations={exportDestinations}
+          fileSyncConfigurationError={fileSyncConfigurationError}
           fileSyncDirectory={
             fileSyncConfiguration?.enabled === true
-              ? (fileSyncConfiguration.directory ?? '')
+              ? fileSyncConfiguration.directory
               : undefined
           }
-          fileSyncConfigurationError={fileSyncConfigurationError}
-          onBack={() => {
-            void router.navigate({ to: '/' })
-          }}
+          fileSyncEnabled={fileSyncConfiguration?.enabled === true}
         />
-      ) : null}
-    </>
+      )}
+      onCreateArticle={createArticle}
+      onDuplicateArticle={duplicateArticle}
+      onRestoreArticle={restoreArticle}
+      onTrashArticle={trashArticle}
+      onOpenArticle={(id) => {
+        setExportSection(undefined)
+        if (id === undefined) {
+          void router.navigate({ to: '/' })
+          return
+        }
+        void router.navigate({
+          to: '/articles/$articleId',
+          params: { articleId: id },
+        })
+      }}
+      selectedArticleId={articleId ?? null}
+      exportActive={exportActive}
+      exportSection={exportSection}
+      onOpenExport={(section) => {
+        if (articleId !== undefined) exportHistoryArticleId.current = articleId
+        setExportSection(section)
+        if (articleId !== undefined) {
+          void router.navigate({
+            to: '/articles/$articleId/export',
+            params: { articleId },
+          })
+        }
+      }}
+      onCloseExport={() => {
+        if (articleId !== undefined) {
+          if (exportHistoryArticleId.current === articleId) {
+            router.history.back()
+          } else {
+            void router.navigate({
+              to: '/articles/$articleId',
+              params: { articleId },
+              replace: true,
+            })
+          }
+        }
+      }}
+      sourcesPanel={(context) => (
+        <SourcePanel
+          articleId={context.articleId}
+          doc={context.doc}
+          visible={context.sourcesVisible}
+        />
+      )}
+      readArticlePull={articlePulls.read}
+      ready={canCreate}
+      requiresAuthentication={requiresAuthentication}
+      statuses={statuses}
+    />
   )
 }

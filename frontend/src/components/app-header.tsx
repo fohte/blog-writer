@@ -1,5 +1,3 @@
-import { Button } from '@fohte/ui/button'
-import { SettingsIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 type AppHeaderProps = {
@@ -7,7 +5,6 @@ type AppHeaderProps = {
   articleTitle?: string | undefined
   actions?: ReactNode
   onHome?: (() => void) | undefined
-  onOpenSettings?: (() => void) | undefined
 }
 
 export function AppHeader({
@@ -15,7 +12,6 @@ export function AppHeader({
   articleTitle,
   actions,
   onHome,
-  onOpenSettings,
 }: AppHeaderProps) {
   const logo = (
     <>
@@ -47,21 +43,9 @@ export function AppHeader({
           記事 / {articleTitle}
         </span>
       )}
-      {/* Wrapping as one group keeps the settings button next to the actions on narrow screens. */}
       <div className="ml-auto flex items-center gap-x-5">
         {status}
         {actions}
-        {onOpenSettings ? (
-          <Button
-            aria-label="設定"
-            onClick={onOpenSettings}
-            size="icon"
-            type="button"
-            variant="outline"
-          >
-            <SettingsIcon />
-          </Button>
-        ) : null}
       </div>
     </header>
   )

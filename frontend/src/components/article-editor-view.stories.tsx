@@ -100,7 +100,6 @@ function ArticleEditorPreview({
         initialPanel={initialPanel}
         layout={layout}
         onBack={() => {}}
-        onOpenSettings={() => {}}
         onViewChange={integrations ? () => {} : undefined}
         onTitleChange={() => true}
         status={
