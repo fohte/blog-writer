@@ -129,12 +129,10 @@ function markdownTable(state: EditorState, node: MarkdownSyntaxNode) {
 
 let nextMermaidWidgetId = 0
 
-type BuiltBlockWidgets = BlockWidgetSet
-
 function buildBlockWidgetDecorations(
   state: EditorState,
   exclusions: readonly BlockWidgetExclusionRange[],
-): BuiltBlockWidgets {
+): BlockWidgetSet {
   const decorations = []
   const ranges: BlockSourceRange[] = []
   const sourceWidgets: SourcePreviewWidget[] = []
