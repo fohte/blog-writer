@@ -214,6 +214,9 @@ mod tests {
 
     #[test]
     fn rejected_request_logs_request_metadata_without_query_string() {
+        // A second live dispatcher keeps tracing-core from caching this callsite's interest from the current thread alone.
+        let _second_dispatcher =
+            tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
         let logs = LogBuffer::default();
         let subscriber = tracing_subscriber::fmt()
             .with_writer(logs.clone())
