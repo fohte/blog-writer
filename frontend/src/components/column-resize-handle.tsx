@@ -47,7 +47,7 @@ export function ColumnResizeHandle({
       aria-valuemax={max}
       aria-valuemin={min}
       aria-valuenow={value}
-      className="absolute inset-y-0 left-0 z-10 touch-none cursor-col-resize select-none outline-none"
+      className="absolute inset-y-0 z-10 touch-none cursor-col-resize select-none outline-none"
       onBlur={onBlur}
       onDoubleClick={onDoubleClick}
       onFocus={onFocus}
@@ -61,6 +61,7 @@ export function ColumnResizeHandle({
       role="separator"
       style={{
         backgroundColor: highlighted ? '#fafafa' : 'transparent',
+        left: -1,
         width: 3,
       }}
       tabIndex={0}

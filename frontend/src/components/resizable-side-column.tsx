@@ -114,6 +114,8 @@ export function ResizableSideColumn({
   }
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
+    event.preventDefault()
+    event.currentTarget.focus()
     drag.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -169,9 +171,10 @@ export function ResizableSideColumn({
   }, [dragging])
 
   useEffect(() => {
-    if (!dragging) return
     const handleViewportResize = () => {
       if (!disabled && window.matchMedia(DESKTOP_VIEWPORT_QUERY).matches) return
+      setHovered(false)
+      setFocused(false)
       const currentDrag = drag.current
       if (currentDrag === null) return
       drag.current = null
@@ -182,7 +185,7 @@ export function ResizableSideColumn({
     return () => {
       window.removeEventListener('resize', handleViewportResize)
     }
-  }, [disabled, dragging])
+  }, [disabled])
 
   return (
     <div

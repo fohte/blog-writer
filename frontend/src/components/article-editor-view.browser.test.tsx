@@ -226,7 +226,18 @@ function readSeparatorGeometry(separator: HTMLElement) {
       separator,
     hitsAtTop:
       document.elementFromPoint(bounds.left + 1, bounds.top + 1) === separator,
+    leftOffset: Math.round(
+      bounds.left - sideColumn.getBoundingClientRect().left,
+    ),
     width: bounds.width,
+  }
+}
+
+function readSeparatorHighlight() {
+  return {
+    highlighted:
+      window.getComputedStyle(getSideColumnSeparator()).backgroundColor ===
+      'rgb(250, 250, 250)',
   }
 }
 
@@ -388,6 +399,19 @@ describe('article editor screen', () => {
     ])
   })
 
+  it('does not select side-column text during a real pointer drag', async () => {
+    await openArticle(createArticle('article-resize-text-selection'))
+
+    await act(async () => {
+      await userEvent.dragAndDrop(
+        page.getByRole('separator', { name: '列の幅' }),
+        page.getByRole('tab', { name: 'メモ' }),
+      )
+    })
+
+    expect(window.getSelection()?.toString() ?? '').toBe('')
+  })
+
   it('places the separator between the body and side column in tab order', async () => {
     await openArticle(createArticle('article-separator-order'))
 
@@ -401,9 +425,31 @@ describe('article editor screen', () => {
       fillsSideColumnHeight: true,
       hitsAtBottom: true,
       hitsAtTop: true,
+      leftOffset: -1,
       width: 3,
     })
   })
+
+  it.each(['focused', 'hovered'] as const)(
+    'clears the separator highlight after the desktop boundary is crossed while %s',
+    async (interaction) => {
+      await openArticle(createArticle(`article-resize-${interaction}-reset`))
+      const separator = page.getByRole('separator', { name: '列の幅' })
+      await act(async () => {
+        if (interaction === 'focused') await userEvent.click(separator)
+        else await userEvent.hover(separator)
+      })
+      expect(readSeparatorHighlight()).toEqual({ highlighted: true })
+
+      await act(async () => {
+        await page.viewport(900, 800)
+        await userEvent.hover(document.body)
+        await page.viewport(1280, 800)
+      })
+
+      expect(readSeparatorHighlight()).toEqual({ highlighted: false })
+    },
+  )
 
   it('saves the final width once when pointer resizing ends', async () => {
     const article = createArticle('article-pointer-resize')
