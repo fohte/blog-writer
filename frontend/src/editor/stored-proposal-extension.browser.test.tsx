@@ -186,4 +186,81 @@ describe('stored proposal extension', () => {
     }
     expect(readOutput()).toEqual(expected)
   })
+
+  it('shows the next overlapping proposal after the first is rejected', async () => {
+    const { doc, host } = createEditor({ includeProposal: false })
+    act(() => {
+      writeProposal(doc, { id: 'proposal-a', note: 'First reason.' })
+      writeProposal(doc, { id: 'proposal-b', note: 'Second reason.' })
+    })
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const rejectButton = [...host.querySelectorAll('button')].find((button) =>
+      button.textContent.startsWith('却下'),
+    )
+    if (!rejectButton) throw new Error('Could not find the rejection button')
+    await act(async () => {
+      rejectButton.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const readOutput = () => ({
+      notes: [...host.querySelectorAll('.suggestion-diff-note')].map(
+        (element) => element.textContent,
+      ),
+      statuses: [...doc.getMap<Y.Map<unknown>>('proposals').entries()].map(
+        ([id, proposal]) => ({ id, status: proposal.get('status') }),
+      ),
+    })
+    const expected = {
+      notes: ['Second reason.'],
+      statuses: [
+        { id: 'proposal-a', status: 'rejected' },
+        { id: 'proposal-b', status: 'pending' },
+      ],
+    }
+    expect(readOutput()).toEqual(expected)
+  })
+
+  it('hides a proposal rejected by another editor', async () => {
+    const { doc, host } = createEditor()
+    const peer = new Y.Doc({ guid: doc.guid })
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc))
+    const proposal = peer.getMap<Y.Map<unknown>>('proposals').get('proposal-a')
+    if (!proposal) throw new Error('Could not find the shared proposal')
+
+    const readOutput = () => ({
+      notes: [...host.querySelectorAll('.suggestion-diff-note')].map(
+        (element) => element.textContent,
+      ),
+      status: doc
+        .getMap<Y.Map<unknown>>('proposals')
+        .get('proposal-a')
+        ?.get('status'),
+    })
+    const outputs = [readOutput()]
+    proposal.set('status', 'rejected')
+    await act(async () => {
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    outputs.push(readOutput())
+
+    expect(outputs).toEqual([
+      {
+        notes: ['Keep the central point.'],
+        status: 'pending',
+      },
+      {
+        notes: [],
+        status: 'rejected',
+      },
+    ])
+    peer.destroy()
+  })
 })
