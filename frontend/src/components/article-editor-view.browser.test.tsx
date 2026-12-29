@@ -1710,7 +1710,7 @@ First paragraph.
     doc = articleDoc
     setBody(articleDoc, '# Starting point\n')
     renderWorkspace(article, articleDoc, {
-      exportScreen: () => <div>Export screen</div>,
+      exportScreen: () => <div data-testid="export-screen">Export screen</div>,
     })
 
     await act(async () => {
@@ -1720,16 +1720,26 @@ First paragraph.
       await userEvent.click(page.getByRole('button', { name: '書き出し' }))
     })
 
-    const readOutput = () => ({
-      exportScreen: host?.textContent.includes('Export screen') ?? false,
-      hasMoreMenu: host?.querySelector('[aria-label="その他"]') !== null,
-      editorHidden:
-        host?.querySelector('.cm-content')?.closest('[hidden]') !== null,
-    })
+    const readOutput = () => {
+      const exportScreen = host?.querySelector('[data-testid="export-screen"]')
+      const editor = host?.querySelector('.cm-content')
+      return {
+        exportScreen: {
+          text: exportScreen?.textContent ?? null,
+          visible:
+            exportScreen != null && exportScreen.closest('[hidden]') === null,
+        },
+        hasMoreMenu: host?.querySelector('[aria-label="その他"]') !== null,
+        editor: {
+          present: editor != null,
+          hidden: editor != null && editor.closest('[hidden]') !== null,
+        },
+      }
+    }
     expect(readOutput()).toEqual({
-      exportScreen: true,
+      exportScreen: { text: 'Export screen', visible: true },
       hasMoreMenu: false,
-      editorHidden: true,
+      editor: { present: true, hidden: true },
     })
   })
 

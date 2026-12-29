@@ -8,6 +8,7 @@ import {
 import { ArticleFileSaveSection } from '#components/article-file-save-section'
 import { ArticleFileSyncSection } from '#components/article-file-sync-section'
 import { ArticlePublishContainer } from '#components/article-publish-container'
+import { ExportSectionError } from '#components/export-section-error'
 import { SyncStatus } from '#components/sync-status'
 import type { ArticlePulls } from '#hooks/use-article-pulls'
 import {
@@ -116,13 +117,7 @@ export function ArticleExportContainer({
     >
       {selected === 'sync' ? (
         fileSyncConfigurationError !== undefined ? (
-          <p
-            aria-live="assertive"
-            className="text-sm text-destructive"
-            role="alert"
-          >
-            {fileSyncConfigurationError}
-          </p>
+          <ExportSectionError message={fileSyncConfigurationError} />
         ) : (
           <ArticleFileSyncSection
             articleId={articleId}
@@ -137,13 +132,7 @@ export function ArticleExportContainer({
       {selected === 'publish' ? (
         <>
           {destinationError === undefined ? null : (
-            <p
-              aria-live="assertive"
-              className="text-sm text-destructive"
-              role="alert"
-            >
-              {destinationError}
-            </p>
+            <ExportSectionError message={destinationError} />
           )}
           {canPublish ? (
             <ArticlePublishContainer

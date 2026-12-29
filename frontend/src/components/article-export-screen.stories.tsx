@@ -6,6 +6,7 @@ import { ArticleExportScreen } from '#components/article-export-screen'
 import { ArticleFileSaveSection } from '#components/article-file-save-section'
 import { ArticleFileSyncView } from '#components/article-file-sync-view'
 import { ArticlePublishView } from '#components/article-publish-view'
+import { ExportSectionError } from '#components/export-section-error'
 import { SyncStatus } from '#components/sync-status'
 
 const doc = new Y.Doc()
@@ -122,5 +123,20 @@ export const FileSaveOnly: Story = {
         doc={doc}
       />
     ),
+  },
+}
+
+export const SyncConfigurationError: Story = {
+  name: 'the screen explains when file sync settings cannot be loaded',
+  args: {
+    sections: [
+      {
+        ...allSections[0],
+        detail: '同期設定を読み込めませんでした',
+      },
+      allSections[2],
+    ],
+    selected: 'sync',
+    children: <ExportSectionError message="The sync service is unavailable." />,
   },
 }
