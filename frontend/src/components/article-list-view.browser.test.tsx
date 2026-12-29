@@ -38,7 +38,6 @@ function renderList(
         onDuplicateArticle={() => {}}
         onLoginAgain={() => {}}
         onOpenArticle={() => {}}
-        onOpenSettings={() => {}}
         onRestoreArticle={() => {}}
         onSearchQueryChange={() => {}}
         onSortOrderChange={() => {}}

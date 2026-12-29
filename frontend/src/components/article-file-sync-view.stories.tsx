@@ -39,6 +39,22 @@ export const Synced: Story = {
   },
 }
 
+export const SyncFolder: Story = {
+  name: 'the sync folder path wraps when it is longer than the available width',
+  args: {
+    directory: `/vault/${'long-directory-name'.repeat(8)}`,
+    path: 'notes/example.md',
+    status: 'synced',
+  },
+  decorators: [
+    (Story) => (
+      <div className="w-80">
+        <Story />
+      </div>
+    ),
+  ],
+}
+
 export const ExternalChanges: Story = {
   name: 'the file contains changes that can be imported or overwritten',
   args: {

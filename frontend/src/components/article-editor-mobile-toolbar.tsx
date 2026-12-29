@@ -8,6 +8,7 @@ type ArticleEditorMobileToolbarProps = {
   view: EditorView
   history: MoveHistory
   onShowMemo: () => void
+  onShowSources?: (() => void) | undefined
   onShowOutline: () => void
 }
 
@@ -17,6 +18,7 @@ export function ArticleEditorMobileToolbar({
   view,
   history,
   onShowMemo,
+  onShowSources,
   onShowOutline,
 }: ArticleEditorMobileToolbarProps) {
   const [moveMenuOpen, setMoveMenuOpen] = useState(false)
@@ -34,6 +36,7 @@ export function ArticleEditorMobileToolbar({
         history.redo(view).match(ignore, ignore)
       }}
       onShowMemo={onShowMemo}
+      onShowSources={onShowSources}
       onShowOutline={onShowOutline}
       onUndo={() => {
         history.undo(view).match(ignore, ignore)

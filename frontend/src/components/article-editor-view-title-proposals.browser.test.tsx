@@ -86,7 +86,6 @@ function render({
         onBack={() => {}}
         onCloseExport={() => {}}
         onOpenExport={() => {}}
-        onOpenSettings={() => {}}
         onTitleChange={(nextTitle) => {
           if (saves) setCurrentTitle(nextTitle)
           return saves

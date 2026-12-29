@@ -65,12 +65,16 @@ function createClient(currentDoc: Y.Doc): SyncClientApi {
 function mount({
   section,
   fileSyncEnabled,
+  fileSyncDirectory,
+  fileSyncConfigurationError,
   publishable,
   destinationError,
   pull,
 }: {
   section: ArticleExportSection | undefined
   fileSyncEnabled: boolean
+  fileSyncDirectory?: string | null | undefined
+  fileSyncConfigurationError?: string
   publishable: boolean
   destinationError?: string
   pull?: ArticlePull
@@ -106,6 +110,8 @@ function mount({
         context={context}
         destinationError={destinationError}
         destinations={publishable ? destinations : undefined}
+        fileSyncConfigurationError={fileSyncConfigurationError}
+        fileSyncDirectory={fileSyncDirectory}
         fileSyncEnabled={fileSyncEnabled}
       />,
     )
@@ -229,6 +235,55 @@ describe('ArticleExportContainer', () => {
       heading: 'ファイルに保存',
       alert: null,
       backCount: 0,
+    })
+  })
+
+  it.each([
+    { name: 'missing', directory: undefined },
+    { name: 'empty', directory: '' },
+  ])('omits the sync folder when its path is $name', ({ directory }) => {
+    mount({
+      section: 'sync',
+      fileSyncEnabled: true,
+      fileSyncDirectory: directory,
+      publishable: false,
+    })
+
+    const readOutput = () => ({
+      folderLabels: [...(host?.querySelectorAll('span') ?? [])]
+        .map((span) => span.textContent)
+        .filter((text) => text === '同期フォルダー'),
+    })
+    expect(readOutput()).toEqual({ folderLabels: [] })
+  })
+
+  it('keeps the sync option and explains the configuration error without showing a path field', () => {
+    mount({
+      section: 'sync',
+      fileSyncEnabled: false,
+      fileSyncConfigurationError: 'Could not read the sync folder.',
+      publishable: false,
+    })
+
+    const readFailure = () => ({
+      ...readScreen(),
+      pathInputCount: host?.querySelectorAll('main input').length ?? 0,
+    })
+    expect(readFailure()).toEqual({
+      sections: [
+        {
+          text: ['本文ファイルへ自動同期', '同期設定を読み込めませんでした'],
+          selected: true,
+        },
+        {
+          text: ['ファイルに保存', '.md / .mdx · frontmatter なし'],
+          selected: false,
+        },
+      ],
+      heading: '本文ファイルへ自動同期',
+      alert: 'Could not read the sync folder.',
+      backCount: 0,
+      pathInputCount: 0,
     })
   })
 

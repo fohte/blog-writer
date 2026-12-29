@@ -98,6 +98,7 @@ export const SyncSelected: Story = {
         body={'# 小さな記事\n\nアプリで書き直した段落です。'}
         content={'# 小さな記事\n\nファイル側で書き直した段落です。'}
         contentHash="sample-hash"
+        directory="/vault/writer"
         onImport={() => {}}
         onOverwrite={() => {}}
         onPathChange={() => {}}

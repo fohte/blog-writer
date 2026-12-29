@@ -38,7 +38,6 @@ type WorkspaceOptions = Omit<
   requiresAuthentication?: boolean
   syncStatus?: 'saved' | 'unsynced' | 'syncing' | 'synced'
   syncedAt?: number
-  onOpenSettings?: () => void
 }
 
 function renderWorkspace(
@@ -49,7 +48,6 @@ function renderWorkspace(
     requiresAuthentication = false,
     syncStatus = 'synced',
     syncedAt,
-    onOpenSettings = () => {},
     ...integrations
   }: WorkspaceOptions = {},
 ) {
@@ -117,7 +115,6 @@ function renderWorkspace(
           onCloseExport={() => {
             setExportActive(false)
           }}
-          onOpenSettings={onOpenSettings}
           onRestoreArticle={() => {}}
           onTrashArticle={() => {}}
           ready
@@ -1577,8 +1574,8 @@ First paragraph.
     mover.destroy()
   })
 
-  it('opens mobile memo and outline screens from the toolbar and returns to the article after heading selection', async () => {
-    await page.viewport(375, 812)
+  it('opens mobile memo, sources, and outline from the toolbar and returns to the article', async () => {
+    await page.viewport(320, 812)
     const article: Article = {
       id: 'article-f',
       title: 'A useful article',
@@ -1587,7 +1584,14 @@ First paragraph.
     const articleDoc = new Y.Doc()
     doc = articleDoc
     setBody(articleDoc, '# First section\n\nFirst paragraph.\n')
-    renderWorkspace(article, articleDoc, { sourcesPanel: null })
+    renderWorkspace(article, articleDoc, {
+      sourcesPanel: (
+        <section>
+          <h2>保存済み資料</h2>
+          <p>資料本文</p>
+        </section>
+      ),
+    })
     const toolbarButton = (name: string) =>
       page
         .getByRole('toolbar', { name: '入力補助' })
@@ -1596,11 +1600,30 @@ First paragraph.
       title: host?.querySelector('header h2')?.textContent ?? 'article',
       toolbar: host?.querySelector('[role="toolbar"]') !== null,
     })
+    const readToolbar = () => {
+      const toolbar = host?.querySelector<HTMLElement>('[role="toolbar"]')
+      if (!toolbar) throw new Error('The mobile toolbar did not render')
+      const buttons = [...toolbar.querySelectorAll('button')]
+      return {
+        actions: buttons.map(
+          (button) => button.getAttribute('aria-label') ?? button.textContent,
+        ),
+        fits:
+          Math.max(
+            ...buttons.map((button) => button.getBoundingClientRect().right),
+          ) <= toolbar.getBoundingClientRect().right,
+      }
+    }
 
     await act(async () => {
       await userEvent.click(page.getByRole('button', { name: article.title }))
     })
     const editor = host?.querySelector('.cm-content')
+    const toolbar = readToolbar()
+    const hasMoreMenu = host?.querySelector('[aria-label="その他"]') !== null
+    const hasExportAction = [
+      ...(host?.querySelectorAll('header button') ?? []),
+    ].some((button) => button.textContent.trim() === '書き出し')
     await act(async () => {
       await userEvent.click(toolbarButton('メモ'))
     })
@@ -1627,30 +1650,86 @@ First paragraph.
       (host?.querySelector('.cm-content')?.getBoundingClientRect().width ?? 0) >
       0
     await act(async () => {
-      await userEvent.click(page.getByRole('button', { name: 'その他' }))
+      await userEvent.click(toolbarButton('資料'))
     })
+    const sourcesScreen = {
+      title: readScreen().title,
+      contentVisible: [...(host?.querySelectorAll('h2') ?? [])].some(
+        (heading) =>
+          heading.textContent === '保存済み資料' &&
+          heading.closest('[hidden]') === null,
+      ),
+      toolbar: readScreen().toolbar,
+    }
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: '閉じる' }))
+    })
+    const articleAfterSources = readScreen()
 
     const readMobileScreensOutput = () => ({
       editorRetained: host?.querySelector('.cm-content') === editor,
       memoCount: listMemos(articleDoc).length,
+      toolbar,
+      hasMoreMenu,
+      hasExportAction,
       memoScreen,
       screenAfterClose,
       outlineScreen,
       screenAfterHeading: readScreen(),
       articleVisible,
-      menuItems: [...document.querySelectorAll('[role="menuitem"]')].map(
-        (item) => item.textContent,
-      ),
+      sourcesScreen,
+      articleAfterSources,
     })
     expect(readMobileScreensOutput()).toEqual({
       editorRetained: true,
       memoCount: 1,
+      toolbar: {
+        actions: ['メモ', '資料', '構成', '移動', '取り消す', 'やり直す'],
+        fits: true,
+      },
+      hasMoreMenu: false,
+      hasExportAction: false,
       memoScreen: { title: 'メモ', toolbar: false },
       screenAfterClose: { title: 'article', toolbar: true },
       outlineScreen: { title: '構成', toolbar: true },
       screenAfterHeading: { title: 'article', toolbar: true },
       articleVisible: true,
-      menuItems: ['設定'],
+      sourcesScreen: { title: '資料', contentVisible: true, toolbar: false },
+      articleAfterSources: { title: 'article', toolbar: true },
+    })
+  })
+
+  it('opens export from the mobile header action when export is available', async () => {
+    await page.viewport(375, 812)
+    const article: Article = {
+      id: 'article-mobile-export',
+      title: 'A useful article',
+      createdAt: Date.UTC(2026, 0, 15),
+    }
+    const articleDoc = new Y.Doc()
+    doc = articleDoc
+    setBody(articleDoc, '# Starting point\n')
+    renderWorkspace(article, articleDoc, {
+      exportScreen: () => <div>Export screen</div>,
+    })
+
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: article.title }))
+    })
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: '書き出し' }))
+    })
+
+    const readOutput = () => ({
+      exportScreen: host?.textContent.includes('Export screen') ?? false,
+      hasMoreMenu: host?.querySelector('[aria-label="その他"]') !== null,
+      editorHidden:
+        host?.querySelector('.cm-content')?.closest('[hidden]') !== null,
+    })
+    expect(readOutput()).toEqual({
+      exportScreen: true,
+      hasMoreMenu: false,
+      editorHidden: true,
     })
   })
 
@@ -2018,28 +2097,6 @@ First paragraph.
     })
   })
 
-  it('opens the settings from the editor header', async () => {
-    const article: Article = {
-      id: 'article-settings',
-      title: 'A useful article',
-      createdAt: Date.UTC(2026, 0, 15),
-    }
-    const articleDoc = new Y.Doc()
-    doc = articleDoc
-    setBody(articleDoc, '# Starting point\n')
-    const onOpenSettings = vi.fn()
-    renderWorkspace(article, articleDoc, { onOpenSettings })
-
-    await act(async () => {
-      await userEvent.click(page.getByRole('button', { name: article.title }))
-    })
-    await act(async () => {
-      await userEvent.click(page.getByRole('button', { name: '設定' }))
-    })
-
-    expect(onOpenSettings).toHaveBeenCalledTimes(1)
-  })
-
   it('opens the export screen over the hidden editor and returns to the article', async () => {
     const article: Article = {
       id: 'article-export',
@@ -2301,7 +2358,6 @@ First paragraph.
           }}
           onBack={() => {}}
           onLoginAgain={() => {}}
-          onOpenSettings={() => {}}
           requiresAuthentication={false}
         />
       )

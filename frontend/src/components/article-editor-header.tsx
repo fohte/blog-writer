@@ -14,8 +14,6 @@ type ArticleEditorHeaderProps = {
   title: string
   syncStatus?: SyncState | undefined
   onBack: () => void
-  onOpenSettings: () => void
-  onShowSources?: (() => void) | undefined
   onExport?: (() => void) | undefined
 }
 
@@ -25,8 +23,6 @@ export function ArticleEditorHeader({
   title,
   syncStatus,
   onBack,
-  onOpenSettings,
-  onShowSources,
   onExport,
 }: ArticleEditorHeaderProps) {
   const status = syncStatus ? <SyncStatus state={syncStatus} /> : undefined
@@ -35,14 +31,8 @@ export function ArticleEditorHeader({
   if (mobile)
     return (
       <MobileEditorHeader
-        menuItems={[
-          ...(onShowSources
-            ? [{ label: '資料', onSelect: onShowSources }]
-            : []),
-          ...(onExport ? [{ label: '書き出し', onSelect: onExport }] : []),
-          { label: '設定', onSelect: onOpenSettings },
-        ]}
         onBack={onBack}
+        onExport={onExport}
         status={status}
         title={title}
       />
@@ -65,7 +55,6 @@ export function ArticleEditorHeader({
       }
       articleTitle={title}
       onHome={onBack}
-      onOpenSettings={onOpenSettings}
       status={status}
     />
   )

@@ -14,6 +14,7 @@ const meta = {
   ],
   args: {
     onShowMemo: () => {},
+    onShowSources: () => {},
     onShowOutline: () => {},
     moveActions: [],
     moveMenuOpen: false,
@@ -28,7 +29,18 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Default: Story = {
-  name: 'the toolbar offers memo, outline, move, undo, and redo.',
+  name: 'the toolbar offers memo, sources, outline, move, undo, and redo.',
+}
+
+export const Narrow: Story = {
+  name: 'the toolbar keeps every action visible at 320px wide.',
+  decorators: [
+    (Story) => (
+      <div className="flex h-80 w-80 flex-col justify-end">
+        <Story />
+      </div>
+    ),
+  ],
 }
 
 export const MoveMenuOpen: Story = {

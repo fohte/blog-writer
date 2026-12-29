@@ -23,6 +23,8 @@ type ArticleExportContainerProps = {
   client?: SyncClientApi | undefined
   destinations?: ExportDestination[] | undefined
   destinationError?: string | undefined
+  fileSyncConfigurationError?: string | undefined
+  fileSyncDirectory?: string | null | undefined
   fileSyncEnabled: boolean
 }
 
@@ -45,6 +47,8 @@ export function ArticleExportContainer({
   client,
   destinations,
   destinationError,
+  fileSyncConfigurationError,
+  fileSyncDirectory,
   fileSyncEnabled,
 }: ArticleExportContainerProps) {
   const { articleId, doc, replaceBody, syncStatus, onBack } = context
@@ -61,12 +65,15 @@ export function ArticleExportContainer({
     destinations !== undefined &&
     destinations.length > 0
   const sections = [
-    ...(fileSyncEnabled
+    ...(fileSyncEnabled || fileSyncConfigurationError !== undefined
       ? [
           {
             value: 'sync' as const,
             label: '本文ファイルへ自動同期',
-            detail: describeFileSync(article),
+            detail:
+              fileSyncConfigurationError !== undefined
+                ? '同期設定を読み込めませんでした'
+                : describeFileSync(article),
           },
         ]
       : []),
@@ -108,13 +115,24 @@ export function ArticleExportContainer({
       status={syncStatus ? <SyncStatus state={syncStatus} /> : undefined}
     >
       {selected === 'sync' ? (
-        <ArticleFileSyncSection
-          articleId={articleId}
-          doc={doc}
-          initialPath={article?.syncFilePath}
-          initialStatus={article?.syncFileStatus ?? 'unset'}
-          replaceBody={replaceBody}
-        />
+        fileSyncConfigurationError !== undefined ? (
+          <p
+            aria-live="assertive"
+            className="text-sm text-destructive"
+            role="alert"
+          >
+            {fileSyncConfigurationError}
+          </p>
+        ) : (
+          <ArticleFileSyncSection
+            articleId={articleId}
+            directory={fileSyncDirectory}
+            doc={doc}
+            initialPath={article?.syncFilePath}
+            initialStatus={article?.syncFileStatus ?? 'unset'}
+            replaceBody={replaceBody}
+          />
+        )
       ) : null}
       {selected === 'publish' ? (
         <>

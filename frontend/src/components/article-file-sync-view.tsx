@@ -9,6 +9,7 @@ import { normalizeLineEndings } from '#lib/normalize-line-endings'
 type ArticleFileSyncViewProps = {
   status: ArticleFileSyncStatus
   path: string
+  directory?: string | null | undefined
   content?: string | null | undefined
   contentHash?: string | null | undefined
   body: string
@@ -29,6 +30,7 @@ const statusLabels: Record<ArticleFileSyncStatus, string> = {
 export function ArticleFileSyncView({
   status,
   path,
+  directory,
   content,
   contentHash,
   body,
@@ -58,6 +60,16 @@ export function ArticleFileSyncView({
           {statusLabels[status]}
         </span>
       </p>
+      {directory !== undefined && directory !== null && directory.length > 0 ? (
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="text-xs font-bold text-muted-foreground-strong">
+            同期フォルダー
+          </span>
+          <span className="break-all font-mono text-xs text-foreground">
+            {directory}
+          </span>
+        </div>
+      ) : null}
       <div className="flex flex-col gap-1.5">
         <label
           className="text-xs font-bold text-muted-foreground-strong"

@@ -9,6 +9,7 @@ import {
 
 type MobileEditorToolbarProps = {
   onShowMemo: () => void
+  onShowSources?: (() => void) | undefined
   onShowOutline: () => void
   moveActions: BlockMoveMenuAction[]
   moveMenuOpen: boolean
@@ -23,6 +24,7 @@ const iconButtonClass = 'size-11 font-sans text-muted-foreground-strong'
 
 export function MobileEditorToolbar({
   onShowMemo,
+  onShowSources,
   onShowOutline,
   moveActions,
   moveMenuOpen,
@@ -51,6 +53,16 @@ export function MobileEditorToolbar({
       >
         メモ
       </Button>
+      {onShowSources ? (
+        <Button
+          className={toolbarButtonClass}
+          onClick={onShowSources}
+          type="button"
+          variant="ghost"
+        >
+          資料
+        </Button>
+      ) : null}
       <Button
         className={toolbarButtonClass}
         onClick={onShowOutline}
