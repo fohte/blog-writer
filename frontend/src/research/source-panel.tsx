@@ -40,8 +40,15 @@ type SourcePanelProps = {
 
 type SourceBodyLoadState = {
   articleId: string
+  doc: Y.Doc
   sourceId: string
   state: SourceDetailBodyState
+}
+
+type LoadedSourceBodyKey = {
+  articleId: string
+  doc: Y.Doc
+  sourceId: string
 }
 
 type SourceSnapshot = {
@@ -109,6 +116,7 @@ export function SourcePanel({
   const [pending, setPending] = useState<PendingSource[]>([])
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null)
   const [bodyLoadState, setBodyLoadState] = useState<SourceBodyLoadState>()
+  const loadedBodyKey = useRef<LoadedSourceBodyKey | undefined>(undefined)
   const [bodyRetry, setBodyRetry] = useState(0)
   const [pasteTargetId, setPasteTargetId] = useState<string | null>(null)
   const [pastedBody, setPastedBody] = useState('')
@@ -169,23 +177,24 @@ export function SourcePanel({
       selectedSourceId === null ||
       !isSourceOpenable(selectedSource?.status ?? '')
     ) {
+      loadedBodyKey.current = undefined
       setBodyLoadState(undefined)
       return
     }
+    const loadedKey = loadedBodyKey.current
+    if (
+      loadedKey?.articleId === articleId &&
+      loadedKey.doc === doc &&
+      loadedKey.sourceId === selectedSourceId
+    ) {
+      return
+    }
     if (!online) {
-      setBodyLoadState((current) => {
-        if (
-          current?.articleId === articleId &&
-          current.sourceId === selectedSourceId &&
-          current.state.kind === 'loaded'
-        ) {
-          return current
-        }
-        return {
-          articleId,
-          sourceId: selectedSourceId,
-          state: { kind: 'offline' },
-        }
+      setBodyLoadState({
+        articleId,
+        doc,
+        sourceId: selectedSourceId,
+        state: { kind: 'offline' },
       })
       return
     }
@@ -194,6 +203,7 @@ export function SourcePanel({
     let active = true
     setBodyLoadState({
       articleId,
+      doc,
       sourceId: selectedSourceId,
       state: { kind: 'loading' },
     })
@@ -205,8 +215,14 @@ export function SourcePanel({
     ).match(
       (body) => {
         if (active && !controller.signal.aborted) {
+          loadedBodyKey.current = {
+            articleId,
+            doc,
+            sourceId: selectedSourceId,
+          }
           setBodyLoadState({
             articleId,
+            doc,
             sourceId: selectedSourceId,
             state: { kind: 'loaded', body },
           })
@@ -214,8 +230,10 @@ export function SourcePanel({
       },
       () => {
         if (active && !controller.signal.aborted) {
+          loadedBodyKey.current = undefined
           setBodyLoadState({
             articleId,
+            doc,
             sourceId: selectedSourceId,
             state: { kind: 'error' },
           })
@@ -347,6 +365,7 @@ export function SourcePanel({
     <SourcePanelView
       bodyState={
         bodyLoadState?.articleId === articleId &&
+        bodyLoadState.doc === doc &&
         bodyLoadState.sourceId === selectedSourceId
           ? bodyLoadState.state
           : online
@@ -403,9 +422,13 @@ export function SourcePanel({
         )
       }}
       onBackToSources={() => {
+        loadedBodyKey.current = undefined
+        setBodyLoadState(undefined)
         setSelectedSourceId(null)
       }}
       onClosePanel={() => {
+        loadedBodyKey.current = undefined
+        setBodyLoadState(undefined)
         setSelectedSourceId(null)
         onCloseMobilePanel()
       }}

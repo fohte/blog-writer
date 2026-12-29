@@ -1190,6 +1190,10 @@ describe('SourcePanel', () => {
     act(() => {
       window.dispatchEvent(new Event('offline'))
     })
+    onLine.mockReturnValue(true)
+    act(() => {
+      window.dispatchEvent(new Event('online'))
+    })
 
     const readOutput = () => ({
       body: readDetailOutput().body,
