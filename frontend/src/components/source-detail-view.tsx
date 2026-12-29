@@ -1,5 +1,6 @@
 import { Button } from '@fohte/ui/button'
 import { List } from '@fohte/ui/list'
+import { memo } from 'react'
 
 import type { Finding, Source } from '#article/index'
 import { ResearchSourceCard } from '#components/research-source-card'
@@ -22,6 +23,31 @@ type SourceDetailViewProps = {
   onRetry: () => void
 }
 
+const LoadedBody = memo(function LoadedBody({ body }: { body: string }) {
+  return (
+    <div className="whitespace-pre-wrap break-words">
+      {body.split(/(?<=\n)/u).map((line, index) => {
+        const content = line.endsWith('\n') ? line.slice(0, -1) : line
+        const ending = line.slice(content.length)
+        const marked = /^(#{1,6} |- )(.*)$/u.exec(content)
+
+        if (marked === null) return <span key={index}>{line}</span>
+
+        const marker = marked[1] ?? ''
+        const text = marked[2] ?? ''
+        const isHeading = marker.startsWith('#')
+        return (
+          <span key={index}>
+            <span className="font-mono text-destructive">{marker}</span>
+            {isHeading ? <strong>{text}</strong> : text}
+            {ending}
+          </span>
+        )
+      })}
+    </div>
+  )
+})
+
 function BodyState({
   state,
   onRetry,
@@ -29,40 +55,7 @@ function BodyState({
   state: SourceDetailBodyState
   onRetry: () => void
 }) {
-  if (state.kind === 'loaded') {
-    return (
-      <div className="whitespace-pre-wrap break-words">
-        {state.body.split(/(?<=\n)/u).map((line, index) => {
-          const content = line.endsWith('\n') ? line.slice(0, -1) : line
-          const ending = line.slice(content.length)
-          const heading = /^(#{1,6} )(.*)$/u.exec(content)
-          const listItem = /^(- )(.*)$/u.exec(content)
-
-          if (heading !== null) {
-            return (
-              <span key={index}>
-                <span className="font-mono text-destructive">{heading[1]}</span>
-                <strong>{heading[2]}</strong>
-                {ending}
-              </span>
-            )
-          }
-          if (listItem !== null) {
-            return (
-              <span key={index}>
-                <span className="font-mono text-destructive">
-                  {listItem[1]}
-                </span>
-                {listItem[2]}
-                {ending}
-              </span>
-            )
-          }
-          return <span key={index}>{line}</span>
-        })}
-      </div>
-    )
-  }
+  if (state.kind === 'loaded') return <LoadedBody body={state.body} />
   if (state.kind === 'loading') {
     return (
       <p className="text-muted-foreground-strong" role="status">
@@ -158,11 +151,13 @@ export function SourceDetailView({
       </header>
 
       <div
+        aria-label="資料の内容"
         className={
           isMobile
             ? 'min-h-0 flex-1 overflow-y-auto px-4.5 py-4'
             : 'min-h-0 flex-1 overflow-y-auto px-3.5 py-4'
         }
+        role="region"
       >
         <div
           className={

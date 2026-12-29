@@ -227,6 +227,10 @@ export function SourcePanelView({
               const pasting = pasteTargetId === source.id
               const isNew =
                 source.addedAt !== null && source.addedAt > (seenAt ?? '')
+              const evidenceLabel =
+                counts.total > 0
+                  ? `根拠 ${counts.total.toString()}${counts.needsReview > 0 ? ` · 要確認 ${counts.needsReview.toString()}` : ''}`
+                  : undefined
               const details = [
                 getSourceLocation(source),
                 getSourceState(source, isPending),
@@ -239,20 +243,17 @@ export function SourcePanelView({
                   <span
                     className={
                       isMobile
-                        ? 'block min-w-0 truncate font-semibold'
+                        ? 'block w-full min-w-0 truncate font-semibold'
                         : 'flex w-full min-w-0 items-start gap-2'
                     }
                   >
                     <span className="block min-w-0 flex-1 truncate font-semibold">
                       {source.title}
                     </span>
-                    {!isMobile && counts.total > 0 ? (
+                    {!isMobile && evidenceLabel !== undefined ? (
                       <span className="shrink-0 font-mono source-meta-text text-muted-foreground-strong">
                         {' · '}
-                        根拠 {counts.total}
-                        {counts.needsReview > 0
-                          ? ` · 要確認 ${counts.needsReview.toString()}`
-                          : null}
+                        {evidenceLabel}
                       </span>
                     ) : null}
                     {!isMobile && isNew ? (
@@ -264,7 +265,7 @@ export function SourcePanelView({
                   <span
                     className={
                       isMobile
-                        ? 'break-words font-mono source-meta-text text-muted-foreground-strong'
+                        ? 'w-full break-words font-mono source-meta-text text-muted-foreground-strong'
                         : 'font-mono source-meta-text text-muted-foreground-strong'
                     }
                     role={isPending ? 'status' : undefined}
@@ -272,14 +273,11 @@ export function SourcePanelView({
                     {details.join(' · ')}
                     {isMobile && isNew ? ' · 新規' : null}
                   </span>
-                  {isMobile && counts.total > 0 ? (
+                  {isMobile && evidenceLabel !== undefined ? (
                     <>
                       {' '}
                       <span className="font-mono source-meta-text text-muted-foreground-strong">
-                        根拠 {counts.total}
-                        {counts.needsReview > 0
-                          ? ` · 要確認 ${counts.needsReview.toString()}`
-                          : null}
+                        {evidenceLabel}
                       </span>
                     </>
                   ) : null}

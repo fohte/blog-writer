@@ -122,6 +122,7 @@ export const Ready: Story = {
 
 export const NewlyAdded: Story = {
   name: 'デスクトップでは新規表示を資料のタイトル行に置く',
+  tags: ['desktop-only'],
   args: {
     seenAt: '2026-02-01T00:00:00.000Z',
     sources: [
@@ -143,13 +144,14 @@ export const NewlyAdded: Story = {
 
 export const MobileList: Story = {
   name: 'iPhone では新規表示をメタデータ行の末尾に置く',
+  tags: ['mobile-only'],
   args: {
     isMobile: true,
     seenAt: '2026-02-01T00:00:00.000Z',
     sources: [
       {
         ...readySource,
-        title: '長いタイトルの資料',
+        title: 'これは幅が狭いモバイル表示で省略されるほど長い資料タイトルです',
         url: 'https://research.example.invalid/a/long/path',
         addedAt: '2026-02-02T00:00:00.000Z',
       },

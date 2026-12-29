@@ -86,7 +86,11 @@ function seedFindings(
 
 function mountSourcePanel(
   doc: Y.Doc,
-  options: { isMobile?: boolean; onCloseMobilePanel?: () => void } = {},
+  options: {
+    isMobile?: boolean
+    onCloseMobilePanel?: () => void
+    onDetailOpenChange?: (open: boolean) => void
+  } = {},
 ) {
   host = document.createElement('div')
   document.body.append(host)
@@ -97,6 +101,7 @@ function mountSourcePanel(
         articleId="article-a"
         doc={doc}
         isMobile={options.isMobile ?? false}
+        onDetailOpenChange={options.onDetailOpenChange}
         onCloseMobilePanel={options.onCloseMobilePanel ?? (() => {})}
         visible
       />,
@@ -1150,6 +1155,34 @@ describe('SourcePanel', () => {
         },
       ],
     })
+    doc.destroy()
+  })
+
+  it('notifies the editor when a source detail opens and closes', async () => {
+    const doc = createCheckedSourceDoc()
+    const onDetailOpenChange = vi.fn<(open: boolean) => void>()
+    mountSourcePanel(doc, { onDetailOpenChange })
+
+    clickSource('資料ページ')
+    await waitForLoadedBody()
+    clickDetailBack()
+
+    expect(onDetailOpenChange.mock.calls).toEqual([[false], [true], [false]])
+    doc.destroy()
+  })
+
+  it('shows the edited evidence count in the source detail', async () => {
+    const doc = createCheckedSourceDoc()
+    act(() => {
+      getBody(doc).insert(5, ' revised')
+    })
+    mountSourcePanel(doc)
+    clickSource('資料ページ')
+    await waitForLoadedBody()
+
+    expect(readDetailOutput().metadata).toEqual(
+      'data.example.invalid · 取得 2026-01-14 · 確認後に編集 1',
+    )
     doc.destroy()
   })
 

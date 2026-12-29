@@ -18,9 +18,12 @@ import {
   listMemos,
   moveBlock,
   setBody,
+  type Source,
 } from '#article/index'
+import type { ArticleEditorContext } from '#components/article-editor-types'
 import type { ArticleEditorIntegrationProps } from '#components/article-editor-view'
 import type { ArticleExportSection } from '#components/article-export-screen'
+import { SourceDetailView } from '#components/source-detail-view'
 import type { Article, SyncClientApi } from '#lib/sync-client'
 import { ArticleEditorPage } from '#pages/article-editor-page'
 import { ArticleWorkspace } from '#pages/article-workspace'
@@ -149,6 +152,85 @@ function getSideColumn() {
   const sideColumn = host?.querySelector<HTMLElement>('aside')
   if (!sideColumn) throw new Error('The side column was not rendered')
   return sideColumn
+}
+
+const sourceDetailFixture = {
+  id: 'source-layout',
+  kind: 'file',
+  title: 'Reference document',
+  url: null,
+  fileName: 'reference.md',
+  checkedAt: '2026-12-10T00:00:00.000Z',
+  publishedAt: null,
+  status: 'ready',
+  summary: '',
+  addedAt: null,
+} satisfies Source
+
+const longSourceBody = Array.from(
+  { length: 100 },
+  (_, index) => `Reference line ${(index + 1).toString()}`,
+).join('\n')
+
+function SourceDetailPanelFixture({
+  context,
+}: {
+  context: ArticleEditorContext
+}) {
+  const [open, setOpen] = useState(false)
+  if (!open) {
+    return (
+      <button
+        onClick={() => {
+          context.onSourceDetailOpenChange?.(true)
+          setOpen(true)
+        }}
+        type="button"
+      >
+        Open source detail
+      </button>
+    )
+  }
+
+  const close = () => {
+    context.onSourceDetailOpenChange?.(false)
+    setOpen(false)
+  }
+  return (
+    <section aria-label="資料の詳細" className="flex h-full min-h-0 flex-col">
+      <SourceDetailView
+        bodyState={{ kind: 'loaded', body: longSourceBody }}
+        editedEvidenceCount={0}
+        findings={[]}
+        isMobile={context.isMobile}
+        onBack={close}
+        onClose={close}
+        onRetry={() => {}}
+        source={sourceDetailFixture}
+      />
+    </section>
+  )
+}
+
+function readSourceDetailScrollOutput({
+  body,
+  header,
+  tabs,
+  headerTop,
+  tabsTop,
+}: {
+  body: HTMLElement
+  header: HTMLElement
+  tabs: HTMLElement
+  headerTop: number
+  tabsTop: number
+}) {
+  return {
+    bodyCanScroll: body.scrollHeight > body.clientHeight,
+    bodyScrolled: body.scrollTop > 0,
+    headerStayedFixed: header.getBoundingClientRect().top === headerTop,
+    tabsStayedFixed: tabs.getBoundingClientRect().top === tabsTop,
+  }
 }
 
 function readSeparatorCount() {
@@ -845,21 +927,7 @@ describe('article editor screen', () => {
 
   it('keeps the source detail header and tabs fixed while its body scrolls', async () => {
     await openArticle(createArticle('article-source-detail-layout'), {
-      sourcesPanel: (context) => (
-        <>
-          <button
-            onClick={() => {
-              context.onSourceDetailOpenChange?.(true)
-            }}
-            type="button"
-          >
-            Open source detail
-          </button>
-          <section aria-label="資料の詳細">
-            <div style={{ height: 1200 }}>Long source body</div>
-          </section>
-        </>
-      ),
+      sourcesPanel: (context) => <SourceDetailPanelFixture context={context} />,
     })
     await act(async () => {
       await userEvent.click(page.getByRole('tab', { name: '資料' }))
@@ -869,29 +937,24 @@ describe('article editor screen', () => {
     })
 
     const detail = host?.querySelector('[aria-label="資料の詳細"]')
-    const tabPanel = detail?.closest('[role="tabpanel"]')
-    const contentWrapper = detail?.parentElement
-    const readLayout = () => ({
-      asideOverflow: window.getComputedStyle(getSideColumn()).overflowY,
-      panel: {
-        flex: tabPanel?.classList.contains('flex'),
-        minHeight: tabPanel?.classList.contains('min-h-0'),
-        grow: tabPanel?.classList.contains('flex-1'),
-        column: tabPanel?.classList.contains('flex-col'),
-      },
-      contentWrapper: {
-        flex: contentWrapper?.classList.contains('flex'),
-        minHeight: contentWrapper?.classList.contains('min-h-0'),
-        grow: contentWrapper?.classList.contains('flex-1'),
-        column: contentWrapper?.classList.contains('flex-col'),
-      },
-      tabs: host?.querySelectorAll('[role="tab"]').length,
-    })
-    expect(readLayout()).toEqual({
-      asideOverflow: 'hidden',
-      panel: { flex: true, minHeight: true, grow: true, column: true },
-      contentWrapper: { flex: true, minHeight: true, grow: true, column: true },
-      tabs: 3,
+    const body = detail?.querySelector<HTMLElement>(
+      '[role="region"][aria-label="資料の内容"]',
+    )
+    const header = detail?.querySelector<HTMLElement>('header')
+    const tabs = host?.querySelector<HTMLElement>('[role="tablist"]')
+    if (!body || !header || !tabs)
+      throw new Error('The source detail layout was not rendered')
+    const headerTop = header.getBoundingClientRect().top
+    const tabsTop = tabs.getBoundingClientRect().top
+    body.scrollTop = body.scrollHeight
+
+    expect(
+      readSourceDetailScrollOutput({ body, header, tabs, headerTop, tabsTop }),
+    ).toEqual({
+      bodyCanScroll: true,
+      bodyScrolled: true,
+      headerStayedFixed: true,
+      tabsStayedFixed: true,
     })
   })
 
