@@ -227,14 +227,14 @@ pub async fn update_memo(
                         TextPrelim::new(""),
                     ),
                 };
-                if let Some(replacement) = &changes.replacement
-                    && replacement.original != replacement.replacement
-                {
-                    content.remove_range(
-                        &mut article_doc.transact_mut(),
-                        replacement.utf16_start,
-                        replacement.utf16_length,
-                    );
+                if let Some(replacement) = &changes.replacement {
+                    if !replacement.original.is_empty() {
+                        content.remove_range(
+                            &mut article_doc.transact_mut(),
+                            replacement.utf16_start,
+                            replacement.utf16_length,
+                        );
+                    }
                     if !replacement.replacement.is_empty() {
                         content.insert(
                             &mut article_doc.transact_mut(),
@@ -338,15 +338,50 @@ fn plan_replacement(
         [byte_offset] => *byte_offset,
         _ => return Err(McpWriteError::MemoOriginalTextAmbiguous),
     };
-    let utf16_start = u32::try_from(previous_content[..byte_offset].encode_utf16().count())
-        .map_err(|_| McpWriteError::InvalidInput("memo replacement range is too large"))?;
-    let utf16_length = u32::try_from(replacement.original.encode_utf16().count())
+    let original_chars: Vec<char> = replacement.original.chars().collect();
+    let replacement_chars: Vec<char> = replacement.replacement.chars().collect();
+    let common_prefix_length = original_chars
+        .iter()
+        .zip(&replacement_chars)
+        .take_while(|(original, replacement)| original == replacement)
+        .count();
+    let common_suffix_length = original_chars[common_prefix_length..]
+        .iter()
+        .rev()
+        .zip(replacement_chars[common_prefix_length..].iter().rev())
+        .take_while(|(original, replacement)| original == replacement)
+        .count();
+    let original_middle =
+        &original_chars[common_prefix_length..original_chars.len() - common_suffix_length];
+    let replacement_middle =
+        &replacement_chars[common_prefix_length..replacement_chars.len() - common_suffix_length];
+    let prefix_byte_length = original_chars[..common_prefix_length]
+        .iter()
+        .map(|character| character.len_utf8())
+        .sum::<usize>();
+    let original_middle_byte_length = original_middle
+        .iter()
+        .map(|character| character.len_utf8())
+        .sum::<usize>();
+    let prefix_utf16_length = original_chars[..common_prefix_length]
+        .iter()
+        .map(|character| character.len_utf16())
+        .sum::<usize>();
+    let original_middle_utf16_length = original_middle
+        .iter()
+        .map(|character| character.len_utf16())
+        .sum::<usize>();
+    let utf16_start =
+        u32::try_from(previous_content[..byte_offset].encode_utf16().count() + prefix_utf16_length)
+            .map_err(|_| McpWriteError::InvalidInput("memo replacement range is too large"))?;
+    let utf16_length = u32::try_from(original_middle_utf16_length)
         .map_err(|_| McpWriteError::InvalidInput("memo replacement range is too large"))?;
 
     Ok(MemoReplacementPlan {
-        original: replacement.original.clone(),
-        replacement: replacement.replacement.clone(),
-        byte_range: byte_offset..byte_offset + replacement.original.len(),
+        original: original_middle.iter().collect(),
+        replacement: replacement_middle.iter().collect(),
+        byte_range: byte_offset + prefix_byte_length
+            ..byte_offset + prefix_byte_length + original_middle_byte_length,
         utf16_start,
         utf16_length,
     })
@@ -400,11 +435,44 @@ fn append_separator(current: &str, append: &str) -> String {
     if current.is_empty() {
         return String::new();
     }
-    let current_newlines = current.chars().rev().take_while(|ch| *ch == '\n').count();
-    let append_newlines = append.chars().take_while(|ch| *ch == '\n').count();
-    match current_newlines + append_newlines {
-        0 => "\n".repeat(2),
-        1 => "\n".to_owned(),
-        _ => String::new(),
+    let existing_line_breaks = trailing_line_breaks(current) + leading_line_breaks(append);
+    "\n".repeat(2usize.saturating_sub(existing_line_breaks))
+}
+
+fn trailing_line_breaks(text: &str) -> usize {
+    let mut characters = text.chars().rev().peekable();
+    let mut count = 0;
+    while let Some(character) = characters.next() {
+        match character {
+            '\n' => {
+                count += 1;
+                if characters.peek() == Some(&'\r') {
+                    characters.next();
+                }
+            }
+            '\r' => count += 1,
+            character if character.is_whitespace() => {}
+            _ => break,
+        }
     }
+    count
+}
+
+fn leading_line_breaks(text: &str) -> usize {
+    let mut characters = text.chars().peekable();
+    let mut count = 0;
+    while let Some(character) = characters.next() {
+        match character {
+            '\r' => {
+                count += 1;
+                if characters.peek() == Some(&'\n') {
+                    characters.next();
+                }
+            }
+            '\n' => count += 1,
+            character if character.is_whitespace() => {}
+            _ => break,
+        }
+    }
+    count
 }

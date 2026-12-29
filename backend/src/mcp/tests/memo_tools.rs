@@ -206,10 +206,77 @@ async fn mcp_update_memo_retries_do_not_overwrite_later_edits() -> TestResult {
 }
 
 #[tokio::test]
-async fn mcp_update_memo_merges_a_concurrent_utf16_text_edit() -> TestResult {
+async fn mcp_update_memo_retry_does_not_restore_a_deleted_memo() -> TestResult {
     let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
-    let memo_id =
-        create_test_memo(&app, "request-create-for-merge", "Merge", "前 😀 middle 後").await?;
+    let memo_id = create_test_memo(
+        &app,
+        "request-create-for-deleted-update-retry",
+        "Before",
+        "body",
+    )
+    .await?;
+    let first = call_tool(
+        &app,
+        24,
+        "update_memo",
+        json!({
+            "id": ARTICLE_ID,
+            "memo_id": memo_id,
+            "request_id": "request-update-before-delete",
+            "title": "Updated"
+        }),
+    )
+    .await?;
+    remove_document_map_entry(&sync, ARTICLE_ID, "memos", &memo_id, OffsetKind::Utf16).await?;
+    let retried = call_tool(
+        &app,
+        25,
+        "update_memo",
+        json!({
+            "id": ARTICLE_ID,
+            "memo_id": memo_id,
+            "request_id": "request-update-before-delete",
+            "title": "Retry must not restore it"
+        }),
+    )
+    .await?;
+    let read = call_tool(
+        &app,
+        26,
+        "get_memo",
+        json!({"id": ARTICLE_ID, "memo_id": memo_id}),
+    )
+    .await?;
+
+    assert_eq!(
+        (
+            normalize_tool_call_response(first)?,
+            normalize_tool_call_response(retried)?,
+            read,
+        ),
+        (
+            expected_tool_call_response(24, json!({"id": memo_id})),
+            expected_tool_call_response(25, json!({"id": memo_id})),
+            json!({"jsonrpc": "2.0", "id": 26, "error": {"code": -32002, "message": "memo not found"}}),
+        )
+    );
+    Ok(())
+}
+
+#[rstest]
+#[case::delete_shared_prefix(4, 1, "", "今日😀雨のち曇り")]
+#[case::edit_shared_suffix(9, 2, "雪", "今日😀は雨のち雪")]
+#[case::insert_within_shared_prefix(2, 0, "の天気", "今日の天気😀は雨のち曇り")]
+#[tokio::test]
+async fn mcp_update_memo_merges_concurrent_edits_inside_preserved_text(
+    #[case] offset: u32,
+    #[case] remove_length: u32,
+    #[case] inserted: &str,
+    #[case] expected_content: &str,
+) -> TestResult {
+    let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
+    let original = "今日😀は晴れのち曇り";
+    let memo_id = create_test_memo(&app, "request-create-for-merge", "Merge", original).await?;
     let article = sync.open_document(ARTICLE_ID.to_owned()).await?;
     let client = Doc::with_options(Options {
         offset_kind: OffsetKind::Utf16,
@@ -228,7 +295,12 @@ async fn mcp_update_memo_merges_a_concurrent_utf16_text_edit() -> TestResult {
         .get(&client.transact(), "content")
         .and_then(|value| yrs::TextRef::try_from(value).ok())
         .ok_or("created memo content is missing from the client copy")?;
-    content.insert(&mut client.transact_mut(), 1, "UI");
+    if remove_length > 0 {
+        content.remove_range(&mut client.transact_mut(), offset, remove_length);
+    }
+    if !inserted.is_empty() {
+        content.insert(&mut client.transact_mut(), offset, inserted);
+    }
     let concurrent_update = client.transact().encode_diff_v1(&client_state);
 
     let updated = call_tool(
@@ -239,7 +311,7 @@ async fn mcp_update_memo_merges_a_concurrent_utf16_text_edit() -> TestResult {
             "id": ARTICLE_ID,
             "memo_id": memo_id,
             "request_id": "request-replace-middle",
-            "replace": {"original": "middle", "replacement": "updated"}
+            "replace": {"original": original, "replacement": "今日😀は雨のち曇り"}
         }),
     )
     .await?;
@@ -261,7 +333,7 @@ async fn mcp_update_memo_merges_a_concurrent_utf16_text_edit() -> TestResult {
             expected_tool_call_response(9, json!({"id": memo_id})),
             expected_tool_call_response(
                 10,
-                json!({"id": memo_id, "title": "Merge", "content": "前UI 😀 updated 後"}),
+                json!({"id": memo_id, "title": "Merge", "content": expected_content}),
             ),
         )
     );
@@ -371,47 +443,50 @@ async fn mcp_get_and_update_memo_use_the_same_not_found_error_for_missing_or_dis
 }
 
 #[rstest]
-#[case::empty_content("", "next", "next")]
+#[case::empty_content(String::new(), "next".to_owned(), "next".to_owned())]
 #[case::one_trailing_newline(
     indoc! {"
         line
-    "},
-    "next",
+    "}.to_owned(),
+    "next".to_owned(),
     indoc! {"
         line
 
-        next"}
+        next"}.to_owned()
 )]
 #[case::leading_newline_in_append(
-    "line",
+    "line".to_owned(),
     indoc! {"
 
-        next"},
+        next"}.to_owned(),
     indoc! {"
         line
 
-        next"}
+        next"}.to_owned()
 )]
 #[case::existing_blank_line(
     indoc! {"
         line
 
-    "},
-    "next",
+    "}.to_owned(),
+    "next".to_owned(),
     indoc! {"
         line
 
-        next"}
+        next"}.to_owned()
 )]
+#[case::crlf_trailing_blank_line(crlf_lines(&["line", "", ""]), "next".to_owned(), crlf_lines(&["line", "", "next"]))]
+#[case::whitespace_only_blank_line(format!("line{}  {}", '\n', '\n'), "next".to_owned(), format!("line{}  {}next", '\n', '\n'))]
+#[case::append_starts_with_crlf("line".to_owned(), crlf_lines(&["", "next"]), format!("line{}{}{}next", '\n', '\r', '\n'))]
 #[tokio::test]
 async fn mcp_update_memo_append_adds_only_the_missing_blank_line(
-    #[case] content: &str,
-    #[case] append: &str,
-    #[case] expected: &str,
+    #[case] content: String,
+    #[case] append: String,
+    #[case] expected: String,
 ) -> TestResult {
     let app = make_mcp_app(true).await?;
     let memo_id =
-        create_test_memo(&app, "request-create-append-boundary", "Append", content).await?;
+        create_test_memo(&app, "request-create-append-boundary", "Append", &content).await?;
     let updated = call_tool(
         &app,
         16,
@@ -450,6 +525,10 @@ async fn mcp_update_memo_append_adds_only_the_missing_blank_line(
         )
     );
     Ok(())
+}
+
+fn crlf_lines(lines: &[&str]) -> String {
+    lines.join(&format!("{}{}", '\r', '\n'))
 }
 
 #[tokio::test]
@@ -540,6 +619,48 @@ async fn mcp_update_memo_allows_an_empty_replacement_to_delete_text() -> TestRes
             expected_tool_call_response(
                 23,
                 json!({"id": memo_id, "title": "Delete", "content": "keep keep"}),
+            ),
+        )
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_update_memo_appends_without_a_separator_after_deleting_all_content() -> TestResult {
+    let app = make_mcp_app(true).await?;
+    let memo_id =
+        create_test_memo(&app, "request-create-for-empty-append", "Append", "body").await?;
+    let updated = call_tool(
+        &app,
+        27,
+        "update_memo",
+        json!({
+            "id": ARTICLE_ID,
+            "memo_id": memo_id,
+            "request_id": "request-replace-to-empty-then-append",
+            "replace": {"original": "body", "replacement": ""},
+            "append": "next"
+        }),
+    )
+    .await?;
+    let memo = call_tool(
+        &app,
+        28,
+        "get_memo",
+        json!({"id": ARTICLE_ID, "memo_id": memo_id}),
+    )
+    .await?;
+
+    assert_eq!(
+        (
+            normalize_tool_call_response(updated)?,
+            normalize_tool_call_response(memo)?,
+        ),
+        (
+            expected_tool_call_response(27, json!({"id": memo_id})),
+            expected_tool_call_response(
+                28,
+                json!({"id": memo_id, "title": "Append", "content": "next"}),
             ),
         )
     );
