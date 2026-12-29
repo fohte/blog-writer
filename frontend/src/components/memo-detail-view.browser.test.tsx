@@ -90,7 +90,7 @@ function renderMemoDetail({
 }
 
 describe('MemoDetailView', () => {
-  it('fits inside the visible mobile area and uses a 30px title line-height', async () => {
+  it('fits inside the visible mobile area when the keyboard reduces its height', async () => {
     await page.viewport(375, 812)
     const frameElement = renderMemoDetail({
       isMobile: true,
@@ -101,10 +101,7 @@ describe('MemoDetailView', () => {
     const detail = frameElement.querySelector<HTMLElement>(
       '[aria-label="メモの詳細"]',
     )
-    const title = frameElement.querySelector<HTMLInputElement>(
-      '[aria-label="メモのタイトル"]',
-    )
-    if (!detail || !title) throw new Error('The memo detail is missing')
+    if (!detail) throw new Error('The memo detail is missing')
     const readVisualAreaOutput = () => {
       const frameRect = frameElement.getBoundingClientRect()
       const detailRect = detail.getBoundingClientRect()
@@ -113,7 +110,6 @@ describe('MemoDetailView', () => {
         detailBottom: Math.round(detailRect.bottom),
         frameHeight: Math.round(frameRect.height),
         detailHeight: Math.round(detailRect.height),
-        titleLineHeight: getComputedStyle(title).lineHeight,
       }
     }
     expect(readVisualAreaOutput()).toEqual({
@@ -121,8 +117,26 @@ describe('MemoDetailView', () => {
       detailBottom: 520,
       frameHeight: 400,
       detailHeight: 400,
-      titleLineHeight: '30px',
     })
+  })
+
+  it('uses a 30px title line-height on phones', async () => {
+    await page.viewport(375, 812)
+    const frameElement = renderMemoDetail({
+      isMobile: true,
+      width: 375,
+      height: 400,
+    })
+
+    const title = frameElement.querySelector<HTMLInputElement>(
+      '[aria-label="メモのタイトル"]',
+    )
+    if (!title) throw new Error('The memo title is missing')
+
+    const readTitleOutput = () => ({
+      lineHeight: getComputedStyle(title).lineHeight,
+    })
+    expect(readTitleOutput()).toEqual({ lineHeight: '30px' })
   })
 
   it('uses the desktop header font size and artboard padding', async () => {
@@ -179,12 +193,32 @@ describe('MemoDetailView', () => {
 
     const readReadonlyHintOutput = () => ({
       color: getComputedStyle(hint).color,
-      className: hint.className,
     })
     expect(readReadonlyHintOutput()).toEqual({
       color: 'rgb(161, 161, 170)',
-      className:
-        'm-0 border border-border bg-card px-3 py-2.5 text-muted-foreground-strong',
+    })
+  })
+
+  it('uses the stronger muted color for the delete action', async () => {
+    await page.viewport(900, 812)
+    const frameElement = renderMemoDetail({
+      isMobile: false,
+      width: 900,
+      height: 400,
+      dark: true,
+    })
+
+    const deleteButton = frameElement
+      .querySelector('header')
+      ?.querySelectorAll('button')
+      .item(1)
+    if (!deleteButton) throw new Error('The delete action is missing')
+
+    const readDeleteColorOutput = () => ({
+      color: getComputedStyle(deleteButton).color,
+    })
+    expect(readDeleteColorOutput()).toEqual({
+      color: 'rgb(161, 161, 170)',
     })
   })
 
@@ -209,6 +243,41 @@ describe('MemoDetailView', () => {
     expect(readBodyEditorOutput()).toEqual({
       minHeight: '192px',
       height: 192,
+    })
+  })
+
+  it('lets the phone body editor shrink with a short visible area', async () => {
+    await page.viewport(667, 375)
+    const frameElement = renderMemoDetail({
+      isMobile: true,
+      width: 667,
+      height: 175,
+    })
+
+    const detail = frameElement.querySelector<HTMLElement>(
+      '[aria-label="メモの詳細"]',
+    )
+    const editorContainer = frameElement.querySelector<HTMLElement>(
+      '[data-memo-body-container]',
+    )
+    if (!detail || !editorContainer)
+      throw new Error('The phone memo editor layout is missing')
+
+    const readShortViewportOutput = () => {
+      const detailRect = detail.getBoundingClientRect()
+      const editorRect = editorContainer.getBoundingClientRect()
+      return {
+        detailFitsVisibleArea:
+          Math.round(detailRect.bottom) === 295 &&
+          Math.round(detailRect.height) === 175,
+        editorCanShrink: Math.round(editorRect.height) < 192,
+        editorStaysInsideDetail: editorRect.bottom <= detailRect.bottom,
+      }
+    }
+    expect(readShortViewportOutput()).toEqual({
+      detailFitsVisibleArea: true,
+      editorCanShrink: true,
+      editorStaysInsideDetail: true,
     })
   })
 })

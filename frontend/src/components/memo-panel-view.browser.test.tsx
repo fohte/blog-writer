@@ -26,6 +26,76 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+function renderMemoPanelView({
+  memos,
+  isMobile,
+  deletedExpanded = false,
+  width,
+  dark = false,
+}: {
+  memos: Memo[]
+  isMobile: boolean
+  deletedExpanded?: boolean
+  width?: number
+  dark?: boolean
+}): HTMLDivElement {
+  const panel = document.createElement('div')
+  if (width !== undefined) panel.style.width = `${String(width)}px`
+  if (dark) panel.classList.add('dark')
+  document.body.append(panel)
+  host = panel
+  root = createRoot(panel)
+
+  act(() => {
+    root?.render(
+      <MemoPanelView
+        deletedExpanded={deletedExpanded}
+        draft=""
+        isMobile={isMobile}
+        memos={memos}
+        onAddMemo={() => {}}
+        onDeleteMemo={() => {}}
+        onDeletedExpandedChange={() => {}}
+        onDraftChange={() => {}}
+        onMoveMemo={() => {}}
+        onOpenMemo={() => {}}
+        onRestoreMemo={() => {}}
+      />,
+    )
+  })
+
+  return panel
+}
+
+function memoRowFixtures(): Memo[] {
+  return [
+    {
+      id: 'memo-two-lines',
+      title: 'A title',
+      contentText: 'An excerpt',
+      content: new Y.Text(),
+      order: 0,
+      state: { kind: 'unorganized' },
+    },
+    {
+      id: 'memo-empty-title',
+      title: '',
+      contentText: 'An untitled excerpt',
+      content: new Y.Text(),
+      order: 1,
+      state: { kind: 'unorganized' },
+    },
+    {
+      id: 'memo-deleted',
+      title: 'A deleted title',
+      contentText: 'A deleted excerpt',
+      content: new Y.Text(),
+      order: 2,
+      state: { kind: 'dismissed' },
+    },
+  ]
+}
+
 describe('MemoPanelView', () => {
   it('limits long row text and accessible names to short values', async () => {
     await page.viewport(1280, 800)
@@ -79,71 +149,25 @@ describe('MemoPanelView', () => {
     })
   })
 
-  it('uses strong muted text and aligns the desktop menu above its two-line row', async () => {
+  it('aligns desktop memo controls with their rows', async () => {
     await page.viewport(1280, 800)
-    const memos: Memo[] = [
-      {
-        id: 'memo-two-lines',
-        title: 'A title',
-        contentText: 'An excerpt',
-        content: new Y.Text(),
-        order: 0,
-        state: { kind: 'unorganized' },
-      },
-      {
-        id: 'memo-empty-title',
-        title: '',
-        contentText: 'An untitled excerpt',
-        content: new Y.Text(),
-        order: 1,
-        state: { kind: 'unorganized' },
-      },
-      {
-        id: 'memo-deleted',
-        title: 'A deleted title',
-        contentText: 'A deleted excerpt',
-        content: new Y.Text(),
-        order: 2,
-        state: { kind: 'dismissed' },
-      },
-    ]
-    host = document.createElement('div')
-    host.style.width = '480px'
-    document.body.append(host)
-    root = createRoot(host)
-
-    act(() => {
-      root?.render(
-        <MemoPanelView
-          deletedExpanded
-          draft=""
-          isMobile={false}
-          memos={memos}
-          onAddMemo={() => {}}
-          onDeleteMemo={() => {}}
-          onDeletedExpandedChange={() => {}}
-          onDraftChange={() => {}}
-          onMoveMemo={() => {}}
-          onOpenMemo={() => {}}
-          onRestoreMemo={() => {}}
-        />,
-      )
+    const panel = renderMemoPanelView({
+      deletedExpanded: true,
+      isMobile: false,
+      memos: memoRowFixtures(),
+      width: 480,
     })
 
-    const activeRow = host.querySelector<HTMLElement>(
+    const activeRow = panel.querySelector<HTMLElement>(
       '[data-memo-id="memo-two-lines"]',
     )
     const activeMenu = activeRow?.querySelector<HTMLButtonElement>(
       'button[aria-label^="メモ「"]',
     )
-    const untitledRow = host.querySelector('[data-memo-id="memo-empty-title"]')
-    const deletedRow = host.querySelector<HTMLElement>(
+    const deletedRow = panel.querySelector<HTMLElement>(
       '[data-memo-id="memo-deleted"]',
     )
     const restoreButton = deletedRow?.querySelector<HTMLButtonElement>('button')
-    const deletedToggle = Array.from(
-      host.querySelectorAll<HTMLButtonElement>('button'),
-    ).find((button) => button.textContent.includes('削除したメモ'))
     if (!activeRow || !activeMenu || !deletedRow || !restoreButton)
       throw new Error('The memo rows are missing')
     const readMemoRowStyleOutput = () => {
@@ -159,30 +183,53 @@ describe('MemoPanelView', () => {
               deletedRowRect.height / 2 -
               (restoreRect.top + restoreRect.height / 2),
           ) <= 1,
-        activeExcerptUsesStrongMutedText:
-          activeRow
-            .querySelector('[data-memo-excerpt]')
-            ?.classList.contains('text-muted-foreground-strong') ?? false,
-        untitledExcerptUsesStrongMutedText:
-          untitledRow
-            ?.querySelector('[data-memo-excerpt]')
-            ?.classList.contains('text-muted-foreground-strong') ?? false,
-        deletedExcerptUsesStrongMutedText:
-          deletedRow
-            .querySelector('[data-memo-excerpt]')
-            ?.classList.contains('text-muted-foreground-strong') ?? false,
-        deletedToggleUsesStrongMutedText:
-          deletedToggle?.classList.contains('text-muted-foreground-strong') ??
-          false,
       }
     }
     expect(readMemoRowStyleOutput()).toEqual({
       activeMenuTopOffset: 8,
       deletedRestoreIsVerticallyCentered: true,
-      activeExcerptUsesStrongMutedText: true,
-      untitledExcerptUsesStrongMutedText: true,
-      deletedExcerptUsesStrongMutedText: true,
-      deletedToggleUsesStrongMutedText: true,
+    })
+  })
+
+  it('uses strong muted color for memo excerpts and deleted memo labels', async () => {
+    await page.viewport(1280, 800)
+    const panel = renderMemoPanelView({
+      deletedExpanded: true,
+      dark: true,
+      isMobile: false,
+      memos: memoRowFixtures(),
+      width: 480,
+    })
+
+    const activeRow = panel.querySelector('[data-memo-id="memo-two-lines"]')
+    const untitledRow = panel.querySelector('[data-memo-id="memo-empty-title"]')
+    const deletedRow = panel.querySelector('[data-memo-id="memo-deleted"]')
+    const deletedToggle = Array.from(
+      panel.querySelectorAll<HTMLButtonElement>('button'),
+    ).find((button) => button.textContent.includes('削除したメモ'))
+    const activeExcerpt = activeRow?.querySelector<HTMLElement>(
+      '[data-memo-excerpt]',
+    )
+    const untitledExcerpt = untitledRow?.querySelector<HTMLElement>(
+      '[data-memo-excerpt]',
+    )
+    const deletedExcerpt = deletedRow?.querySelector<HTMLElement>(
+      '[data-memo-excerpt]',
+    )
+    if (!activeExcerpt || !untitledExcerpt || !deletedExcerpt || !deletedToggle)
+      throw new Error('The memo text is missing')
+
+    const readMemoColorOutput = () => ({
+      activeExcerpt: getComputedStyle(activeExcerpt).color,
+      untitledExcerpt: getComputedStyle(untitledExcerpt).color,
+      deletedExcerpt: getComputedStyle(deletedExcerpt).color,
+      deletedToggle: getComputedStyle(deletedToggle).color,
+    })
+    expect(readMemoColorOutput()).toEqual({
+      activeExcerpt: 'rgb(161, 161, 170)',
+      untitledExcerpt: 'rgb(161, 161, 170)',
+      deletedExcerpt: 'rgb(161, 161, 170)',
+      deletedToggle: 'rgb(161, 161, 170)',
     })
   })
 

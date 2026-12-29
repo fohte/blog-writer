@@ -72,7 +72,7 @@ export function MemoDetailView({
         <span className="flex-1" />
         {isLegacy ? null : (
           <Button
-            className={`font-sans font-normal text-muted-foreground ${
+            className={`font-sans font-normal text-muted-foreground-strong ${
               isMobile ? 'h-11 px-3' : 'h-full px-0 pl-3 text-xs'
             }`}
             onClick={onDelete}
@@ -139,7 +139,9 @@ export function MemoDetailView({
             value={memo.title}
           />
           <div
-            className="relative min-h-48 flex-1 overflow-hidden lg:min-h-0"
+            className={`relative flex-1 overflow-hidden ${
+              isMobile ? 'min-h-0' : 'min-h-48 lg:min-h-0'
+            }`}
             data-memo-body-container
           >
             {historyState && memo.content ? (
