@@ -29,17 +29,11 @@ export {
 } from '#article/headings'
 export {
   addMemo,
-  captureDeletedMemoAdoptions,
   dismissMemo,
-  findLatestAdoptedMemoId,
-  getMemoAdoptedTo,
   getMemoState,
   listMemos,
   observeMemos,
   restoreMemo,
-  restoreMemoAdoptionHistory,
-  restoreMemoAdoptions,
-  setMemoAdoptedTo,
   updateMemoOrder,
 } from '#article/memos'
 export type {

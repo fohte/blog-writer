@@ -1,109 +1,39 @@
-import { draggable } from '@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter'
 import { Button } from '@fohte/ui/button'
 import { Input } from '@fohte/ui/input'
 import { Kbd } from '@fohte/ui/kbd'
 import { List } from '@fohte/ui/list'
-import { SegmentedControl } from '@fohte/ui/segmented-control'
-import { GripVerticalIcon } from 'lucide-react'
-import { useEffect, useMemo, useRef } from 'react'
 
-import type { Heading, Memo } from '#article/index'
-import { MemoAdoptionMenu } from '#components/memo-adoption-menu'
+import type { Memo } from '#article/index'
+import { MemoRowMenu } from '#components/memo-row-menu'
 import { writeMemoKeyLabel } from '#lib/key-labels'
-
-type MemoFilter = Memo['state']['kind']
 
 type MemoPanelViewProps = {
   memos: Memo[]
-  latestAdoptedMemoId?: string | undefined
-  headings: Heading[]
   draft: string
-  filter: MemoFilter
   error?: string | undefined
-  openAdoptionMenuId?: string | undefined
-  adoptionPresentation?: 'popover' | 'sheet' | undefined
-  cursorOffset?: number | undefined
-  onDraftChange: (draft: string) => void
+  deletedExpanded: boolean
+  onDraftChange: (value: string) => void
   onAddMemo: () => void
-  onFilterChange: (filter: MemoFilter) => void
   onMoveMemo: (id: string, direction: 'up' | 'down') => void
-  onDismissMemo: (id: string) => void
+  onDeleteMemo: (id: string) => void
   onRestoreMemo: (id: string) => void
-  onAdoptToHeading: (memoId: string, markerIndex: number) => void
-  onInsertAsHeading?:
-    ((memoId: string, beforeFrom?: number, level?: number) => void) | undefined
-  onOpenAdoptionMenuChange: (memoId: string | undefined) => void
-}
-
-const FILTER_LABELS: Record<MemoFilter, string> = {
-  unorganized: '未整理',
-  adopted: '採用済み',
-  dismissed: '見送り',
-}
-
-const EMPTY_MESSAGES: Record<MemoFilter, string> = {
-  unorganized: '未整理のメモはありません。',
-  adopted: '採用済みのメモはありません。',
-  dismissed: '見送ったメモはありません。',
-}
-
-function AdoptedHeadingLine({ heading }: { heading: Heading }) {
-  return (
-    <p className="truncate text-xs text-muted-foreground">
-      → <span className="font-mono">{'#'.repeat(heading.level)}</span>{' '}
-      {heading.text}
-    </p>
-  )
+  onDeletedExpandedChange: (expanded: boolean) => void
 }
 
 export function MemoPanelView({
   memos,
-  latestAdoptedMemoId,
-  headings,
   draft,
-  filter,
   error,
-  openAdoptionMenuId,
-  adoptionPresentation,
-  cursorOffset,
+  deletedExpanded,
   onDraftChange,
   onAddMemo,
-  onFilterChange,
   onMoveMemo,
-  onDismissMemo,
+  onDeleteMemo,
   onRestoreMemo,
-  onAdoptToHeading,
-  onInsertAsHeading,
-  onOpenAdoptionMenuChange,
+  onDeletedExpandedChange,
 }: MemoPanelViewProps) {
-  const dragHandleRefs = useRef(new Map<string, HTMLButtonElement>())
-  const visibleMemos = useMemo(
-    () => memos.filter((memo) => memo.state.kind === filter),
-    [filter, memos],
-  )
-
-  useEffect(() => {
-    const cleanup = visibleMemos.flatMap((memo) => {
-      const handle = dragHandleRefs.current.get(memo.id)
-      if (!handle) return []
-
-      return [
-        draggable({
-          element: handle,
-          getInitialData: () => ({
-            kind: 'memo',
-            memoId: memo.id,
-          }),
-        }),
-      ]
-    })
-
-    return () => {
-      for (const cleanupDraggable of cleanup) cleanupDraggable()
-    }
-  }, [visibleMemos])
-
-  const latestAdoption = memos.find(({ id }) => id === latestAdoptedMemoId)
+  const activeMemos = memos.filter((memo) => memo.state.kind === 'unorganized')
+  const deletedMemos = memos.filter((memo) => memo.state.kind === 'dismissed')
 
   return (
     <section aria-label="メモ" className="flex flex-1 flex-col gap-4">
@@ -129,141 +59,87 @@ export function MemoPanelView({
 
       {error === undefined ? null : <p role="alert">{error}</p>}
 
-      {/* SegmentedControl takes no className, and a flex column would stretch it. */}
-      <div>
-        <SegmentedControl
-          aria-label="表示するメモ"
-          onValueChange={onFilterChange}
-          options={(['unorganized', 'adopted', 'dismissed'] as const).map(
-            (kind) => ({
-              value: kind,
-              label: `${FILTER_LABELS[kind]} ${String(
-                memos.filter((memo) => memo.state.kind === kind).length,
-              )}`,
-            }),
-          )}
-          value={filter}
-        />
-      </div>
-
-      {visibleMemos.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {EMPTY_MESSAGES[filter]}
-        </p>
+      {activeMemos.length === 0 ? (
+        <p className="text-sm text-muted-foreground">メモはありません。</p>
       ) : (
         <List aria-label="メモ一覧">
-          {visibleMemos.map((memo, index) => (
+          {activeMemos.map((memo, index) => (
             <div
               className="flex items-start gap-2 border-b border-border py-2 last:border-b-0"
               data-memo-id={memo.id}
               key={memo.id}
-              onKeyDown={(event) => {
-                // React also bubbles keys from the menu's portal, such as
-                // typing in its filter, which DOM containment excludes.
-                if (
-                  memo.state.kind === 'dismissed' ||
-                  !(event.target instanceof Node) ||
-                  !event.currentTarget.contains(event.target) ||
-                  event.metaKey ||
-                  event.ctrlKey ||
-                  event.altKey ||
-                  event.key.toLowerCase() !== 'a'
-                )
-                  return
-                event.preventDefault()
-                onOpenAdoptionMenuChange(memo.id)
-              }}
               role="listitem"
-              tabIndex={-1}
             >
-              {memo.state.kind === 'dismissed' ? null : (
-                <button
-                  aria-label={`メモ「${memo.text}」をドラッグ`}
-                  className="flex h-8 w-6 shrink-0 cursor-grab items-center justify-center touch-none select-none rounded text-muted-foreground hover:bg-accent active:cursor-grabbing [-webkit-touch-callout:none] [-webkit-user-select:none]"
-                  ref={(element) => {
-                    if (element) dragHandleRefs.current.set(memo.id, element)
-                    else dragHandleRefs.current.delete(memo.id)
-                  }}
-                  type="button"
-                >
-                  <GripVerticalIcon aria-hidden="true" className="size-4" />
-                </button>
-              )}
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-1.5 text-sm">
-                <p
-                  className={
-                    memo.state.kind === 'unorganized'
-                      ? 'whitespace-pre-wrap'
-                      : 'whitespace-pre-wrap text-muted-foreground'
-                  }
-                >
-                  {memo.state.kind === 'adopted' ? (
-                    <span aria-hidden="true" className="font-mono">
-                      [x]{' '}
-                    </span>
-                  ) : null}
-                  {memo.text}
-                </p>
-                {memo.state.kind === 'adopted' ? (
-                  <AdoptedHeadingLine heading={memo.state.heading} />
-                ) : null}
-              </div>
-              {memo.state.kind === 'dismissed' ? (
-                <Button
-                  onClick={() => {
-                    onRestoreMemo(memo.id)
-                  }}
-                  size="sm"
-                  type="button"
-                  variant="outline"
-                >
-                  未整理に戻す
-                </Button>
-              ) : (
-                <MemoAdoptionMenu
-                  canMoveDown={index < visibleMemos.length - 1}
-                  canMoveUp={index > 0}
-                  cursorOffset={cursorOffset}
-                  headings={headings}
-                  memo={memo}
-                  onAdoptToHeading={onAdoptToHeading}
-                  onDismiss={() => {
-                    onDismissMemo(memo.id)
-                  }}
-                  onInsertAsHeading={onInsertAsHeading}
-                  onMove={(direction) => {
-                    onMoveMemo(memo.id, direction)
-                  }}
-                  onOpenChange={(open) => {
-                    onOpenAdoptionMenuChange(open ? memo.id : undefined)
-                  }}
-                  onRestore={() => {
-                    onRestoreMemo(memo.id)
-                  }}
-                  open={openAdoptionMenuId === memo.id}
-                  presentation={adoptionPresentation}
-                />
-              )}
+              <p className="min-w-0 flex-1 py-1.5 text-sm whitespace-pre-wrap">
+                {memo.text}
+              </p>
+              <MemoRowMenu
+                canMoveDown={index < activeMemos.length - 1}
+                canMoveUp={index > 0}
+                onDelete={() => {
+                  onDeleteMemo(memo.id)
+                }}
+                onMove={(direction) => {
+                  onMoveMemo(memo.id, direction)
+                }}
+                text={memo.text}
+              />
             </div>
           ))}
         </List>
       )}
 
-      {latestAdoption?.state.kind === 'adopted' ? (
-        <section
-          aria-label="最近の採用"
-          className="mt-auto flex flex-col gap-1.5 border-t border-border pt-3 text-xs text-muted-foreground"
+      <div className="mt-auto border-t border-border pt-2">
+        <Button
+          aria-expanded={deletedExpanded}
+          className="h-9 justify-start gap-2 px-2 text-xs text-muted-foreground"
+          onClick={() => {
+            onDeletedExpandedChange(!deletedExpanded)
+          }}
+          type="button"
+          variant="ghost"
         >
-          <p>最近の採用</p>
-          <p className="whitespace-pre-wrap text-foreground">
-            <span aria-hidden="true" className="font-mono">
-              [x]{' '}
-            </span>
-            {latestAdoption.text}
-          </p>
-          <AdoptedHeadingLine heading={latestAdoption.state.heading} />
-        </section>
-      ) : null}
+          <span aria-hidden="true" className="font-mono">
+            {deletedExpanded ? '▾' : '▸'}
+          </span>
+          削除したメモ <span className="font-mono">{deletedMemos.length}</span>
+        </Button>
+        {deletedExpanded ? (
+          deletedMemos.length === 0 ? (
+            <p
+              className="px-2 py-2 text-sm text-muted-foreground"
+              data-empty-deleted-memos
+            >
+              削除したメモはありません。
+            </p>
+          ) : (
+            <List aria-label="削除したメモ一覧">
+              {deletedMemos.map((memo) => (
+                <div
+                  className="flex items-start gap-2 border-b border-border py-2 last:border-b-0"
+                  data-memo-id={memo.id}
+                  key={memo.id}
+                  role="listitem"
+                >
+                  <p className="min-w-0 flex-1 py-1.5 text-sm text-muted-foreground whitespace-pre-wrap">
+                    {memo.text}
+                  </p>
+                  <Button
+                    onClick={() => {
+                      onRestoreMemo(memo.id)
+                    }}
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                  >
+                    戻す
+                  </Button>
+                </div>
+              ))}
+            </List>
+          )
+        ) : null}
+      </div>
     </section>
   )
 }

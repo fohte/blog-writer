@@ -10,7 +10,6 @@ import * as Y from 'yjs'
 import { getBody } from '#article/body'
 import { InvalidBlockMoveError } from '#article/errors'
 import { prepareEvidenceAnchorMove } from '#article/evidence'
-import { prepareMemoAnchorMove } from '#article/memos'
 import {
   changeSetForMove,
   mapMoveHistoryRemote,
@@ -286,7 +285,6 @@ function applyMoveBlock(
   const origin = annotations
 
   doc.transact(() => {
-    const finishMemoAnchorMove = prepareMemoAnchorMove(doc, mapping)
     const finishEvidenceAnchorMove = prepareEvidenceAnchorMove(doc, mapping)
     const finishUpdaterMoves = [...(updatersByDoc.get(doc) ?? [])]
       .map((updater) => updater(mapping))
@@ -310,7 +308,6 @@ function applyMoveBlock(
       offsets,
     })
     if (moveRecord) getMoveRecords(doc).push([moveRecord])
-    finishMemoAnchorMove()
     finishEvidenceAnchorMove()
     for (const finishMove of finishUpdaterMoves) finishMove()
   }, origin)

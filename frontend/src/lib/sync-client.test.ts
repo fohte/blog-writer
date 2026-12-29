@@ -15,7 +15,6 @@ import {
   readBody,
   setBody,
   setFindings,
-  setMemoAdoptedTo,
   setPremise,
 } from '#article/index'
 import type { Article, SyncClientOptions } from '#lib/sync-client'
@@ -549,10 +548,13 @@ describe('createSyncClient', () => {
     addMemo(doc, { id: 'memo-c', text: 'A note', order: 2 })._unsafeUnwrap()
     addMemo(doc, { id: 'memo-d', text: 'A note', order: 3 })._unsafeUnwrap()
     dismissMemo(doc, 'memo-c')._unsafeUnwrap()
-    setMemoAdoptedTo(doc, 'memo-d', 0)._unsafeUnwrap()
+    doc
+      .getMap<Y.Map<unknown>>('memos')
+      .get('memo-d')
+      ?.set('adoptedTo', { legacy: 'stored position' })
 
     expect(client.getArticleSummary(article.id)).toEqual({
-      unorganizedMemoCount: 2,
+      memoCount: 3,
       bodyIsEmpty: false,
       proposalCount: 0,
     })
@@ -576,7 +578,7 @@ describe('createSyncClient', () => {
     addBodyProposal(doc, 'rewritten', 23, 'paragraph')
 
     expect(client.getArticleSummary(article.id)).toEqual({
-      unorganizedMemoCount: 0,
+      memoCount: 0,
       bodyIsEmpty: false,
       proposalCount: 3,
     })
@@ -591,7 +593,7 @@ describe('createSyncClient', () => {
     setBody(client.openDocument(article.id)._unsafeUnwrap(), ' \n')
 
     expect(client.getArticleSummary(article.id)).toEqual({
-      unorganizedMemoCount: 0,
+      memoCount: 0,
       bodyIsEmpty: true,
       proposalCount: 0,
     })

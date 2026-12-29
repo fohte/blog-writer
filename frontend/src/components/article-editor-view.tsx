@@ -37,6 +37,7 @@ import { useVisualViewportArea } from '#hooks/use-visual-viewport-area'
 import { useWriteMemo } from '#hooks/use-write-memo'
 import { uploadArticleImage } from '#lib/article-image-api'
 import { MemoPanel } from '#memos/memo-panel'
+import { useMemos } from '#memos/use-memos'
 import { ArticleOutline, createOutlineEditorExtension } from '#outline/index'
 
 export type {
@@ -107,6 +108,10 @@ export function ArticleEditorView({
   )
   const isEmpty = useEmptyArticle(doc)
   const sourceCount = useSourceCount(doc)
+  const { memos } = useMemos(doc)
+  const memoCount = memos.filter(
+    (memo) => memo.state.kind !== 'dismissed',
+  ).length
   const history = doc ? getMoveHistory(doc) : undefined
   const body = doc ? getBody(doc) : undefined
   const [view, setView] = useState<EditorView | null>(null)
@@ -192,10 +197,7 @@ export function ArticleEditorView({
   }
 
   const renderPanel = (target: ArticleEditorPanel) => {
-    if (target === 'memo')
-      return doc ? (
-        <MemoPanel doc={doc} mobile={isMobile} {...(view ? { view } : {})} />
-      ) : null
+    if (target === 'memo') return doc ? <MemoPanel doc={doc} /> : null
     if (target === 'outline') {
       if (!context || (!view && !outlineRenderer)) return null
       const onHeadingSelected = () => {
@@ -269,7 +271,7 @@ export function ArticleEditorView({
     label: string
     count?: number
   }> = [
-    { value: 'memo', label: 'メモ' },
+    { value: 'memo', label: 'メモ', count: memoCount },
     { value: 'outline', label: '構成' },
     { value: 'body', label: '本文' },
     { value: 'premise', label: '前提' },
@@ -437,7 +439,7 @@ export function ArticleEditorView({
               className={
                 isMobile
                   ? ''
-                  : // TabsPanel takes no className; stretching it holds the latest memo adoption at the bottom edge.
+                  : // TabsPanel takes no className; stretching it fills the sidebar.
                     'flex flex-col border-t border-border lg:w-85 lg:shrink-0 lg:overflow-y-auto lg:border-t-0 lg:border-l [&>[role=tabpanel]]:flex [&>[role=tabpanel]]:flex-1 [&>[role=tabpanel]]:flex-col'
               }
             >

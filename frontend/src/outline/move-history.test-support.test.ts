@@ -5,7 +5,7 @@ import { userEvent } from 'vitest/browser'
 import { yCollab } from 'y-codemirror.next'
 import * as Y from 'yjs'
 
-import { getBody, listMemos, setBody } from '#article/index'
+import { getBody, setBody } from '#article/index'
 import { createMoveHistory } from '#outline/index'
 
 export type HistoryEditor = {
@@ -107,23 +107,6 @@ export function readSelection(selection: EditorSelection) {
   return {
     ranges: selection.ranges.map(({ anchor, head }) => ({ anchor, head })),
   }
-}
-
-export function readMemoStates(doc: Y.Doc) {
-  return listMemos(doc).map(({ id, state }) => ({
-    id,
-    state:
-      state.kind === 'adopted'
-        ? {
-            kind: state.kind,
-            heading: {
-              from: state.heading.from,
-              level: state.heading.level,
-              text: state.heading.text,
-            },
-          }
-        : { kind: state.kind },
-  }))
 }
 
 export function seededRandom(seed: number): () => number {

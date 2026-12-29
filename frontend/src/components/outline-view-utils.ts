@@ -7,8 +7,6 @@ export type FlatHeading = ReturnType<typeof flattenHeadingTreeWithDepth>[number]
 
 export type OutlineDropTarget =
   | { kind: 'move'; from: number; placement: 'before' | 'after' | 'child' }
-  | { kind: 'memo-heading'; from: number }
-  | { kind: 'memo-gap'; beforeFrom?: number }
   | { kind: 'block-gap'; beforeFrom?: number }
 
 export function blockFrom(source: { data: Record<string, unknown> }) {

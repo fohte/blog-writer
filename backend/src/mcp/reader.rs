@@ -3,11 +3,11 @@ use serde::Serialize;
 use std::cmp::Ordering;
 use thiserror::Error;
 use yrs::{
-    Any, Doc, GetString, Map, MapRef, Number, OffsetKind, Options, Out, ReadTxn, StickyIndex,
-    Transact, Update, updates::decoder::Decode,
+    Any, Doc, GetString, Map, MapRef, Number, OffsetKind, Options, Out, ReadTxn, Transact, Update,
+    updates::decoder::Decode,
 };
 
-use super::headings::{Heading, derive_headings, find_heading};
+use super::headings::{Heading, derive_headings};
 use super::{ARTICLE_INDEX_ID, DEFAULT_ARTICLE_TITLE};
 use crate::{
     local_file_sync::sha256_hex,
@@ -94,8 +94,6 @@ pub(super) struct Memo {
     pub id: String,
     pub text: String,
     pub order: f64,
-    pub state: String,
-    pub heading: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -179,7 +177,7 @@ pub(super) async fn get_article(
         id: summary.id,
         title: summary.title,
         premise: read_premise(&transaction),
-        memos: read_memos(&transaction, &headings),
+        memos: read_memos(&transaction),
         sources: read_sources(&transaction),
         findings: read_findings(&transaction),
         proposals: read_proposals(&transaction, "proposals"),
@@ -278,22 +276,20 @@ fn read_premise<T: ReadTxn>(transaction: &T) -> Premise {
     }
 }
 
-fn read_memos<T: ReadTxn>(transaction: &T, headings: &[Heading]) -> Vec<Memo> {
+fn read_memos<T: ReadTxn>(transaction: &T) -> Vec<Memo> {
     let Some(memos) = transaction.get_map("memos") else {
         return Vec::new();
     };
-    let body = transaction.get_text("body");
-    let snapshot = transaction.snapshot();
     let mut result = memos
         .iter(transaction)
         .filter_map(|(id, value)| {
             let memo = MapRef::try_from(value).ok()?;
-            let adopted = body
-                .as_ref()
-                .and_then(|body| adopted_heading(&memo, transaction, body, headings, &snapshot));
-            Some((id.to_string(), memo, adopted))
+            if map_bool(&memo, transaction, "dismissed").unwrap_or(false) {
+                return None;
+            }
+            Some((id.to_string(), memo))
         })
-        .map(|(id, memo, adopted)| read_memo(id, memo, transaction, adopted))
+        .map(|(id, memo)| read_memo(id, memo, transaction))
         .collect::<Vec<_>>();
     result.sort_by(|left, right| {
         left.order
@@ -304,54 +300,12 @@ fn read_memos<T: ReadTxn>(transaction: &T, headings: &[Heading]) -> Vec<Memo> {
     result
 }
 
-fn read_memo<T: ReadTxn>(
-    id: String,
-    memo: MapRef,
-    transaction: &T,
-    adopted_heading: Option<String>,
-) -> Memo {
-    let dismissed = map_bool(&memo, transaction, "dismissed").unwrap_or(false);
-    let (state, heading) = if dismissed {
-        ("dismissed".to_owned(), None)
-    } else if let Some(heading) = adopted_heading {
-        ("adopted".to_owned(), Some(heading))
-    } else {
-        ("unorganized".to_owned(), None)
-    };
+fn read_memo<T: ReadTxn>(id: String, memo: MapRef, transaction: &T) -> Memo {
     Memo {
         id,
         text: map_string(&memo, transaction, "text").unwrap_or_default(),
         order: map_float(&memo, transaction, "order").unwrap_or_default(),
-        state,
-        heading,
     }
-}
-
-fn adopted_heading<T: ReadTxn>(
-    memo: &MapRef,
-    transaction: &T,
-    body: &yrs::TextRef,
-    headings: &[Heading],
-    snapshot: &yrs::Snapshot,
-) -> Option<String> {
-    let relative = match memo.get(transaction, "adoptedTo")? {
-        Out::Any(value @ Any::Map(_)) => serde_json::to_value(value).ok()?,
-        _ => return None,
-    };
-    let index: StickyIndex = serde_json::from_value(relative).ok()?;
-    if index
-        .id()
-        .is_some_and(|id| snapshot.delete_set.contains(id))
-    {
-        return None;
-    }
-    let offset = index.get_offset(transaction)?;
-    let body_branch: &yrs::branch::Branch = body.as_ref();
-    if offset.branch != yrs::branch::BranchPtr::from(body_branch) {
-        return None;
-    }
-    let marker = offset.index.checked_sub(1)?;
-    find_heading(headings, marker).map(|heading| heading.text.clone())
 }
 
 fn read_sources<T: ReadTxn>(transaction: &T) -> Vec<Source> {

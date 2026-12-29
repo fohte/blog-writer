@@ -4,22 +4,17 @@ import { OutlineRowBadges } from '#components/outline-row-badges'
 
 const meta = {
   component: OutlineRowBadges,
+  args: { moveConflictCount: 0 },
 } satisfies Meta<typeof OutlineRowBadges>
 
 export default meta
 type Story = StoryObj<typeof meta>
 
-export const MemosOnly: Story = {
-  name: 'A heading with adopted memos shows only the memo count.',
-  args: { memoCount: 2, moveConflictCount: 0 },
+export const Clear: Story = {
+  name: 'a heading has no leftover text after moving.',
 }
 
-export const MoveConflictsOnly: Story = {
-  name: 'A heading with leftover text shows only the conflict count.',
-  args: { memoCount: 0, moveConflictCount: 1 },
-}
-
-export const MemosAndMoveConflicts: Story = {
-  name: 'A heading with memos and leftover text shows both counts.',
-  args: { memoCount: 2, moveConflictCount: 1 },
+export const MoveConflict: Story = {
+  name: 'a heading shows how much text remained after a move.',
+  args: { moveConflictCount: 1 },
 }
