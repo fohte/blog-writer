@@ -213,7 +213,7 @@ A
     })
   })
 
-  it('keeps an unregistered marker at the source seam when its block moves', () => {
+  it('keeps a relative marker at the source seam when its block moves', () => {
     const doc = new Y.Doc()
     const markdown = `# Heading
 
