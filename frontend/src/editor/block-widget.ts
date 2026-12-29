@@ -8,6 +8,7 @@ export interface BlockWidgetDecorator {
     element: HTMLElement,
     view: EditorView,
     sourceFrom: number,
+    sourceFromOffset: number,
   ) => (() => void) | undefined
   identity: (state: EditorState, sourceFrom: number) => string
 }
@@ -18,6 +19,7 @@ interface BlockWidgetOptions {
   attachDecorators?: boolean
   state: EditorState
   sourceFrom: number
+  sourceFromOffset?: number
   sourceRange: BlockWidgetSourceRange
 }
 
@@ -43,9 +45,10 @@ export function createBlockWidget(
   identity: string,
   {
     attachDecorators = true,
-    sourceFrom,
-    sourceRange,
     state,
+    sourceFrom,
+    sourceFromOffset = 0,
+    sourceRange,
   }: BlockWidgetOptions,
 ): DomWidget {
   const equalityKey = attachDecorators
@@ -66,7 +69,9 @@ export function createBlockWidget(
     const cleanups = attachDecorators
       ? view.state
           .facet(blockWidgetDecorators)
-          .map((decorator) => decorator.decorate(element, view, sourceFrom))
+          .map((decorator) =>
+            decorator.decorate(element, view, sourceFrom, sourceFromOffset),
+          )
           .filter((cleanup): cleanup is () => void => cleanup !== undefined)
       : []
     decoratorCleanupsByElement.set(element, cleanups)
