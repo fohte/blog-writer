@@ -233,6 +233,10 @@ describe('stored proposal extension', () => {
     const proposal = peer.getMap<Y.Map<unknown>>('proposals').get('proposal-a')
     if (!proposal) throw new Error('Could not find the shared proposal')
 
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
     const readOutput = () => ({
       notes: [...host.querySelectorAll('.suggestion-diff-note')].map(
         (element) => element.textContent,
