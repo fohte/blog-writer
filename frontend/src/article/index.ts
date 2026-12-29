@@ -34,7 +34,6 @@ export {
   recordMoveConflictRestoration,
   resolveMoveConflict,
 } from '#article/move-conflicts'
-export { getPremise, setPremise } from '#article/premise'
 export type { UnapplicableProposal } from '#article/proposals'
 export {
   clearProposals,

@@ -7,7 +7,6 @@ import {
   blockMoved,
   deriveHeadingTree,
   dismissMemo,
-  getPremise,
   getReverseMoveChange,
   listMemos,
   mapMoveBlockHistoryRemote,
@@ -17,7 +16,6 @@ import {
   restoreMemo,
   reverseBlockMove,
   setBody,
-  setPremise,
   updateMemoOrder,
   updateMemoTitle,
 } from '#article/index'
@@ -928,29 +926,6 @@ C
     setBody(doc, '# Draft')
 
     expect(readBody(doc)).toEqual('# Draft')
-  })
-
-  it('reads and writes premise fields', () => {
-    const doc = new Y.Doc()
-    doc.getMap('references').set('source', 'external root')
-    setPremise(doc, 'audience', 'new readers')
-    setPremise(doc, 'purpose', 'explain a topic')
-    setPremise(doc, 'claim', 'a clear claim')
-    setPremise(doc, 'purpose', null)
-
-    expect(
-      Object.fromEntries([
-        ['premise', getPremise(doc)],
-        ['otherRoot', doc.getMap('references').get('source')],
-      ]),
-    ).toEqual({
-      premise: {
-        audience: 'new readers',
-        purpose: null,
-        claim: 'a clear claim',
-      },
-      otherRoot: 'external root',
-    })
   })
 
   it('adds a memo', () => {

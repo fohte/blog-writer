@@ -5,6 +5,7 @@ use yrs::{Any, Map, MapRef, Number, OffsetKind, Out, ReadTxn, TextPrelim, Transa
 
 use crate::{
     local_file_sync::sha256_hex,
+    memo::next_memo_order,
     memo_text::split_title_and_content,
     sync::{DocumentMutationError, SyncError, SyncService},
 };
@@ -160,22 +161,9 @@ pub(super) async fn add_memos(
             }
 
             let memos = article_doc.get_or_insert_map("memos");
-            let order = {
-                let transaction = article_doc.transact();
-                memos
-                    .iter(&transaction)
-                    .filter_map(|(_, value)| MapRef::try_from(value).ok())
-                    .filter_map(|memo| match memo.get(&transaction, "order")? {
-                        Out::Any(Any::Number(Number::Int(order))) => Some(order as f64),
-                        Out::Any(Any::Number(Number::Float(order))) if order.is_finite() => {
-                            Some(order)
-                        }
-                        _ => None,
-                    })
-                    .fold(memos.iter(&transaction).count() as f64, |next, order| {
-                        next.max(order + 1.0)
-                    })
-            };
+            let transaction = article_doc.transact();
+            let order = next_memo_order(&memos, &transaction);
+            drop(transaction);
             let ids = memo_texts
                 .iter()
                 .enumerate()

@@ -17,7 +17,6 @@ const meta = {
     title: 'A practical guide to writing focused articles on a phone',
     status: <SyncStatus state="synced" />,
     menuItems: [
-      { label: '前提', onSelect: () => {} },
       { label: '資料', onSelect: () => {} },
       { label: '書き出し', onSelect: () => {} },
       { label: '設定', onSelect: () => {} },
@@ -34,6 +33,6 @@ export const Default: Story = {
 }
 
 export const MenuOpen: Story = {
-  name: 'the more menu lists the premise, sources, export, and settings.',
+  name: 'the more menu lists sources, export, and settings.',
   args: { defaultMenuOpen: true },
 }

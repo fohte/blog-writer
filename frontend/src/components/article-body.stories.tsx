@@ -12,7 +12,6 @@ const meta = {
     children: <p>Write the article here.</p>,
     onTitleChange: () => {},
     onWriteMemo: () => {},
-    onDecidePremise: () => {},
   },
 } satisfies Meta<typeof ArticleBody>
 
@@ -29,6 +28,6 @@ export const Loading: Story = {
 }
 
 export const Empty: Story = {
-  name: 'the empty body invites the writer to start with a memo or the premise.',
+  name: 'the empty body invites the writer to write a memo.',
   args: { empty: true, title: '' },
 }

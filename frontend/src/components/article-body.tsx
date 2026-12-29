@@ -17,7 +17,6 @@ type ArticleBodyProps = {
   children?: ReactNode
   onTitleChange: (title: string) => void
   onWriteMemo: () => void
-  onDecidePremise: () => void
 }
 
 const skeletonLineWidths = ['w-3/5', 'w-full', 'w-11/12', 'w-4/5', 'w-2/3']
@@ -31,7 +30,6 @@ export function ArticleBody({
   children,
   onTitleChange,
   onWriteMemo,
-  onDecidePremise,
 }: ArticleBodyProps) {
   return (
     <article className="mx-auto flex w-full max-w-175 flex-col gap-4">
@@ -58,25 +56,15 @@ export function ArticleBody({
           <p className="text-sm leading-relaxed text-muted-foreground-strong">
             まずはメモに思いつくことを書き出すか、そのまま本文を書き始めます。
           </p>
-          <div className="flex gap-2">
-            <Button
-              onClick={onWriteMemo}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              メモを書く{' '}
-              <Kbd className="max-md:hidden">{writeMemoKeyLabel}</Kbd>
-            </Button>
-            <Button
-              onClick={onDecidePremise}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              前提を決める
-            </Button>
-          </div>
+          <Button
+            className="self-start"
+            onClick={onWriteMemo}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            メモを書く <Kbd className="max-md:hidden">{writeMemoKeyLabel}</Kbd>
+          </Button>
         </div>
       ) : null}
       {children}

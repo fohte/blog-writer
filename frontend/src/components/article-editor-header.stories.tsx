@@ -11,7 +11,6 @@ const meta = {
     syncStatus: 'synced',
     onBack: () => {},
     onOpenSettings: () => {},
-    onShowPremise: () => {},
   },
 } satisfies Meta<typeof ArticleEditorHeader>
 
