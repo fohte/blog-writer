@@ -21,12 +21,8 @@ export interface OutlineViewProps {
   openMenuFrom?: number
   dropTarget?: OutlineDropTarget
   error?: string
-  /** Adopted memo counts keyed by the heading's `from`. */
-  memoCounts?: Readonly<Record<number, number>> | undefined
   /** Leftover move conflict counts keyed by the heading's `from`. */
   moveConflictCounts?: Readonly<Record<number, number>> | undefined
-  onAdoptMemo?: ((memoId: string, markerIndex: number) => void) | undefined
-  onInsertMemo?: (memoId: string, beforeFrom?: number) => void
   onSelect: (from: number) => void
   onMove: (input: MoveBlockInput) => void
 }
@@ -39,10 +35,7 @@ export function OutlineView({
   openMenuFrom,
   dropTarget,
   error,
-  memoCounts,
   moveConflictCounts,
-  onAdoptMemo,
-  onInsertMemo,
   onSelect,
   onMove,
 }: OutlineViewProps) {
@@ -53,18 +46,14 @@ export function OutlineView({
   const [localGapDropTarget, setLocalGapDropTarget] =
     useState<OutlineDropTarget>()
   const gapDropTarget =
-    dropTarget?.kind === 'memo-heading' ||
-    dropTarget?.kind === 'memo-gap' ||
-    dropTarget?.kind === 'block-gap'
-      ? dropTarget
-      : localGapDropTarget
+    dropTarget?.kind === 'block-gap' ? dropTarget : localGapDropTarget
   const handleGapDragChange = useCallback(
     (target: OutlineGapDropTarget | undefined) => {
       setLocalGapDropTarget(
         target === undefined
           ? undefined
           : {
-              kind: target.kind === 'memo' ? 'memo-gap' : 'block-gap',
+              kind: 'block-gap',
               ...(target.beforeFrom === undefined
                 ? {}
                 : { beforeFrom: target.beforeFrom }),
@@ -74,8 +63,7 @@ export function OutlineView({
     [],
   )
   const isGapActive = (beforeFrom?: number) =>
-    (gapDropTarget?.kind === 'memo-gap' ||
-      gapDropTarget?.kind === 'block-gap') &&
+    gapDropTarget?.kind === 'block-gap' &&
     gapDropTarget.beforeFrom === beforeFrom
 
   return (
@@ -100,7 +88,6 @@ export function OutlineView({
             active={isGapActive()}
             bodyLength={bodyLength}
             onDragChange={handleGapDragChange}
-            onInsertMemo={onInsertMemo}
             onMove={onMove}
           />
         </>
@@ -113,7 +100,6 @@ export function OutlineView({
                 beforeFrom={heading.from}
                 bodyLength={bodyLength}
                 onDragChange={handleGapDragChange}
-                onInsertMemo={onInsertMemo}
                 onMove={onMove}
               />
               <OutlineRow
@@ -126,10 +112,7 @@ export function OutlineView({
                 }
                 editing={editing?.from === heading.from ? editing : undefined}
                 heading={heading}
-                memoCount={memoCounts?.[heading.from] ?? 0}
                 moveConflictCount={moveConflictCounts?.[heading.from] ?? 0}
-                onAdoptMemo={onAdoptMemo}
-                onMemoDropTargetChange={setLocalGapDropTarget}
                 onMove={onMove}
                 onSelect={() => {
                   onSelect(heading.from)
@@ -142,7 +125,6 @@ export function OutlineView({
             active={isGapActive()}
             bodyLength={bodyLength}
             onDragChange={handleGapDragChange}
-            onInsertMemo={onInsertMemo}
             onMove={onMove}
           />
         </List>

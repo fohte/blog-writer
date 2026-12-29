@@ -8,6 +8,20 @@
 @import '@fontsource/ibm-plex-mono/500.css';
 @import '@fontsource/ibm-plex-mono/600.css';
 
+@utility memo-row-text {
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+@utility memo-phone-row-text {
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+@utility memo-phone-deleted-toggle {
+  font-size: 13px;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -18,4 +32,9 @@
   html {
     @apply font-sans;
   }
+}
+
+body[data-column-resizing],
+body[data-column-resizing] * {
+  cursor: col-resize !important;
 }

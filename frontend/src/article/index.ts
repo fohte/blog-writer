@@ -1,9 +1,5 @@
 export { countBodyCharacters, getBody, readBody, setBody } from '#article/body'
-export {
-  InvalidHeadingError,
-  InvalidMemoError,
-  MemoNotFoundError,
-} from '#article/errors'
+export { InvalidMemoError, MemoNotFoundError } from '#article/errors'
 export { listEvidence, observeEvidence, pruneEvidence } from '#article/evidence'
 export {
   deriveHeadingTree,
@@ -12,17 +8,10 @@ export {
 } from '#article/headings'
 export {
   addMemo,
-  captureDeletedMemoAdoptions,
   dismissMemo,
-  findLatestAdoptedMemoId,
-  getMemoAdoptedTo,
-  getMemoState,
   listMemos,
   observeMemos,
   restoreMemo,
-  restoreMemoAdoptionHistory,
-  restoreMemoAdoptions,
-  setMemoAdoptedTo,
   updateMemoOrder,
 } from '#article/memos'
 export type { MoveBlockInput } from '#article/move-block'

@@ -15,24 +15,18 @@ import * as Y from 'yjs'
 import { InvalidBlockMoveError } from '#article/errors'
 import {
   blockMoved,
-  captureDeletedMemoAdoptions,
   mapMoveBlockPosition,
   moveBlock,
   recordMoveConflictRestoration,
   resolveMoveBlockStart,
-  restoreMemoAdoptionHistory,
-  restoreMemoAdoptions,
   reverseBlockMove,
 } from '#article/index'
-import type { MemoTextRange } from '#article/memos'
 import type { MoveBlockResult } from '#article/move-block'
-import { mapMemoAdoptions } from '#outline/move-history-mapping'
 import { mapRemoteHistoryEntries } from '#outline/move-history-remote'
 import { moveEntryForReverseStep } from '#outline/move-history-transitions'
 import type {
   HistoryEntry,
   HistoryStateValue,
-  MemoAdoptionHistoryRecord,
   MoveHistory,
   MoveHistoryFailure,
   MoveHistoryStep,
@@ -41,8 +35,6 @@ import type {
 } from '#outline/move-history-types'
 
 const textHistoryStep = Annotation.define<TextHistoryStep>()
-const recordMemoAdoptionHistory =
-  StateEffect.define<MemoAdoptionHistoryRecord>()
 const recordMove = StateEffect.define<MoveBlockResult>()
 const applyMoveHistoryStep = StateEffect.define<MoveHistoryStep>()
 const dropHistoryEntry = StateEffect.define<{
@@ -54,10 +46,6 @@ const newGroupDelay = 500
 const maxHistoryDepth = 100
 const joinableUserEvent = /^(input\.type|delete)($|\.)/u
 
-export function memoAdoptionHistoryEffect(record: MemoAdoptionHistoryRecord) {
-  return recordMemoAdoptionHistory.of(record)
-}
-
 function pushHistoryEntry(stack: HistoryEntry[], entry: HistoryEntry): void {
   stack.push(entry)
   if (stack.length > maxHistoryDepth)
@@ -68,7 +56,7 @@ function changeRangesAreAdjacent(
   previous: ChangeSet,
   next: ChangeSet,
 ): boolean {
-  const previousRanges: MemoTextRange[] = []
+  const previousRanges: { from: number; to: number }[] = []
   previous.iterChangedRanges((from, to) => {
     previousRanges.push({ from, to })
   })
@@ -79,28 +67,6 @@ function changeRangesAreAdjacent(
       adjacent = true
   })
   return adjacent
-}
-
-function deletedRangesIn(changes: ChangeSet): MemoTextRange[] {
-  const ranges: MemoTextRange[] = []
-  changes.iterChangedRanges((from, to) => {
-    if (to > from) ranges.push({ from, to })
-  })
-  return ranges
-}
-
-function memoAdoptionsForOppositeStep(
-  step: TextHistoryStep,
-  entry: TextHistoryEntry,
-) {
-  if (step.direction === 'redo') return step.memoAdoptions
-  return step.memoAdoptions.map((snapshot) => {
-    const change = entry.memoAdoptionChanges.find(
-      ({ id }) => id === snapshot.id,
-    )
-    if (change === undefined) return snapshot
-    return { ...snapshot, adoptedTo: change.previousAdoptedTo }
-  })
 }
 
 function isHistoryBoundary(
@@ -156,7 +122,6 @@ export function createMoveHistory(doc: Y.Doc): MoveHistory {
         pushHistoryEntry(to, {
           ...entry,
           inverse: transaction.changes.invert(transaction.startState.doc),
-          memoAdoptions: memoAdoptionsForOppositeStep(step, entry),
           selectionBefore: entry.selectionAfter,
           selectionAfter: entry.selectionBefore,
         })
@@ -216,31 +181,11 @@ export function createMoveHistory(doc: Y.Doc): MoveHistory {
           return { undo, redo, groupBarrier: true }
         }
 
-        const deletedRanges = deletedRangesIn(transaction.changes)
-        const memoAdoptions = mapMemoAdoptions(
-          captureDeletedMemoAdoptions(
-            doc,
-            () => transaction.startState.doc.toString(),
-            deletedRanges,
-          ),
-          transaction.changes,
-        )
-        const adoptionRecord = transaction.effects.find((effect) =>
-          effect.is(recordMemoAdoptionHistory),
-        )
         const isolation = transaction.annotation(isolateHistory)
         const inverse = transaction.changes.invert(transaction.startState.doc)
         const next: TextHistoryEntry = {
           kind: 'text',
           inverse,
-          memoAdoptions:
-            adoptionRecord?.is(recordMemoAdoptionHistory) === true
-              ? [...memoAdoptions, adoptionRecord.value.redoSnapshot]
-              : memoAdoptions,
-          memoAdoptionChanges:
-            adoptionRecord?.is(recordMemoAdoptionHistory) === true
-              ? [adoptionRecord.value.change]
-              : [],
           selectionBefore: transaction.startState.selection,
           selectionAfter: transaction.newSelection,
           userEvent: transaction.annotation(Transaction.userEvent),
@@ -253,18 +198,9 @@ export function createMoveHistory(doc: Y.Doc): MoveHistory {
           previous?.kind === 'text' &&
           canJoinTextEntries(previous, next, groupBarrier)
         ) {
-          const mappedSnapshots = mapMemoAdoptions(
-            previous.memoAdoptions,
-            transaction.changes,
-          )
           undo[undo.length - 1] = {
             ...previous,
             inverse: next.inverse.compose(previous.inverse),
-            memoAdoptions: [...mappedSnapshots, ...next.memoAdoptions],
-            memoAdoptionChanges: [
-              ...previous.memoAdoptionChanges,
-              ...next.memoAdoptionChanges,
-            ],
             selectionAfter: next.selectionAfter,
             userEvent: next.userEvent,
             time: next.time,
@@ -317,25 +253,6 @@ export function createMoveHistory(doc: Y.Doc): MoveHistory {
           Y.decodeStateVector(Y.encodeStateVector(doc)),
         )
       }
-      if (!step) continue
-
-      if (step.direction === 'undo') {
-        restoreMemoAdoptionHistory(
-          doc,
-          step.entry.memoAdoptionChanges,
-          step.memoAdoptions,
-        )
-      }
-
-      const snapshots = mapMemoAdoptions(
-        step.entry.memoAdoptions,
-        transaction.changes,
-      )
-      const insertedRanges: MemoTextRange[] = []
-      transaction.changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
-        if (toB > fromB) insertedRanges.push({ from: fromB, to: toB })
-      })
-      restoreMemoAdoptions(doc, snapshots, insertedRanges)
     }
   }
 
@@ -389,14 +306,6 @@ export function createMoveHistory(doc: Y.Doc): MoveHistory {
             direction,
             entry,
             beforeState: Y.decodeStateVector(Y.encodeStateVector(doc)),
-            memoAdoptions: mapMemoAdoptions(
-              captureDeletedMemoAdoptions(
-                doc,
-                () => view.state.doc.toString(),
-                deletedRangesIn(entry.inverse),
-              ),
-              entry.inverse,
-            ),
           }),
           Transaction.addToHistory.of(false),
           Transaction.userEvent.of(direction),

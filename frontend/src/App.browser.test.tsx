@@ -13,7 +13,7 @@ import { page, userEvent } from 'vitest/browser'
 import * as Y from 'yjs'
 
 import { createAppRouter } from '#app-router'
-import { addSource, getBody, listMemos, setBody } from '#article/index'
+import { addSource, getBody, setBody } from '#article/index'
 import type { Article, SyncClientApi, SyncState } from '#lib/sync-client'
 
 const { useSyncClientMock } = vi.hoisted(() => ({
@@ -529,39 +529,6 @@ describe('article sources and editing actions', () => {
     expect(readRendered()).toEqual({
       heading: '資料',
       sourceRowVisible: true,
-    })
-  })
-
-  it('inserts a memo as a heading from the article workspace', async () => {
-    installFetch(() => new Response('', { status: 404 }))
-    await page.viewport(1280, 800)
-    setBody(doc, '# Starting point\n\nA useful paragraph.\n')
-    await renderApp()
-    await openArticle()
-    await act(async () => {
-      await userEvent.fill(
-        page.getByRole('textbox', { name: 'メモを足す' }),
-        'A useful thought',
-      )
-      await userEvent.keyboard('{Enter}')
-      await userEvent.click(
-        page.getByRole('button', { name: '採用', exact: true }),
-      )
-      await userEvent.click(
-        page.getByRole('button', { name: '新しい見出しとして追加' }),
-      )
-    })
-
-    const readResult = () => ({
-      body: getBody(doc).toJSON(),
-      memos: listMemos(doc).map(({ text, state }) => ({
-        text,
-        state: state.kind,
-      })),
-    })
-    expect(readResult()).toEqual({
-      body: '# Starting point\n\nA useful paragraph.\n\n## A useful thought\n\n',
-      memos: [{ text: 'A useful thought', state: 'adopted' }],
     })
   })
 

@@ -59,18 +59,6 @@ fn heading_from_source(
     })
 }
 
-pub(super) fn find_heading(headings: &[Heading], from: u32) -> Option<&Heading> {
-    for heading in headings {
-        if heading.from == from {
-            return Some(heading);
-        }
-        if let Some(nested) = find_heading(&heading.children, from) {
-            return Some(nested);
-        }
-    }
-    None
-}
-
 fn build_heading_tree(flat: &[Heading], cursor: &mut usize, parent_level: u8) -> Vec<Heading> {
     let mut result = Vec::new();
     while let Some(heading) = flat.get(*cursor) {

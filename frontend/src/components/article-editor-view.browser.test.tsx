@@ -13,11 +13,11 @@ import * as Y from 'yjs'
 import {
   addMemo,
   addSource,
+  dismissMemo,
   getBody,
   listMemos,
   moveBlock,
   setBody,
-  setMemoAdoptedTo,
 } from '#article/index'
 import type { ArticleEditorIntegrationProps } from '#components/article-editor-view'
 import type { ArticleExportSection } from '#components/article-export-screen'
@@ -139,54 +139,692 @@ function modifierKey() {
   return navigator.platform.includes('Mac') ? 'Meta' : 'Control'
 }
 
-beforeEach(async () => {
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  await page.viewport(1280, 800)
-})
+function getSideColumnSeparator() {
+  const separator = host?.querySelector<HTMLElement>('[role="separator"]')
+  if (!separator) throw new Error('The side column separator was not rendered')
+  return separator
+}
 
-afterEach(() => {
+function getSideColumn() {
+  const sideColumn = host?.querySelector<HTMLElement>('aside')
+  if (!sideColumn) throw new Error('The side column was not rendered')
+  return sideColumn
+}
+
+function readSeparatorCount() {
+  return {
+    separatorCount: host?.querySelectorAll('[role="separator"]').length,
+  }
+}
+
+async function waitForSeparatorCount(separatorCount: number) {
+  await vi.waitFor(() => {
+    expect(readSeparatorCount()).toEqual({ separatorCount })
+  })
+}
+
+function readStackedResizeOutput() {
+  return {
+    cursorOverrideActive: document.body.hasAttribute('data-column-resizing'),
+    savedWidth: window.localStorage.getItem(
+      'blog-writer.article-editor.side-column-width',
+    ),
+    separatorCount: readSeparatorCount().separatorCount,
+  }
+}
+
+function readColumnOrder() {
+  const main = host?.querySelector('main')
+  const columns = main?.parentElement
+  if (!main || !columns) throw new Error('The editor columns were not rendered')
+  return Array.from(
+    columns.querySelectorAll('main, [role="separator"], aside'),
+  ).map((element) => {
+    if (element.tagName === 'MAIN') return 'body'
+    if (element.getAttribute('role') === 'separator') return 'separator'
+    return 'side-column'
+  })
+}
+
+function readSideColumnOutput(separator: HTMLElement) {
+  return {
+    max: separator.getAttribute('aria-valuemax'),
+    min: separator.getAttribute('aria-valuemin'),
+    savedWidth: window.localStorage.getItem(
+      'blog-writer.article-editor.side-column-width',
+    ),
+    sideColumnWidth: getSideColumn().getBoundingClientRect().width,
+    width: separator.getAttribute('aria-valuenow'),
+  }
+}
+
+function readSideColumnLayout(sideColumn: HTMLElement, parent: HTMLElement) {
+  return {
+    contentScrolls:
+      sideColumn.scrollHeight > sideColumn.clientHeight &&
+      sideColumn.scrollTop > 0,
+    fillsWrapper:
+      Math.round(sideColumn.getBoundingClientRect().height) ===
+      Math.round(parent.getBoundingClientRect().height),
+  }
+}
+
+function readOutlinePanelLayout() {
+  const nav = host?.querySelector<HTMLElement>('nav[aria-label="構成"]')
+  const parent = nav?.parentElement
+  if (!nav || !parent) throw new Error('The outline column was not rendered')
+  return {
+    fillsStackWidth:
+      Math.round(nav.getBoundingClientRect().width) ===
+      Math.round(parent.getBoundingClientRect().width),
+  }
+}
+
+function readSeparatorGeometry(separator: HTMLElement) {
+  const sideColumn = getSideColumn()
+  const bounds = separator.getBoundingClientRect()
+  return {
+    fillsSideColumnHeight:
+      Math.round(bounds.height) ===
+      Math.round(sideColumn.getBoundingClientRect().height),
+    hitsAtBottom:
+      document.elementFromPoint(bounds.left + 1, bounds.bottom - 1) ===
+      separator,
+    hitsAtTop:
+      document.elementFromPoint(bounds.left + 1, bounds.top + 1) === separator,
+    leftOffset: Math.round(
+      bounds.left - sideColumn.getBoundingClientRect().left,
+    ),
+    width: bounds.width,
+  }
+}
+
+function readSeparatorHighlight() {
+  return {
+    highlighted:
+      window.getComputedStyle(getSideColumnSeparator()).backgroundColor ===
+      'rgb(250, 250, 250)',
+  }
+}
+
+function readResizeCursorOutput(separator: HTMLElement) {
+  const cursorTarget = host?.querySelector<HTMLElement>('[role="tab"]')
+  if (!cursorTarget) throw new Error('The side-column tab was not rendered')
+  return {
+    cursorOverrideActive: document.body.hasAttribute('data-column-resizing'),
+    hasResizeGraphic: separator.querySelector('svg') !== null,
+    sideColumnCursor: window.getComputedStyle(cursorTarget).cursor,
+    separatorCursor: window.getComputedStyle(separator).cursor,
+  }
+}
+
+function createArticle(id: string, title = 'A useful article'): Article {
+  return { createdAt: Date.UTC(2026, 0, 15), id, title }
+}
+
+async function openArticle(
+  article: Article,
+  workspaceOptions: WorkspaceOptions = {},
+  body = '# Heading\n',
+) {
+  const articleDoc = new Y.Doc()
+  doc = articleDoc
+  setBody(articleDoc, body)
+  renderWorkspace(article, articleDoc, workspaceOptions)
+  await act(async () => {
+    await userEvent.click(page.getByRole('button', { name: article.title }))
+  })
+  return articleDoc
+}
+
+function unmountWorkspace() {
   act(() => root?.unmount())
   root = undefined
   host?.remove()
   host = undefined
   doc?.destroy()
   doc = undefined
+}
+
+function dispatchPointerEvent(
+  target: HTMLElement,
+  type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
+  clientX: number,
+  pointerId = 1,
+) {
+  target.dispatchEvent(
+    new PointerEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      pointerId,
+      pointerType: 'mouse',
+      button: type === 'pointerdown' ? 0 : -1,
+      buttons: type === 'pointerdown' || type === 'pointermove' ? 1 : 0,
+      clientX,
+    }),
+  )
+}
+
+function dispatchPointerOut(target: HTMLElement, relatedTarget: Element) {
+  target.dispatchEvent(
+    new PointerEvent('pointerout', {
+      bubbles: true,
+      cancelable: true,
+      relatedTarget,
+      pointerId: 1,
+      pointerType: 'mouse',
+    }),
+  )
+}
+
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  await page.viewport(1280, 800)
+  window.localStorage.removeItem('blog-writer.article-editor.side-column-width')
+})
+
+afterEach(() => {
+  unmountWorkspace()
   for (const additionalDoc of additionalDocs) additionalDoc.destroy()
   additionalDocs = []
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  window.localStorage.removeItem('blog-writer.article-editor.side-column-width')
 })
 
 describe('article editor screen', () => {
-  it('holds the latest memo adoption at the bottom of the side panel', async () => {
-    const article: Article = {
-      id: 'article-latest-adoption',
-      title: 'A useful article',
-      createdAt: Date.UTC(2026, 0, 15),
-    }
-    const articleDoc = new Y.Doc()
-    doc = articleDoc
-    setBody(articleDoc, '# Heading\n')
-    addMemo(articleDoc, { id: 'memo-a', text: 'First note', order: 0 })
-    setMemoAdoptedTo(articleDoc, 'memo-a', 0)
-    renderWorkspace(article, articleDoc)
+  it('resizes the side column in both directions with arrow keys', async () => {
+    const article = createArticle('article-keyboard-resize')
+    await openArticle(article)
+    const separatorLocator = page.getByRole('separator', { name: '列の幅' })
+    const separator = getSideColumnSeparator()
     await act(async () => {
-      await userEvent.click(page.getByRole('button', { name: article.title }))
+      await userEvent.click(separatorLocator)
+    })
+    const widths: Array<string | null> = []
+    await act(async () => {
+      await userEvent.keyboard('{ArrowLeft}')
+      widths.push(separator.getAttribute('aria-valuenow'))
+      await userEvent.keyboard('{ArrowRight}')
+      widths.push(separator.getAttribute('aria-valuenow'))
     })
 
-    const latest = await vi.waitFor(() => {
-      const element = document.querySelector('[aria-label="最近の採用"]')
-      if (!element) throw new Error('The latest adoption was not rendered')
-      return element
-    })
-    const sidePanel = latest.closest('aside')
-    if (!sidePanel) throw new Error('The side panel was not rendered')
+    expect(widths).toEqual(['496', '480'])
+  })
 
-    // The side panel's padding is the only space left under the section.
-    expect(
-      sidePanel.getBoundingClientRect().bottom -
-        latest.getBoundingClientRect().bottom,
-    ).toBe(14)
+  it('does not resize the side column with modified arrow keys', async () => {
+    const article = createArticle('article-modified-key-resize')
+    await openArticle(article)
+    const separator = getSideColumnSeparator()
+    const modifiedArrowKeys = [
+      { altKey: true },
+      { ctrlKey: true },
+      { metaKey: true },
+      { shiftKey: true },
+    ]
+    act(() => {
+      for (const modifiers of modifiedArrowKeys) {
+        separator.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            bubbles: true,
+            key: 'ArrowLeft',
+            ...modifiers,
+          }),
+        )
+      }
+    })
+
+    expect(readSideColumnOutput(separator)).toEqual({
+      max: '536',
+      min: '340',
+      savedWidth: null,
+      sideColumnWidth: 480,
+      width: '480',
+    })
+  })
+
+  it('keeps the resize cursor active outside the boundary while dragging', async () => {
+    const article = createArticle('article-resize-cursor')
+    await openArticle(article)
+    const separator = getSideColumnSeparator()
+    const cursorTarget = host?.querySelector<HTMLElement>('[role="tab"]')
+    if (!cursorTarget) throw new Error('The side-column tab was not rendered')
+    cursorTarget.style.cursor = 'wait'
+    const cursorStates: Array<ReturnType<typeof readResizeCursorOutput>> = []
+    act(() => {
+      dispatchPointerEvent(separator, 'pointerdown', 100)
+      dispatchPointerEvent(separator, 'pointermove', -100)
+    })
+    cursorStates.push(readResizeCursorOutput(separator))
+    act(() => {
+      dispatchPointerEvent(separator, 'pointerup', -100)
+    })
+    cursorStates.push(readResizeCursorOutput(separator))
+
+    expect(cursorStates).toEqual([
+      {
+        cursorOverrideActive: true,
+        hasResizeGraphic: false,
+        sideColumnCursor: 'col-resize',
+        separatorCursor: 'col-resize',
+      },
+      {
+        cursorOverrideActive: false,
+        hasResizeGraphic: false,
+        sideColumnCursor: 'wait',
+        separatorCursor: 'col-resize',
+      },
+    ])
+  })
+
+  it('does not select side-column text during a real pointer drag', async () => {
+    await openArticle(createArticle('article-resize-text-selection'))
+
+    await act(async () => {
+      await userEvent.dragAndDrop(
+        page.getByRole('separator', { name: '列の幅' }),
+        page.getByRole('tab', { name: 'メモ' }),
+      )
+    })
+
+    expect(window.getSelection()?.toString() ?? '').toBe('')
+  })
+
+  it('places the separator between the body and side column in tab order', async () => {
+    await openArticle(createArticle('article-separator-order'))
+
+    expect(readColumnOrder()).toEqual(['body', 'separator', 'side-column'])
+  })
+
+  it('makes the separator line draggable along the full column height', async () => {
+    await openArticle(createArticle('article-separator-height'))
+
+    expect(readSeparatorGeometry(getSideColumnSeparator())).toEqual({
+      fillsSideColumnHeight: true,
+      hitsAtBottom: true,
+      hitsAtTop: true,
+      leftOffset: -1,
+      width: 3,
+    })
+  })
+
+  it('highlights the separator when focused with the pointer outside it', async () => {
+    await openArticle(createArticle('article-resize-focus-highlight'))
+    const separator = getSideColumnSeparator()
+    await act(async () => {
+      await userEvent.hover(document.body)
+    })
+    act(() => {
+      separator.focus()
+    })
+
+    expect(readSeparatorHighlight()).toEqual({ highlighted: true })
+  })
+
+  it.each(['focused', 'hovered'] as const)(
+    'clears the separator highlight after the desktop boundary is crossed while %s',
+    async (interaction) => {
+      await openArticle(createArticle(`article-resize-${interaction}-reset`))
+      const separator = page.getByRole('separator', { name: '列の幅' })
+      await act(async () => {
+        if (interaction === 'focused') await userEvent.click(separator)
+        else await userEvent.hover(separator)
+      })
+      expect(readSeparatorHighlight()).toEqual({ highlighted: true })
+
+      await act(async () => {
+        await page.viewport(900, 800)
+      })
+      await waitForSeparatorCount(0)
+      await act(async () => {
+        await userEvent.hover(document.body)
+        await page.viewport(1280, 800)
+      })
+      await waitForSeparatorCount(1)
+
+      expect(readSeparatorHighlight()).toEqual({ highlighted: false })
+    },
+  )
+
+  it('keeps the separator highlighted during a drag after focus and hover end', async () => {
+    await openArticle(createArticle('article-resize-drag-highlight'))
+    const separator = getSideColumnSeparator()
+    const state: boolean[] = []
+    act(() => {
+      dispatchPointerEvent(separator, 'pointerdown', 100)
+    })
+    act(() => {
+      separator.blur()
+      dispatchPointerOut(separator, document.body)
+    })
+    state.push(document.activeElement === separator)
+    state.push(readSeparatorHighlight().highlighted)
+    act(() => {
+      dispatchPointerEvent(separator, 'pointerup', 100)
+    })
+    state.push(readSeparatorHighlight().highlighted)
+
+    expect(state).toEqual([false, true, false])
+  })
+
+  it('saves the final width once when pointer resizing ends', async () => {
+    const article = createArticle('article-pointer-resize')
+    await openArticle(article)
+    const separator = getSideColumnSeparator()
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    act(() => {
+      dispatchPointerEvent(separator, 'pointerdown', 100)
+      dispatchPointerEvent(separator, 'pointermove', 80)
+      dispatchPointerEvent(separator, 'pointerup', 80)
+    })
+
+    const persistedWidths = setItem.mock.calls
+      .filter(([key]) => key === 'blog-writer.article-editor.side-column-width')
+      .map(([, value]) => value)
+    expect(persistedWidths).toEqual(['500'])
+    expect(readSideColumnOutput(separator)).toEqual({
+      max: '536',
+      min: '340',
+      savedWidth: '500',
+      sideColumnWidth: 500,
+      width: '500',
+    })
+  })
+
+  it('stops and saves pointer resizing when the columns become stacked', async () => {
+    await openArticle(createArticle('article-resize-viewport-change'))
+    const separator = getSideColumnSeparator()
+    act(() => {
+      dispatchPointerEvent(separator, 'pointerdown', 100)
+      dispatchPointerEvent(separator, 'pointermove', 84)
+    })
+    await act(async () => {
+      await page.viewport(900, 800)
+    })
+
+    await vi.waitFor(() => {
+      expect(readStackedResizeOutput()).toEqual({
+        cursorOverrideActive: false,
+        savedWidth: '496',
+        separatorCount: 0,
+      })
+    })
+
+    await act(async () => {
+      await page.viewport(1280, 800)
+    })
+    await waitForSeparatorCount(1)
+    expect(readSideColumnOutput(getSideColumnSeparator())).toEqual({
+      max: '536',
+      min: '340',
+      savedWidth: '496',
+      sideColumnWidth: 496,
+      width: '496',
+    })
+  })
+
+  it.each(['pointerup', 'pointercancel'] as const)(
+    'stops resizing after %s',
+    async (endEvent) => {
+      const article = createArticle(`article-${endEvent}-resize`)
+      await openArticle(article)
+      const separator = getSideColumnSeparator()
+      const postEndWidths: Array<string | null> = []
+
+      act(() => {
+        dispatchPointerEvent(separator, 'pointerdown', 100)
+        dispatchPointerEvent(separator, 'pointermove', 80)
+        dispatchPointerEvent(separator, endEvent, 80)
+      })
+      postEndWidths.push(separator.getAttribute('aria-valuenow'))
+      act(() => {
+        dispatchPointerEvent(separator, 'pointermove', 60)
+      })
+      postEndWidths.push(separator.getAttribute('aria-valuenow'))
+
+      expect(postEndWidths).toEqual(['500', '500'])
+    },
+  )
+
+  it('resets the saved side column width to 480 pixels on double click', async () => {
+    window.localStorage.setItem(
+      'blog-writer.article-editor.side-column-width',
+      '620',
+    )
+    const article = createArticle('article-reset-width')
+    await openArticle(article)
+    const separator = getSideColumnSeparator()
+    await act(async () => {
+      await userEvent.dblClick(page.getByRole('separator', { name: '列の幅' }))
+    })
+
+    expect(readSideColumnOutput(separator)).toEqual({
+      max: '536',
+      min: '340',
+      savedWidth: '480',
+      sideColumnWidth: 480,
+      width: '480',
+    })
+  })
+
+  it('keeps a saved width above the current maximum when resizing cannot grow it', async () => {
+    window.localStorage.setItem(
+      'blog-writer.article-editor.side-column-width',
+      '640',
+    )
+    const article = createArticle('article-capped-width')
+    await openArticle(article)
+    const separator = getSideColumnSeparator()
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    await act(async () => {
+      await userEvent.click(page.getByRole('separator', { name: '列の幅' }))
+      await userEvent.keyboard('{ArrowLeft}')
+    })
+    act(() => {
+      dispatchPointerEvent(separator, 'pointerdown', 100)
+      dispatchPointerEvent(separator, 'pointermove', 80)
+      dispatchPointerEvent(separator, 'pointerup', 80)
+    })
+    await act(async () => {
+      await page.viewport(1440, 800)
+    })
+    await vi.waitFor(() => {
+      expect(readSideColumnOutput(separator)).toEqual({
+        max: '696',
+        min: '340',
+        savedWidth: '640',
+        sideColumnWidth: 640,
+        width: '640',
+      })
+    })
+
+    const persistedWidths = setItem.mock.calls
+      .filter(([key]) => key === 'blog-writer.article-editor.side-column-width')
+      .map(([, value]) => value)
+    expect(persistedWidths).toEqual([])
+  })
+
+  it('shares the saved width between articles and outline mode', async () => {
+    window.localStorage.setItem(
+      'blog-writer.article-editor.side-column-width',
+      '640',
+    )
+    const article = createArticle('article-saved-width-first')
+    await openArticle(article)
+    expect(readSideColumnOutput(getSideColumnSeparator())).toEqual({
+      max: '536',
+      min: '340',
+      savedWidth: '640',
+      sideColumnWidth: 536,
+      width: '536',
+    })
+
+    unmountWorkspace()
+    const nextArticle = createArticle(
+      'article-saved-width-next',
+      'Another article',
+    )
+    await openArticle(nextArticle)
+    await vi.waitFor(() => {
+      expect(host?.querySelector('.cm-content')).not.toBeNull()
+    })
+    const modifier = modifierKey()
+    await act(async () => {
+      await userEvent.keyboard(`{${modifier}>}{Shift>}O{/Shift}{/${modifier}}`)
+    })
+
+    const nextSeparator = getSideColumnSeparator()
+    expect(readSideColumnOutput(nextSeparator)).toEqual({
+      max: '800',
+      min: '340',
+      savedWidth: '640',
+      sideColumnWidth: 640,
+      width: '640',
+    })
+  })
+
+  it.each([768, 900, 1023])(
+    'keeps the outline column full width at %i pixels',
+    async (viewportWidth) => {
+      await act(async () => {
+        await page.viewport(viewportWidth, 800)
+      })
+      await openArticle(
+        createArticle(`article-outline-width-${String(viewportWidth)}`),
+      )
+
+      await vi.waitFor(() => {
+        expect(readOutlinePanelLayout()).toEqual({ fillsStackWidth: true })
+      })
+    },
+  )
+
+  it('keeps the 340 pixel minimum when the desktop columns are too narrow', async () => {
+    await act(async () => {
+      await page.viewport(1024, 800)
+    })
+    await openArticle(createArticle('article-minimum-width'))
+
+    const separator = getSideColumnSeparator()
+    expect(readSideColumnOutput(separator)).toEqual({
+      max: '340',
+      min: '340',
+      savedWidth: null,
+      sideColumnWidth: 340,
+      width: '340',
+    })
+  })
+
+  it('restores the default width after it cannot fit on a narrow desktop screen', async () => {
+    await act(async () => {
+      await page.viewport(1024, 800)
+    })
+    await openArticle(createArticle('article-narrow-default-width'))
+    const separator = getSideColumnSeparator()
+    await act(async () => {
+      await userEvent.dblClick(page.getByRole('separator', { name: '列の幅' }))
+    })
+    expect(readSideColumnOutput(separator)).toEqual({
+      max: '340',
+      min: '340',
+      savedWidth: '480',
+      sideColumnWidth: 340,
+      width: '340',
+    })
+
+    await act(async () => {
+      await page.viewport(1280, 800)
+    })
+    await vi.waitFor(() => {
+      expect(readSideColumnOutput(separator)).toEqual({
+        max: '536',
+        min: '340',
+        savedWidth: '480',
+        sideColumnWidth: 480,
+        width: '480',
+      })
+    })
+  })
+
+  it.each([900, 375])(
+    'hides the separator at %i pixels wide',
+    async (viewportWidth) => {
+      await openArticle(
+        createArticle(`article-hidden-${String(viewportWidth)}`),
+      )
+      await act(async () => {
+        await page.viewport(viewportWidth, viewportWidth === 375 ? 812 : 800)
+      })
+
+      await vi.waitFor(() => {
+        expect(readSeparatorCount()).toEqual({ separatorCount: 0 })
+      })
+    },
+  )
+
+  it.each([
+    ['abc', '480'],
+    ['100', '340'],
+  ] as const)(
+    'normalizes an invalid saved width %s to %s pixels',
+    async (savedWidth, expectedWidth) => {
+      window.localStorage.setItem(
+        'blog-writer.article-editor.side-column-width',
+        savedWidth,
+      )
+      await openArticle(createArticle(`article-invalid-width-${savedWidth}`))
+
+      expect(readSideColumnOutput(getSideColumnSeparator())).toEqual({
+        max: '536',
+        min: '340',
+        savedWidth,
+        sideColumnWidth: Number(expectedWidth),
+        width: expectedWidth,
+      })
+    },
+  )
+
+  it('keeps long side panel content inside its own scroll area', async () => {
+    await openArticle(createArticle('article-long-side-panel'), {
+      sourcesPanel: (
+        <section style={{ height: 1200 }}>Long reference material</section>
+      ),
+    })
+    await act(async () => {
+      await userEvent.click(page.getByRole('tab', { name: '資料' }))
+    })
+
+    const sideColumn = getSideColumn()
+    const parent = sideColumn.parentElement
+    if (!parent) throw new Error('The side column wrapper was not rendered')
+    await vi.waitFor(() => {
+      sideColumn.scrollTop = 100
+      expect(readSideColumnLayout(sideColumn, parent)).toEqual({
+        contentScrolls: true,
+        fillsWrapper: true,
+      })
+    })
+  })
+
+  it('keeps the same width when switching side column tabs', async () => {
+    const article = createArticle('article-tabs-share-width')
+    await openArticle(article, {
+      sourcesPanel: <section>Reference material</section>,
+    })
+    const separator = getSideColumnSeparator()
+    await act(async () => {
+      await userEvent.click(page.getByRole('separator', { name: '列の幅' }))
+      await userEvent.keyboard('{ArrowLeft}')
+      await userEvent.click(page.getByRole('tab', { name: '資料' }))
+    })
+
+    expect(readSideColumnOutput(separator)).toEqual({
+      max: '536',
+      min: '340',
+      savedWidth: '496',
+      sideColumnWidth: 496,
+      width: '496',
+    })
   })
 
   it('shows the last sync time and a live character count in the status bar', async () => {
@@ -435,6 +1073,7 @@ First paragraph.
     await act(async () => {
       await page.viewport(375, 812)
     })
+    await waitForSeparatorCount(0)
     const mobileEditor = host?.querySelector('.cm-content')
     const mobileView = currentView as EditorView | null
     const mobileSelection = mobileView?.state.selection.main.head
@@ -443,6 +1082,7 @@ First paragraph.
     await act(async () => {
       await page.viewport(1280, 800)
     })
+    await waitForSeparatorCount(1)
     const finalView = currentView as EditorView | null
 
     const readResponsiveOutput = () => ({
@@ -477,6 +1117,17 @@ First paragraph.
     const articleDoc = new Y.Doc()
     doc = articleDoc
     setBody(articleDoc, '# First section\n\nFirst paragraph.\n')
+    addMemo(articleDoc, {
+      id: 'memo-active',
+      text: 'An active note',
+      order: 0,
+    })._unsafeUnwrap()
+    addMemo(articleDoc, {
+      id: 'memo-deleted',
+      text: 'A deleted note',
+      order: 1,
+    })._unsafeUnwrap()
+    dismissMemo(articleDoc, 'memo-deleted')._unsafeUnwrap()
     renderWorkspace(article, articleDoc, {
       sourcesPanel: (
         <section aria-label="Reference sources">Reference material</section>
@@ -519,14 +1170,14 @@ First paragraph.
         memoVisible: true,
         sourcesVisible: false,
         bodyVisible: true,
-        tabs: ['メモ', '前提', '資料'],
+        tabs: ['メモ 1', '前提', '資料'],
       },
       panelsWithSources: {
         outlineVisible: true,
         memoVisible: false,
         sourcesVisible: true,
         bodyVisible: true,
-        tabs: ['メモ', '前提', '資料'],
+        tabs: ['メモ 1', '前提', '資料'],
       },
     })
   })
@@ -692,6 +1343,7 @@ First paragraph.
     await act(async () => {
       await page.viewport(1280, 800)
     })
+    await waitForSeparatorCount(1)
     const desktopBodyVisible =
       (host?.querySelector('.cm-content')?.getBoundingClientRect().width ?? 0) >
       0
@@ -704,6 +1356,7 @@ First paragraph.
     await act(async () => {
       await page.viewport(375, 812)
     })
+    await waitForSeparatorCount(0)
     const readResizeOutput = () => ({
       mobileScreenTitle,
       desktopBodyVisible,
@@ -991,131 +1644,6 @@ First paragraph.
       keyboardOpen: { top: '120px', height: '400px' },
       keyboardClosed: { top: '', height: '' },
     })
-  })
-
-  it('adds a memo as a heading from the article editor and restores it with undo and redo', async () => {
-    const article: Article = {
-      id: 'article-m',
-      title: 'A draft to explore',
-      createdAt: Date.UTC(2026, 0, 15),
-    }
-    const articleDoc = new Y.Doc()
-    doc = articleDoc
-    const initialBody = '# Starting point'
-    setBody(articleDoc, initialBody)
-    const addedMemo = addMemo(articleDoc, {
-      id: 'memo-a',
-      text: 'Add a summary',
-      order: 0,
-    })
-    if (addedMemo.isErr()) throw addedMemo.error
-    const editorRef: { current: EditorView | null } = { current: null }
-    renderWorkspace(article, articleDoc, {
-      onViewChange: (view) => {
-        editorRef.current = view
-      },
-    })
-
-    await act(async () => {
-      await userEvent.click(page.getByRole('button', { name: article.title }))
-    })
-    await act(async () => {
-      await userEvent.click(
-        page.getByRole('button', { name: '採用', exact: true }),
-      )
-    })
-    await act(async () => {
-      await userEvent.click(
-        page.getByRole('button', { name: '新しい見出しとして追加' }),
-      )
-    })
-    const readMemoHeadingInsertionOutput = () => ({
-      body: getBody(articleDoc).toJSON(),
-      editor: editorRef.current?.state.doc.toString() ?? null,
-      memos: listMemos(articleDoc).map(({ id, state }) => ({
-        id,
-        state:
-          state.kind === 'adopted'
-            ? {
-                kind: 'adopted',
-                heading: {
-                  from: state.heading.from,
-                  level: state.heading.level,
-                  text: state.heading.text,
-                },
-              }
-            : { kind: state.kind },
-      })),
-    })
-    const historyOutput: {
-      action: 'insert' | 'undo' | 'redo'
-      state: ReturnType<typeof readMemoHeadingInsertionOutput>
-    }[] = []
-    historyOutput.push({
-      action: 'insert',
-      state: readMemoHeadingInsertionOutput(),
-    })
-    const editor = host?.querySelector<HTMLElement>('.cm-content')
-    if (!editor) throw new Error('The article editor did not render')
-    const modifier = modifierKey()
-    await act(async () => {
-      await userEvent.click(editor)
-      await userEvent.keyboard(`{${modifier}>}z{/${modifier}}`)
-    })
-    historyOutput.push({
-      action: 'undo',
-      state: readMemoHeadingInsertionOutput(),
-    })
-    await act(async () => {
-      await userEvent.keyboard(`{${modifier}>}{Shift>}Z{/Shift}{/${modifier}}`)
-    })
-    historyOutput.push({
-      action: 'redo',
-      state: readMemoHeadingInsertionOutput(),
-    })
-    const expectedOutput = [
-      {
-        action: 'insert',
-        state: {
-          body: `${initialBody}\n\n## Add a summary\n\n`,
-          editor: `${initialBody}\n\n## Add a summary\n\n`,
-          memos: [
-            {
-              id: 'memo-a',
-              state: {
-                kind: 'adopted',
-                heading: { from: 18, level: 2, text: 'Add a summary' },
-              },
-            },
-          ],
-        },
-      },
-      {
-        action: 'undo',
-        state: {
-          body: initialBody,
-          editor: initialBody,
-          memos: [{ id: 'memo-a', state: { kind: 'unorganized' } }],
-        },
-      },
-      {
-        action: 'redo',
-        state: {
-          body: `${initialBody}\n\n## Add a summary\n\n`,
-          editor: `${initialBody}\n\n## Add a summary\n\n`,
-          memos: [
-            {
-              id: 'memo-a',
-              state: {
-                kind: 'adopted',
-                heading: { from: 18, level: 2, text: 'Add a summary' },
-              },
-            },
-          ],
-        },
-      },
-    ]
-    expect(historyOutput).toEqual(expectedOutput)
   })
 
   it('passes article context and persists premise changes', async () => {

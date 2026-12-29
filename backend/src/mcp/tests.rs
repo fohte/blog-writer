@@ -208,7 +208,7 @@ async fn mcp_http_lists_live_articles_and_searches_titles_and_bodies() -> TestRe
 }
 
 #[tokio::test]
-async fn mcp_http_reads_article_details_and_memo_states() -> TestResult {
+async fn mcp_http_reads_article_details_and_active_memos() -> TestResult {
     let app = make_mcp_app(true).await?;
     let article = call_tool(&app, 12, "get_article", json!({"id": ARTICLE_ID})).await?;
     assert_eq!(
@@ -242,30 +242,17 @@ async fn mcp_http_reads_article_details_and_memo_states() -> TestResult {
                     {
                         "id": "fixture-adopted-memo",
                         "text": "採用する",
-                        "order": 1.0,
-                        "state": "adopted",
-                        "heading": "見出し ☕️"
-                    },
-                    {
-                        "id": "fixture-dismissed-memo",
-                        "text": "保留する",
-                        "order": 2.0,
-                        "state": "dismissed",
-                        "heading": null
+                        "order": 1.0
                     },
                     {
                         "id": "fixture-unorganized-memo",
                         "text": "確認する",
-                        "order": 3.0,
-                        "state": "unorganized",
-                        "heading": null
+                        "order": 3.0
                     },
                     {
                         "id": "fixture-stale-anchor-memo",
                         "text": "更新後の見出しを確認する",
-                        "order": 4.0,
-                        "state": "unorganized",
-                        "heading": null
+                        "order": 4.0
                     }
                 ],
                 "sources": [{
@@ -338,10 +325,9 @@ async fn mcp_http_proposes_body_edits_without_changing_the_body() -> TestResult 
     let body = call_tool(&app, 16, "get_body", json!({"id": ARTICLE_ID})).await?;
     let mut expected = fixture_article_detail(Vec::new());
     expected["memos"] = json!([
-        {"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0, "state": "adopted", "heading": "見出し ☕️"},
-        {"id": "fixture-dismissed-memo", "text": "保留する", "order": 2.0, "state": "dismissed", "heading": null},
-        {"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0, "state": "unorganized", "heading": null},
-        {"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0, "state": "unorganized", "heading": null}
+        {"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0},
+        {"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0},
+        {"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}
     ]);
     expected["proposals"] = json!([
         {"id": proposal_ids[0], "original": "本文です。", "replacement": "本文を簡潔にします。", "note": "Use a more direct sentence.", "status": "pending"},
@@ -530,10 +516,9 @@ async fn mcp_http_propose_edits_returns_existing_ids_without_restoring_proposals
     let body = call_tool(&app, 22, "get_body", json!({"id": ARTICLE_ID})).await?;
 
     let mut expected_article = fixture_article_detail(vec![
-        json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0, "state": "adopted", "heading": "見出し ☕️"}),
-        json!({"id": "fixture-dismissed-memo", "text": "保留する", "order": 2.0, "state": "dismissed", "heading": null}),
-        json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0, "state": "unorganized", "heading": null}),
-        json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0, "state": "unorganized", "heading": null}),
+        json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
+        json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
+        json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
     ]);
     expected_article["proposals"] = json!([{
         "id": proposal_id,
@@ -1106,8 +1091,8 @@ async fn mcp_http_persists_article_and_memos_across_sync_service_restart() -> Te
                     "premise": {"audience": null, "purpose": null, "claim": null},
                     "headings": [],
                     "memos": [
-                        {"id": memo_ids[0], "text": "永続化するメモ 😀", "order": 0.0, "state": "unorganized", "heading": null},
-                        {"id": memo_ids[1], "text": "もう一つのメモ", "order": 1.0, "state": "unorganized", "heading": null}
+                        {"id": memo_ids[0], "text": "永続化するメモ 😀", "order": 0.0},
+                        {"id": memo_ids[1], "text": "もう一つのメモ", "order": 1.0}
                     ],
                     "sources": [],
                     "findings": [],
@@ -1155,12 +1140,11 @@ async fn mcp_http_add_memos_serializes_concurrent_requests() -> TestResult {
             expected_tool_call_response(
                 49,
                 fixture_article_detail(vec![
-                    json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0, "state": "adopted", "heading": "見出し ☕️"}),
-                    json!({"id": "fixture-dismissed-memo", "text": "保留する", "order": 2.0, "state": "dismissed", "heading": null}),
-                    json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0, "state": "unorganized", "heading": null}),
-                    json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0, "state": "unorganized", "heading": null}),
-                    json!({"id": memo_ids[0], "text": "日本語のメモ 😀", "order": 5.0, "state": "unorganized", "heading": null}),
-                    json!({"id": memo_ids[1], "text": "絵文字 ☕️", "order": 6.0, "state": "unorganized", "heading": null})
+                    json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
+                    json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
+                    json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
+                    json!({"id": memo_ids[0], "text": "日本語のメモ 😀", "order": 5.0}),
+                    json!({"id": memo_ids[1], "text": "絵文字 ☕️", "order": 6.0})
                 ]),
             ),
         )
@@ -1440,11 +1424,10 @@ async fn mcp_http_retries_preserve_edited_and_deleted_memos() -> TestResult {
             expected_tool_call_response(
                 53,
                 fixture_article_detail(vec![
-                    json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0, "state": "adopted", "heading": "見出し ☕️"}),
-                    json!({"id": "fixture-dismissed-memo", "text": "保留する", "order": 2.0, "state": "dismissed", "heading": null}),
-                    json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0, "state": "unorganized", "heading": null}),
-                    json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0, "state": "unorganized", "heading": null}),
-                    json!({"id": memo_ids[0], "text": "ユーザーが更新したメモ 😀", "order": 5.0, "state": "unorganized", "heading": null})
+                    json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
+                    json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
+                    json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
+                    json!({"id": memo_ids[0], "text": "ユーザーが更新したメモ 😀", "order": 5.0})
                 ]),
             ),
         )
@@ -1527,10 +1510,9 @@ async fn mcp_http_add_source_saves_verified_findings_and_preserves_retries() -> 
 
     let article = call_tool(&app, 83, "get_article", json!({"id": ARTICLE_ID})).await?;
     let mut expected_article = fixture_article_detail(vec![
-        json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0, "state": "adopted", "heading": "見出し ☕️"}),
-        json!({"id": "fixture-dismissed-memo", "text": "保留する", "order": 2.0, "state": "dismissed", "heading": null}),
-        json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0, "state": "unorganized", "heading": null}),
-        json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0, "state": "unorganized", "heading": null}),
+        json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
+        json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
+        json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
     ]);
     expected_article["sources"]
         .as_array_mut()
@@ -1681,10 +1663,9 @@ async fn mcp_http_add_source_saves_verified_findings_and_preserves_retries() -> 
         (
             expected_tool_call_response(86, output),
             fixture_article_detail(vec![
-                json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0, "state": "adopted", "heading": "見出し ☕️"}),
-                json!({"id": "fixture-dismissed-memo", "text": "保留する", "order": 2.0, "state": "dismissed", "heading": null}),
-                json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0, "state": "unorganized", "heading": null}),
-                json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0, "state": "unorganized", "heading": null}),
+                json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
+                json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
+                json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
             ])["sources"]
                 .clone(),
             None,
@@ -1854,10 +1835,9 @@ async fn mcp_http_records_login_required_sources_without_key_points() -> TestRes
     .fetch_optional(&pool)
     .await?;
     let mut expected_article = fixture_article_detail(vec![
-        json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0, "state": "adopted", "heading": "見出し ☕️"}),
-        json!({"id": "fixture-dismissed-memo", "text": "保留する", "order": 2.0, "state": "dismissed", "heading": null}),
-        json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0, "state": "unorganized", "heading": null}),
-        json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0, "state": "unorganized", "heading": null}),
+        json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
+        json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
+        json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
     ]);
     expected_article["sources"]
         .as_array_mut()
@@ -2141,10 +2121,9 @@ async fn mcp_http_rejects_invalid_add_source_inputs_without_writing(
             expected_tool_call_response(
                 96,
                 fixture_article_detail(vec![
-                    json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0, "state": "adopted", "heading": "見出し ☕️"}),
-                    json!({"id": "fixture-dismissed-memo", "text": "保留する", "order": 2.0, "state": "dismissed", "heading": null}),
-                    json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0, "state": "unorganized", "heading": null}),
-                    json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0, "state": "unorganized", "heading": null})
+                    json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
+                    json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
+                    json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0})
                 ])
             ),
         )
@@ -3005,10 +2984,8 @@ fn expected_tool_list() -> Value {
                             "Memo": {"type": "object", "properties": {
                                 "id": {"type": "string"},
                                 "text": {"type": "string"},
-                                "order": {"type": "number", "format": "double"},
-                                "state": {"type": "string"},
-                                "heading": {"type": ["string", "null"]}
-                            }, "required": ["id", "text", "order", "state"]},
+                                "order": {"type": "number", "format": "double"}
+                            }, "required": ["id", "text", "order"]},
                             "Source": {"type": "object", "properties": {
                                 "id": {"type": "string"},
                                 "kind": {"type": "string"},

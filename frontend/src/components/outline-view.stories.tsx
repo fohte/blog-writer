@@ -40,11 +40,6 @@ export const SelectedHeading: Story = {
   args: { activeFrom: 13 },
 }
 
-export const AdoptedMemoCounts: Story = {
-  name: 'the outline shows how many memos each heading has adopted.',
-  args: { memoCounts: { 0: 2, 23: 1 } },
-}
-
 export const OpenMoveMenu: Story = {
   name: 'the outline shows the available moves for a heading.',
   args: { openMenuFrom: 13 },
@@ -68,19 +63,6 @@ export const AfterDropTarget: Story = {
 export const MoveConflictMark: Story = {
   name: 'the outline marks the heading that holds text left behind by a move.',
   args: { moveConflictCounts: { 13: 1 } },
-}
-
-export const MemoHeadingDropTarget: Story = {
-  name: 'the outline highlights a heading that will adopt a memo.',
-  args: {
-    activeFrom: 0,
-    dropTarget: { kind: 'memo-heading', from: 13 },
-  },
-}
-
-export const MemoGapDropTarget: Story = {
-  name: 'the outline highlights where a memo will become a new heading.',
-  args: { dropTarget: { kind: 'memo-gap', beforeFrom: 23 } },
 }
 
 export const EmptyOutline: Story = {

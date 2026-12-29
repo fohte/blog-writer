@@ -4,10 +4,7 @@ export type PremiseField = 'audience' | 'purpose' | 'claim'
 
 export type Premise = Record<PremiseField, string | null>
 
-export type MemoState =
-  | { kind: 'unorganized' }
-  | { kind: 'dismissed' }
-  | { kind: 'adopted'; heading: Heading }
+export type MemoState = { kind: 'unorganized' } | { kind: 'dismissed' }
 
 export type Memo = {
   id: string

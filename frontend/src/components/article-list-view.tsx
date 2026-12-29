@@ -56,13 +56,11 @@ const sortOptions: Array<{ value: ArticleSortOrder; label: string }> = [
 ]
 
 function formatArticleSummary({
-  unorganizedMemoCount,
+  memoCount,
   bodyIsEmpty,
 }: Omit<ArticleSummary, 'proposalCount'>) {
   return [
-    ...(unorganizedMemoCount > 0
-      ? [`未整理メモ ${String(unorganizedMemoCount)}`]
-      : []),
+    ...(memoCount > 0 ? [`メモ ${String(memoCount)}`] : []),
     ...(bodyIsEmpty ? ['本文なし'] : []),
   ].join(' · ')
 }

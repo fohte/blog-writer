@@ -7,8 +7,6 @@ import {
   blockMoved,
   deriveHeadingTree,
   dismissMemo,
-  getBody,
-  getMemoState,
   getPremise,
   getReverseMoveChange,
   listMemos,
@@ -19,7 +17,6 @@ import {
   restoreMemo,
   reverseBlockMove,
   setBody,
-  setMemoAdoptedTo,
   setPremise,
   updateMemoOrder,
 } from '#article/index'
@@ -105,76 +102,6 @@ describe('article model', () => {
       afterRedo: '# Beta\n\nSecond.\n\n# Alpha\n\nFirst.\n',
       afterSecondUndo: markdown,
     })
-  })
-
-  it('keeps a memo attached to the heading after a moved section', () => {
-    const doc = new Y.Doc()
-    const markdown = '# Alpha\n\nAlpha text.\n\n# Beta\n\nBeta text.'
-    setBody(doc, markdown)
-    addMemo(doc, { id: 'memo-beta', text: 'Beta note', order: 0 })
-    setMemoAdoptedTo(doc, 'memo-beta', markdown.indexOf('# Beta'))
-    moveBlock(doc, { from: 0, destination: markdown.length })._unsafeUnwrap()
-
-    const state = getMemoState(doc, 'memo-beta').match(
-      (memoState) =>
-        memoState.kind === 'adopted'
-          ? {
-              kind: memoState.kind,
-              heading: {
-                from: memoState.heading.from,
-                text: memoState.heading.text,
-              },
-            }
-          : memoState,
-      (error) => error.name,
-    )
-    expect(state).toEqual({
-      kind: 'adopted',
-      heading: { from: 0, text: 'Beta' },
-    })
-    doc.destroy()
-  })
-
-  it('keeps a memo adopted to a heading inside a moved section', () => {
-    const doc = new Y.Doc()
-    const markdown = '# Alpha\n\n## Nested\n\n# Beta\n'
-    setBody(doc, markdown)
-    addMemo(doc, { id: 'memo-a', text: 'nested note', order: 0 })
-    setMemoAdoptedTo(doc, 'memo-a', markdown.indexOf('## Nested'))
-
-    let transactionCount = 0
-    doc.on('afterTransaction', () => {
-      transactionCount += 1
-    })
-    moveBlock(doc, { from: 0, destination: markdown.length })._unsafeUnwrap()
-
-    const readOutput = () => ({
-      body: readBody(doc),
-      memos: listMemos(doc),
-      transactionCount,
-    })
-    expect(readOutput()).toEqual({
-      body: '# Beta\n\n# Alpha\n\n## Nested\n',
-      memos: [
-        {
-          id: 'memo-a',
-          text: 'nested note',
-          order: 0,
-          state: {
-            kind: 'adopted',
-            heading: {
-              level: 2,
-              text: 'Nested',
-              from: 17,
-              to: 26,
-              children: [],
-            },
-          },
-        },
-      ],
-      transactionCount: 1,
-    })
-    doc.destroy()
   })
 
   it('moves a single Markdown block', () => {
@@ -286,7 +213,7 @@ A
     })
   })
 
-  it('keeps a relative marker at the source position when its block moves', () => {
+  it('keeps an unregistered marker at the source seam when its block moves', () => {
     const doc = new Y.Doc()
     const markdown = `# Heading
 
@@ -1038,144 +965,90 @@ C
     })
   })
 
-  it('dismisses a memo', () => {
+  it('lists a memo as deleted and restored after dismissal', () => {
     const doc = new Y.Doc()
     addMemo(doc, { id: 'memo-a', text: 'first memo', order: 0 })
     dismissMemo(doc, 'memo-a')
+    const deletedMemos = listMemos(doc)
+    restoreMemo(doc, 'memo-a')
+    const readOutput = () => ({
+      deletedMemos,
+      restoredMemos: listMemos(doc),
+    })
 
-    expect(
-      getMemoState(doc, 'memo-a').match(
-        (state) => state,
-        (error) => error.name,
-      ),
-    ).toEqual({
-      kind: 'dismissed',
+    expect(readOutput()).toEqual({
+      deletedMemos: [
+        {
+          id: 'memo-a',
+          text: 'first memo',
+          order: 0,
+          state: { kind: 'dismissed' },
+        },
+      ],
+      restoredMemos: [
+        {
+          id: 'memo-a',
+          text: 'first memo',
+          order: 0,
+          state: { kind: 'unorganized' },
+        },
+      ],
     })
   })
 
-  it('restores a dismissed memo to unorganized', () => {
+  it('keeps legacy adoption metadata when a memo is deleted and restored', () => {
     const doc = new Y.Doc()
-    addMemo(doc, { id: 'memo-a', text: 'first memo', order: 0 })
+    setBody(doc, '# Section')
+    addMemo(doc, { id: 'memo-a', text: 'section note', order: 0 })
+    const memo = doc.getMap<Y.Map<unknown>>('memos').get('memo-a')
+    if (!memo) throw new Error('The memo was not added')
+    const legacyAdoptedTo = { legacy: 'section heading position' }
+    const legacyAdoptedAt = '2026-01-02T03:04:05.000Z'
+    memo.set('adoptedTo', legacyAdoptedTo)
+    memo.set('adoptedAt', legacyAdoptedAt)
+    const activeMemo = listMemos(doc)
     dismissMemo(doc, 'memo-a')
+    const deletedMemo = listMemos(doc)
     restoreMemo(doc, 'memo-a')
 
-    expect(
-      getMemoState(doc, 'memo-a').match(
-        (state) => state,
-        (error) => error.name,
-      ),
-    ).toEqual({
-      kind: 'unorganized',
+    const readOutput = () => ({
+      activeMemo,
+      deletedMemo,
+      restoredMemo: listMemos(doc),
+      legacyMetadata: {
+        adoptedTo: memo.get('adoptedTo'),
+        adoptedAt: memo.get('adoptedAt'),
+      },
     })
-  })
-
-  it('restores an adopted memo to unorganized', () => {
-    const doc = new Y.Doc()
-    setBody(doc, '# Section')
-    addMemo(doc, { id: 'memo-a', text: 'section memo', order: 0 })
-    setMemoAdoptedTo(doc, 'memo-a', 0)
-    restoreMemo(doc, 'memo-a')
-
-    expect(
-      getMemoState(doc, 'memo-a').match(
-        (state) => state,
-        (error) => error.name,
-      ),
-    ).toEqual({
-      kind: 'unorganized',
-    })
-  })
-
-  it('rejects a non-heading marker without changing memo state', () => {
-    const doc = new Y.Doc()
-    setBody(doc, 'Intro')
-    addMemo(doc, { id: 'memo-a', text: 'first memo', order: 0 })
-    const result = setMemoAdoptedTo(doc, 'memo-a', 0)
-
-    expect(
-      Object.fromEntries([
-        [
-          'result',
-          result.match(
-            () => 'ok',
-            (error) => error.name,
-          ),
-        ],
-        [
-          'state',
-          getMemoState(doc, 'memo-a').match(
-            (state) => state,
-            (error) => error.name,
-          ),
-        ],
-      ]),
-    ).toEqual({
-      result: 'InvalidHeadingError',
-      state: { kind: 'unorganized' },
-    })
-  })
-
-  it('keeps adoption attached to the heading marker through edits and depth changes', () => {
-    const doc = new Y.Doc()
-    setBody(doc, '# Section')
-    addMemo(doc, { id: 'memo-a', text: 'section memo', order: 0 })
-    const markerIndex = readBody(doc).indexOf('#')
-    setMemoAdoptedTo(doc, 'memo-a', markerIndex)
-
-    const body = getBody(doc)
-    body.insert(markerIndex + 1, '#')
-    body.delete(markerIndex + 3, 'Section'.length)
-    body.insert(markerIndex + 3, 'Updated')
-    body.insert(0, '\n')
-
-    expect(
-      getMemoState(doc, 'memo-a').match(
-        (state) =>
-          state.kind === 'adopted'
-            ? { kind: state.kind, heading: state.heading }
-            : state,
-        (error) => error.name,
-      ),
-    ).toEqual({
-      kind: 'adopted',
-      heading: { level: 2, text: 'Updated', from: 1, to: 11, children: [] },
-    })
-  })
-
-  it('returns a memo to unorganized when its adopted marker is deleted and replaced', () => {
-    const doc = new Y.Doc()
-    setBody(doc, '# Section')
-    addMemo(doc, { id: 'memo-a', text: 'section memo', order: 0 })
-    setMemoAdoptedTo(doc, 'memo-a', 0)
-    setBody(doc, '# Replacement')
-
-    expect(
-      getMemoState(doc, 'memo-a').match(
-        (state) => state,
-        (error) => error.name,
-      ),
-    ).toEqual({
-      kind: 'unorganized',
-    })
-  })
-
-  it('keeps adopted state after a Y.Doc update is applied to another document', () => {
-    const doc = new Y.Doc()
-    setBody(doc, '# Section')
-    addMemo(doc, { id: 'memo-a', text: 'section memo', order: 0 })
-    setMemoAdoptedTo(doc, 'memo-a', 0)
-
-    const replica = new Y.Doc()
-    Y.applyUpdate(replica, Y.encodeStateAsUpdate(doc))
-
-    expect(
-      getMemoState(replica, 'memo-a').match(
-        (state) => state,
-        (error) => error.name,
-      ),
-    ).toEqual({
-      kind: 'adopted',
-      heading: { level: 1, text: 'Section', from: 0, to: 9, children: [] },
+    expect(readOutput()).toEqual({
+      activeMemo: [
+        {
+          id: 'memo-a',
+          text: 'section note',
+          order: 0,
+          state: { kind: 'unorganized' },
+        },
+      ],
+      deletedMemo: [
+        {
+          id: 'memo-a',
+          text: 'section note',
+          order: 0,
+          state: { kind: 'dismissed' },
+        },
+      ],
+      restoredMemo: [
+        {
+          id: 'memo-a',
+          text: 'section note',
+          order: 0,
+          state: { kind: 'unorganized' },
+        },
+      ],
+      legacyMetadata: {
+        adoptedTo: legacyAdoptedTo,
+        adoptedAt: legacyAdoptedAt,
+      },
     })
   })
 
