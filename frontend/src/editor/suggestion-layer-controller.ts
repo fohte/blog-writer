@@ -41,15 +41,11 @@ import {
   suggestionLayerTheme,
 } from '#editor/suggestion-layer-view'
 
-type ScopedEffect<Value> = { scope: symbol; value: Value }
-
-const removeSuggestion = StateEffect.define<ScopedEffect<string>>()
-
 export class SuggestionLayerController {
   readonly extension: Extension
-  private readonly effectScope = Symbol()
+  private readonly removeSuggestion = StateEffect.define<string>()
   private readonly replaceSuggestions =
-    StateEffect.define<ScopedEffect<readonly TextSuggestion[]>>()
+    StateEffect.define<readonly TextSuggestion[]>()
   private view: EditorView | null = null
   private readonly stateField: StateField<SuggestionLayerState>
 
@@ -73,20 +69,12 @@ export class SuggestionLayerController {
         let hasEffects = false
 
         for (const effect of transaction.effects) {
-          if (
-            effect.is(this.replaceSuggestions) &&
-            effect.value.scope === this.effectScope
-          ) {
-            suggestions = effect.value.value
+          if (effect.is(this.replaceSuggestions)) {
+            suggestions = effect.value
             hasEffects = true
           }
-          if (
-            effect.is(removeSuggestion) &&
-            effect.value.scope === this.effectScope
-          ) {
-            suggestions = suggestions.filter(
-              ({ id }) => id !== effect.value.value,
-            )
+          if (effect.is(this.removeSuggestion)) {
+            suggestions = suggestions.filter(({ id }) => id !== effect.value)
             hasEffects = true
           }
         }
@@ -186,10 +174,7 @@ export class SuggestionLayerController {
     if (validation.isErr()) return err(validation.error)
     view.dispatch({
       effects: [
-        this.replaceSuggestions.of({
-          scope: this.effectScope,
-          value: validation.value,
-        }),
+        this.replaceSuggestions.of(validation.value),
         refreshBlockWidgetExclusions.of(null),
       ],
     })
@@ -212,7 +197,7 @@ export class SuggestionLayerController {
         insert: suggestion.replacement,
       },
       effects: [
-        removeSuggestion.of({ scope: this.effectScope, value: id }),
+        this.removeSuggestion.of(id),
         refreshBlockWidgetExclusions.of(null),
       ],
       annotations: [
@@ -230,7 +215,7 @@ export class SuggestionLayerController {
     if (!view || !suggestion) return
     view.dispatch({
       effects: [
-        removeSuggestion.of({ scope: this.effectScope, value: id }),
+        this.removeSuggestion.of(id),
         refreshBlockWidgetExclusions.of(null),
       ],
     })

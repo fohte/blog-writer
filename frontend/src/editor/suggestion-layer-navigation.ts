@@ -12,6 +12,7 @@ export type SuggestionDirection = 'next' | 'previous'
 // macOS reports the character Option+] types, and CodeMirror does not fall back to the key's base name there.
 export const nextSuggestionKeys = [']', '‘']
 
+// One suggestion layer is installed per editor, so this facet has one value.
 export const suggestionStops = Facet.define<
   readonly SuggestionPosition[],
   readonly SuggestionPosition[]
