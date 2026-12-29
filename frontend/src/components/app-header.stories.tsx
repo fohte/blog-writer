@@ -6,18 +6,17 @@ import { SyncStatus } from '#components/sync-status'
 
 const meta = {
   component: AppHeader,
-  args: { onOpenSettings: () => {} },
 } satisfies Meta<typeof AppHeader>
 
 export default meta
 type Story = StoryObj<typeof meta>
 
 export const Default: Story = {
-  name: 'the header shows the logo and the settings button.',
+  name: 'the header shows the logo.',
 }
 
 export const WithStatus: Story = {
-  name: 'the header shows a connection status next to the settings button.',
+  name: 'the header shows the connection status next to the logo.',
   args: {
     status: (
       <span className="font-mono text-xs text-muted-foreground-strong">
@@ -28,7 +27,7 @@ export const WithStatus: Story = {
 }
 
 export const InArticle: Story = {
-  name: 'the header shows the article title, its sync status, and article actions inside the editor.',
+  name: 'the header shows the article title, its sync status, and export inside the editor.',
   args: {
     articleTitle: 'Notes on a weekend project',
     onHome: () => {},

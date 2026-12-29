@@ -41,7 +41,6 @@ export interface ArticleListViewProps {
   onDuplicateArticle: (id: string) => void
   onTrashArticle: (id: string) => void
   onRestoreArticle: (id: string) => void
-  onOpenSettings: () => void
   onLoginAgain: () => void
 }
 
@@ -85,7 +84,6 @@ export function ArticleListView({
   onDuplicateArticle,
   onTrashArticle,
   onRestoreArticle,
-  onOpenSettings,
   onLoginAgain,
 }: ArticleListViewProps) {
   const searchInputRef = useRef<HTMLInputElement>(null)
@@ -130,7 +128,6 @@ export function ArticleListView({
   return (
     <div className="flex min-h-screen flex-col">
       <AppHeader
-        onOpenSettings={onOpenSettings}
         status={
           offline ? (
             <span className="font-mono text-xs text-muted-foreground-strong">

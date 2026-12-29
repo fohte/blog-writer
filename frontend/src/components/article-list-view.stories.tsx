@@ -28,7 +28,6 @@ const meta = {
     onDuplicateArticle: () => {},
     onTrashArticle: () => {},
     onRestoreArticle: () => {},
-    onOpenSettings: () => {},
     onLoginAgain: () => {},
   },
 } satisfies Meta<typeof ArticleListView>

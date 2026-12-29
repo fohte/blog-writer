@@ -13,10 +13,6 @@ const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
 })
-const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/settings',
-})
 const articleRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/articles/$articleId',
@@ -27,7 +23,6 @@ const exportRoute = createRoute({
 })
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  settingsRoute,
   articleRoute.addChildren([exportRoute]),
 ])
 

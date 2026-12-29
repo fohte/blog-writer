@@ -20,6 +20,8 @@ pub(super) enum McpReadError {
     InvalidInput(&'static str),
     #[error("article not found")]
     NotFound,
+    #[error("memo not found")]
+    MemoNotFound,
     #[error(transparent)]
     Sync(#[from] SyncError),
     #[error(transparent)]
@@ -65,7 +67,7 @@ pub(super) struct ArticleDetail {
     pub id: String,
     pub title: String,
     pub headings: Vec<Heading>,
-    pub memos: Vec<Memo>,
+    pub memos: Vec<MemoSummary>,
     pub sources: Vec<Source>,
     pub findings: Vec<Finding>,
     pub proposals: Vec<Proposal>,
@@ -87,6 +89,20 @@ pub(super) struct Memo {
     pub title: String,
     pub content: String,
     pub order: f64,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub(super) struct MemoSummary {
+    pub id: String,
+    pub title: String,
+    pub character_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub(super) struct MemoContent {
+    pub id: String,
+    pub title: String,
+    pub content: String,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -169,12 +185,47 @@ pub(super) async fn get_article(
     Ok(ArticleDetail {
         id: summary.id,
         title: summary.title,
-        memos: read_memos(&transaction),
+        memos: read_memos(&transaction)
+            .into_iter()
+            .map(|memo| MemoSummary {
+                id: memo.id,
+                title: memo.title,
+                character_count: memo.content.chars().count(),
+            })
+            .collect(),
         sources: read_sources(&transaction),
         findings: read_findings(&transaction),
         proposals: read_proposals(&transaction, "proposals"),
         title_proposals: read_proposals(&transaction, "titleProposals"),
         headings,
+    })
+}
+
+pub(super) async fn get_memo(
+    sync: &SyncService,
+    article_id: &str,
+    memo_id: &str,
+) -> Result<MemoContent, McpReadError> {
+    let article_id = validate_article_id(article_id)?;
+    let _ = read_article_index_entry(sync, article_id).await?;
+    let document = sync
+        .open_document(article_id.to_owned())
+        .await
+        .map_err(|error| McpReadError::Sync(error).with_article_id(article_id))?;
+    let doc = decode_document(&document.encode_state().await, OffsetKind::Utf16)
+        .map_err(|error| error.with_article_id(article_id))?;
+    let transaction = doc.transact();
+    let memo = transaction
+        .get_map("memos")
+        .and_then(|memos| memos.get(&transaction, memo_id))
+        .and_then(|value| MapRef::try_from(value).ok())
+        .filter(|memo| !map_bool(memo, &transaction, "dismissed").unwrap_or(false))
+        .ok_or(McpReadError::MemoNotFound)?;
+    let memo = read_memo(memo_id.to_owned(), memo, &transaction);
+    Ok(MemoContent {
+        id: memo.id,
+        title: memo.title,
+        content: memo.content,
     })
 }
 

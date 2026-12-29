@@ -6,8 +6,9 @@ use crate::sync::SyncService;
 
 use super::super::{ARTICLE_INDEX_ID, DEFAULT_ARTICLE_TITLE};
 use super::{
-    McpWriteError, existing_request_ids, find_document, log_write_error, map_mutation_error,
-    now_millis, request_key, require_live_article, update_article_timestamp, validate_request_id,
+    McpWriteError, existing_request_ids, find_document, find_occurrences, log_write_error,
+    map_mutation_error, now_millis, request_key, require_live_article, update_article_timestamp,
+    validate_request_id,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -310,21 +311,6 @@ fn insert_proposal(
 fn encode_sticky_index(index: yrs::StickyIndex) -> Result<Any, McpWriteError> {
     let value = serde_json::to_value(index).map_err(McpWriteError::ProposalRangeEncoding)?;
     serde_json::from_value(value).map_err(McpWriteError::ProposalRangeEncoding)
-}
-
-/// Counts overlapping matches so a repeated span cannot be accepted as unique.
-fn find_occurrences(body: &str, needle: &str) -> Vec<usize> {
-    let mut matches = Vec::new();
-    let mut search_from = 0;
-    while search_from < body.len() {
-        let Some(relative_offset) = body[search_from..].find(needle) else {
-            break;
-        };
-        let offset = search_from + relative_offset;
-        matches.push(offset);
-        search_from = offset + body[offset..].chars().next().map_or(1, char::len_utf8);
-    }
-    matches
 }
 
 fn format_edit_indexes(indexes: &[usize]) -> String {

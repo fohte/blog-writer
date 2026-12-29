@@ -92,7 +92,6 @@ export function ArticleEditorView({
   onLoginAgain,
   onTitleChange,
   onBack,
-  onOpenSettings,
 }: ArticleEditorViewProps) {
   const viewportIsMobile = useMobileViewport()
   const viewportIsDesktop = useDesktopViewport()
@@ -332,14 +331,6 @@ export function ArticleEditorView({
                 }
               : undefined
           }
-          onOpenSettings={onOpenSettings}
-          onShowSources={
-            sourcesPanel == null
-              ? undefined
-              : () => {
-                  setPanel('sources')
-                }
-          }
           syncStatus={syncStatus}
           title={title}
         />
@@ -445,6 +436,13 @@ export function ArticleEditorView({
             onShowMemo={() => {
               setPanel('memo')
             }}
+            onShowSources={
+              sourcesPanel == null
+                ? undefined
+                : () => {
+                    setPanel('sources')
+                  }
+            }
             onShowOutline={() => {
               setPanel('outline')
             }}

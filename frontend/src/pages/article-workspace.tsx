@@ -22,7 +22,6 @@ export type ArticleWorkspaceProps = {
   onDuplicateArticle: (id: string) => void
   onTrashArticle: (id: string) => void
   onRestoreArticle: (id: string) => void
-  onOpenSettings: () => void
   onOpenArticle: (id: string | undefined) => void
   selectedArticleId: string | null
   exportActive: boolean
@@ -44,7 +43,6 @@ export function ArticleWorkspace({
   onDuplicateArticle,
   onTrashArticle,
   onRestoreArticle,
-  onOpenSettings,
   onOpenArticle,
   selectedArticleId,
   exportActive,
@@ -87,7 +85,6 @@ export function ArticleWorkspace({
         onBack={() => {
           selectArticle(undefined)
         }}
-        onOpenSettings={onOpenSettings}
         onViewChange={onViewChange}
         requiresAuthentication={requiresAuthentication}
         sourcesPanel={sourcesPanel}
@@ -112,7 +109,6 @@ export function ArticleWorkspace({
       }}
       onDuplicateArticle={onDuplicateArticle}
       onOpenArticle={selectArticle}
-      onOpenSettings={onOpenSettings}
       onRestoreArticle={onRestoreArticle}
       onTrashArticle={onTrashArticle}
       onSearchQueryChange={setSearchQuery}

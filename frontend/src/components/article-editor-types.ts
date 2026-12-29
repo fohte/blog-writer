@@ -65,7 +65,6 @@ export interface ArticleEditorViewProps {
   /** Returns false when the title could not be saved. */
   onTitleChange: (title: string) => boolean
   onBack: () => void
-  onOpenSettings: () => void
 }
 
 export type ArticleEditorIntegrationProps = Pick<

@@ -9,6 +9,7 @@ import type { ArticleFileSyncStatus } from '#lib/file-sync-api'
 
 type ArticleFileSyncSectionProps = {
   articleId: string
+  directory?: string | null | undefined
   doc: Y.Doc
   initialPath?: string | undefined
   initialStatus: ArticleFileSyncStatus
@@ -17,6 +18,7 @@ type ArticleFileSyncSectionProps = {
 
 export function ArticleFileSyncSection({
   articleId,
+  directory,
   doc,
   initialPath,
   initialStatus,
@@ -49,6 +51,7 @@ export function ArticleFileSyncSection({
       busy={sync.busy}
       content={sync.content}
       contentHash={sync.contentHash}
+      directory={directory}
       error={sync.error}
       onImport={() => {
         void sync.importFile()

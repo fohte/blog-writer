@@ -16,11 +16,7 @@ const meta = {
   args: {
     title: 'A practical guide to writing focused articles on a phone',
     status: <SyncStatus state="synced" />,
-    menuItems: [
-      { label: '資料', onSelect: () => {} },
-      { label: '書き出し', onSelect: () => {} },
-      { label: '設定', onSelect: () => {} },
-    ],
+    onExport: () => {},
     onBack: () => {},
   },
 } satisfies Meta<typeof MobileEditorHeader>
@@ -29,10 +25,16 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Default: Story = {
-  name: 'the header truncates a long title next to the sync status.',
+  name: 'the header truncates a long title beside the sync status and export action.',
 }
 
-export const MenuOpen: Story = {
-  name: 'the more menu lists sources, export, and settings.',
-  args: { defaultMenuOpen: true },
+export const Narrow: Story = {
+  name: 'the header keeps its back and export actions at 320px wide.',
+  decorators: [
+    (Story) => (
+      <div className="w-80">
+        <Story />
+      </div>
+    ),
+  ],
 }

@@ -1,19 +1,22 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use yrs::{Any, Map, MapRef, Number, OffsetKind, Out, ReadTxn, TextPrelim, Transact};
+use yrs::{Any, Map, MapRef, Number, OffsetKind, Out, ReadTxn, Transact};
 
 use crate::{
     local_file_sync::sha256_hex,
-    memo::next_memo_order,
-    memo_text::split_title_and_content,
     sync::{DocumentMutationError, SyncError, SyncService},
 };
 
 use super::{ARTICLE_INDEX_ID, DEFAULT_ARTICLE_TITLE};
 
+mod memos;
 mod proposal;
 
+pub(super) use memos::{
+    CreateMemoOutput, CreateMemoParams, UpdateMemoOutput, UpdateMemoParams, create_memo,
+    update_memo,
+};
 pub(super) use proposal::{
     ProposeEditsOutput, ProposeEditsParams, ProposeTitleOutput, ProposeTitleParams, propose_edits,
     propose_title,
@@ -24,6 +27,8 @@ pub(super) enum McpWriteError {
     InvalidInput(&'static str),
     #[error("article not found")]
     NotFound,
+    #[error("memo not found")]
+    MemoNotFound,
     #[error(transparent)]
     Sync(#[from] SyncError),
     #[error("stored MCP request record is invalid")]
@@ -36,6 +41,10 @@ pub(super) enum McpWriteError {
         "edit {indexes} original text occurs more than once; reread the article body and make the text unique"
     )]
     OriginalTextAmbiguous { indexes: String },
+    #[error("memo replacement text was not found; reread the memo and retry with its current text")]
+    MemoOriginalTextNotFound,
+    #[error("memo replacement text occurs more than once; reread the memo and choose unique text")]
+    MemoOriginalTextAmbiguous,
     #[error("failed to encode proposal relative position: {0}")]
     ProposalRangeEncoding(#[source] serde_json::Error),
     #[error("source body storage is not configured")]
@@ -54,26 +63,9 @@ pub(super) struct CreateArticleParams {
     request_id: String,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct AddMemosParams {
-    #[schemars(description = "Article ID.")]
-    id: String,
-    #[schemars(
-        description = "Memo texts to append. A nonblank first line of at most 60 characters becomes the title; leading blank lines after it are skipped. If the first line is blank or longer than 60 characters, the full text becomes the Markdown body with an empty title."
-    )]
-    texts: Vec<String>,
-    #[schemars(description = "Stable request ID used to make retries idempotent.")]
-    request_id: String,
-}
-
 #[derive(Debug, Serialize, JsonSchema)]
 pub(super) struct CreateArticleOutput {
     pub id: String,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-pub(super) struct AddMemosOutput {
-    pub ids: Vec<String>,
 }
 
 pub(super) async fn create_article(
@@ -118,91 +110,6 @@ pub(super) async fn create_article(
     .map_err(|error| log_write_error("create_article", &article_id, error))
 }
 
-pub(super) async fn add_memos(
-    sync: &SyncService,
-    params: AddMemosParams,
-) -> Result<AddMemosOutput, McpWriteError> {
-    if params.id.trim().is_empty() {
-        return Err(McpWriteError::InvalidInput("article id must not be empty"));
-    }
-    validate_request_id(&params.request_id)?;
-    if params.texts.is_empty() || params.texts.iter().any(|text| text.trim().is_empty()) {
-        return Err(McpWriteError::InvalidInput(
-            "memos must contain at least one non-empty text",
-        ));
-    }
-
-    let request_key = request_key("add-memos", &params.request_id);
-    let article_id = params.id;
-    let memo_texts = params
-        .texts
-        .iter()
-        .map(|text| split_title_and_content(text))
-        .collect::<Vec<_>>();
-    let log_article_id = article_id.clone();
-
-    sync.mutate_documents(
-        vec![
-            (ARTICLE_INDEX_ID.to_owned(), OffsetKind::Bytes),
-            (article_id.clone(), OffsetKind::Utf16),
-        ],
-        move |documents| {
-            let index = find_document(documents, ARTICLE_INDEX_ID)?;
-            let article_doc = find_document(documents, &article_id)?;
-            let article_entry = require_live_article(index, &article_id)?;
-
-            let request_records = article_doc.get_or_insert_map("mcpMemoRequests");
-            let existing = {
-                let transaction = article_doc.transact();
-                existing_request_ids(&request_records, &transaction, &request_key)?
-            };
-            if let Some(ids) = existing {
-                return Ok(ids);
-            }
-
-            let memos = article_doc.get_or_insert_map("memos");
-            let transaction = article_doc.transact();
-            let order = next_memo_order(&memos, &transaction);
-            drop(transaction);
-            let ids = memo_texts
-                .iter()
-                .enumerate()
-                .map(|(index, _)| format!("mcp-memo-{request_key}-{index}"))
-                .collect::<Vec<_>>();
-            for (index, (id, (title, content))) in ids.iter().zip(&memo_texts).enumerate() {
-                let memo = memos.insert(
-                    &mut article_doc.transact_mut(),
-                    id.as_str(),
-                    yrs::MapPrelim::default(),
-                );
-                memo.insert(&mut article_doc.transact_mut(), "title", title.as_str());
-                memo.insert(
-                    &mut article_doc.transact_mut(),
-                    "content",
-                    TextPrelim::new(content.as_str()),
-                );
-                memo.insert(
-                    &mut article_doc.transact_mut(),
-                    "order",
-                    order + index as f64,
-                );
-            }
-            request_records.insert(
-                &mut article_doc.transact_mut(),
-                request_key.as_str(),
-                Any::Array(ids.iter().cloned().map(Any::from).collect()),
-            );
-
-            update_article_timestamp(index, &article_entry);
-            Ok(ids)
-        },
-    )
-    .await
-    .map(|ids| AddMemosOutput { ids })
-    .map_err(map_mutation_error)
-    .map_err(|error| log_write_error("add_memos", &log_article_id, error))
-}
-
 pub(super) fn existing_request_ids<T: ReadTxn>(
     request_records: &MapRef,
     transaction: &T,
@@ -220,6 +127,21 @@ pub(super) fn existing_request_ids<T: ReadTxn>(
         Some(_) => Err(McpWriteError::InvalidRequestRecord),
         None => Ok(None),
     }
+}
+
+/// Counts overlapping matches so a repeated span cannot be accepted as unique.
+pub(super) fn find_occurrences(body: &str, needle: &str) -> Vec<usize> {
+    let mut matches = Vec::new();
+    let mut search_from = 0;
+    while search_from < body.len() {
+        let Some(relative_offset) = body[search_from..].find(needle) else {
+            break;
+        };
+        let offset = search_from + relative_offset;
+        matches.push(offset);
+        search_from = offset + body[offset..].chars().next().map_or(1, char::len_utf8);
+    }
+    matches
 }
 
 fn validate_request_id(request_id: &str) -> Result<(), McpWriteError> {
@@ -285,8 +207,11 @@ fn log_write_error(tool: &'static str, article_id: &str, error: McpWriteError) -
         &error,
         McpWriteError::InvalidInput(_)
             | McpWriteError::NotFound
+            | McpWriteError::MemoNotFound
             | McpWriteError::OriginalTextNotFound { .. }
             | McpWriteError::OriginalTextAmbiguous { .. }
+            | McpWriteError::MemoOriginalTextNotFound
+            | McpWriteError::MemoOriginalTextAmbiguous
     ) {
         tracing::error!(tool, article_id = %article_id, %error, "MCP article write failed");
     }
