@@ -158,12 +158,8 @@ function readSeparatorCount() {
 }
 
 async function waitForSeparatorCount(separatorCount: number) {
-  return vi.waitFor(() => {
-    const output = readSeparatorCount()
-    if (output.separatorCount !== separatorCount) {
-      throw new Error('The separator count has not reached the expected value')
-    }
-    return output
+  await vi.waitFor(() => {
+    expect(readSeparatorCount()).toEqual({ separatorCount })
   })
 }
 
@@ -479,12 +475,12 @@ describe('article editor screen', () => {
       await act(async () => {
         await page.viewport(900, 800)
       })
-      expect(await waitForSeparatorCount(0)).toEqual({ separatorCount: 0 })
+      await waitForSeparatorCount(0)
       await act(async () => {
         await userEvent.hover(document.body)
         await page.viewport(1280, 800)
       })
-      expect(await waitForSeparatorCount(1)).toEqual({ separatorCount: 1 })
+      await waitForSeparatorCount(1)
 
       expect(readSeparatorHighlight()).toEqual({ highlighted: false })
     },
@@ -557,7 +553,7 @@ describe('article editor screen', () => {
     await act(async () => {
       await page.viewport(1280, 800)
     })
-    expect(await waitForSeparatorCount(1)).toEqual({ separatorCount: 1 })
+    await waitForSeparatorCount(1)
     expect(readSideColumnOutput(getSideColumnSeparator())).toEqual({
       max: '536',
       min: '340',
@@ -760,7 +756,9 @@ describe('article editor screen', () => {
         await page.viewport(viewportWidth, viewportWidth === 375 ? 812 : 800)
       })
 
-      expect(await waitForSeparatorCount(0)).toEqual({ separatorCount: 0 })
+      await vi.waitFor(() => {
+        expect(readSeparatorCount()).toEqual({ separatorCount: 0 })
+      })
     },
   )
 
@@ -1108,7 +1106,7 @@ First paragraph.
     await act(async () => {
       await page.viewport(375, 812)
     })
-    expect(await waitForSeparatorCount(0)).toEqual({ separatorCount: 0 })
+    await waitForSeparatorCount(0)
     const mobileEditor = host?.querySelector('.cm-content')
     const mobileView = currentView as EditorView | null
     const mobileSelection = mobileView?.state.selection.main.head
@@ -1117,7 +1115,7 @@ First paragraph.
     await act(async () => {
       await page.viewport(1280, 800)
     })
-    expect(await waitForSeparatorCount(1)).toEqual({ separatorCount: 1 })
+    await waitForSeparatorCount(1)
     const finalView = currentView as EditorView | null
 
     const readResponsiveOutput = () => ({
@@ -1367,7 +1365,7 @@ First paragraph.
     await act(async () => {
       await page.viewport(1280, 800)
     })
-    expect(await waitForSeparatorCount(1)).toEqual({ separatorCount: 1 })
+    await waitForSeparatorCount(1)
     const desktopBodyVisible =
       (host?.querySelector('.cm-content')?.getBoundingClientRect().width ?? 0) >
       0
@@ -1380,7 +1378,7 @@ First paragraph.
     await act(async () => {
       await page.viewport(375, 812)
     })
-    expect(await waitForSeparatorCount(0)).toEqual({ separatorCount: 0 })
+    await waitForSeparatorCount(0)
     const readResizeOutput = () => ({
       mobileScreenTitle,
       desktopBodyVisible,
