@@ -15,7 +15,6 @@ type ArticleEditorHeaderProps = {
   syncStatus?: SyncState | undefined
   onBack: () => void
   onOpenSettings: () => void
-  onShowPremise: () => void
   onShowSources?: (() => void) | undefined
   onExport?: (() => void) | undefined
 }
@@ -27,7 +26,6 @@ export function ArticleEditorHeader({
   syncStatus,
   onBack,
   onOpenSettings,
-  onShowPremise,
   onShowSources,
   onExport,
 }: ArticleEditorHeaderProps) {
@@ -38,7 +36,6 @@ export function ArticleEditorHeader({
     return (
       <MobileEditorHeader
         menuItems={[
-          { label: '前提', onSelect: onShowPremise },
           ...(onShowSources
             ? [{ label: '資料', onSelect: onShowSources }]
             : []),

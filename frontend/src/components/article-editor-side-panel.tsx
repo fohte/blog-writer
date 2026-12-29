@@ -16,7 +16,6 @@ type ArticleEditorSidePanelProps = {
   sourceDetailVisible: boolean
   panels: readonly ArticleEditorSidePanelTab[]
   memoContent: ReactNode
-  premiseContent: ReactNode
   sourcesContent?: ReactNode
 }
 
@@ -26,7 +25,6 @@ export function ArticleEditorSidePanel({
   sourceDetailVisible,
   panels,
   memoContent,
-  premiseContent,
   sourcesContent,
 }: ArticleEditorSidePanelProps) {
   return (
@@ -63,9 +61,6 @@ export function ArticleEditorSidePanel({
           value="memo"
         >
           <div className="flex min-h-0 flex-1 flex-col">{memoContent}</div>
-        </TabsPanel>
-        <TabsPanel value="premise">
-          <div className={isMobile ? 'p-4' : 'p-3.5'}>{premiseContent}</div>
         </TabsPanel>
         {panels.some(({ value }) => value === 'sources') ? (
           <TabsPanel

@@ -50,7 +50,7 @@ export function ArticleExportScreen({
           className="flex flex-col gap-2 lg:w-75 lg:shrink-0"
         >
           <span className="text-xs text-muted-foreground-strong">
-            本文だけを書き出します。メモ・前提・資料は含みません。
+            本文だけを書き出します。メモ・資料は含みません。
           </span>
           {sections.map(({ value, label, detail }) => (
             <button

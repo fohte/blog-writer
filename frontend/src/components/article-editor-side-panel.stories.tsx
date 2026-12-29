@@ -6,7 +6,6 @@ import { SourceDetailView } from '#components/source-detail-view'
 
 const panels = [
   { value: 'memo', label: 'メモ', count: 2 },
-  { value: 'premise', label: '前提' },
   { value: 'sources', label: '資料', count: 1 },
 ] as const
 
@@ -40,7 +39,6 @@ const meta = {
     sourceDetailVisible: false,
     panels,
     memoContent: '執筆中に残したメモです。',
-    premiseContent: '記事で確認する前提です。',
     sourcesContent: '保存済みの資料を一覧に表示します。',
   },
   decorators: [

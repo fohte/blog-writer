@@ -7,13 +7,11 @@ import {
   addSource,
   dismissMemo,
   getBody,
-  getPremise,
   listFindings,
   listSources,
   moveBlock,
   readBody,
   setBody,
-  setPremise,
 } from '#article/index'
 import type { Article, SyncClientOptions } from '#lib/sync-client'
 import { createSyncClient } from '#lib/sync-client'
@@ -465,7 +463,7 @@ describe('createSyncClient', () => {
     proposal.set('createdAt', '2026-12-01T00:00:00.000Z')
     sourceDoc.getMap<Y.Map<unknown>>('proposals').set('proposal-a', proposal)
     sourceDoc.getMap('titleProposals').set('title-proposal-a', new Y.Map())
-    setPremise(sourceDoc, 'audience', 'Gardeners')
+    sourceDoc.getMap('premise').set('audience', 'Gardeners')
     addSource(sourceDoc, {
       id: 'source-a',
       kind: 'url',
@@ -504,7 +502,7 @@ describe('createSyncClient', () => {
     const copyDoc = client.openDocument(copyId)._unsafeUnwrap()
     const articles = client.listArticles()
     const copiedBody = readBody(copyDoc)
-    const copiedPremise = getPremise(copyDoc)
+    const copiedPremise = Object.fromEntries(copyDoc.getMap('premise'))
     const copiedSources = listSources(copyDoc)
     const copiedFindings = listFindings(copyDoc)
     const copiedEvidenceIds = [...copyDoc.getMap('evidence').keys()]
@@ -545,7 +543,7 @@ describe('createSyncClient', () => {
         },
       ],
       copiedBody: 'A paragraph.\n',
-      copiedPremise: { audience: 'Gardeners', purpose: null, claim: null },
+      copiedPremise: { audience: 'Gardeners' },
       copiedSources: [],
       copiedFindings: [],
       copiedEvidenceIds: [],
