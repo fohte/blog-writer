@@ -12,12 +12,6 @@ import { OutlineView } from '#components/outline-view'
 import { useArticleHeadings } from '#hooks/use-article-headings'
 import { useMoveConflictCounts } from '#hooks/use-move-conflict-counts'
 import { cn } from '#lib/utils'
-import {
-  adoptMemoToHeading,
-  insertMemoAsHeading,
-  memoAdoptionErrorMessage,
-} from '#memos/adoption'
-import { useMemos } from '#memos/use-memos'
 import { outlineHeadingActions } from '#outline/heading-actions'
 import type { MoveHistory } from '#outline/move-history'
 import {
@@ -73,15 +67,6 @@ export function ArticleOutline({
   onProposalReject,
 }: ArticleOutlineProps) {
   const { headings, markdown } = useArticleHeadings(doc)
-  const { memos } = useMemos(doc)
-  const memoCounts = useMemo(() => {
-    const counts: Record<number, number> = {}
-    for (const { state } of memos) {
-      if (state.kind !== 'adopted') continue
-      counts[state.heading.from] = (counts[state.heading.from] ?? 0) + 1
-    }
-    return counts
-  }, [memos])
   const moveConflictCounts = useMoveConflictCounts(doc, headings)
   const [error, setError] = useState<string>()
   const activeHeadingCompartment = useMemo(() => new Compartment(), [])
@@ -162,26 +147,6 @@ export function ArticleOutline({
     },
     [history, markdown, view],
   )
-  const handleAdoptMemo = useCallback(
-    (memoId: string, markerIndex: number) => {
-      setError(
-        memoAdoptionErrorMessage(() =>
-          adoptMemoToHeading(doc, memoId, markerIndex),
-        ),
-      )
-    },
-    [doc],
-  )
-  const handleInsertMemo = useCallback(
-    (memoId: string, beforeFrom?: number) => {
-      setError(
-        memoAdoptionErrorMessage(() =>
-          insertMemoAsHeading(doc, view, memoId, beforeFrom),
-        ),
-      )
-    },
-    [doc, view],
-  )
   const selectedHeadingFrom = activeFrom ?? selectedFrom
 
   useEffect(() => {
@@ -211,11 +176,8 @@ export function ArticleOutline({
           : { activeFrom: selectedHeadingFrom })}
         {...(error === undefined ? {} : { error })}
         {...(proposalState === undefined ? {} : { proposalState })}
-        memoCounts={memoCounts}
         moveConflictCounts={moveConflictCounts}
         onMove={handleMove}
-        onAdoptMemo={handleAdoptMemo}
-        onInsertMemo={handleInsertMemo}
         {...(onProposalAccept === undefined ? {} : { onProposalAccept })}
         {...(onProposalReject === undefined ? {} : { onProposalReject })}
         onSelect={(from) => {

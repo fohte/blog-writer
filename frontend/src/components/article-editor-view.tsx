@@ -44,6 +44,7 @@ import { useVisualViewportArea } from '#hooks/use-visual-viewport-area'
 import { useWriteMemo } from '#hooks/use-write-memo'
 import { uploadArticleImage } from '#lib/article-image-api'
 import { MemoPanel } from '#memos/memo-panel'
+import { useMemoSnapshot } from '#memos/use-memos'
 import { ArticleOutline, createOutlineEditorExtension } from '#outline/index'
 
 export type {
@@ -115,6 +116,10 @@ export function ArticleEditorView({
   )
   const isEmpty = useEmptyArticle(doc)
   const sourceCount = useSourceCount(doc)
+  const memos = useMemoSnapshot(doc)
+  const memoCount = memos.filter(
+    (memo) => memo.state.kind !== 'dismissed',
+  ).length
   const history = doc ? getMoveHistory(doc) : undefined
   const body = doc ? getBody(doc) : undefined
   const [view, setView] = useState<EditorView | null>(null)
@@ -201,9 +206,7 @@ export function ArticleEditorView({
 
   const renderPanel = (target: ArticleEditorPanel) => {
     if (target === 'memo')
-      return doc ? (
-        <MemoPanel doc={doc} mobile={isMobile} {...(view ? { view } : {})} />
-      ) : null
+      return doc ? <MemoPanel doc={doc} isMobile={isMobile} /> : null
     if (target === 'outline') {
       if (!context || (!view && !outlineRenderer)) return null
       const onHeadingSelected = () => {
@@ -277,7 +280,7 @@ export function ArticleEditorView({
     label: string
     count?: number
   }> = [
-    { value: 'memo', label: 'メモ' },
+    { value: 'memo', label: 'メモ', count: memoCount },
     { value: 'outline', label: '構成' },
     { value: 'body', label: '本文' },
     { value: 'premise', label: '前提' },
@@ -451,15 +454,12 @@ export function ArticleEditorView({
                 className={
                   isMobile
                     ? 'w-full'
-                    : // TabsPanel takes no className; stretching it holds the latest memo adoption at the bottom edge.
-                      'flex w-full flex-1 flex-col border-t border-border lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l [&>[role=tabpanel]]:flex [&>[role=tabpanel]]:flex-1 [&>[role=tabpanel]]:flex-col'
+                    : 'flex w-full flex-1 flex-col border-t border-border lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l'
                 }
               >
                 {isMobile ? null : renderTabs(sidePanels)}
                 <TabsPanel keepMounted value="memo">
-                  <div
-                    className={`flex flex-1 flex-col ${isMobile ? 'p-4' : 'p-3.5'}`}
-                  >
+                  <div className="flex flex-1 flex-col">
                     {renderPanel('memo')}
                   </div>
                 </TabsPanel>

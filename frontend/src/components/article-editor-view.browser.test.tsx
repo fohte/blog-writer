@@ -13,11 +13,11 @@ import * as Y from 'yjs'
 import {
   addMemo,
   addSource,
+  dismissMemo,
   getBody,
   listMemos,
   moveBlock,
   setBody,
-  setMemoAdoptedTo,
 } from '#article/index'
 import type { ArticleEditorIntegrationProps } from '#components/article-editor-view'
 import type { ArticleExportSection } from '#components/article-export-screen'
@@ -827,37 +827,6 @@ describe('article editor screen', () => {
     })
   })
 
-  it('holds the latest memo adoption at the bottom of the side panel', async () => {
-    const article: Article = {
-      id: 'article-latest-adoption',
-      title: 'A useful article',
-      createdAt: Date.UTC(2026, 0, 15),
-    }
-    const articleDoc = new Y.Doc()
-    doc = articleDoc
-    setBody(articleDoc, '# Heading\n')
-    addMemo(articleDoc, { id: 'memo-a', text: 'First note', order: 0 })
-    setMemoAdoptedTo(articleDoc, 'memo-a', 0)
-    renderWorkspace(article, articleDoc)
-    await act(async () => {
-      await userEvent.click(page.getByRole('button', { name: article.title }))
-    })
-
-    const latest = await vi.waitFor(() => {
-      const element = document.querySelector('[aria-label="最近の採用"]')
-      if (!element) throw new Error('The latest adoption was not rendered')
-      return element
-    })
-    const sidePanel = latest.closest('aside')
-    if (!sidePanel) throw new Error('The side panel was not rendered')
-
-    // The side panel's padding is the only space left under the section.
-    expect(
-      sidePanel.getBoundingClientRect().bottom -
-        latest.getBoundingClientRect().bottom,
-    ).toBe(14)
-  })
-
   it('shows the last sync time, the LLM route and a live character count in the status bar', async () => {
     const article: Article = {
       id: 'article-status-bar',
@@ -1150,6 +1119,17 @@ First paragraph.
     const articleDoc = new Y.Doc()
     doc = articleDoc
     setBody(articleDoc, '# First section\n\nFirst paragraph.\n')
+    addMemo(articleDoc, {
+      id: 'memo-active',
+      text: 'An active note',
+      order: 0,
+    })._unsafeUnwrap()
+    addMemo(articleDoc, {
+      id: 'memo-deleted',
+      text: 'A deleted note',
+      order: 1,
+    })._unsafeUnwrap()
+    dismissMemo(articleDoc, 'memo-deleted')._unsafeUnwrap()
     renderWorkspace(article, articleDoc, {
       sourcesPanel: (
         <section aria-label="Reference sources">Reference material</section>
@@ -1192,14 +1172,14 @@ First paragraph.
         memoVisible: true,
         sourcesVisible: false,
         bodyVisible: true,
-        tabs: ['メモ', '前提', '資料'],
+        tabs: ['メモ 1', '前提', '資料'],
       },
       panelsWithSources: {
         outlineVisible: true,
         memoVisible: false,
         sourcesVisible: true,
         bodyVisible: true,
-        tabs: ['メモ', '前提', '資料'],
+        tabs: ['メモ 1', '前提', '資料'],
       },
     })
   })
@@ -1666,131 +1646,6 @@ First paragraph.
       keyboardOpen: { top: '120px', height: '400px' },
       keyboardClosed: { top: '', height: '' },
     })
-  })
-
-  it('adds a memo as a heading from the article editor and restores it with undo and redo', async () => {
-    const article: Article = {
-      id: 'article-m',
-      title: 'A draft to explore',
-      createdAt: Date.UTC(2026, 0, 15),
-    }
-    const articleDoc = new Y.Doc()
-    doc = articleDoc
-    const initialBody = '# Starting point'
-    setBody(articleDoc, initialBody)
-    const addedMemo = addMemo(articleDoc, {
-      id: 'memo-a',
-      text: 'Add a summary',
-      order: 0,
-    })
-    if (addedMemo.isErr()) throw addedMemo.error
-    const editorRef: { current: EditorView | null } = { current: null }
-    renderWorkspace(article, articleDoc, {
-      onViewChange: (view) => {
-        editorRef.current = view
-      },
-    })
-
-    await act(async () => {
-      await userEvent.click(page.getByRole('button', { name: article.title }))
-    })
-    await act(async () => {
-      await userEvent.click(
-        page.getByRole('button', { name: '採用', exact: true }),
-      )
-    })
-    await act(async () => {
-      await userEvent.click(
-        page.getByRole('button', { name: '新しい見出しとして追加' }),
-      )
-    })
-    const readMemoHeadingInsertionOutput = () => ({
-      body: getBody(articleDoc).toJSON(),
-      editor: editorRef.current?.state.doc.toString() ?? null,
-      memos: listMemos(articleDoc).map(({ id, state }) => ({
-        id,
-        state:
-          state.kind === 'adopted'
-            ? {
-                kind: 'adopted',
-                heading: {
-                  from: state.heading.from,
-                  level: state.heading.level,
-                  text: state.heading.text,
-                },
-              }
-            : { kind: state.kind },
-      })),
-    })
-    const historyOutput: {
-      action: 'insert' | 'undo' | 'redo'
-      state: ReturnType<typeof readMemoHeadingInsertionOutput>
-    }[] = []
-    historyOutput.push({
-      action: 'insert',
-      state: readMemoHeadingInsertionOutput(),
-    })
-    const editor = host?.querySelector<HTMLElement>('.cm-content')
-    if (!editor) throw new Error('The article editor did not render')
-    const modifier = modifierKey()
-    await act(async () => {
-      await userEvent.click(editor)
-      await userEvent.keyboard(`{${modifier}>}z{/${modifier}}`)
-    })
-    historyOutput.push({
-      action: 'undo',
-      state: readMemoHeadingInsertionOutput(),
-    })
-    await act(async () => {
-      await userEvent.keyboard(`{${modifier}>}{Shift>}Z{/Shift}{/${modifier}}`)
-    })
-    historyOutput.push({
-      action: 'redo',
-      state: readMemoHeadingInsertionOutput(),
-    })
-    const expectedOutput = [
-      {
-        action: 'insert',
-        state: {
-          body: `${initialBody}\n\n## Add a summary\n\n`,
-          editor: `${initialBody}\n\n## Add a summary\n\n`,
-          memos: [
-            {
-              id: 'memo-a',
-              state: {
-                kind: 'adopted',
-                heading: { from: 18, level: 2, text: 'Add a summary' },
-              },
-            },
-          ],
-        },
-      },
-      {
-        action: 'undo',
-        state: {
-          body: initialBody,
-          editor: initialBody,
-          memos: [{ id: 'memo-a', state: { kind: 'unorganized' } }],
-        },
-      },
-      {
-        action: 'redo',
-        state: {
-          body: `${initialBody}\n\n## Add a summary\n\n`,
-          editor: `${initialBody}\n\n## Add a summary\n\n`,
-          memos: [
-            {
-              id: 'memo-a',
-              state: {
-                kind: 'adopted',
-                heading: { from: 18, level: 2, text: 'Add a summary' },
-              },
-            },
-          ],
-        },
-      },
-    ]
-    expect(historyOutput).toEqual(expectedOutput)
   })
 
   it('passes article context and persists premise changes', async () => {

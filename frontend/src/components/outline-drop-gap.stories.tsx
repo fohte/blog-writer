@@ -21,7 +21,6 @@ const meta = {
     bodyLength: 80,
     active: false,
     onDragChange: () => {},
-    onInsertMemo: () => {},
     onMove: () => {},
   },
 } satisfies Meta<typeof OutlineDropGap>

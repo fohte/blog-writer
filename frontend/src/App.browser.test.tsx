@@ -25,7 +25,6 @@ import {
   setFindings,
   updateSource,
 } from '#article/index'
-import { listMemos } from '#article/memos'
 import { isRecord } from '#lib/guards'
 import type { Article, SyncClientApi, SyncState } from '#lib/sync-client'
 
@@ -3840,39 +3839,6 @@ describe('the application research and evidence integrations', () => {
         researchEntryVisible: true,
       },
       toolbar: '入力補助',
-    })
-  })
-
-  it('inserts a memo as a heading from the article workspace', async () => {
-    installFetch(() => new Response('', { status: 404 }))
-    await page.viewport(1280, 800)
-    setBody(doc, '# Starting point\n\nA useful paragraph.\n')
-    await renderApp()
-    await openArticle()
-    await act(async () => {
-      await userEvent.fill(
-        page.getByRole('textbox', { name: 'メモを足す' }),
-        'A useful thought',
-      )
-      await userEvent.keyboard('{Enter}')
-      await userEvent.click(
-        page.getByRole('button', { name: '採用', exact: true }),
-      )
-      await userEvent.click(
-        page.getByRole('button', { name: '新しい見出しとして追加' }),
-      )
-    })
-
-    const readResult = () => ({
-      body: getBody(doc).toJSON(),
-      memos: listMemos(doc).map(({ text, state }) => ({
-        text,
-        state: state.kind,
-      })),
-    })
-    expect(readResult()).toEqual({
-      body: '# Starting point\n\nA useful paragraph.\n\n## A useful thought\n\n',
-      memos: [{ text: 'A useful thought', state: 'adopted' }],
     })
   })
 

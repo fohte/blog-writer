@@ -4,7 +4,6 @@ import {
   getReverseMoveChange,
   mapMoveBlockHistoryRemote,
 } from '#article/move-block'
-import { mapMemoAdoptions } from '#outline/move-history-mapping'
 import type { HistoryEntry } from '#outline/move-history-types'
 
 export function mapRemoteHistoryEntries(
@@ -36,15 +35,12 @@ export function mapRemoteHistoryEntries(
         }
         return mappedEntries.slice(index)
       }
-      const memoAdoptions = mapMemoAdoptions(entry.memoAdoptions, currentChange)
-
       if (inverse.empty) {
         mappedEntries.splice(index, 1)
       } else {
         mappedEntries[index] = {
           ...entry,
           inverse,
-          memoAdoptions,
           selectionBefore: entry.selectionBefore.map(changeBeforeEntry),
           selectionAfter: entry.selectionAfter.map(currentChange),
         }

@@ -26,7 +26,6 @@ import {
 } from '#components/outline-view-utils'
 import { useCoarsePointer } from '#hooks/use-coarse-pointer'
 import { cn } from '#lib/utils'
-import { memoIdFrom } from '#outline/memo-drag'
 import type { OutlineSuggestion } from '#proposals/outline'
 
 export function OutlineRow({
@@ -36,14 +35,11 @@ export function OutlineRow({
   allHeadings,
   active,
   editing,
-  memoCount,
   moveConflictCount,
   dropTarget,
-  onMemoDropTargetChange,
   openMenu,
   onSelect,
   onMove,
-  onAdoptMemo,
   proposal,
   onProposalAccept,
   onProposalReject,
@@ -54,14 +50,11 @@ export function OutlineRow({
   allHeadings: FlatHeading[]
   active: boolean
   editing?: OutlineHeadingEditing | undefined
-  memoCount: number
   moveConflictCount: number
   dropTarget: OutlineDropTarget | undefined
-  onMemoDropTargetChange: (target: OutlineDropTarget | undefined) => void
   openMenu: boolean
   onSelect: () => void
   onMove: (input: MoveBlockInput) => void
-  onAdoptMemo?: ((memoId: string, markerIndex: number) => void) | undefined
   proposal?: OutlineSuggestion
   onProposalAccept?: (id: string) => void
   onProposalReject?: (id: string) => void
@@ -94,16 +87,6 @@ export function OutlineRow({
     }: {
       self: { data: Record<string, unknown> }
     }) => {
-      if (
-        self.data['kind'] === 'memo-heading-target' &&
-        typeof self.data['from'] === 'number'
-      ) {
-        onMemoDropTargetChange({
-          kind: 'memo-heading',
-          from: self.data['from'],
-        })
-        return
-      }
       const placement = self.data['placement']
       if (
         placement === 'before' ||
@@ -115,13 +98,8 @@ export function OutlineRow({
     }
     const cleanupDropTarget = dropTargetForElements({
       element: row,
-      canDrop: ({ source }) =>
-        (memoIdFrom(source) !== undefined && onAdoptMemo !== undefined) ||
-        blockFrom(source) !== undefined,
-      getData: ({ input, element, source }) => {
-        if (memoIdFrom(source) !== undefined) {
-          return { kind: 'memo-heading-target', from: heading.from }
-        }
+      canDrop: ({ source }) => blockFrom(source) !== undefined,
+      getData: ({ input, element }) => {
         const bounds = element.getBoundingClientRect()
         const ratio = (input.clientY - bounds.top) / bounds.height
         const placement =
@@ -139,19 +117,9 @@ export function OutlineRow({
       onDrag: updateDropTarget,
       onDragLeave: () => {
         setLocalDrop(undefined)
-        onMemoDropTargetChange(undefined)
       },
       onDrop: ({ self, source }) => {
         setLocalDrop(undefined)
-        onMemoDropTargetChange(undefined)
-        const memoId = memoIdFrom(source)
-        if (
-          memoId !== undefined &&
-          self.data['kind'] === 'memo-heading-target'
-        ) {
-          onAdoptMemo?.(memoId, heading.from)
-          return
-        }
         const from = blockFrom(source)
         const destination = self.data['destination']
         const childOf = self.data['childOf']
@@ -169,19 +137,10 @@ export function OutlineRow({
       cleanupDropTarget()
       cleanupDraggable()
     }
-  }, [
-    allHeadings,
-    bodyLength,
-    heading.from,
-    onAdoptMemo,
-    onMemoDropTargetChange,
-    onMove,
-  ])
+  }, [allHeadings, bodyLength, heading.from, onMove])
 
   const target = dropTarget?.kind === 'move' ? dropTarget : localDrop
   const isTarget = target?.from === heading.from
-  const isMemoTarget =
-    dropTarget?.kind === 'memo-heading' && dropTarget.from === heading.from
   const text = heading.text || '無題の見出し'
   const handle = (
     <>
@@ -242,12 +201,7 @@ export function OutlineRow({
       />
     </>
   )
-  const badges = (
-    <OutlineRowBadges
-      memoCount={memoCount}
-      moveConflictCount={moveConflictCount}
-    />
-  )
+  const badges = <OutlineRowBadges moveConflictCount={moveConflictCount} />
 
   return (
     <div
@@ -257,11 +211,9 @@ export function OutlineRow({
           target.placement === 'before' &&
           'border-t-2 border-primary',
         isTarget && target.placement === 'after' && 'border-b-2 border-primary',
-        ((isTarget && target.placement === 'child') || isMemoTarget) &&
-          'bg-accent/50',
+        isTarget && target.placement === 'child' && 'bg-accent/50',
       )}
       data-drop-placement={isTarget ? target.placement : undefined}
-      data-memo-drop-target={isMemoTarget ? 'heading' : undefined}
       ref={rowRef}
     >
       {proposal && !editing ? (

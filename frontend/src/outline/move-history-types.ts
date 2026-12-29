@@ -3,14 +3,11 @@ import type { EditorView } from '@codemirror/view'
 import type { Result } from 'neverthrow'
 
 import type { InvalidBlockMoveError } from '#article/errors'
-import type { MemoAdoptionSnapshot } from '#article/memos'
 import type { MoveBlockInput, MoveBlockResult } from '#article/move-block'
 
 export type TextHistoryEntry = {
   kind: 'text'
   inverse: ChangeSet
-  memoAdoptions: MemoAdoptionSnapshot[]
-  memoAdoptionChanges: MemoAdoptionHistoryChange[]
   selectionBefore: EditorSelection
   selectionAfter: EditorSelection
   userEvent: string | undefined
@@ -18,16 +15,6 @@ export type TextHistoryEntry = {
   isolateBefore: boolean
   isolateAfter: boolean
   failure?: string
-}
-
-type MemoAdoptionHistoryChange = {
-  id: string
-  previousAdoptedTo: unknown
-}
-
-export type MemoAdoptionHistoryRecord = {
-  change: MemoAdoptionHistoryChange
-  redoSnapshot: MemoAdoptionSnapshot
 }
 
 type MoveHistoryEntry = {
@@ -48,7 +35,6 @@ export type HistoryStateValue = {
 export type TextHistoryStep = {
   direction: 'undo' | 'redo'
   entry: TextHistoryEntry
-  memoAdoptions: MemoAdoptionSnapshot[]
   beforeState: ReadonlyMap<number, number>
 }
 

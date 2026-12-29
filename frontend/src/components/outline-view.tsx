@@ -30,12 +30,8 @@ export interface OutlineViewProps {
   openMenuFrom?: number
   dropTarget?: OutlineDropTarget
   error?: string
-  /** Adopted memo counts keyed by the heading's `from`. */
-  memoCounts?: Readonly<Record<number, number>> | undefined
   /** Leftover move conflict counts keyed by the heading's `from`. */
   moveConflictCounts?: Readonly<Record<number, number>> | undefined
-  onAdoptMemo?: ((memoId: string, markerIndex: number) => void) | undefined
-  onInsertMemo?: (memoId: string, beforeFrom?: number) => void
   proposalState?: OutlineProposalState
   onSelect: (from: number) => void
   onMove: (input: MoveBlockInput) => void
@@ -51,10 +47,7 @@ export function OutlineView({
   openMenuFrom,
   dropTarget,
   error,
-  memoCounts,
   moveConflictCounts,
-  onAdoptMemo,
-  onInsertMemo,
   proposalState,
   onSelect,
   onMove,
@@ -68,18 +61,14 @@ export function OutlineView({
   const [localGapDropTarget, setLocalGapDropTarget] =
     useState<OutlineDropTarget>()
   const gapDropTarget =
-    dropTarget?.kind === 'memo-heading' ||
-    dropTarget?.kind === 'memo-gap' ||
-    dropTarget?.kind === 'block-gap'
-      ? dropTarget
-      : localGapDropTarget
+    dropTarget?.kind === 'block-gap' ? dropTarget : localGapDropTarget
   const handleGapDragChange = useCallback(
     (target: OutlineGapDropTarget | undefined) => {
       setLocalGapDropTarget(
         target === undefined
           ? undefined
           : {
-              kind: target.kind === 'memo' ? 'memo-gap' : 'block-gap',
+              kind: 'block-gap',
               ...(target.beforeFrom === undefined
                 ? {}
                 : { beforeFrom: target.beforeFrom }),
@@ -89,8 +78,7 @@ export function OutlineView({
     [],
   )
   const isGapActive = (beforeFrom?: number) =>
-    (gapDropTarget?.kind === 'memo-gap' ||
-      gapDropTarget?.kind === 'block-gap') &&
+    gapDropTarget?.kind === 'block-gap' &&
     gapDropTarget.beforeFrom === beforeFrom
   const suggestions = proposalState?.suggestions ?? []
   const handlers = proposalHandlers(onProposalAccept, onProposalReject)
@@ -132,7 +120,6 @@ export function OutlineView({
             active={isGapActive()}
             bodyLength={bodyLength}
             onDragChange={handleGapDragChange}
-            onInsertMemo={onInsertMemo}
             onMove={onMove}
           />
         </>
@@ -146,7 +133,6 @@ export function OutlineView({
                   beforeFrom={entry.heading.from}
                   bodyLength={bodyLength}
                   onDragChange={handleGapDragChange}
-                  onInsertMemo={onInsertMemo}
                   onMove={onMove}
                 />
                 <OutlineRow
@@ -161,12 +147,9 @@ export function OutlineView({
                     editing?.from === entry.heading.from ? editing : undefined
                   }
                   heading={entry.heading}
-                  memoCount={memoCounts?.[entry.heading.from] ?? 0}
                   moveConflictCount={
                     moveConflictCounts?.[entry.heading.from] ?? 0
                   }
-                  onAdoptMemo={onAdoptMemo}
-                  onMemoDropTargetChange={setLocalGapDropTarget}
                   onMove={onMove}
                   {...handlers}
                   onSelect={() => {
@@ -192,7 +175,6 @@ export function OutlineView({
             active={isGapActive()}
             bodyLength={bodyLength}
             onDragChange={handleGapDragChange}
-            onInsertMemo={onInsertMemo}
             onMove={onMove}
           />
         </List>

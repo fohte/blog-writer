@@ -40,11 +40,6 @@ export const SelectedHeading: Story = {
   args: { activeFrom: 13 },
 }
 
-export const AdoptedMemoCounts: Story = {
-  name: 'the outline shows how many memos each heading has adopted.',
-  args: { memoCounts: { 0: 2, 23: 1 } },
-}
-
 export const OpenMoveMenu: Story = {
   name: 'the outline shows the available moves for a heading.',
   args: { openMenuFrom: 13 },
@@ -70,19 +65,6 @@ export const MoveConflictMark: Story = {
   args: { moveConflictCounts: { 13: 1 } },
 }
 
-export const MemoHeadingDropTarget: Story = {
-  name: 'the outline highlights a heading that will adopt a memo.',
-  args: {
-    activeFrom: 0,
-    dropTarget: { kind: 'memo-heading', from: 13 },
-  },
-}
-
-export const MemoGapDropTarget: Story = {
-  name: 'the outline highlights where a memo will become a new heading.',
-  args: { dropTarget: { kind: 'memo-gap', beforeFrom: 23 } },
-}
-
 export const EmptyOutline: Story = {
   name: 'the outline explains that the article has no headings yet.',
   args: { headings: [] },
@@ -94,9 +76,8 @@ export const MoveError: Story = {
 }
 
 export const HeadingSuggestions: Story = {
-  name: 'the outline shows heading additions and edits with accept and reject actions, keeping the memo count on a renamed heading.',
+  name: 'the outline shows heading additions and edits with accept and reject actions.',
   args: {
-    memoCounts: { 13: 1 },
     proposalState: {
       generating: false,
       suggestions: [

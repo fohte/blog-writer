@@ -58,7 +58,7 @@ export type Article = {
 export type TrashedArticle = Article & { trashedAt: number }
 
 export type ArticleSummary = {
-  unorganizedMemoCount: number
+  memoCount: number
   bodyIsEmpty: boolean
   proposalCount: number
 }
@@ -320,8 +320,8 @@ class SyncClient implements SyncClientApi {
           typeof title === 'string' ? title : DEFAULT_ARTICLE_TITLE,
         ).length +
         withoutOverlaps(listPendingProposalSuggestions(document.doc)).length,
-      unorganizedMemoCount: listMemos(document.doc).filter(
-        ({ state }) => state.kind === 'unorganized',
+      memoCount: listMemos(document.doc).filter(
+        ({ state }) => state.kind !== 'dismissed',
       ).length,
       bodyIsEmpty: readBody(document.doc).trim().length === 0,
     }
