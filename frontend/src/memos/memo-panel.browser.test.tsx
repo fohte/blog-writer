@@ -58,7 +58,6 @@ function MemoPanelWithWriteMemo({ doc }: { doc: Y.Doc }) {
       <ArticleBody
         empty
         loading={false}
-        onDecidePremise={() => {}}
         onTitleChange={() => {}}
         onWriteMemo={writeMemo}
         title="A fresh draft"

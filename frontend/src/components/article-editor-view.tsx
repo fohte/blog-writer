@@ -20,7 +20,6 @@ import {
   EditorNotReadyError,
 } from '#components/article-editor-types'
 import type { ArticleExportSection } from '#components/article-export-screen'
-import { ArticlePremisePanel } from '#components/article-premise-panel'
 import { EditorStatusBarContainer } from '#components/editor-status-bar-container'
 import type { MarkdownEditorHandle } from '#components/markdown-editor'
 import { MarkdownEditor } from '#components/markdown-editor'
@@ -60,13 +59,12 @@ function isArticleEditorPanel(value: string): value is ArticleEditorPanel {
     value === 'memo' ||
     value === 'outline' ||
     value === 'body' ||
-    value === 'premise' ||
     value === 'sources'
   )
 }
 
 function isSidePanel(value: ArticleEditorPanel) {
-  return value === 'memo' || value === 'premise' || value === 'sources'
+  return value === 'memo' || value === 'sources'
 }
 
 const emptyExtensions: Extension[] = []
@@ -227,9 +225,6 @@ export function ArticleEditorView({
         />
       )
     }
-    if (target === 'premise') {
-      return doc ? <ArticlePremisePanel doc={doc} /> : null
-    }
     if (target === 'sources')
       return typeof sourcesPanel === 'function'
         ? context
@@ -240,9 +235,6 @@ export function ArticleEditorView({
       <ArticleBody
         empty={isEmpty}
         loading={status?.kind === 'loading'}
-        onDecidePremise={() => {
-          setPanel('premise')
-        }}
         onTitleChange={onTitleChange}
         titleProposal={titleProposals.proposal}
         onNextSuggestion={titleProposals.onNextSuggestion}
@@ -277,7 +269,6 @@ export function ArticleEditorView({
     { value: 'memo', label: 'メモ', count: memoCount },
     { value: 'outline', label: '構成' },
     { value: 'body', label: '本文' },
-    { value: 'premise', label: '前提' },
     ...(sourcesPanel == null
       ? []
       : [{ value: 'sources' as const, label: '資料', count: sourceCount }]),
@@ -352,9 +343,6 @@ export function ArticleEditorView({
               : undefined
           }
           onOpenSettings={onOpenSettings}
-          onShowPremise={() => {
-            setPanel('premise')
-          }}
           onShowSources={
             sourcesPanel == null
               ? undefined
@@ -465,11 +453,6 @@ export function ArticleEditorView({
                 >
                   <div className="flex min-h-0 flex-1 flex-col">
                     {renderPanel('memo')}
-                  </div>
-                </TabsPanel>
-                <TabsPanel value="premise">
-                  <div className={isMobile ? 'p-4' : 'p-3.5'}>
-                    {renderPanel('premise')}
                   </div>
                 </TabsPanel>
                 {sourcesPanel == null ? null : (

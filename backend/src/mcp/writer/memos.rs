@@ -4,7 +4,7 @@ use yrs::{
     Any, GetString, Map, MapRef, OffsetKind, Out, ReadTxn, Text, TextPrelim, TextRef, Transact,
 };
 
-use crate::sync::SyncService;
+use crate::{memo::next_memo_order, sync::SyncService};
 
 use super::super::ARTICLE_INDEX_ID;
 use super::{
@@ -107,19 +107,7 @@ pub async fn create_memo(
             let memos = article_doc.get_or_insert_map("memos");
             let order = {
                 let transaction = article_doc.transact();
-                memos
-                    .iter(&transaction)
-                    .filter_map(|(_, value)| MapRef::try_from(value).ok())
-                    .filter_map(|memo| match memo.get(&transaction, "order")? {
-                        Out::Any(Any::Number(yrs::Number::Int(order))) => Some(order as f64),
-                        Out::Any(Any::Number(yrs::Number::Float(order))) if order.is_finite() => {
-                            Some(order)
-                        }
-                        _ => None,
-                    })
-                    .fold(memos.iter(&transaction).count() as f64, |next, order| {
-                        next.max(order + 1.0)
-                    })
+                next_memo_order(&memos, &transaction)
             };
             let memo = memos.insert(
                 &mut article_doc.transact_mut(),

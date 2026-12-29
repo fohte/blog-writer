@@ -9,8 +9,7 @@ import type { OgpFetcher } from '#lib/ogp-api'
 import type { SyncState } from '#lib/sync-client'
 import type { MoveHistory } from '#outline/index'
 
-export type ArticleEditorPanel =
-  'memo' | 'outline' | 'body' | 'premise' | 'sources'
+export type ArticleEditorPanel = 'memo' | 'outline' | 'body' | 'sources'
 type ArticleEditorLayout = 'responsive' | 'mobile' | 'desktop'
 export type ArticleEditorContext = {
   articleId: string

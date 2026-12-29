@@ -66,7 +66,6 @@ pub(super) struct BodyContent {
 pub(super) struct ArticleDetail {
     pub id: String,
     pub title: String,
-    pub premise: Premise,
     pub headings: Vec<Heading>,
     pub memos: Vec<MemoSummary>,
     pub sources: Vec<Source>,
@@ -82,13 +81,6 @@ pub(super) struct Proposal {
     pub replacement: String,
     pub note: String,
     pub status: String,
-}
-
-#[derive(Debug, Clone, Serialize, JsonSchema)]
-pub(super) struct Premise {
-    pub audience: Option<String>,
-    pub purpose: Option<String>,
-    pub claim: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -193,7 +185,6 @@ pub(super) async fn get_article(
     Ok(ArticleDetail {
         id: summary.id,
         title: summary.title,
-        premise: read_premise(&transaction),
         memos: read_memos(&transaction)
             .into_iter()
             .map(|memo| MemoSummary {
@@ -311,21 +302,6 @@ fn decode_document(bytes: &[u8], offset_kind: OffsetKind) -> Result<Doc, McpRead
     });
     doc.transact_mut().apply_update(Update::decode_v1(bytes)?)?;
     Ok(doc)
-}
-
-fn read_premise<T: ReadTxn>(transaction: &T) -> Premise {
-    let Some(premise) = transaction.get_map("premise") else {
-        return Premise {
-            audience: None,
-            purpose: None,
-            claim: None,
-        };
-    };
-    Premise {
-        audience: map_string(&premise, transaction, "audience"),
-        purpose: map_string(&premise, transaction, "purpose"),
-        claim: map_string(&premise, transaction, "claim"),
-    }
 }
 
 fn read_memos<T: ReadTxn>(transaction: &T) -> Vec<Memo> {

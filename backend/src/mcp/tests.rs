@@ -218,11 +218,6 @@ async fn mcp_http_reads_article_details_and_active_memos() -> TestResult {
             json!({
                 "id": ARTICLE_ID,
                 "title": "設計メモ 😀",
-                "premise": {
-                    "audience": "読者",
-                    "purpose": "要点を整理",
-                    "claim": "確認可能な主張"
-                },
                 "headings": [
                     {
                         "level": 1,
@@ -957,7 +952,6 @@ async fn mcp_http_creates_articles_idempotently_under_concurrent_requests() -> T
                 json!({
                     "id": article_id,
                     "title": "ユーザーが変更したタイトル",
-                    "premise": {"audience": null, "purpose": null, "claim": null},
                     "headings": [],
                     "memos": [],
                     "sources": [],
@@ -999,7 +993,6 @@ async fn mcp_http_creates_articles_with_the_default_title_when_title_is_blank() 
                 json!({
                     "id": article_id,
                     "title": "Untitled article",
-                    "premise": {"audience": null, "purpose": null, "claim": null},
                     "headings": [],
                     "memos": [],
                     "sources": [],
@@ -1083,7 +1076,6 @@ async fn mcp_http_persists_article_and_memos_across_sync_service_restart() -> Te
                 json!({
                     "id": article_id,
                     "title": "永続化する記事",
-                    "premise": {"audience": null, "purpose": null, "claim": null},
                     "headings": [],
                     "memos": [
                         {"id": memo_id, "title": "永続化するメモ 😀", "character_count": 4}
@@ -2734,11 +2726,6 @@ fn fixture_article_detail(memos: Vec<Value>) -> Value {
     json!({
         "id": ARTICLE_ID,
         "title": "設計メモ 😀",
-        "premise": {
-            "audience": "読者",
-            "purpose": "要点を整理",
-            "claim": "確認可能な主張"
-        },
         "headings": [{
             "level": 1,
             "text": "見出し ☕️",
@@ -2958,7 +2945,7 @@ fn expected_tool_list() -> Value {
                 },
                 {
                     "name": "get_article",
-                    "description": "Read an article's title, premise, headings, memo IDs, titles and Unicode character counts, sources, findings, and body and title change proposals with their statuses. Use get_memo to read a memo's full content.",
+                    "description": "Read an article's title, headings, memo IDs, titles and Unicode character counts, sources, findings, and body and title change proposals with their statuses. Use get_memo to read a memo's full content.",
                     "inputSchema": {
                         "$schema": "https://json-schema.org/draft/2020-12/schema",
                         "required": ["id"],
@@ -3144,10 +3131,6 @@ async fn seed_main_article(sync: &SyncService) -> TestResult {
     let adopted_anchor = sticky_index_as_any(adopted_anchor)?;
     let stale_anchor = sticky_index_as_any(stale_anchor)?;
 
-    let premise = article.get_or_insert_map("premise");
-    premise.insert(&mut article.transact_mut(), "audience", "読者");
-    premise.insert(&mut article.transact_mut(), "purpose", "要点を整理");
-    premise.insert(&mut article.transact_mut(), "claim", "確認可能な主張");
     let memos = article.get_or_insert_map("memos");
     insert_memo(
         &article,
