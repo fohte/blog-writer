@@ -13,6 +13,7 @@ import {
 import {
   type BlockWidgetDecorator,
   blockWidgetDecorators,
+  getBlockWidgetDOMRange,
 } from '#editor/block-widget'
 import { refreshBlockWidgetExclusions } from '#editor/markdown-block-widget-exclusions'
 import { getBlockWidgetReplaceEnds } from '#editor/markdown-block-widgets'
@@ -108,10 +109,15 @@ function attachWidgetHandle(
   element: HTMLElement,
   view: EditorView,
   sourceFrom: number,
+  sourceFromOffset: number,
   history: MoveHistory,
   composingViews: WeakSet<EditorView>,
 ): (() => void) | undefined {
   if (!getVisibleBlockStarts(view).includes(sourceFrom)) return undefined
+  const currentSourceFrom = () =>
+    view.dom.contains(element)
+      ? getBlockWidgetDOMRange(view, element).from + sourceFromOffset
+      : sourceFrom
 
   const host = document.createElement('span')
   host.className = 'cm-markdown-block-widget-handle'
@@ -121,7 +127,7 @@ function attachWidgetHandle(
     host,
     history,
     positionDOM: element,
-    sourceFrom,
+    sourceFrom: currentSourceFrom,
     view,
   })
   return () => {
@@ -292,8 +298,15 @@ function moveAdjacent(
 export function createOutlineEditorExtension(history: MoveHistory): Extension {
   const composingViews = new WeakSet<EditorView>()
   const blockWidgetHandleDecorator: BlockWidgetDecorator = {
-    decorate: (element, view, sourceFrom) =>
-      attachWidgetHandle(element, view, sourceFrom, history, composingViews),
+    decorate: (element, view, sourceFrom, sourceFromOffset) =>
+      attachWidgetHandle(
+        element,
+        view,
+        sourceFrom,
+        sourceFromOffset,
+        history,
+        composingViews,
+      ),
     identity: (state, sourceFrom) =>
       blockStarts(state).includes(sourceFrom) ? 'owned' : 'nested',
   }

@@ -41,6 +41,7 @@ import {
   buildMdxBlockWidgetDecorations,
   mdxImageGridImageExclusions,
 } from '#editor/mdx-block-widgets'
+import { rangesOverlap } from '#editor/suggestion-layer-range'
 import type { OgpFetcher } from '#lib/ogp-api'
 
 const compositionChanged = StateEffect.define<boolean>()
@@ -57,9 +58,19 @@ type BlockWidgetState = {
   decorations: DecorationSet
   exclusions: BlockWidgetExclusionRange[]
   ranges: BlockSourceRange[]
+  sourceWidgets: SourcePreviewWidget[]
 }
 
 type BlockSourceRange = { from: number; to: number }
+type SourcePreviewWidget = {
+  position: number
+  range: BlockSourceRange
+  widget: ReturnType<typeof createBlockWidget>
+}
+type MappedReplacementWidget = {
+  decoration: Decoration
+  range: BlockSourceRange
+}
 
 function mapRanges(
   ranges: readonly BlockSourceRange[],
@@ -71,15 +82,8 @@ function mapRanges(
   }))
 }
 
-function mapNonEmptyRanges(
-  ranges: readonly BlockSourceRange[],
-  changes: Parameters<DecorationSet['map']>[0],
-): BlockSourceRange[] {
-  return mapRanges(ranges, changes).filter(({ from, to }) => from < to)
-}
-
-function rangesOverlap(first: BlockSourceRange, second: BlockSourceRange) {
-  return first.from < second.to && second.from < first.to
+function sameRange(first: BlockSourceRange, second: BlockSourceRange) {
+  return first.from === second.from && first.to === second.to
 }
 
 function strictlyContains(outer: BlockSourceRange, inner: BlockSourceRange) {
@@ -90,8 +94,57 @@ function strictlyContains(outer: BlockSourceRange, inner: BlockSourceRange) {
   )
 }
 
-function sameRange(first: BlockSourceRange, second: BlockSourceRange) {
-  return first.from === second.from && first.to === second.to
+function mapSourcePreviewWidgets(
+  widgets: readonly SourcePreviewWidget[],
+  changes: Parameters<DecorationSet['map']>[0],
+): SourcePreviewWidget[] {
+  return widgets
+    .map(({ position, range, widget }) => ({
+      position: changes.mapPos(position, 1),
+      range: {
+        from: changes.mapPos(range.from, 1),
+        to: changes.mapPos(range.to, -1),
+      },
+      widget,
+    }))
+    .filter(({ range }) => range.from < range.to)
+}
+
+function mapPreviousBlockWidgets(
+  previous: BlockWidgetState,
+  changes: Parameters<DecorationSet['map']>[0],
+  previousDocLength: number,
+) {
+  const oldDecorations: MappedReplacementWidget[] = []
+  previous.decorations.between(0, previousDocLength, (from, to, decoration) => {
+    if (previous.ranges.some((range) => sameRange(range, { from, to })))
+      oldDecorations.push({ decoration, range: { from, to } })
+  })
+  const replacements = oldDecorations.flatMap(({ decoration, range }) => {
+    const mappedRange = {
+      from: changes.mapPos(range.from, 1),
+      to: changes.mapPos(range.to, -1),
+    }
+    return mappedRange.from < mappedRange.to
+      ? [{ decoration, range: mappedRange }]
+      : []
+  })
+  const sourceWidgets = mapSourcePreviewWidgets(previous.sourceWidgets, changes)
+  const decorations = [
+    ...replacements.map(({ decoration, range }) =>
+      decoration.range(range.from, range.to),
+    ),
+    ...sourceWidgets.map(({ position, widget }) =>
+      Decoration.widget({ widget, block: true, side: 1 }).range(position),
+    ),
+  ]
+
+  return {
+    decorations: Decoration.set(decorations, true),
+    ranges: replacements.map(({ range }) => range),
+    replacements,
+    sourceWidgets,
+  }
 }
 
 function enterAdjacentBlock(direction: 'up' | 'down') {
@@ -168,6 +221,7 @@ let nextMermaidWidgetId = 0
 type BuiltBlockWidgets = {
   decorations: DecorationSet
   ranges: BlockSourceRange[]
+  sourceWidgets: SourcePreviewWidget[]
 }
 
 function buildBlockWidgetDecorations(
@@ -176,6 +230,7 @@ function buildBlockWidgetDecorations(
 ): BuiltBlockWidgets {
   const decorations = []
   const ranges: BlockSourceRange[] = []
+  const sourceWidgets: SourcePreviewWidget[] = []
   const mdxWidgets = buildMdxBlockWidgetDecorations(
     state,
     exclusions,
@@ -240,18 +295,21 @@ function buildBlockWidgetDecorations(
           {
             attachDecorators: !sourceVisible,
             sourceFrom: image.nodeFrom,
+            sourceFromOffset: image.nodeFrom - image.from,
             sourceRange: range,
             state,
           },
         )
         if (sourceVisible) {
+          const position = image.lineTo
           decorations.push(
             Decoration.widget({
               widget,
               block: true,
               side: 1,
-            }).range(image.lineTo),
+            }).range(position),
           )
+          sourceWidgets.push({ position, range, widget })
         } else {
           decorations.push(
             Decoration.replace({
@@ -307,13 +365,15 @@ function buildBlockWidgetDecorations(
           },
         )
         if (sourceVisible) {
+          const position = cursor.to
           decorations.push(
             Decoration.widget({
               widget,
               block: true,
               side: 1,
-            }).range(cursor.to),
+            }).range(position),
           )
+          sourceWidgets.push({ position, range, widget })
         } else {
           decorations.push(
             Decoration.replace({
@@ -327,7 +387,11 @@ function buildBlockWidgetDecorations(
     }
   }
 
-  return { decorations: Decoration.set(decorations, true), ranges }
+  return {
+    decorations: Decoration.set(decorations, true),
+    ranges,
+    sourceWidgets,
+  }
 }
 
 function carryUnparsedBlockWidgets(
@@ -337,23 +401,29 @@ function carryUnparsedBlockWidgets(
   exclusions: readonly BlockWidgetExclusionRange[],
 ): BuiltBlockWidgets {
   const { changes, state } = transaction
+  const mappedPrevious = mapPreviousBlockWidgets(
+    previous,
+    changes,
+    transaction.startState.doc.length,
+  )
   const parsedTo = syntaxTree(state).length
   if (parsedTo >= state.doc.length) return built
 
-  const candidates = mapNonEmptyRanges(previous.ranges, changes).filter(
-    (range) =>
+  const candidates = mappedPrevious.replacements.filter(
+    ({ range }) =>
       range.to > parsedTo &&
       !selectionTouches(state, range.from, range.to) &&
       !isBlockWidgetExcluded(range, exclusions),
   )
-  const retained = candidates.filter((candidate) =>
+  const retained = candidates.filter(({ range }) =>
     built.ranges.every(
-      (range) =>
-        !rangesOverlap(candidate, range) || strictlyContains(candidate, range),
+      (builtRange) =>
+        !rangesOverlap(range, builtRange) ||
+        strictlyContains(range, builtRange),
     ),
   )
   const superseded = built.ranges.filter((range) =>
-    retained.some((candidate) => strictlyContains(candidate, range)),
+    retained.some((candidate) => strictlyContains(candidate.range, range)),
   )
 
   const decorations: Range<Decoration>[] = []
@@ -362,15 +432,27 @@ function carryUnparsedBlockWidgets(
       decorations.push(decoration.range(from, to))
   })
 
-  const mappedPrevious = previous.decorations.map(changes)
   const retainedRanges: BlockSourceRange[] = []
-  mappedPrevious.between(0, state.doc.length, (from, to, decoration) => {
-    const range = { from, to }
-    if (retained.some((candidate) => sameRange(candidate, range))) {
-      decorations.push(decoration.range(from, to))
-      retainedRanges.push(range)
-    }
-  })
+  for (const { decoration, range } of retained) {
+    decorations.push(decoration.range(range.from, range.to))
+    retainedRanges.push(range)
+  }
+
+  const retainedSourceWidgets = mappedPrevious.sourceWidgets.filter(
+    ({ range }) =>
+      range.to > parsedTo &&
+      selectionTouches(state, range.from, range.to) &&
+      !isBlockWidgetExcluded(range, exclusions) &&
+      retained.every((candidate) => !rangesOverlap(range, candidate.range)) &&
+      built.ranges.every((builtRange) => !rangesOverlap(range, builtRange)) &&
+      built.sourceWidgets.every(
+        (builtWidget) => !rangesOverlap(range, builtWidget.range),
+      ),
+  )
+  for (const { position, widget } of retainedSourceWidgets)
+    decorations.push(
+      Decoration.widget({ widget, block: true, side: 1 }).range(position),
+    )
 
   return {
     decorations: Decoration.set(decorations, true),
@@ -379,6 +461,13 @@ function carryUnparsedBlockWidgets(
         (range) => !superseded.some((candidate) => sameRange(candidate, range)),
       ),
       ...retainedRanges,
+    ],
+    sourceWidgets: [
+      ...built.sourceWidgets.filter(
+        ({ range }) =>
+          !retained.some((candidate) => rangesOverlap(candidate.range, range)),
+      ),
+      ...retainedSourceWidgets,
     ],
   }
 }
@@ -399,33 +488,42 @@ const blockWidgetStateField = StateField.define<BlockWidgetState>({
         effect.is(refreshBlockWidgetExclusions),
     )
     if (composition?.is(compositionChanged) === true) {
-      if (composition.value)
+      if (composition.value) {
+        const mapped = transaction.docChanged
+          ? mapPreviousBlockWidgets(
+              value,
+              transaction.changes,
+              transaction.startState.doc.length,
+            )
+          : value
         return {
           composing: true,
-          decorations: transaction.docChanged
-            ? value.decorations.map(transaction.changes)
-            : value.decorations,
+          decorations: mapped.decorations,
           exclusions: transaction.docChanged
             ? mapRanges(value.exclusions, transaction.changes)
             : value.exclusions,
-          ranges: transaction.docChanged
-            ? mapNonEmptyRanges(value.ranges, transaction.changes)
-            : value.ranges,
+          ranges: mapped.ranges,
+          sourceWidgets: mapped.sourceWidgets,
         }
+      }
       return { ...value, composing: false }
     }
     if (value.composing) {
+      const mapped = transaction.docChanged
+        ? mapPreviousBlockWidgets(
+            value,
+            transaction.changes,
+            transaction.startState.doc.length,
+          )
+        : value
       return {
         composing: true,
-        decorations: transaction.docChanged
-          ? value.decorations.map(transaction.changes)
-          : value.decorations,
+        decorations: mapped.decorations,
         exclusions: transaction.docChanged
           ? mapRanges(value.exclusions, transaction.changes)
           : value.exclusions,
-        ranges: transaction.docChanged
-          ? mapNonEmptyRanges(value.ranges, transaction.changes)
-          : value.ranges,
+        ranges: mapped.ranges,
+        sourceWidgets: mapped.sourceWidgets,
       }
     }
     const selectionChanged = !transaction.startState.selection.eq(

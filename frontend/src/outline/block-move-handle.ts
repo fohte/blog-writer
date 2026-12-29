@@ -15,7 +15,7 @@ export function mountBlockMoveHandle({
   host: HTMLElement
   history: MoveHistory
   positionDOM: HTMLElement
-  sourceFrom?: number
+  sourceFrom?: number | (() => number)
   view: EditorView
 }): () => void {
   const button = document.createElement('button')

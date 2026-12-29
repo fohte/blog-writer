@@ -7,6 +7,7 @@ import { userEvent } from 'vitest/browser'
 
 import { mountMarkdownEditor } from '#editor/__tests__/markdown-editor-setup.test'
 import { DomWidget } from '#editor/dom-widget'
+import { blockWidgetExclusionProviders } from '#editor/markdown-block-widget-exclusions'
 import { getBlockWidgetReplaceEnds } from '#editor/markdown-block-widgets'
 
 const tableSource = [
@@ -23,7 +24,7 @@ function parseInterrupter(interruptAt: number, steps = 1) {
   const timeline: {
     cut: boolean
     available: boolean
-    tree: string
+    parsedTo: number
   }[] = []
   let docChanges = 0
   let interrupting = false
@@ -49,11 +50,17 @@ function parseInterrupter(interruptAt: number, steps = 1) {
       timeline.push({
         cut,
         available: syntaxTreeAvailable(update.state),
-        tree: `${String(syntaxTree(update.state).length)}/${String(update.state.doc.length)}`,
+        parsedTo: syntaxTree(update.state).length,
       })
     }),
   ]
-  return { extension, now, timeline }
+  return {
+    extension,
+    now,
+    timeline,
+    interruptedParses: () =>
+      timeline.filter(({ cut }) => cut).map(({ available }) => available),
+  }
 }
 
 describe('block previews during interrupted parsing', () => {
@@ -81,12 +88,9 @@ describe('block previews during interrupted parsing', () => {
       })
 
       const closingTagStart = source.indexOf('</ImageGrid>')
-      const cutAt = Number.parseInt(interrupter.timeline[0]?.tree ?? '', 10)
+      const cutAt = interrupter.timeline[0]?.parsedTo ?? -1
       const readInterruptedOutput = () => ({
-        cut: interrupter.timeline.map(({ cut, available }) => ({
-          cut,
-          available,
-        })),
+        interruptedParses: interrupter.interruptedParses(),
         parsedInsideGrid:
           cutAt > source.indexOf('first') && cutAt <= closingTagStart,
         sameWidget:
@@ -99,7 +103,7 @@ describe('block previews during interrupted parsing', () => {
         ].map((imageElement) => imageElement.alt),
       })
       const expectedInterruptedOutput = {
-        cut: [{ cut: true, available: false }],
+        interruptedParses: [false],
         parsedInsideGrid: true,
         sameWidget: true,
         renderCount: initialRenderCount,
@@ -183,6 +187,7 @@ describe('block previews during interrupted parsing', () => {
             .length,
           renderCount: toDOM.mock.calls.length,
           svgReused: content.querySelector('svg') === initialSvg,
+          interruptedParses: interrupter.interruptedParses(),
         })
         const expected = {
           body: source.replace('top', 'top updated'),
@@ -193,13 +198,9 @@ describe('block previews during interrupted parsing', () => {
           widgetCount: 4,
           renderCount: initialRenderCount,
           svgReused: true,
+          interruptedParses: interruptAt === 0 ? [] : [false],
         }
         expect(readOutput()).toEqual(expected)
-        expect(
-          interrupter.timeline
-            .filter(({ cut }) => cut)
-            .map(({ available }) => available),
-        ).toEqual(interruptAt === 0 ? [] : [false])
 
         await vi.waitUntil(() => syntaxTreeAvailable(view.state), {
           timeout: 5_000,
@@ -228,15 +229,12 @@ describe('block previews during interrupted parsing', () => {
       })
 
       const readOutput = () => ({
-        cut: interrupter.timeline.map(({ cut, available }) => ({
-          cut,
-          available,
-        })),
+        interruptedParses: interrupter.interruptedParses(),
         tables: content.querySelectorAll('table').length,
         replaceEnds: [...getBlockWidgetReplaceEnds(view.state)],
       })
       const expected = {
-        cut: [{ cut: true, available: false }],
+        interruptedParses: [false],
         tables: 0,
         replaceEnds: [],
       }
@@ -244,6 +242,162 @@ describe('block previews during interrupted parsing', () => {
     } finally {
       interrupter.now.mockRestore()
     }
+  })
+
+  it.each([
+    { edge: 'start', inserted: '\n' },
+    { edge: 'end', inserted: '\n' },
+  ])(
+    'keeps a table preview after insertion at the $edge boundary',
+    async ({ edge, inserted }) => {
+      const source = `intro\n\n${tableSource}\n\nend`
+      const interrupter = parseInterrupter(1)
+      const { body, content } = mountMarkdownEditor(
+        source,
+        [interrupter.extension],
+        undefined,
+        { initialSelection: { anchor: source.length } },
+      )
+      const view = content ? EditorView.findFromDOM(content) : null
+      if (!view || !content)
+        throw new Error('The Markdown editor did not mount')
+
+      try {
+        await vi.waitUntil(() => content.querySelector('table') !== null)
+        const tableFrom = source.indexOf(tableSource)
+        const tableTo = tableFrom + tableSource.length
+        const insertionAt = edge === 'start' ? tableFrom : tableTo
+
+        act(() => {
+          view.dispatch({ changes: { from: insertionAt, insert: inserted } })
+        })
+
+        const shift = edge === 'start' ? inserted.length : 0
+        const readOutput = () => ({
+          body: body.toJSON(),
+          interruptedParses: interrupter.interruptedParses(),
+          tables: content.querySelectorAll('table').length,
+          replaceEnds: [...getBlockWidgetReplaceEnds(view.state)],
+        })
+        const expected = {
+          body:
+            source.slice(0, insertionAt) + inserted + source.slice(insertionAt),
+          interruptedParses: [false],
+          tables: 1,
+          replaceEnds: [[tableFrom + shift, tableTo + shift]],
+        }
+        expect(readOutput()).toEqual(expected)
+      } finally {
+        interrupter.now.mockRestore()
+      }
+    },
+  )
+
+  it('keeps an image preview below its source while parsing is interrupted', () => {
+    const source = `intro\n\n${imageSource}\n\nend`
+    const interrupter = parseInterrupter(1)
+    const { content } = mountMarkdownEditor(
+      source,
+      [interrupter.extension],
+      undefined,
+      { initialSelection: { anchor: source.indexOf('Sample') + 2 } },
+    )
+    const view = content ? EditorView.findFromDOM(content) : null
+    if (!view || !content) throw new Error('The Markdown editor did not mount')
+    const toDOM = vi.spyOn(DomWidget.prototype, 'toDOM')
+    const initialRenderCount = toDOM.mock.calls.length
+    const initialWidget = content.querySelector('.cm-markdown-block-widget')
+
+    try {
+      act(() => {
+        view.dispatch({ changes: { from: 0, insert: 'x' } })
+      })
+
+      const readOutput = () => ({
+        interruptedParses: interrupter.interruptedParses(),
+        imageCount: content.querySelectorAll('figure img').length,
+        sourceVisible: [
+          ...content.querySelectorAll<HTMLElement>('.cm-line'),
+        ].some((line) => line.textContent === imageSource),
+        sameWidget:
+          content.querySelector('.cm-markdown-block-widget') === initialWidget,
+        renderCount: toDOM.mock.calls.length,
+        replaceEnds: [...getBlockWidgetReplaceEnds(view.state)],
+      })
+      const expected = {
+        interruptedParses: [false],
+        imageCount: 1,
+        sourceVisible: true,
+        sameWidget: true,
+        renderCount: initialRenderCount,
+        replaceEnds: [],
+      }
+      expect(readOutput()).toEqual(expected)
+    } finally {
+      toDOM.mockRestore()
+      interrupter.now.mockRestore()
+    }
+  })
+
+  it('drops a preview range that becomes excluded during interrupted parsing', () => {
+    const source = `intro\n\n${tableSource}\n\n${tableSource}\n\nend`
+    const interrupter = parseInterrupter(1)
+    let excludeLastTable = false
+    const exclusions = blockWidgetExclusionProviders.of((state) => {
+      if (!excludeLastTable) return []
+      const from = state.doc.toString().lastIndexOf(tableSource)
+      return [{ from, to: from + tableSource.length }]
+    })
+    const { content } = mountMarkdownEditor(source, [
+      interrupter.extension,
+      exclusions,
+    ])
+    const view = content ? EditorView.findFromDOM(content) : null
+    if (!view || !content) throw new Error('The Markdown editor did not mount')
+    const firstTableFrom = source.indexOf(tableSource)
+    const firstTableTo = firstTableFrom + tableSource.length
+    excludeLastTable = true
+
+    try {
+      act(() => {
+        view.dispatch({ changes: { from: 0, insert: 'x' } })
+      })
+
+      const readOutput = () => ({
+        interruptedParses: interrupter.interruptedParses(),
+        tables: content.querySelectorAll('table').length,
+        replaceEnds: [...getBlockWidgetReplaceEnds(view.state)],
+      })
+      const expected = {
+        interruptedParses: [false],
+        tables: 1,
+        replaceEnds: [[firstTableFrom + 1, firstTableTo + 1]],
+      }
+      expect(readOutput()).toEqual(expected)
+    } finally {
+      interrupter.now.mockRestore()
+    }
+  })
+
+  it('drops a deleted preview range while composition is active', () => {
+    const source = `${tableSource}\n\nend`
+    const { content } = mountMarkdownEditor(source)
+    const view = content ? EditorView.findFromDOM(content) : null
+    if (!view || !content) throw new Error('The Markdown editor did not mount')
+
+    act(() => {
+      content.dispatchEvent(
+        new CompositionEvent('compositionstart', { bubbles: true }),
+      )
+      view.dispatch({ changes: { from: 0, to: tableSource.length } })
+    })
+
+    const readOutput = () => ({
+      tables: content.querySelectorAll('table').length,
+      replaceEnds: [...getBlockWidgetReplaceEnds(view.state)],
+    })
+    const expected = { tables: 0, replaceEnds: [] }
+    expect(readOutput()).toEqual(expected)
   })
 
   it('shows source when selection enters a retained preview range', () => {
@@ -266,10 +420,7 @@ describe('block previews during interrupted parsing', () => {
       })
 
       const readOutput = () => ({
-        cut: interrupter.timeline.map(({ cut, available }) => ({
-          cut,
-          available,
-        })),
+        interruptedParses: interrupter.interruptedParses(),
         tables: content.querySelectorAll('table').length,
         sourceLines: [...content.querySelectorAll<HTMLElement>('.cm-line')].map(
           (line) => line.textContent,
@@ -277,7 +428,7 @@ describe('block previews during interrupted parsing', () => {
         replaceEnds: [...getBlockWidgetReplaceEnds(view.state)],
       })
       const expected = {
-        cut: [{ cut: true, available: false }],
+        interruptedParses: [false],
         tables: 0,
         sourceLines: [
           'xintro',
