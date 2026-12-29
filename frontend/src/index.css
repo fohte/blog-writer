@@ -19,3 +19,8 @@
     @apply font-sans;
   }
 }
+
+body[data-column-resizing],
+body[data-column-resizing] * {
+  cursor: col-resize !important;
+}

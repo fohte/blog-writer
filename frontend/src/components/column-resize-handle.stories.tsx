@@ -38,7 +38,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Dragging: Story = {
-  name: 'the separator shows an arrow while the column is being resized',
+  name: 'the separator stays highlighted while the column is being resized',
   args: { state: 'dragging' },
   render: renderHandle,
 }

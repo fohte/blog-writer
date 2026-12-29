@@ -3,6 +3,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  useEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -97,6 +98,7 @@ export function ResizableSideColumn({
     rememberWidth(boundedWidth)
   }
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     if (event.key === 'ArrowLeft') {
       event.preventDefault()
       saveWidth(width + 16)
@@ -149,12 +151,24 @@ export function ResizableSideColumn({
         ? 'hovered'
         : 'idle'
 
+  useEffect(() => {
+    if (!dragging) return
+    const previousValue = document.body.getAttribute('data-column-resizing')
+    document.body.setAttribute('data-column-resizing', 'true')
+    return () => {
+      if (previousValue === null) {
+        document.body.removeAttribute('data-column-resizing')
+      } else {
+        document.body.setAttribute('data-column-resizing', previousValue)
+      }
+    }
+  }, [dragging])
+
   return (
     <div
       className="relative flex min-w-0 flex-col lg:min-h-0"
       style={isDesktop ? { width, flexShrink: 0 } : undefined}
     >
-      {children}
       {isDesktop ? (
         <ColumnResizeHandle
           min={minWidth}
@@ -181,6 +195,7 @@ export function ResizableSideColumn({
           value={width}
         />
       ) : null}
+      {children}
     </div>
   )
 }

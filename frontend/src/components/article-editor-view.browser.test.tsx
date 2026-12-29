@@ -157,6 +157,19 @@ function readSeparatorCount() {
   }
 }
 
+function readColumnOrder() {
+  const main = host?.querySelector('main')
+  const columns = main?.parentElement
+  if (!main || !columns) throw new Error('The editor columns were not rendered')
+  return Array.from(
+    columns.querySelectorAll('main, [role="separator"], aside'),
+  ).map((element) => {
+    if (element.tagName === 'MAIN') return 'body'
+    if (element.getAttribute('role') === 'separator') return 'separator'
+    return 'side-column'
+  })
+}
+
 function readSideColumnOutput(separator: HTMLElement) {
   return {
     max: separator.getAttribute('aria-valuemax'),
@@ -177,6 +190,39 @@ function readSideColumnLayout(sideColumn: HTMLElement, parent: HTMLElement) {
     fillsWrapper:
       Math.round(sideColumn.getBoundingClientRect().height) ===
       Math.round(parent.getBoundingClientRect().height),
+  }
+}
+
+function readOutlinePanelLayout() {
+  const nav = host?.querySelector<HTMLElement>('nav[aria-label="構成"]')
+  const parent = nav?.parentElement
+  if (!nav || !parent) throw new Error('The outline column was not rendered')
+  return {
+    fillsStackWidth:
+      Math.round(nav.getBoundingClientRect().width) ===
+      Math.round(parent.getBoundingClientRect().width),
+    isDesktopViewport: window.matchMedia('(min-width: 1024px)').matches,
+  }
+}
+
+function readSeparatorGeometry(separator: HTMLElement) {
+  const sideColumn = getSideColumn()
+  return {
+    fillsSideColumnHeight:
+      Math.round(separator.getBoundingClientRect().height) ===
+      Math.round(sideColumn.getBoundingClientRect().height),
+    width: separator.getBoundingClientRect().width,
+  }
+}
+
+function readResizeCursorOutput(separator: HTMLElement) {
+  const cursorTarget = host?.querySelector<HTMLElement>('[role="tab"]')
+  if (!cursorTarget) throw new Error('The side-column tab was not rendered')
+  return {
+    cursorOverrideActive: document.body.hasAttribute('data-column-resizing'),
+    hasResizeGraphic: separator.querySelector('svg') !== null,
+    sideColumnCursor: window.getComputedStyle(cursorTarget).cursor,
+    separatorCursor: window.getComputedStyle(separator).cursor,
   }
 }
 
@@ -259,6 +305,86 @@ describe('article editor screen', () => {
     })
 
     expect(widths).toEqual(['496', '480'])
+  })
+
+  it('does not resize the side column with modified arrow keys', async () => {
+    const article = createArticle('article-modified-key-resize')
+    await openArticle(article)
+    const separator = getSideColumnSeparator()
+    const modifiedArrowKeys = [
+      { altKey: true },
+      { ctrlKey: true },
+      { metaKey: true },
+      { shiftKey: true },
+    ]
+    act(() => {
+      for (const modifiers of modifiedArrowKeys) {
+        separator.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            bubbles: true,
+            key: 'ArrowLeft',
+            ...modifiers,
+          }),
+        )
+      }
+    })
+
+    expect(readSideColumnOutput(separator)).toEqual({
+      max: '536',
+      min: '340',
+      savedWidth: null,
+      sideColumnWidth: 480,
+      width: '480',
+    })
+  })
+
+  it('keeps the resize cursor active outside the boundary while dragging', async () => {
+    const article = createArticle('article-resize-cursor')
+    await openArticle(article)
+    const separator = getSideColumnSeparator()
+    const cursorTarget = host?.querySelector<HTMLElement>('[role="tab"]')
+    if (!cursorTarget) throw new Error('The side-column tab was not rendered')
+    cursorTarget.style.cursor = 'wait'
+    const cursorStates: Array<ReturnType<typeof readResizeCursorOutput>> = []
+    act(() => {
+      dispatchPointerEvent(separator, 'pointerdown', 100)
+      dispatchPointerEvent(separator, 'pointermove', -100)
+    })
+    cursorStates.push(readResizeCursorOutput(separator))
+    act(() => {
+      dispatchPointerEvent(separator, 'pointerup', -100)
+    })
+    cursorStates.push(readResizeCursorOutput(separator))
+
+    expect(cursorStates).toEqual([
+      {
+        cursorOverrideActive: true,
+        hasResizeGraphic: false,
+        sideColumnCursor: 'col-resize',
+        separatorCursor: 'col-resize',
+      },
+      {
+        cursorOverrideActive: false,
+        hasResizeGraphic: false,
+        sideColumnCursor: 'wait',
+        separatorCursor: 'col-resize',
+      },
+    ])
+  })
+
+  it('places the separator between the body and side column in tab order', async () => {
+    await openArticle(createArticle('article-separator-order'))
+
+    expect(readColumnOrder()).toEqual(['body', 'separator', 'side-column'])
+  })
+
+  it('makes the separator line draggable along the full column height', async () => {
+    await openArticle(createArticle('article-separator-height'))
+
+    expect(readSeparatorGeometry(getSideColumnSeparator())).toEqual({
+      fillsSideColumnHeight: true,
+      width: 3,
+    })
   })
 
   it('saves the final width once when pointer resizing ends', async () => {
@@ -404,6 +530,32 @@ describe('article editor screen', () => {
       width: '640',
     })
   })
+
+  it.each([768, 900, 1023])(
+    'keeps the outline column full width at %i pixels',
+    async (viewportWidth) => {
+      await act(async () => {
+        await page.viewport(viewportWidth, 800)
+      })
+      await openArticle(
+        createArticle(`article-outline-width-${String(viewportWidth)}`),
+      )
+      await vi.waitFor(() => {
+        expect(host?.querySelector('.cm-content')).not.toBeNull()
+      })
+      const modifier = modifierKey()
+      await act(async () => {
+        await userEvent.keyboard(
+          `{${modifier}>}{Shift>}O{/Shift}{/${modifier}}`,
+        )
+      })
+
+      expect(readOutlinePanelLayout()).toEqual({
+        fillsStackWidth: true,
+        isDesktopViewport: false,
+      })
+    },
+  )
 
   it('keeps the 340 pixel minimum when the desktop columns are too narrow', async () => {
     await act(async () => {

@@ -34,7 +34,10 @@ import {
   moveConflictExtension,
   suggestionActionsPresentation,
 } from '#editor/index'
-import { useMobileViewport } from '#hooks/use-mobile-viewport'
+import {
+  useDesktopViewport,
+  useMobileViewport,
+} from '#hooks/use-mobile-viewport'
 import { useOutlineMode } from '#hooks/use-outline-mode'
 import { useTitleProposals } from '#hooks/use-title-proposals'
 import { useVisualViewportArea } from '#hooks/use-visual-viewport-area'
@@ -99,6 +102,7 @@ export function ArticleEditorView({
   onOpenSettings,
 }: ArticleEditorViewProps) {
   const viewportIsMobile = useMobileViewport()
+  const viewportIsDesktop = useDesktopViewport()
   const isMobile =
     layout === 'mobile' || (layout === 'responsive' && viewportIsMobile)
   const visibleArea = useVisualViewportArea()
@@ -407,7 +411,7 @@ export function ArticleEditorView({
                     : 'border-b border-border lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-b-0'
               }
               style={
-                isMobile || writingOutline
+                isMobile || !viewportIsDesktop || writingOutline
                   ? undefined
                   : { width: OUTLINE_COLUMN_WIDTH }
               }

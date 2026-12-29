@@ -47,7 +47,7 @@ export function ColumnResizeHandle({
       aria-valuemax={max}
       aria-valuemin={min}
       aria-valuenow={value}
-      className="pointer-events-none absolute inset-y-0 left-0 z-10 flex select-none items-center justify-center outline-none"
+      className="absolute inset-y-0 left-0 z-10 touch-none cursor-col-resize select-none outline-none"
       onBlur={onBlur}
       onDoubleClick={onDoubleClick}
       onFocus={onFocus}
@@ -59,53 +59,11 @@ export function ColumnResizeHandle({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       role="separator"
-      style={{ width: 26 }}
+      style={{
+        backgroundColor: highlighted ? '#fafafa' : 'transparent',
+        width: 3,
+      }}
       tabIndex={0}
-    >
-      <span
-        aria-hidden="true"
-        className="pointer-events-auto absolute inset-x-0 bottom-0 top-9 touch-none cursor-col-resize"
-      />
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 left-0"
-        style={{
-          backgroundColor: highlighted ? '#fafafa' : 'transparent',
-          transform: 'translateX(-50%)',
-          width: 3,
-        }}
-      />
-      {state === 'dragging' ? (
-        <svg
-          aria-hidden="true"
-          className="relative"
-          fill="none"
-          height="26"
-          style={{
-            height: 26,
-            pointerEvents: 'none',
-            transform: 'translateX(-50%)',
-            width: 26,
-          }}
-          viewBox="0 0 26 26"
-          width="26"
-        >
-          <path
-            d="M7 13h12m-12 0 4-4m-4 4 4 4m8-4-4-4m4 4-4 4"
-            stroke="#111111"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="5"
-          />
-          <path
-            d="M7 13h12m-12 0 4-4m-4 4 4 4m8-4-4-4m4 4-4 4"
-            stroke="#fafafa"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="2"
-          />
-        </svg>
-      ) : null}
-    </div>
+    />
   )
 }
