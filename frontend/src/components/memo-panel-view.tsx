@@ -10,6 +10,7 @@ import { writeMemoKeyLabel } from '#lib/key-labels'
 type MemoPanelViewProps = {
   memos: Memo[]
   draft: string
+  isMobile: boolean
   error?: string | undefined
   deletedExpanded: boolean
   onDraftChange: (value: string) => void
@@ -23,6 +24,7 @@ type MemoPanelViewProps = {
 export function MemoPanelView({
   memos,
   draft,
+  isMobile,
   error,
   deletedExpanded,
   onDraftChange,
@@ -44,100 +46,103 @@ export function MemoPanelView({
           if (draft.trim().length > 0) onAddMemo()
         }}
       >
-        <label className="text-xs text-muted-foreground" htmlFor="new-memo">
+        <label
+          className={isMobile ? 'sr-only' : 'text-xs text-muted-foreground'}
+          htmlFor="new-memo"
+        >
           メモを足す <Kbd className="max-md:hidden">{writeMemoKeyLabel}</Kbd>
         </label>
         <Input
+          aria-label="メモを足す"
+          className={isMobile ? 'h-11 px-3 text-base' : undefined}
           id="new-memo"
           onChange={(event) => {
             onDraftChange(event.currentTarget.value)
           }}
-          placeholder="思いついたことを書いて Enter"
+          placeholder={isMobile ? 'メモを足す' : '思いついたことを書いて Enter'}
           value={draft}
         />
       </form>
 
       {error === undefined ? null : <p role="alert">{error}</p>}
 
-      {activeMemos.length === 0 ? (
-        <p className="text-sm text-muted-foreground">メモはありません。</p>
-      ) : (
-        <List aria-label="メモ一覧">
-          {activeMemos.map((memo, index) => (
-            <div
-              className="flex items-start gap-2 border-b border-border py-2 last:border-b-0"
-              data-memo-id={memo.id}
-              key={memo.id}
-              role="listitem"
-            >
-              <p className="min-w-0 flex-1 py-1.5 text-sm whitespace-pre-wrap">
-                {memo.text}
-              </p>
-              <MemoRowMenu
-                canMoveDown={index < activeMemos.length - 1}
-                canMoveUp={index > 0}
-                onDelete={() => {
-                  onDeleteMemo(memo.id)
-                }}
-                onMove={(direction) => {
-                  onMoveMemo(memo.id, direction)
-                }}
-                text={memo.text}
-              />
-            </div>
-          ))}
-        </List>
-      )}
+      <div className="flex flex-col">
+        {memos.length === 0 ? (
+          <p className="text-sm text-muted-foreground" data-empty-memos>
+            メモはありません。
+          </p>
+        ) : activeMemos.length > 0 ? (
+          <List aria-label="メモ一覧">
+            {activeMemos.map((memo, index) => (
+              <div
+                className="flex items-start gap-2 border-b border-border py-2 max-md:min-h-13 max-md:items-center max-md:py-0"
+                data-memo-id={memo.id}
+                key={memo.id}
+                role="listitem"
+              >
+                <p className="min-w-0 flex-1 py-1.5 text-sm whitespace-pre-wrap max-md:memo-phone-row-text">
+                  {memo.text}
+                </p>
+                <MemoRowMenu
+                  canMoveDown={index < activeMemos.length - 1}
+                  canMoveUp={index > 0}
+                  onDelete={() => {
+                    onDeleteMemo(memo.id)
+                  }}
+                  onMove={(direction) => {
+                    onMoveMemo(memo.id, direction)
+                  }}
+                  text={memo.text}
+                />
+              </div>
+            ))}
+          </List>
+        ) : null}
 
-      <div className="mt-auto border-t border-border pt-2">
-        <Button
-          aria-expanded={deletedExpanded}
-          className="h-9 justify-start gap-2 px-2 text-xs text-muted-foreground"
-          onClick={() => {
-            onDeletedExpandedChange(!deletedExpanded)
-          }}
-          type="button"
-          variant="ghost"
-        >
-          <span aria-hidden="true" className="font-mono">
-            {deletedExpanded ? '▾' : '▸'}
-          </span>
-          削除したメモ <span className="font-mono">{deletedMemos.length}</span>
-        </Button>
-        {deletedExpanded ? (
-          deletedMemos.length === 0 ? (
-            <p
-              className="px-2 py-2 text-sm text-muted-foreground"
-              data-empty-deleted-memos
+        {deletedMemos.length > 0 ? (
+          <div>
+            <Button
+              aria-expanded={deletedExpanded}
+              className="h-10 justify-start gap-2 px-3.5 text-xs text-muted-foreground max-md:h-12 max-md:px-4.5 max-md:memo-phone-deleted-toggle"
+              onClick={() => {
+                onDeletedExpandedChange(!deletedExpanded)
+              }}
+              type="button"
+              variant="ghost"
             >
-              削除したメモはありません。
-            </p>
-          ) : (
-            <List aria-label="削除したメモ一覧">
-              {deletedMemos.map((memo) => (
-                <div
-                  className="flex items-start gap-2 border-b border-border py-2 last:border-b-0"
-                  data-memo-id={memo.id}
-                  key={memo.id}
-                  role="listitem"
-                >
-                  <p className="min-w-0 flex-1 py-1.5 text-sm text-muted-foreground whitespace-pre-wrap">
-                    {memo.text}
-                  </p>
-                  <Button
-                    onClick={() => {
-                      onRestoreMemo(memo.id)
-                    }}
-                    size="sm"
-                    type="button"
-                    variant="outline"
+              <span aria-hidden="true" className="font-mono">
+                {deletedExpanded ? '▾' : '▸'}
+              </span>
+              削除したメモ{' '}
+              <span className="font-mono">{deletedMemos.length}</span>
+            </Button>
+            {deletedExpanded ? (
+              <List aria-label="削除したメモ一覧">
+                {deletedMemos.map((memo) => (
+                  <div
+                    className="flex items-center gap-2 border-t border-border py-2"
+                    data-memo-id={memo.id}
+                    key={memo.id}
+                    role="listitem"
                   >
-                    戻す
-                  </Button>
-                </div>
-              ))}
-            </List>
-          )
+                    <p className="min-w-0 flex-1 py-1.5 text-sm text-muted-foreground whitespace-pre-wrap">
+                      {memo.text}
+                    </p>
+                    <Button
+                      onClick={() => {
+                        onRestoreMemo(memo.id)
+                      }}
+                      size="sm"
+                      type="button"
+                      variant="outline"
+                    >
+                      戻す
+                    </Button>
+                  </div>
+                ))}
+              </List>
+            ) : null}
+          </div>
         ) : null}
       </div>
     </section>

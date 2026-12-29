@@ -34,6 +34,7 @@ const meta = {
   args: {
     draft: '',
     deletedExpanded: false,
+    isMobile: false,
     onDraftChange: () => {},
     onAddMemo: () => {},
     onMoveMemo: () => {},
@@ -49,6 +50,7 @@ type Story = StoryObj<typeof meta>
 export const Empty: Story = {
   name: 'the memo panel has no active notes.',
   args: { memos: [] },
+  tags: ['desktop-only'],
 }
 
 export const DraftReady: Story = {
@@ -57,16 +59,19 @@ export const DraftReady: Story = {
     draft: '記事の導入を簡潔にする',
     memos: [],
   },
+  tags: ['desktop-only'],
 }
 
 export const MemoList: Story = {
   name: 'the memo list shows full text and a menu for each active memo.',
   args: { memos: mixedMemos },
+  tags: ['desktop-only'],
 }
 
 export const DeletedMemosOpen: Story = {
   name: 'the expanded deleted memo list offers a restore action.',
   args: { deletedExpanded: true, memos: mixedMemos },
+  tags: ['desktop-only'],
 }
 
 export const FullMemoText: Story = {
@@ -84,6 +89,7 @@ export const FullMemoText: Story = {
       },
     ],
   },
+  tags: ['desktop-only'],
 }
 
 export const OperationError: Story = {
@@ -92,4 +98,42 @@ export const OperationError: Story = {
     error: 'メモを更新できませんでした。',
     memos: [],
   },
+  tags: ['desktop-only'],
+}
+
+export const PhoneMemoList: Story = {
+  name: 'the phone memo list uses a short placeholder and larger rows.',
+  args: { isMobile: true, memos: mixedMemos },
+  tags: ['mobile-only'],
+}
+
+export const PhoneDeletedMemosOpen: Story = {
+  name: 'the phone memo list shows deleted notes and restore actions.',
+  args: { isMobile: true, deletedExpanded: true, memos: mixedMemos },
+  tags: ['mobile-only'],
+}
+
+export const PhoneEmpty: Story = {
+  name: 'the phone memo panel shows its empty state.',
+  args: { isMobile: true, memos: [] },
+  tags: ['mobile-only'],
+}
+
+export const PhoneFullMemoText: Story = {
+  name: 'the phone memo list keeps multiline text visible.',
+  args: {
+    isMobile: true,
+    memos: [
+      {
+        id: 'memo-long',
+        text: [
+          '最初の段落には記事の背景を書く。',
+          '次の行には確認したい資料と補足の考えを書く。',
+        ].join('\n'),
+        order: 0,
+        state: { kind: 'unorganized' },
+      },
+    ],
+  },
+  tags: ['mobile-only'],
 }

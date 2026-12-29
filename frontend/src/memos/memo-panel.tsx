@@ -2,6 +2,7 @@ import { useState } from 'react'
 import * as Y from 'yjs'
 
 import { MemoPanelView } from '#components/memo-panel-view'
+import { useMobileViewport } from '#hooks/use-mobile-viewport'
 import { useMemos } from '#memos/use-memos'
 
 type MemoPanelProps = {
@@ -9,6 +10,7 @@ type MemoPanelProps = {
 }
 
 export function MemoPanel({ doc }: MemoPanelProps) {
+  const isMobile = useMobileViewport()
   const { memos, add, move, dismiss, restore } = useMemos(doc)
   const [draft, setDraft] = useState('')
   const [error, setError] = useState<string>()
@@ -25,6 +27,7 @@ export function MemoPanel({ doc }: MemoPanelProps) {
       deletedExpanded={deletedExpanded}
       draft={draft}
       error={error}
+      isMobile={isMobile}
       memos={memos}
       onAddMemo={() => {
         if (apply(() => add(draft))) setDraft('')
