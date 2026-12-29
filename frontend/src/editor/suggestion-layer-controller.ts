@@ -33,7 +33,6 @@ import {
   type InFlightSuggestion,
   isRangeValid,
   mapRange,
-  rangesOverlap,
   type SuggestionLayerError,
   type SuggestionLayerState,
   type SuggestionPosition,
@@ -53,6 +52,7 @@ import {
   suggestionActionsPresentation,
   suggestionLayerTheme,
 } from '#editor/suggestion-layer-view'
+import { rangesOverlap } from '#editor/text-range-utils'
 
 type ScopedEffect<Value> = { scope: symbol; value: Value }
 

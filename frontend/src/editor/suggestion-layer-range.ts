@@ -1,6 +1,8 @@
 import type { ChangeSet } from '@codemirror/state'
 import { err, ok, type Result } from 'neverthrow'
 
+import { rangesOverlap } from '#editor/text-range-utils'
+
 export interface TextSuggestion<Metadata = unknown> {
   id: string
   from: number
@@ -100,21 +102,6 @@ function orderSuggestions<Metadata>(
   suggestions: readonly TextSuggestion<Metadata>[],
 ): TextSuggestion<Metadata>[] {
   return [...suggestions].sort((a, b) => a.from - b.from || a.to - b.to)
-}
-
-export function rangesOverlap(
-  first: SuggestionPosition,
-  second: SuggestionPosition,
-): boolean {
-  if (first.from === first.to) {
-    return second.from === second.to
-      ? first.from === second.from
-      : first.from >= second.from && first.from < second.to
-  }
-  if (second.from === second.to) {
-    return second.from >= first.from && second.from < first.to
-  }
-  return first.from < second.to && second.from < first.to
 }
 
 /** Drops each range that overlaps an earlier one, because only one of them can be shown at a time. */
