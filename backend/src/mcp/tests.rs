@@ -2893,12 +2893,6 @@ fn expected_tool_list() -> Value {
                             "request_id": {"description": "Stable request ID used to make retries idempotent.", "type": "string"}
                         }
                     },
-                    "outputSchema": {
-                        "$schema": "https://json-schema.org/draft/2020-12/schema",
-                        "required": ["ids"],
-                        "type": "object",
-                        "properties": {"ids": {"type": "array", "items": {"type": "string"}}}
-                    },
                     "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
                 },
                 {
@@ -2920,21 +2914,6 @@ fn expected_tool_list() -> Value {
                             "text": {"type": "string"}, "quote": {"type": "string"}
                         }, "required": ["text", "quote"]}}
                     },
-                    "outputSchema": {
-                        "$schema": "https://json-schema.org/draft/2020-12/schema",
-                        "required": ["source_id", "skipped_findings"],
-                        "type": "object",
-                        "properties": {
-                            "source_id": {"type": "string"},
-                            "skipped_findings": {"type": "array", "items": {"$ref": "#/$defs/SkippedFinding"}}
-                        },
-                        "$defs": {"SkippedFinding": {"type": "object", "properties": {
-                            "index": {"type": "integer", "format": "uint", "minimum": 0},
-                            "text": {"type": "string"},
-                            "quote": {"type": "string"},
-                            "reason": {"type": "string"}
-                        }, "required": ["index", "text", "quote", "reason"]}}
-                    },
                     "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
                 },
                 {
@@ -2949,12 +2928,6 @@ fn expected_tool_list() -> Value {
                             "request_id": {"description": "Stable request ID used to make retries idempotent.", "type": "string"}
                         }
                     },
-                    "outputSchema": {
-                        "$schema": "https://json-schema.org/draft/2020-12/schema",
-                        "required": ["id"],
-                        "type": "object",
-                        "properties": {"id": {"type": "string"}}
-                    },
                     "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
                 },
                 {
@@ -2966,67 +2939,6 @@ fn expected_tool_list() -> Value {
                         "type": "object",
                         "properties": {"id": {"description": "Article ID.", "type": "string"}}
                     },
-                    "outputSchema": {
-                        "$schema": "https://json-schema.org/draft/2020-12/schema",
-                        "$defs": {
-                            "Premise": {"type": "object", "properties": {
-                                "audience": {"type": ["string", "null"]},
-                                "purpose": {"type": ["string", "null"]},
-                                "claim": {"type": ["string", "null"]}
-                            }},
-                            "Heading": {"type": "object", "properties": {
-                                "level": {"type": "integer", "format": "uint8", "minimum": 0, "maximum": 255},
-                                "text": {"type": "string"},
-                                "from": {"type": "integer", "format": "uint32", "minimum": 0},
-                                "to": {"type": "integer", "format": "uint32", "minimum": 0},
-                                "children": {"type": "array", "items": {"$ref": "#/$defs/Heading"}}
-                            }, "required": ["level", "text", "from", "to", "children"]},
-                            "Memo": {"type": "object", "properties": {
-                                "id": {"type": "string"},
-                                "text": {"type": "string"},
-                                "order": {"type": "number", "format": "double"}
-                            }, "required": ["id", "text", "order"]},
-                            "Source": {"type": "object", "properties": {
-                                "id": {"type": "string"},
-                                "kind": {"type": "string"},
-                                "title": {"type": "string"},
-                                "url": {"type": ["string", "null"]},
-                                "file_name": {"type": ["string", "null"]},
-                                "checked_at": {"type": ["string", "null"]},
-                                "published_at": {"type": ["string", "null"]},
-                                "status": {"type": "string"},
-                                "summary": {"type": "string"},
-                                "added_at": {"type": ["string", "null"]}
-                            }, "required": ["id", "kind", "title", "status", "summary"]},
-                            "Finding": {"type": "object", "properties": {
-                                "id": {"type": "string"},
-                                "source_id": {"type": "string"},
-                                "researched_heading": {"type": ["string", "null"]},
-                                "text": {"type": "string"},
-                                "quote": {"type": "string"}
-                            }, "required": ["id", "source_id", "text", "quote"]},
-                            "Proposal": {"type": "object", "properties": {
-                                "id": {"type": "string"},
-                                "original": {"type": "string"},
-                                "replacement": {"type": "string"},
-                                "note": {"type": "string"},
-                                "status": {"type": "string"}
-                            }, "required": ["id", "original", "replacement", "note", "status"]}
-                        },
-                        "type": "object",
-                        "properties": {
-                            "id": {"type": "string"},
-                            "title": {"type": "string"},
-                            "premise": {"$ref": "#/$defs/Premise"},
-                            "headings": {"type": "array", "items": {"$ref": "#/$defs/Heading"}},
-                            "memos": {"type": "array", "items": {"$ref": "#/$defs/Memo"}},
-                            "sources": {"type": "array", "items": {"$ref": "#/$defs/Source"}},
-                            "findings": {"type": "array", "items": {"$ref": "#/$defs/Finding"}},
-                            "proposals": {"type": "array", "items": {"$ref": "#/$defs/Proposal"}},
-                            "title_proposals": {"type": "array", "items": {"$ref": "#/$defs/Proposal"}}
-                        },
-                        "required": ["id", "title", "premise", "headings", "memos", "sources", "findings", "proposals", "title_proposals"]
-                    },
                     "annotations": {"readOnlyHint": true}
                 },
                 {
@@ -3037,12 +2949,6 @@ fn expected_tool_list() -> Value {
                         "required": ["id"],
                         "type": "object",
                         "properties": {"id": {"description": "Article ID.", "type": "string"}}
-                    },
-                    "outputSchema": {
-                        "$schema": "https://json-schema.org/draft/2020-12/schema",
-                        "required": ["body", "revision"],
-                        "type": "object",
-                        "properties": {"body": {"type": "string"}, "revision": {"type": "string"}}
                     },
                     "annotations": {"readOnlyHint": true}
                 },
@@ -3056,21 +2962,6 @@ fn expected_tool_list() -> Value {
                             "type": ["string", "null"]
                         }},
                         "type": "object"
-                    },
-                    "outputSchema": {
-                        "$schema": "https://json-schema.org/draft/2020-12/schema",
-                        "$defs": {"ArticleSummary": {"type": "object", "properties": {
-                            "id": {"type": "string"},
-                            "title": {"type": "string"},
-                            "created_at": {"type": "integer", "format": "int64"},
-                            "updated_at": {"type": ["integer", "null"], "format": "int64"}
-                        }, "required": ["id", "title", "created_at"]}},
-                        "type": "object",
-                        "properties": {"articles": {
-                            "type": "array",
-                            "items": {"$ref": "#/$defs/ArticleSummary"}
-                        }},
-                        "required": ["articles"]
                     },
                     "annotations": {"readOnlyHint": true}
                 },
@@ -3094,12 +2985,6 @@ fn expected_tool_list() -> Value {
                             }, "required": ["original", "replacement", "note"]}
                         }
                     },
-                    "outputSchema": {
-                        "$schema": "https://json-schema.org/draft/2020-12/schema",
-                        "required": ["ids"],
-                        "type": "object",
-                        "properties": {"ids": {"type": "array", "items": {"type": "string"}}}
-                    },
                     "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
                 },
                 {
@@ -3115,12 +3000,6 @@ fn expected_tool_list() -> Value {
                             "note": {"description": "Reason for the proposed title.", "type": "string"},
                             "request_id": {"description": "Stable request ID used to make retries idempotent.", "type": "string"}
                         }
-                    },
-                    "outputSchema": {
-                        "$schema": "https://json-schema.org/draft/2020-12/schema",
-                        "required": ["id"],
-                        "type": "object",
-                        "properties": {"id": {"type": "string"}}
                     },
                     "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
                 }
