@@ -32,7 +32,8 @@ use writer::{
     ProposeEditsOutput, ProposeEditsParams, ProposeTitleOutput, ProposeTitleParams,
 };
 
-// The tool macro only derives output schemas from a directly named Json return type.
+// Omit output schemas so connected clients can keep using evolving tool responses.
+// The tool macro infers schemas only from a return type named `Json`.
 type McpOutput<T> = Json<T>;
 
 #[derive(Clone)]
