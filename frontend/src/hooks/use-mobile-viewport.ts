@@ -1,19 +1,7 @@
-import { useSyncExternalStore } from 'react'
+import { createMediaQueryHook } from '#hooks/use-media-query'
 
 const mobileQuery = '(max-width: 767px)'
+export const DESKTOP_VIEWPORT_QUERY = '(min-width: 64rem)'
 
-function subscribe(listener: () => void) {
-  const media = window.matchMedia(mobileQuery)
-  media.addEventListener('change', listener)
-  return () => {
-    media.removeEventListener('change', listener)
-  }
-}
-
-function getSnapshot() {
-  return window.matchMedia(mobileQuery).matches
-}
-
-export function useMobileViewport() {
-  return useSyncExternalStore(subscribe, getSnapshot, () => false)
-}
+export const useMobileViewport = createMediaQueryHook(mobileQuery)
+export const useDesktopViewport = createMediaQueryHook(DESKTOP_VIEWPORT_QUERY)
