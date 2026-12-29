@@ -74,9 +74,3 @@ pub(crate) async fn remove_body(
 ) -> Result<bool, sqlx::Error> {
     storage::delete(pool, source_id, article_id).await
 }
-
-const MAX_LLM_BODY_CHARACTERS: usize = 10_000;
-
-pub(crate) fn limit_body_for_llm(body: &str) -> String {
-    body.chars().take(MAX_LLM_BODY_CHARACTERS).collect()
-}

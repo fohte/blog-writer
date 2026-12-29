@@ -25,7 +25,6 @@ use yrs::{
 
 use crate::{
     app::AppState,
-    config::LlmConfig,
     host_origin::HostOriginPolicy,
     local_file_sync::sha256_hex,
     safe_fetch::{FetchResponse, SafeFetchError, SafeFetchFuture, SafeFetchService},
@@ -1059,11 +1058,10 @@ async fn mcp_http_persists_article_and_memos_across_sync_service_restart() -> Te
     )
     .await?;
 
-    let restarted_state = AppState::new(None, LlmConfig::default(), Some(pool))?;
+    let restarted_state = AppState::new(None, Some(pool), None)?;
     let allowed_hosts = vec!["127.0.0.1:3000".to_owned()];
     let restarted_app = crate::app_for_config(
         restarted_state,
-        false,
         true,
         allowed_hosts.clone(),
         HostOriginPolicy::new(allowed_hosts, vec![]),
@@ -2363,7 +2361,6 @@ async fn mcp_endpoint_is_disabled_by_default() -> TestResult {
     let app = crate::app_for_config(
         AppState::default(),
         false,
-        false,
         allowed_hosts.clone(),
         HostOriginPolicy::new(allowed_hosts, vec![]),
     );
@@ -2377,28 +2374,6 @@ async fn mcp_endpoint_is_disabled_by_default() -> TestResult {
         )
         .await?;
     assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
-    Ok(())
-}
-
-#[tokio::test]
-async fn mcp_endpoint_is_unavailable_in_llm_api_only_mode() -> TestResult {
-    let allowed_hosts = vec!["127.0.0.1:3000".to_owned()];
-    let app = crate::app_for_config(
-        AppState::default(),
-        true,
-        true,
-        allowed_hosts.clone(),
-        HostOriginPolicy::new(allowed_hosts, vec![]),
-    );
-    let response = app
-        .oneshot(
-            Request::builder()
-                .uri("/mcp")
-                .header("host", "127.0.0.1:3000")
-                .body(Body::empty())?,
-        )
-        .await?;
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
     Ok(())
 }
 
@@ -2429,7 +2404,7 @@ async fn make_mcp_app_with_sync_and_pool(
     allowed_hosts: Vec<String>,
 ) -> TestResult<(axum::Router, SyncService, sqlx::AnyPool)> {
     let pool = crate::db::initialize(Some("sqlite::memory:")).await?;
-    let state = AppState::new(None, LlmConfig::default(), Some(pool.clone()))?;
+    let state = AppState::new(None, Some(pool.clone()), None)?;
     let sync = state
         .sync
         .as_ref()
@@ -2441,7 +2416,6 @@ async fn make_mcp_app_with_sync_and_pool(
     Ok((
         crate::app_for_config(
             state,
-            false,
             true,
             allowed_hosts.clone(),
             HostOriginPolicy::new(allowed_hosts, vec![]),
@@ -2457,7 +2431,7 @@ async fn make_mcp_app_with_fetcher(
     fetcher: Arc<dyn SafeFetchService>,
 ) -> TestResult<(axum::Router, SyncService, sqlx::AnyPool)> {
     let pool = crate::db::initialize(Some("sqlite::memory:")).await?;
-    let mut state = AppState::new(None, LlmConfig::default(), Some(pool.clone()))?;
+    let mut state = AppState::new(None, Some(pool.clone()), None)?;
     state.safe_fetch = fetcher;
     let sync = state
         .sync
@@ -2470,7 +2444,6 @@ async fn make_mcp_app_with_fetcher(
     Ok((
         crate::app_for_config(
             state,
-            false,
             true,
             allowed_hosts.clone(),
             HostOriginPolicy::new(allowed_hosts, vec![]),

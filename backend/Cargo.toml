@@ -13,7 +13,7 @@ serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 rust-embed = { version = "=8.13.0", features = ["mime-guess"] }
 thiserror = "=2.0.21"
-tokio = { version = "=1.55.0", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "=1.55.0", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tracing = "=0.1.45"
 tracing-subscriber = { version = "=0.3.24", features = ["env-filter"] }
 utoipa = "=6.0.0"
@@ -30,7 +30,6 @@ dom_smoothie = "=0.19.0"
 pdf_oxide = { version = "=0.3.78", default-features = false }
 pulldown-cmark = { version = "=0.13.6", default-features = false }
 sqlx = { version = "=0.9.1", default-features = false, features = ["any", "macros", "migrate", "postgres", "runtime-tokio", "sqlite-bundled", "sqlx-toml", "tls-rustls"] }
-tower-http = { version = "=0.6.11", features = ["cors"] }
 yrs = { version = "=0.28.2", features = ["sync"] }
 rmcp = { version = "=3.1.4", features = ["macros", "schemars", "server", "transport-streamable-http-server"] }
 

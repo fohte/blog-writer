@@ -1,16 +1,11 @@
 use std::sync::Arc;
 
 use axum::{
-    Router,
-    extract::FromRef,
-    http::{HeaderValue, Method, header::CONTENT_TYPE},
-    middleware,
+    Router, middleware,
     routing::{MethodRouter, any, get},
 };
 use sqlx::AnyPool;
 use thiserror::Error;
-use tokio::sync::watch;
-use tower_http::cors::CorsLayer;
 use utoipa::{OpenApi, openapi::OpenApi as ApiDocument};
 use utoipa_axum::router::OpenApiRouter;
 
@@ -21,7 +16,6 @@ use crate::{
     frontend, health,
     host_origin::{HostOriginPolicy, enforce_host_origin},
     images::{self, ImagePublisher},
-    llm::{self, LlmEvent, LlmState},
     local_file_sync::LocalFileSyncService,
     ogp,
     safe_fetch::{SafeFetchService, SafeFetcher},
@@ -32,7 +26,7 @@ use crate::{
 #[derive(OpenApi)]
 #[openapi(
     info(title = "blog-writer backend API", version = "0.1.0"),
-    components(schemas(ErrorResponse, LlmEvent))
+    components(schemas(ErrorResponse))
 )]
 struct ApiDefinition;
 
@@ -40,7 +34,6 @@ struct ApiDefinition;
 pub struct AppState {
     pub export: Option<ExportService>,
     pub(crate) image_publisher: Option<ImagePublisher>,
-    pub(crate) llm: LlmState,
     pub database: Option<AnyPool>,
     pub sync: Option<SyncService>,
     pub file_sync: Option<LocalFileSyncService>,
@@ -60,7 +53,6 @@ impl Default for AppState {
         Self {
             export: None,
             image_publisher: None,
-            llm: LlmState::default(),
             database: None,
             sync: None,
             file_sync: None,
@@ -70,22 +62,10 @@ impl Default for AppState {
 }
 
 impl AppState {
-    #[cfg(test)]
-    pub fn new(
+    pub(crate) fn new(
         export: Option<ExportConfig>,
-        llm_config: crate::config::LlmConfig,
-        database: Option<AnyPool>,
-    ) -> Result<Self, AppStateError> {
-        let (_, shutdown) = watch::channel(false);
-        Self::new_with_shutdown(export, llm_config, database, None, shutdown)
-    }
-
-    pub(crate) fn new_with_shutdown(
-        export: Option<ExportConfig>,
-        llm_config: crate::config::LlmConfig,
         database: Option<AnyPool>,
         sync_directory: Option<std::path::PathBuf>,
-        shutdown: watch::Receiver<bool>,
     ) -> Result<Self, AppStateError> {
         let sync = database.clone().map(SyncService::new).transpose()?;
         if sync.is_none() && sync_directory.is_some() {
@@ -105,18 +85,11 @@ impl AppState {
         Ok(Self {
             export: export.map(ExportService::new).transpose()?,
             image_publisher,
-            llm: LlmState::new_with_shutdown(llm_config, shutdown),
             database,
             sync,
             file_sync,
             safe_fetch: Arc::new(SafeFetcher::new()),
         })
-    }
-}
-
-impl FromRef<AppState> for LlmState {
-    fn from_ref(state: &AppState) -> Self {
-        state.llm.clone()
     }
 }
 
@@ -144,38 +117,6 @@ pub fn router_with_mcp(
         host_origin_policy,
         Some(allowed_hosts),
     )
-}
-
-pub fn llm_api_router(state: AppState, host_origin_policy: HostOriginPolicy) -> Router {
-    let (llm_router, _) = llm::router().split_for_parts();
-    let cors = CorsLayer::new()
-        .allow_origin(
-            host_origin_policy
-                .allowed_origins()
-                .iter()
-                .filter_map(|origin| HeaderValue::from_str(origin).ok())
-                .collect::<Vec<_>>(),
-        )
-        .allow_methods([Method::GET, Method::POST])
-        .allow_headers([CONTENT_TYPE])
-        .allow_private_network(true);
-
-    Router::new()
-        .route("/api", any(api_not_found))
-        .route("/api/", any(api_not_found))
-        .nest(
-            "/api",
-            llm_router
-                .fallback(api_not_found)
-                .method_not_allowed_fallback(api_method_not_allowed),
-        )
-        .fallback(api_not_found)
-        .layer(cors)
-        .with_state(state)
-        .layer(middleware::from_fn_with_state(
-            host_origin_policy,
-            enforce_host_origin,
-        ))
 }
 
 fn router_with_frontend_fallback(
@@ -220,7 +161,6 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .merge(health::router())
         .merge(images::router())
         .merge(export::router())
-        .merge(llm::router())
         .merge(ogp::router())
         .merge(source_bodies::router())
         .merge(crate::sync::router())
@@ -237,13 +177,11 @@ async fn api_method_not_allowed() -> AppError {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use axum::{
         body::{Body, to_bytes},
         http::{
             HeaderValue, Request, StatusCode,
-            header::{ACCESS_CONTROL_ALLOW_ORIGIN, ALLOW, CONTENT_TYPE},
+            header::{ALLOW, CONTENT_TYPE},
         },
         routing::get,
     };
@@ -251,12 +189,9 @@ mod tests {
     use serde_json::{Value, json};
     use tower::ServiceExt;
 
-    use super::{AppState, llm_api_router, openapi, router, router_with_frontend_fallback};
+    use super::{AppState, router, router_with_frontend_fallback};
+    use crate::config::{ExportConfig, ExportDestination, ExportFormat};
     use crate::host_origin::HostOriginPolicy;
-    use crate::{
-        config::{ExportConfig, ExportDestination, ExportFormat, LlmConfig, ProviderName},
-        llm::LlmState,
-    };
 
     #[fixture]
     fn policy() -> HostOriginPolicy {
@@ -273,269 +208,6 @@ mod tests {
         router(AppState::default(), policy)
     }
 
-    fn test_llm_api_router(policy: HostOriginPolicy) -> axum::Router {
-        llm_api_router(AppState::default(), policy)
-    }
-
-    #[tokio::test]
-    async fn serves_llm_status_without_database() {
-        let response = test_llm_api_router(policy())
-            .oneshot(
-                Request::builder()
-                    .uri("/api/llm/status")
-                    .header("host", "localhost:3000")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let actual = (
-            response.status(),
-            serde_json::from_slice::<Value>(
-                &to_bytes(response.into_body(), usize::MAX).await.unwrap(),
-            )
-            .unwrap(),
-        );
-
-        assert_eq!(
-            actual,
-            (
-                StatusCode::OK,
-                json!({"provider": "claude_code", "locked": false, "web_search": true})
-            )
-        );
-    }
-
-    #[rstest]
-    #[case::health("/api/health")]
-    #[case::export("/api/export/destinations")]
-    #[case::sync("/api/sync/document-one")]
-    #[case::frontend_root("/")]
-    #[case::frontend_file("/index.html")]
-    #[test_attr(tokio::test)]
-    async fn does_not_serve_non_llm_routes(#[case] uri: &'static str) {
-        let response = test_llm_api_router(policy())
-            .oneshot(
-                Request::builder()
-                    .uri(uri)
-                    .header("host", "localhost:3000")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let actual = (
-            response.status(),
-            serde_json::from_slice::<Value>(
-                &to_bytes(response.into_body(), usize::MAX).await.unwrap(),
-            )
-            .unwrap(),
-        );
-
-        assert_eq!(
-            actual,
-            (StatusCode::NOT_FOUND, json!({"error": "Not Found"}))
-        );
-    }
-
-    #[rstest]
-    #[case::write_from_key_points("/api/write-from-key-points")]
-    #[case::propose_outline("/api/proposals/outline")]
-    #[case::research_key_points("/api/research/key-points")]
-    #[case::research_claim_evidence("/api/research/claim-evidence")]
-    #[case::research_job("/api/research/jobs")]
-    #[case::proposal_body_request("/api/proposals/body-request")]
-    #[case::proposal_premise("/api/proposals/premise")]
-    #[case::proposal_transition("/api/proposals/transition")]
-    #[test_attr(tokio::test)]
-    async fn includes_llm_use_case_routes_in_api_only_mode(#[case] uri: &'static str) {
-        let response = test_llm_api_router(policy())
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri(uri)
-                    .header("host", "localhost:3000")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let actual = (
-            response.status(),
-            serde_json::from_slice::<Value>(
-                &to_bytes(response.into_body(), usize::MAX).await.unwrap(),
-            )
-            .unwrap(),
-        );
-
-        assert_eq!(
-            actual,
-            (
-                StatusCode::METHOD_NOT_ALLOWED,
-                json!({"error": "Method Not Allowed"})
-            )
-        );
-    }
-
-    #[rstest]
-    #[case::write_from_key_points("/api/write-from-key-points")]
-    #[case::propose_outline("/api/proposals/outline")]
-    #[case::research_key_points("/api/research/key-points")]
-    #[case::research_claim_evidence("/api/research/claim-evidence")]
-    #[case::research_job("/api/research/jobs")]
-    #[case::proposal_body_request("/api/proposals/body-request")]
-    #[case::proposal_premise("/api/proposals/premise")]
-    #[case::proposal_transition("/api/proposals/transition")]
-    #[test_attr(tokio::test)]
-    async fn allows_cors_preflight_from_an_allowed_origin(#[case] uri: &'static str) {
-        let response = test_llm_api_router(policy())
-            .oneshot(
-                Request::builder()
-                    .method("OPTIONS")
-                    .uri(uri)
-                    .header("host", "localhost:3000")
-                    .header("origin", "https://writer.example")
-                    .header("access-control-request-method", "POST")
-                    .header("access-control-request-headers", "content-type")
-                    .header("access-control-request-private-network", "true")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let actual_headers = response.headers().iter().fold(
-            BTreeMap::<String, Vec<String>>::new(),
-            |mut headers, (name, value)| {
-                headers
-                    .entry(name.as_str().to_owned())
-                    .or_default()
-                    .push(value.to_str().unwrap().to_owned());
-                headers
-            },
-        );
-        let actual = (response.status(), actual_headers);
-
-        assert_eq!(
-            actual,
-            (
-                StatusCode::OK,
-                BTreeMap::from([
-                    ("allow".to_owned(), vec!["POST".to_owned()]),
-                    (
-                        "access-control-allow-headers".to_owned(),
-                        vec!["content-type".to_owned()],
-                    ),
-                    (
-                        "access-control-allow-methods".to_owned(),
-                        vec!["GET,POST".to_owned()],
-                    ),
-                    (
-                        "access-control-allow-origin".to_owned(),
-                        vec!["https://writer.example".to_owned()],
-                    ),
-                    (
-                        "access-control-allow-private-network".to_owned(),
-                        vec!["true".to_owned()],
-                    ),
-                    (
-                        "vary".to_owned(),
-                        vec![
-                            "origin, access-control-request-method, access-control-request-headers"
-                                .to_owned(),
-                        ],
-                    ),
-                    ("content-length".to_owned(), vec!["0".to_owned()]),
-                ]),
-            )
-        );
-    }
-
-    #[test]
-    fn openapi_contains_transition_proposal_route() {
-        let actual = openapi()
-            .paths
-            .paths
-            .contains_key("/api/proposals/transition");
-
-        assert!(actual);
-    }
-
-    #[test]
-    fn openapi_describes_the_premise_proposal_contract() {
-        let api = serde_json::to_value(openapi()).expect("OpenAPI document serializes");
-        let schemas = &api["components"]["schemas"];
-        let actual = json!({
-            "operation": {
-                "id": api["paths"]["/api/proposals/premise"]["post"]["operationId"],
-                "request": api["paths"]["/api/proposals/premise"]["post"]["requestBody"]["content"]["application/json"]["schema"]["$ref"],
-                "response": api["paths"]["/api/proposals/premise"]["post"]["responses"]["200"]["content"]["text/event-stream"]["schema"]["$ref"]
-            },
-            "premise_required": schemas["PremiseProposalInput"]["required"],
-            "premise_properties": schemas["PremiseProposalInput"]["properties"],
-            "message_role": schemas["PremiseMessageRole"],
-            "response_required": schemas["PremiseResponse"]["required"],
-            "response_properties": schemas["PremiseResponse"]["properties"]
-        });
-
-        assert_eq!(
-            actual,
-            json!({
-                "operation": {
-                    "id": "propose_premise",
-                    "request": "#/components/schemas/PremiseRequest",
-                    "response": "#/components/schemas/PremiseEvent"
-                },
-                "premise_required": ["audience", "purpose", "thesis"],
-                "premise_properties": {
-                    "audience": {"type": "string"},
-                    "purpose": {"type": "string"},
-                    "thesis": {"type": "string"}
-                },
-                "message_role": {
-                    "type": "string",
-                    "enum": ["user", "assistant"]
-                },
-                "response_required": ["reply"],
-                "response_properties": {
-                    "audience": {"type": "string"},
-                    "purpose": {"type": "string"},
-                    "reply": {"type": "string"},
-                    "thesis": {"type": "string"}
-                }
-            })
-        );
-    }
-
-    #[rstest]
-    #[case::untrusted_origin("localhost:3000", "https://untrusted.example")]
-    #[case::untrusted_host("untrusted.example", "https://writer.example")]
-    #[test_attr(tokio::test)]
-    async fn rejects_cors_preflight_with_untrusted_host_or_origin(
-        #[case] host: &'static str,
-        #[case] origin: &'static str,
-    ) {
-        let response = test_llm_api_router(policy())
-            .oneshot(
-                Request::builder()
-                    .method("OPTIONS")
-                    .uri("/api/write-from-key-points")
-                    .header("host", host)
-                    .header("origin", origin)
-                    .header("access-control-request-method", "POST")
-                    .header("access-control-request-headers", "content-type")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let actual = (
-            response.status(),
-            response.headers().get(ACCESS_CONTROL_ALLOW_ORIGIN).cloned(),
-        );
-
-        assert_eq!(actual, (StatusCode::FORBIDDEN, None));
-    }
-
     #[rstest]
     #[test_attr(tokio::test)]
     #[case::health("/api/health", "GET", "localhost:3000", 200, json!({"status": "ok"}))]
@@ -549,12 +221,82 @@ mod tests {
         503,
         json!({"error": "Export publishing is not configured"})
     )]
-    #[case::llm_status(
+    #[case::removed_llm_status(
         "/api/llm/status",
         "GET",
         "localhost:3000",
-        200,
-        json!({"provider": "claude_code", "locked": false, "web_search": true})
+        404,
+        json!({"error": "Not Found"})
+    )]
+    #[case::removed_write_from_key_points(
+        "/api/write-from-key-points",
+        "GET",
+        "localhost:3000",
+        404,
+        json!({"error": "Not Found"})
+    )]
+    #[case::removed_proposal_outline(
+        "/api/proposals/outline",
+        "GET",
+        "localhost:3000",
+        404,
+        json!({"error": "Not Found"})
+    )]
+    #[case::removed_research_key_points(
+        "/api/research/key-points",
+        "GET",
+        "localhost:3000",
+        404,
+        json!({"error": "Not Found"})
+    )]
+    #[case::removed_research_claim_evidence(
+        "/api/research/claim-evidence",
+        "GET",
+        "localhost:3000",
+        404,
+        json!({"error": "Not Found"})
+    )]
+    #[case::removed_research_jobs(
+        "/api/research/jobs",
+        "GET",
+        "localhost:3000",
+        404,
+        json!({"error": "Not Found"})
+    )]
+    #[case::removed_proposal_body_request(
+        "/api/proposals/body-request",
+        "GET",
+        "localhost:3000",
+        404,
+        json!({"error": "Not Found"})
+    )]
+    #[case::removed_proposal_premise(
+        "/api/proposals/premise",
+        "GET",
+        "localhost:3000",
+        404,
+        json!({"error": "Not Found"})
+    )]
+    #[case::removed_proposal_transition(
+        "/api/proposals/transition",
+        "GET",
+        "localhost:3000",
+        404,
+        json!({"error": "Not Found"})
+    )]
+    #[case::removed_save_if_unchanged(
+        "/api/articles/article-test/source-bodies/source-test/save-if-unchanged",
+        "POST",
+        "localhost:3000",
+        404,
+        json!({"error": "Not Found"})
+    )]
+    #[case::removed_restore_source_body(
+        "/api/articles/article-test/source-bodies/source-test/restore",
+        "POST",
+        "localhost:3000",
+        404,
+        json!({"error": "Not Found"})
     )]
     #[case::untrusted_host_on_api(
         "/api/health",
@@ -602,75 +344,6 @@ mod tests {
                 .unwrap();
 
         assert_eq!((actual_status, actual_body), (status, expected));
-    }
-
-    #[tokio::test]
-    async fn reports_when_the_provider_is_locked() {
-        let state = AppState {
-            export: None,
-            llm: LlmState::new(LlmConfig {
-                provider: ProviderName::ClaudeCode,
-                locked: true,
-                anthropic_api_key_set: false,
-                openai_compatible: Default::default(),
-            }),
-            database: None,
-            ..AppState::default()
-        };
-        let response = router(state, policy())
-            .oneshot(
-                Request::builder()
-                    .uri("/api/llm/status")
-                    .header("host", "localhost:3000")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let actual: Value =
-            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
-                .unwrap();
-
-        assert_eq!(
-            actual,
-            json!({"provider": "claude_code", "locked": true, "web_search": true})
-        );
-    }
-
-    #[tokio::test]
-    async fn reports_the_openai_compatible_provider() {
-        let state = AppState {
-            export: None,
-            llm: LlmState::new(LlmConfig {
-                provider: ProviderName::OpenAiCompatible,
-                openai_compatible: crate::config::OpenAiCompatibleConfig {
-                    base_url: Some("https://api.example".to_owned()),
-                    model: Some("example-model".to_owned()),
-                    ..Default::default()
-                },
-                ..LlmConfig::default()
-            }),
-            database: None,
-            ..AppState::default()
-        };
-        let response = router(state, policy())
-            .oneshot(
-                Request::builder()
-                    .uri("/api/llm/status")
-                    .header("host", "localhost:3000")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let actual: Value =
-            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
-                .unwrap();
-
-        assert_eq!(
-            actual,
-            json!({"provider": "openai_compatible", "locked": false, "web_search": true})
-        );
     }
 
     #[rstest]
@@ -758,7 +431,7 @@ mod tests {
                 octo_sts_sa_token_path: "/var/run/token".into(),
                 images: None,
             }),
-            LlmConfig::default(),
+            None,
             None,
         )
         .unwrap()
