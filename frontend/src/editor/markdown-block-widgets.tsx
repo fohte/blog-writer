@@ -4,8 +4,10 @@ import {
   type Extension,
   Facet,
   Prec,
+  type Range,
   StateEffect,
   StateField,
+  type Transaction,
 } from '@codemirror/state'
 import {
   Decoration,
@@ -67,6 +69,29 @@ function mapRanges(
     from: changes.mapPos(from, 1),
     to: changes.mapPos(to, -1),
   }))
+}
+
+function mapNonEmptyRanges(
+  ranges: readonly BlockSourceRange[],
+  changes: Parameters<DecorationSet['map']>[0],
+): BlockSourceRange[] {
+  return mapRanges(ranges, changes).filter(({ from, to }) => from < to)
+}
+
+function rangesOverlap(first: BlockSourceRange, second: BlockSourceRange) {
+  return first.from < second.to && second.from < first.to
+}
+
+function strictlyContains(outer: BlockSourceRange, inner: BlockSourceRange) {
+  return (
+    outer.from <= inner.from &&
+    outer.to >= inner.to &&
+    (outer.from < inner.from || outer.to > inner.to)
+  )
+}
+
+function sameRange(first: BlockSourceRange, second: BlockSourceRange) {
+  return first.from === second.from && first.to === second.to
 }
 
 function enterAdjacentBlock(direction: 'up' | 'down') {
@@ -305,6 +330,59 @@ function buildBlockWidgetDecorations(
   return { decorations: Decoration.set(decorations, true), ranges }
 }
 
+function carryUnparsedBlockWidgets(
+  previous: BlockWidgetState,
+  built: BuiltBlockWidgets,
+  transaction: Transaction,
+  exclusions: readonly BlockWidgetExclusionRange[],
+): BuiltBlockWidgets {
+  const { changes, state } = transaction
+  const parsedTo = syntaxTree(state).length
+  if (parsedTo >= state.doc.length) return built
+
+  const candidates = mapNonEmptyRanges(previous.ranges, changes).filter(
+    (range) =>
+      range.to > parsedTo &&
+      !selectionTouches(state, range.from, range.to) &&
+      !isBlockWidgetExcluded(range, exclusions),
+  )
+  const retained = candidates.filter((candidate) =>
+    built.ranges.every(
+      (range) =>
+        !rangesOverlap(candidate, range) || strictlyContains(candidate, range),
+    ),
+  )
+  const superseded = built.ranges.filter((range) =>
+    retained.some((candidate) => strictlyContains(candidate, range)),
+  )
+
+  const decorations: Range<Decoration>[] = []
+  built.decorations.between(0, state.doc.length, (from, to, decoration) => {
+    if (!superseded.some((range) => sameRange(range, { from, to })))
+      decorations.push(decoration.range(from, to))
+  })
+
+  const mappedPrevious = previous.decorations.map(changes)
+  const retainedRanges: BlockSourceRange[] = []
+  mappedPrevious.between(0, state.doc.length, (from, to, decoration) => {
+    const range = { from, to }
+    if (retained.some((candidate) => sameRange(candidate, range))) {
+      decorations.push(decoration.range(from, to))
+      retainedRanges.push(range)
+    }
+  })
+
+  return {
+    decorations: Decoration.set(decorations, true),
+    ranges: [
+      ...built.ranges.filter(
+        (range) => !superseded.some((candidate) => sameRange(candidate, range)),
+      ),
+      ...retainedRanges,
+    ],
+  }
+}
+
 const blockWidgetStateField = StateField.define<BlockWidgetState>({
   create(state) {
     const exclusions = collectBlockWidgetExclusions(state)
@@ -331,7 +409,7 @@ const blockWidgetStateField = StateField.define<BlockWidgetState>({
             ? mapRanges(value.exclusions, transaction.changes)
             : value.exclusions,
           ranges: transaction.docChanged
-            ? mapRanges(value.ranges, transaction.changes)
+            ? mapNonEmptyRanges(value.ranges, transaction.changes)
             : value.ranges,
         }
       return { ...value, composing: false }
@@ -346,7 +424,7 @@ const blockWidgetStateField = StateField.define<BlockWidgetState>({
           ? mapRanges(value.exclusions, transaction.changes)
           : value.exclusions,
         ranges: transaction.docChanged
-          ? mapRanges(value.ranges, transaction.changes)
+          ? mapNonEmptyRanges(value.ranges, transaction.changes)
           : value.ranges,
       }
     }
@@ -372,7 +450,7 @@ const blockWidgetStateField = StateField.define<BlockWidgetState>({
     const built = buildBlockWidgetDecorations(transaction.state, exclusions)
     return {
       composing: false,
-      ...built,
+      ...carryUnparsedBlockWidgets(value, built, transaction, exclusions),
       exclusions,
     }
   },
