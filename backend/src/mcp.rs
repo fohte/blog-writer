@@ -198,7 +198,7 @@ impl ArticleMcpServer {
 
     #[tool(
         name = "get_article",
-        description = "Read an article's title, premise, headings, memos, sources, findings, and body and title change proposals with their statuses.",
+        description = "Read an article's title, headings, memos, sources, findings, and body and title change proposals with their statuses.",
         annotations(read_only_hint = true)
     )]
     async fn get_article(

@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useEffect, useMemo } from 'react'
 import * as Y from 'yjs'
 
-import { addSource, setBody, setPremise } from '#article/index'
+import { addSource, setBody } from '#article/index'
 import {
   type ArticleEditorPanel,
   ArticleEditorView,
@@ -45,9 +45,6 @@ function ArticleEditorPreview({
         ).join('\n')
       : '# A clear starting point\n\nWrite the article here.\n\n## A supporting section\n\nAdd details that support the main idea.\n'
     setBody(nextDoc, articleBody)
-    setPremise(nextDoc, 'audience', 'Readers learning the subject')
-    setPremise(nextDoc, 'purpose', 'Explain one useful idea')
-    setPremise(nextDoc, 'claim', 'A focused article is easier to follow')
     if (sources)
       addSource(nextDoc, {
         id: 'story-source',
@@ -166,11 +163,6 @@ export const DesktopWithIntegrations: Story = {
   args: { integrations: true, sources: true, initialPanel: 'sources' },
 }
 
-export const DesktopPremiseConversation: Story = {
-  name: 'the premise tab shows the three premise fields.',
-  args: { initialPanel: 'premise' },
-}
-
 export const DesktopSyncIssue: Story = {
   name: 'the desktop editor shows an unsynced article and reauthentication prompt.',
   args: { showSyncIssue: true },
@@ -247,6 +239,6 @@ export const OpenFailed: Story = {
 }
 
 export const EmptyArticle: Story = {
-  name: 'the empty article invites the writer to start with a memo or the premise.',
+  name: 'the empty article invites the writer to write a memo.',
   args: { empty: true },
 }

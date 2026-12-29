@@ -1170,14 +1170,14 @@ First paragraph.
         memoVisible: true,
         sourcesVisible: false,
         bodyVisible: true,
-        tabs: ['メモ 1', '前提', '資料'],
+        tabs: ['メモ 1', '資料'],
       },
       panelsWithSources: {
         outlineVisible: true,
         memoVisible: false,
         sourcesVisible: true,
         bodyVisible: true,
-        tabs: ['メモ 1', '前提', '資料'],
+        tabs: ['メモ 1', '資料'],
       },
     })
   })
@@ -1471,7 +1471,7 @@ First paragraph.
       mobileScreenTitle: '構成',
       desktopBodyVisible: true,
       desktopOutlineVisible: true,
-      desktopTabs: ['メモ', '前提'],
+      desktopTabs: ['メモ'],
       mobileTabs: [],
       editorRetained: true,
     })
@@ -1650,7 +1650,7 @@ First paragraph.
       outlineScreen: { title: '構成', toolbar: true },
       screenAfterHeading: { title: 'article', toolbar: true },
       articleVisible: true,
-      menuItems: ['前提', '設定'],
+      menuItems: ['設定'],
     })
   })
 
@@ -1748,7 +1748,7 @@ First paragraph.
     })
   })
 
-  it('passes article context and persists premise changes', async () => {
+  it('passes article context and renders source material', async () => {
     const article: Article = {
       id: 'article-g',
       title: 'A useful article',
@@ -1778,21 +1778,12 @@ First paragraph.
     await act(async () => {
       await userEvent.click(page.getByRole('button', { name: article.title }))
     })
-    await act(async () => {
-      await userEvent.click(page.getByRole('tab', { name: '前提' }))
-    })
-    const reader = page.getByRole('textbox', { name: '想定読者' })
-    await act(async () => {
-      await userEvent.clear(reader)
-      await userEvent.type(reader, 'Designers')
-    })
     const renderedIntegrations = {
       articleId: capturedArticleId,
       sameDocument: extensionDoc === articleDoc,
       sameHistory: extensionHistory === contextHistory,
       sourceMaterial: host?.querySelector('[data-testid="source-material"]')
         ?.textContent,
-      savedPremise: articleDoc.getMap('premise').get('audience'),
     }
 
     const readInjectedOutput = () => ({
@@ -1803,52 +1794,7 @@ First paragraph.
       sameDocument: true,
       sameHistory: true,
       sourceMaterial: 'Source material',
-      savedPremise: 'Designers',
     })
-  })
-
-  it('shows the three editable premise fields when the premise tab is selected', async () => {
-    const article: Article = {
-      id: 'article-premise-toggle',
-      title: 'A useful article',
-      createdAt: Date.UTC(2026, 0, 15),
-    }
-    const articleDoc = new Y.Doc()
-    doc = articleDoc
-    setBody(articleDoc, '# Starting point\n')
-    renderWorkspace(article, articleDoc)
-
-    await act(async () => {
-      await userEvent.click(page.getByRole('button', { name: article.title }))
-    })
-    const readPremiseState = () => ({
-      selectedTab: host?.querySelector('[role="tab"][aria-selected="true"]')
-        ?.textContent,
-      fieldCount:
-        host?.querySelectorAll('textarea[id^="premise-"]').length ?? 0,
-    })
-    const states = [readPremiseState()]
-
-    await act(async () => {
-      await userEvent.click(page.getByRole('tab', { name: '前提' }))
-    })
-    states.push(readPremiseState())
-    await act(async () => {
-      await userEvent.click(page.getByRole('tab', { name: 'メモ' }))
-    })
-    await vi.waitFor(() => {
-      expect(readPremiseState()).toEqual({
-        selectedTab: 'メモ',
-        fieldCount: 0,
-      })
-    })
-    states.push(readPremiseState())
-
-    expect(states).toEqual([
-      { selectedTab: 'メモ', fieldCount: 0 },
-      { selectedTab: '前提', fieldCount: 3 },
-      { selectedTab: 'メモ', fieldCount: 0 },
-    ])
   })
 
   it('shares move errors with the outline and clears them after reopening', async () => {
@@ -1930,24 +1876,16 @@ First paragraph.
     const modifier = modifierKey()
 
     await act(async () => {
-      await userEvent.click(page.getByRole('button', { name: '前提を決める' }))
-    })
-    const tabBeforeShortcut = host?.querySelector(
-      '[role="tab"][aria-selected="true"]',
-    )?.textContent
-    await act(async () => {
       await userEvent.keyboard(`{${modifier}>}{Shift>}M{/Shift}{/${modifier}}`)
     })
 
     const readShortcutOutput = () => ({
-      tabBeforeShortcut,
       tabAfterShortcut: host?.querySelector(
         '[role="tab"][aria-selected="true"]',
       )?.textContent,
       focusedElementId: document.activeElement?.id,
     })
     expect(readShortcutOutput()).toEqual({
-      tabBeforeShortcut: '前提',
       tabAfterShortcut: 'メモ',
       focusedElementId: 'new-memo',
     })
@@ -2002,7 +1940,7 @@ First paragraph.
     })
   })
 
-  it('guides an empty article to the premise or a new memo until a memo exists', async () => {
+  it('guides an empty article to write a memo', async () => {
     const article: Article = {
       id: 'article-empty',
       title: 'A fresh draft',
@@ -2015,22 +1953,14 @@ First paragraph.
     await act(async () => {
       await userEvent.click(page.getByRole('button', { name: article.title }))
     })
-    const readSelectedTab = () =>
-      host?.querySelector('[role="tab"][aria-selected="true"]')?.textContent
-    const hasStartButtons = () =>
-      [...(host?.querySelectorAll('button') ?? [])].some(
-        (button) => button.textContent === '前提を決める',
-      )
-    const startButtonsBeforeMemo = hasStartButtons()
+    const startButtonVisible = host?.querySelector('article button') !== null
 
-    await act(async () => {
-      await userEvent.click(page.getByRole('button', { name: '前提を決める' }))
-    })
-    const tabAfterPremise = readSelectedTab()
     await act(async () => {
       await userEvent.click(page.getByRole('button', { name: 'メモを書く' }))
     })
-    const tabAfterMemo = readSelectedTab()
+    const selectedTab = host?.querySelector(
+      '[role="tab"][aria-selected="true"]',
+    )?.textContent
     const focusedElementId = document.activeElement?.id
     await act(async () => {
       await userEvent.keyboard('A first thought')
@@ -2038,18 +1968,14 @@ First paragraph.
     })
 
     const readEmptyArticleOutput = () => ({
-      startButtonsBeforeMemo,
-      tabAfterPremise,
-      tabAfterMemo,
+      startButtonVisible,
+      selectedTab,
       focusedElementId,
-      startButtonsAfterMemo: hasStartButtons(),
     })
     expect(readEmptyArticleOutput()).toEqual({
-      startButtonsBeforeMemo: true,
-      tabAfterPremise: '前提',
-      tabAfterMemo: 'メモ',
+      startButtonVisible: true,
+      selectedTab: 'メモ',
       focusedElementId: 'new-memo',
-      startButtonsAfterMemo: false,
     })
   })
 
@@ -2066,11 +1992,8 @@ First paragraph.
     await act(async () => {
       await userEvent.click(page.getByRole('button', { name: article.title }))
     })
-    const hasStartButtons = () =>
-      [...(host?.querySelectorAll('button') ?? [])].some(
-        (button) => button.textContent === '前提を決める',
-      )
-    const startButtonsBeforeTyping = hasStartButtons()
+    const emptyArticleGuideBeforeTyping =
+      host?.querySelector('article p')?.textContent ?? null
     const editor = host?.querySelector<HTMLElement>('.cm-content')
     if (!editor) throw new Error('The article editor did not open')
     await act(async () => {
@@ -2078,12 +2001,14 @@ First paragraph.
     })
 
     const readGuideOutput = () => ({
-      startButtonsBeforeTyping,
-      startButtonsAfterTyping: hasStartButtons(),
+      emptyArticleGuideBeforeTyping,
+      emptyArticleGuideAfterTyping:
+        host?.querySelector('article p')?.textContent ?? null,
     })
     expect(readGuideOutput()).toEqual({
-      startButtonsBeforeTyping: true,
-      startButtonsAfterTyping: false,
+      emptyArticleGuideBeforeTyping:
+        'まずはメモに思いつくことを書き出すか、そのまま本文を書き始めます。',
+      emptyArticleGuideAfterTyping: null,
     })
   })
 

@@ -82,6 +82,7 @@ pub(super) async fn load_and_compact(
     }
 
     migrate_memos(&doc);
+    migrate_premise(&doc);
 
     if !rows.is_empty() {
         let compacted = doc
@@ -149,6 +150,75 @@ pub(super) fn migrate_memos(doc: &Doc) {
         memo.insert(&mut transaction, "title", title);
         memo.insert(&mut transaction, "content", TextPrelim::new(content));
     }
+}
+
+fn migrate_premise(doc: &Doc) {
+    let premise_values = {
+        let transaction = doc.transact();
+        let Some(premise) = transaction.get_map("premise") else {
+            return;
+        };
+        ["audience", "purpose", "claim"].map(|key| match premise.get(&transaction, key) {
+            Some(Out::Any(Any::String(value))) => value.to_string(),
+            _ => String::new(),
+        })
+    };
+    if premise_values.iter().all(|value| value.trim().is_empty()) {
+        return;
+    }
+
+    let id = premise_memo_id(&premise_values);
+    let mut content = String::new();
+    for (label, value) in ["想定読者", "目的", "主張"]
+        .into_iter()
+        .zip(&premise_values)
+    {
+        if value.trim().is_empty() {
+            continue;
+        }
+        if !content.is_empty() {
+            content.push('\n');
+            content.push('\n');
+        }
+        content.push_str(label);
+        content.push_str(": ");
+        content.push_str(value);
+    }
+    let memos = doc.get_or_insert_map("memos");
+    let transaction = doc.transact();
+    if memos.get(&transaction, id.as_str()).is_some() {
+        return;
+    }
+    let order = memos
+        .iter(&transaction)
+        .filter_map(|(_, value)| MapRef::try_from(value).ok())
+        .filter_map(|memo| match memo.get(&transaction, "order")? {
+            Out::Any(Any::Number(yrs::Number::Int(order))) => Some(order as f64),
+            Out::Any(Any::Number(yrs::Number::Float(order))) if order.is_finite() => Some(order),
+            _ => None,
+        })
+        .fold(memos.iter(&transaction).count() as f64, |next, order| {
+            next.max(order + 1.0)
+        });
+    drop(transaction);
+
+    let mut transaction = doc.transact_mut();
+    let memo = memos.insert(&mut transaction, id.as_str(), yrs::MapPrelim::default());
+    memo.insert(&mut transaction, "title", "前提");
+    memo.insert(&mut transaction, "content", TextPrelim::new(content));
+    memo.insert(&mut transaction, "order", order);
+}
+
+fn premise_memo_id(values: &[String; 3]) -> String {
+    let mut framed_values = Vec::new();
+    for value in values {
+        framed_values.extend_from_slice(&(value.len() as u64).to_le_bytes());
+        framed_values.extend_from_slice(value.as_bytes());
+    }
+    format!(
+        "premise-{}",
+        crate::local_file_sync::sha256_hex(&framed_values)
+    )
 }
 
 pub(super) async fn append_update(
