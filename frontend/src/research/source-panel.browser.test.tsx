@@ -366,15 +366,14 @@ function addReadySource(
 
 function readDetailOutput() {
   const detail = host?.querySelector('[aria-label="資料の詳細"]')
-  const detailText = detail?.textContent ?? ''
   const title = detail?.querySelector('#source-detail-title')
   const link = detail?.querySelector<HTMLAnchorElement>('a[target="_blank"]')
   return {
     title: title?.textContent,
     metadata: title?.nextElementSibling?.textContent,
     summary: detail?.querySelector('p.whitespace-pre-wrap')?.textContent,
-    finding: [...(detail?.querySelectorAll('button') ?? [])].find((button) =>
-      button.textContent.includes('要点'),
+    finding: detail?.querySelector<HTMLButtonElement>(
+      '[aria-label$="の要点"] button',
     )?.textContent,
     body: detail?.querySelector('.border-t .whitespace-pre-wrap')?.textContent,
     back: detail?.querySelector<HTMLButtonElement>(
@@ -386,11 +385,11 @@ function readDetailOutput() {
     link: link
       ? { href: link.getAttribute('href'), target: link.target, rel: link.rel }
       : undefined,
-    emptyLabels: {
-      summary: detailText.includes('要約はありません。'),
-      findings: detailText.includes('要点はありません。'),
-    },
   }
+}
+
+function readDetailText() {
+  return host?.querySelector('[aria-label="資料の詳細"]')?.textContent ?? ''
 }
 
 function readBodyLoadOutput() {
@@ -1065,7 +1064,6 @@ describe('SourcePanel', () => {
           target: '_blank',
           rel: 'noreferrer',
         },
-        emptyLabels: { summary: false, findings: false },
       },
       listAfterBack: '資料ページ×data.example.invalid · 取得 2026-12-10',
       detailAfterBack: undefined,
@@ -1088,16 +1086,23 @@ describe('SourcePanel', () => {
     clickSource('貼り付けた資料')
     await waitForLoadedBody(body)
 
-    expect(readDetailOutput()).toEqual({
-      title: '貼り付けた資料',
-      metadata: '貼り付けた資料 · 取得 2026-12-10',
-      summary: undefined,
-      finding: undefined,
-      body,
-      back: '‹ 一覧',
-      close: undefined,
-      link: undefined,
-      emptyLabels: { summary: false, findings: false },
+    const readOutput = () => ({
+      detail: readDetailOutput(),
+      detailText: readDetailText(),
+    })
+    expect(readOutput()).toEqual({
+      detail: {
+        title: '貼り付けた資料',
+        metadata: '貼り付けた資料 · 取得 2026-12-10',
+        summary: undefined,
+        finding: undefined,
+        body,
+        back: '‹ 一覧',
+        close: undefined,
+        link: undefined,
+      },
+      detailText:
+        '‹ 一覧貼り付けた資料貼り付けた資料 · 取得 2026-12-10# Raw Markdown\n\n- First item',
     })
     doc.destroy()
   })
@@ -1161,6 +1166,39 @@ describe('SourcePanel', () => {
       offlineMessage: '本文はつながってから読めます。',
       callsWhileOffline: [],
       body,
+      fetchCalls: [
+        {
+          url: '/api/articles/article-a/source-bodies/source-a',
+          method: 'GET',
+        },
+      ],
+    })
+    doc.destroy()
+  })
+
+  it('keeps the loaded body available when the browser goes offline', async () => {
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    const doc = new Y.Doc()
+    addReadySource(doc, 'source-a', '資料ページ', null)
+    const body = '# Saved while online'
+    sourceBodies.set('source-a', body)
+    mountSourcePanel(doc)
+    clickSource('資料ページ')
+    await waitForLoadedBody(body)
+
+    onLine.mockReturnValue(false)
+    act(() => {
+      window.dispatchEvent(new Event('offline'))
+    })
+
+    const readOutput = () => ({
+      body: readDetailOutput().body,
+      status: host?.querySelector('[role="status"]')?.textContent,
+      fetchCalls: readFetchCalls(),
+    })
+    expect(readOutput()).toEqual({
+      body,
+      status: undefined,
       fetchCalls: [
         {
           url: '/api/articles/article-a/source-bodies/source-a',
@@ -1379,7 +1417,6 @@ describe('SourcePanel', () => {
           target: '_blank',
           rel: 'noreferrer',
         },
-        emptyLabels: { summary: false, findings: false },
       },
       fetchCalls: [
         {

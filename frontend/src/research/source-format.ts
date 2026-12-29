@@ -1,3 +1,5 @@
+export const sourceImportingLabel = '取り込み中'
+
 export function formatCheckedAt(value: string | null): string | undefined {
   if (value === null || value.length === 0) return undefined
   const parsed = new Date(value)
@@ -29,9 +31,13 @@ export function getSourceState(
   source: { status: string; checkedAt: string | null },
   importing: boolean,
 ): string {
-  if (importing) return '取り込み中'
+  if (importing) return sourceImportingLabel
   if (source.status === 'unavailable') return '取得できず'
   if (source.status === 'loginRequired') return '取得できず (要ログイン)'
   const checkedAt = formatCheckedAt(source.checkedAt)
   return checkedAt === undefined ? '取得済み' : `取得 ${checkedAt}`
+}
+
+export function isSourceOpenable(status: string): boolean {
+  return status === 'ready' || status === 'analysisFailed'
 }

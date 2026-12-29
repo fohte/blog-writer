@@ -15,7 +15,12 @@ import {
   type SourceDetailBodyState,
   SourceDetailView,
 } from '#components/source-detail-view'
-import { getSourceLocation, getSourceState } from '#research/source-format'
+import {
+  getSourceLocation,
+  getSourceState,
+  isSourceOpenable,
+  sourceImportingLabel,
+} from '#research/source-format'
 
 export type PendingSource = { id: string; label: string }
 
@@ -33,7 +38,6 @@ type SourcePanelViewProps = {
   selectedSourceId: string | null
   bodyState: SourceDetailBodyState
   isMobile: boolean
-  openFindingId?: string
   pasteTargetId: string | null
   pastedBody: string
   error?: string | undefined
@@ -56,7 +60,6 @@ type SourcePanelViewProps = {
 
 // Mirrors the extensions the source body import accepts.
 const acceptedFileTypes = '.pdf,.md,.markdown,.txt'
-const importingLabel = '取り込み中'
 
 function countEvidence(evidence: SourceEvidence[], sourceId: string) {
   const items = evidence.filter((item) => item.sourceId === sourceId)
@@ -75,7 +78,6 @@ export function SourcePanelView({
   selectedSourceId,
   bodyState,
   isMobile,
-  openFindingId,
   pasteTargetId,
   pastedBody,
   error,
@@ -97,8 +99,7 @@ export function SourcePanelView({
   const fileInput = useRef<HTMLInputElement>(null)
   const selectedSource = sources.find(
     (source) =>
-      source.id === selectedSourceId &&
-      (source.status === 'ready' || source.status === 'analysisFailed'),
+      source.id === selectedSourceId && isSourceOpenable(source.status),
   )
 
   const submitUrl = (event: SyntheticEvent<HTMLFormElement>) => {
@@ -132,7 +133,6 @@ export function SourcePanelView({
           onBack={onBackToSources}
           onClose={onClosePanel}
           onRetry={onRetryBody}
-          openFindingId={openFindingId}
           source={selectedSource}
         />
       ) : (
@@ -194,15 +194,14 @@ export function SourcePanelView({
                     className="font-mono text-xs text-muted-foreground"
                     role="status"
                   >
-                    {importingLabel}
+                    {sourceImportingLabel}
                   </p>
                 </div>
               ))}
             {sources.map((source) => {
               const counts = countEvidence(evidence, source.id)
               const isPending = pending.some((item) => item.id === source.id)
-              const openable =
-                source.status === 'ready' || source.status === 'analysisFailed'
+              const openable = isSourceOpenable(source.status)
               const pasting = pasteTargetId === source.id
               const details = [
                 getSourceLocation(source),

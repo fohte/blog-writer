@@ -16,7 +16,6 @@ type SourceDetailViewProps = {
   findings: Finding[]
   bodyState: SourceDetailBodyState
   isMobile: boolean
-  openFindingId?: string | undefined
   onBack: () => void
   onClose: () => void
   onRetry: () => void
@@ -64,7 +63,6 @@ export function SourceDetailView({
   findings,
   bodyState,
   isMobile,
-  openFindingId,
   onBack,
   onClose,
   onRetry,
@@ -158,11 +156,6 @@ export function SourceDetailView({
                 <ResearchSourceCard
                   finding={finding}
                   key={finding.id}
-                  open={
-                    openFindingId === undefined
-                      ? undefined
-                      : openFindingId === finding.id
-                  }
                   source={source}
                 />
               ))}

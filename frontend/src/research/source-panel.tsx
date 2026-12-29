@@ -26,7 +26,7 @@ import {
   failedFetchStatus,
   getSourceBody,
 } from '#lib/source-api'
-import { getSourceHost } from '#research/source-format'
+import { getSourceHost, isSourceOpenable } from '#research/source-format'
 import type { SourceInput } from '#research/source-ingestion'
 import { importSource } from '#research/source-ingestion'
 
@@ -40,8 +40,8 @@ type SourcePanelProps = {
 
 type SourceBodyLoadState = {
   articleId: string
-  sourceId: string | null
-  state: SourceDetailBodyState | { kind: 'idle' }
+  sourceId: string
+  state: SourceDetailBodyState
 }
 
 type SourceSnapshot = {
@@ -108,11 +108,7 @@ export function SourcePanel({
   const [snapshot, setSnapshot] = useState(() => getSnapshot(doc))
   const [pending, setPending] = useState<PendingSource[]>([])
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null)
-  const [bodyLoadState, setBodyLoadState] = useState<SourceBodyLoadState>({
-    articleId,
-    sourceId: null,
-    state: { kind: 'idle' },
-  })
+  const [bodyLoadState, setBodyLoadState] = useState<SourceBodyLoadState>()
   const [bodyRetry, setBodyRetry] = useState(0)
   const [pasteTargetId, setPasteTargetId] = useState<string | null>(null)
   const [pastedBody, setPastedBody] = useState('')
@@ -162,31 +158,34 @@ export function SourcePanel({
   useEffect(() => {
     if (
       selectedSourceId !== null &&
-      (selectedSource === undefined ||
-        (selectedSource.status !== 'ready' &&
-          selectedSource.status !== 'analysisFailed'))
+      !isSourceOpenable(selectedSource?.status ?? '')
     ) {
       setSelectedSourceId(null)
     }
   }, [selectedSource, selectedSourceId])
 
   useEffect(() => {
-    const isOpenable =
-      selectedSource?.status === 'ready' ||
-      selectedSource?.status === 'analysisFailed'
-    if (selectedSourceId === null || !isOpenable) {
-      setBodyLoadState({
-        articleId,
-        sourceId: selectedSourceId,
-        state: { kind: 'idle' },
-      })
+    if (
+      selectedSourceId === null ||
+      !isSourceOpenable(selectedSource?.status ?? '')
+    ) {
+      setBodyLoadState(undefined)
       return
     }
     if (!online) {
-      setBodyLoadState({
-        articleId,
-        sourceId: selectedSourceId,
-        state: { kind: 'offline' },
+      setBodyLoadState((current) => {
+        if (
+          current?.articleId === articleId &&
+          current.sourceId === selectedSourceId &&
+          current.state.kind === 'loaded'
+        ) {
+          return current
+        }
+        return {
+          articleId,
+          sourceId: selectedSourceId,
+          state: { kind: 'offline' },
+        }
       })
       return
     }
@@ -347,9 +346,8 @@ export function SourcePanel({
   return (
     <SourcePanelView
       bodyState={
-        bodyLoadState.articleId === articleId &&
-        bodyLoadState.sourceId === selectedSourceId &&
-        bodyLoadState.state.kind !== 'idle'
+        bodyLoadState?.articleId === articleId &&
+        bodyLoadState.sourceId === selectedSourceId
           ? bodyLoadState.state
           : online
             ? { kind: 'loading' }
@@ -414,11 +412,6 @@ export function SourcePanel({
       onSelectSource={(id) => {
         setError(undefined)
         setSelectedSourceId(id)
-        setBodyLoadState({
-          articleId,
-          sourceId: id,
-          state: { kind: 'idle' },
-        })
       }}
       onRetryBody={() => {
         setBodyRetry((current) => current + 1)
