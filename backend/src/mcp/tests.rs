@@ -327,9 +327,9 @@ async fn mcp_http_proposes_body_edits_without_changing_the_body() -> TestResult 
     let body = call_tool(&app, 16, "get_body", json!({"id": ARTICLE_ID})).await?;
     let mut expected = fixture_article_detail(Vec::new());
     expected["memos"] = json!([
-        {"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0},
-        {"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0},
-        {"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}
+        {"id": "fixture-adopted-memo", "title": "採用する", "content": "", "order": 1.0},
+        {"id": "fixture-unorganized-memo", "title": "確認する", "content": "", "order": 3.0},
+        {"id": "fixture-stale-anchor-memo", "title": "更新後の見出しを確認する", "content": "", "order": 4.0}
     ]);
     expected["proposals"] = json!([
         {"id": proposal_ids[0], "original": "本文です。", "replacement": "本文を簡潔にします。", "note": "Use a more direct sentence.", "status": "pending"},
@@ -1092,8 +1092,8 @@ async fn mcp_http_persists_article_and_memos_across_sync_service_restart() -> Te
                     "premise": {"audience": null, "purpose": null, "claim": null},
                     "headings": [],
                     "memos": [
-                        {"id": memo_ids[0], "text": "永続化するメモ 😀", "order": 0.0},
-                        {"id": memo_ids[1], "text": "もう一つのメモ", "order": 1.0}
+                        {"id": memo_ids[0], "title": "永続化するメモ 😀", "content": "", "order": 0.0},
+                        {"id": memo_ids[1], "title": "もう一つのメモ", "content": "", "order": 1.0}
                     ],
                     "sources": [],
                     "findings": [],
@@ -1395,7 +1395,7 @@ async fn mcp_http_retries_preserve_edited_and_deleted_memos() -> TestResult {
         ARTICLE_ID,
         "memos",
         &memo_ids[0],
-        "text",
+        "title",
         "ユーザーが更新したメモ 😀",
         OffsetKind::Utf16,
     )
@@ -2578,8 +2578,8 @@ fn read_memos_for_test(doc: &Doc) -> TestResult<Vec<(String, String, f64)>> {
         .iter(&transaction)
         .filter_map(|(id, value)| {
             let memo = MapRef::try_from(value).ok()?;
-            let text = match memo.get(&transaction, "text")? {
-                Out::Any(Any::String(text)) => text.to_string(),
+            let title = match memo.get(&transaction, "title")? {
+                Out::Any(Any::String(title)) => title.to_string(),
                 _ => return None,
             };
             let order = match memo.get(&transaction, "order")? {
@@ -2587,7 +2587,7 @@ fn read_memos_for_test(doc: &Doc) -> TestResult<Vec<(String, String, f64)>> {
                 Out::Any(Any::Number(Number::Float(order))) => order,
                 _ => return None,
             };
-            Some((id.to_owned(), text, order))
+            Some((id.to_owned(), title, order))
         })
         .collect::<Vec<_>>();
     memos.sort_by(|left, right| {
@@ -2690,6 +2690,19 @@ fn normalize_created_article_timestamps(mut response: Value, article_id: &str) -
 }
 
 fn fixture_article_detail(memos: Vec<Value>) -> Value {
+    let memos = memos
+        .into_iter()
+        .map(|mut memo| {
+            if let Some(memo) = memo.as_object_mut()
+                && let Some(text) = memo.remove("text")
+            {
+                memo.insert("title".to_owned(), text);
+                memo.insert("content".to_owned(), Value::String(String::new()));
+            }
+            memo
+        })
+        .collect::<Vec<_>>();
+
     json!({
         "id": ARTICLE_ID,
         "title": "設計メモ 😀",
