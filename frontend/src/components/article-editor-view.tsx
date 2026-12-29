@@ -26,6 +26,7 @@ import type { MarkdownEditorHandle } from '#components/markdown-editor'
 import { MarkdownEditor } from '#components/markdown-editor'
 import { OutlineModeIntro } from '#components/outline-mode-intro'
 import { ReauthenticationPrompt } from '#components/reauthentication-prompt'
+import { ResizableSideColumn as ResizableColumn } from '#components/resizable-side-column'
 import {
   moveConflictExtension,
   suggestionActionsPresentation,
@@ -433,36 +434,38 @@ export function ArticleEditorView({
                 </div>
               </TabsPanel>
             </main>
-            <aside
-              className={
-                isMobile
-                  ? ''
-                  : // TabsPanel takes no className; stretching it holds the latest memo adoption at the bottom edge.
-                    'flex flex-col border-t border-border lg:w-85 lg:shrink-0 lg:overflow-y-auto lg:border-t-0 lg:border-l [&>[role=tabpanel]]:flex [&>[role=tabpanel]]:flex-1 [&>[role=tabpanel]]:flex-col'
-              }
-            >
-              {isMobile ? null : renderTabs(sidePanels)}
-              <TabsPanel keepMounted value="memo">
-                <div
-                  className={`flex flex-1 flex-col ${isMobile ? 'p-4' : 'p-3.5'}`}
-                >
-                  {renderPanel('memo')}
-                </div>
-              </TabsPanel>
-              {/* Unmounting the premise panel discards its unsaved LLM conversation when the writer leaves the tab. */}
-              <TabsPanel value="premise">
-                <div className={isMobile ? 'p-4' : 'p-3.5'}>
-                  {renderPanel('premise')}
-                </div>
-              </TabsPanel>
-              {sourcesPanel == null ? null : (
-                <TabsPanel keepMounted value="sources">
-                  <div className={isMobile ? 'p-4' : 'p-3.5'}>
-                    {renderPanel('sources')}
+            <ResizableColumn disabled={isMobile} outlineMode={writingOutline}>
+              <aside
+                className={
+                  isMobile
+                    ? 'w-full'
+                    : // TabsPanel takes no className; stretching it holds the latest memo adoption at the bottom edge.
+                      'flex w-full flex-col border-t border-border lg:overflow-y-auto lg:border-t-0 lg:border-l [&>[role=tabpanel]]:flex [&>[role=tabpanel]]:flex-1 [&>[role=tabpanel]]:flex-col'
+                }
+              >
+                {isMobile ? null : renderTabs(sidePanels)}
+                <TabsPanel keepMounted value="memo">
+                  <div
+                    className={`flex flex-1 flex-col ${isMobile ? 'p-4' : 'p-3.5'}`}
+                  >
+                    {renderPanel('memo')}
                   </div>
                 </TabsPanel>
-              )}
-            </aside>
+                {/* Unmounting the premise panel discards its unsaved LLM conversation when the writer leaves the tab. */}
+                <TabsPanel value="premise">
+                  <div className={isMobile ? 'p-4' : 'p-3.5'}>
+                    {renderPanel('premise')}
+                  </div>
+                </TabsPanel>
+                {sourcesPanel == null ? null : (
+                  <TabsPanel keepMounted value="sources">
+                    <div className={isMobile ? 'p-4' : 'p-3.5'}>
+                      {renderPanel('sources')}
+                    </div>
+                  </TabsPanel>
+                )}
+              </aside>
+            </ResizableColumn>
           </div>
         </Tabs>
         {!isMobile ? (
