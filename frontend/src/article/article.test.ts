@@ -14,7 +14,6 @@ import {
   moveBlock,
   observeMemos,
   readBody,
-  registerBlockMoveUpdater,
   restoreMemo,
   reverseBlockMove,
   setBody,
@@ -32,6 +31,24 @@ function readMemoOutput(doc: Y.Doc) {
         : { content: contentText }),
     }),
   )
+}
+
+function createHeadingSectionDocument() {
+  const doc = new Y.Doc()
+  const markdown = `# Alpha
+
+Alpha text
+
+## Nested
+
+Nested text
+
+# Beta
+
+Beta text
+`
+  setBody(doc, markdown)
+  return { doc, markdown }
 }
 
 describe('article model', () => {
@@ -117,124 +134,39 @@ describe('article model', () => {
     })
   })
 
-  it('moves a heading section and reanchors registered markers in one transaction', () => {
-    const doc = new Y.Doc()
-    const markdown = `# Alpha
-
-Alpha text
-
-## Nested
-
-Nested text
-
-# Beta
-
-Beta text
-`
-    setBody(doc, markdown)
+  it('preserves legacy memo metadata when moving and undoing a heading section', () => {
+    const { doc, markdown } = createHeadingSectionDocument()
     addMemo(doc, { id: 'memo-a', text: 'nested note', order: 0 })
-    const body = doc.getText('body')
     const memo = doc.getMap<Y.Map<unknown>>('memos').get('memo-a')
     if (!memo) throw new Error('The memo was not added')
     const legacyAdoptedTo = { legacy: 'nested heading position' }
+    const legacyAdoptedAt = '2026-01-02T03:04:05.000Z'
     memo.set('adoptedTo', legacyAdoptedTo)
-    memo.set('adoptedAt', '2026-01-02T03:04:05.000Z')
-    const legacyMemoMetadataIsPreserved = () =>
-      JSON.stringify(memo.get('adoptedTo')) ===
-        JSON.stringify(legacyAdoptedTo) &&
-      memo.get('adoptedAt') === '2026-01-02T03:04:05.000Z'
-    const referenceData = doc.getMap('references')
-    const oldMarker = markdown.indexOf('Nested text')
-    const initialReference = Y.createRelativePositionFromTypeIndex(
-      body,
-      oldMarker + 1,
-      -1,
-    )
-    referenceData.set('anchor', Y.relativePositionToJSON(initialReference))
-
-    let transactionCount = 0
-    let transactionOrigin: unknown
-    doc.on('afterTransaction', (transaction) => {
-      transactionCount += 1
-      transactionOrigin = transaction.origin
-    })
-    const unregister = registerBlockMoveUpdater(doc, (mapping) => {
-      const stored = referenceData.get('anchor')
-      if (stored === undefined || typeof stored !== 'object') return
-      const absolute = Y.createAbsolutePositionFromRelativePosition(
-        Y.createRelativePositionFromJSON(stored),
-        doc,
-      )
-      if (!absolute) return
-      const newMarker = mapping.mapPosition(absolute.index - 1)
-      if (newMarker === undefined) return
-      return () => {
-        const moved = Y.createRelativePositionFromTypeIndex(
-          body,
-          newMarker + 1,
-          -1,
-        )
-        referenceData.set('anchor', Y.relativePositionToJSON(moved))
-      }
-    })
-
-    const result = moveBlock(doc, { from: 0, destination: markdown.length })
-    unregister()
-    const move = result.match(
-      (value) => value,
-      (error) => {
-        throw new Error(error.message)
-      },
-    )
+    memo.set('adoptedAt', legacyAdoptedAt)
+    const move = moveBlock(doc, {
+      from: 0,
+      destination: markdown.length,
+    })._unsafeUnwrap()
     const movedBody = readBody(doc)
     const movedMemos = readMemoOutput(doc)
-    const metadataAfterMove = legacyMemoMetadataIsPreserved()
-    const moveTransactionCount = transactionCount
-    const moveTransactionOrigin = transactionOrigin
-    const editorTransaction = EditorState.create({ doc: markdown }).update({
-      changes: { from: 0, to: markdown.length, insert: movedBody },
-      annotations: move.annotations,
-    })
-    const finalReference = referenceData.get('anchor')
-    const finalAbsolute =
-      finalReference !== undefined && typeof finalReference === 'object'
-        ? Y.createAbsolutePositionFromRelativePosition(
-            Y.createRelativePositionFromJSON(finalReference),
-            doc,
-          )
-        : null
-    const undo = reverseBlockMove(doc, move)._unsafeUnwrap()
-    const metadataAfterUndo = legacyMemoMetadataIsPreserved()
+    const metadataAfterMove = {
+      adoptedTo: memo.get('adoptedTo'),
+      adoptedAt: memo.get('adoptedAt'),
+    }
+    reverseBlockMove(doc, move)._unsafeUnwrap()
+    const metadataAfterUndo = {
+      adoptedTo: memo.get('adoptedTo'),
+      adoptedAt: memo.get('adoptedAt'),
+    }
 
-    expect(
-      Object.fromEntries([
-        ['body', movedBody],
-        ['restoredBody', readBody(doc)],
-        ['undoEvent', undo.annotations[1].value],
-        ['memo', movedMemos],
-        ['metadataAfterMove', metadataAfterMove],
-        ['metadataAfterUndo', metadataAfterUndo],
-        ['referenceIndex', finalAbsolute?.index],
-        ['transactionCount', moveTransactionCount],
-        ['annotation', move.annotations[0].value],
-        ['editorAnnotation', editorTransaction.annotation(blockMoved)],
-        [
-          'editorUserEvent',
-          editorTransaction.annotation(Transaction.userEvent),
-        ],
-        [
-          'originAnnotations',
-          Array.isArray(moveTransactionOrigin)
-            ? moveTransactionOrigin.map(
-                (annotation: { value: unknown }) => annotation.value,
-              )
-            : null,
-        ],
-        ['oldMarker', oldMarker],
-        ['newMarker', finalAbsolute ? finalAbsolute.index - 1 : null],
-        ['annotationType', move.annotations[0].type === blockMoved],
-      ]),
-    ).toEqual({
+    const readOutput = () => ({
+      body: movedBody,
+      restoredBody: readBody(doc),
+      memo: movedMemos,
+      metadataAfterMove,
+      metadataAfterUndo,
+    })
+    expect(readOutput()).toEqual({
       body: `# Beta
 
 Beta text
@@ -248,7 +180,6 @@ Alpha text
 Nested text
 `,
       restoredBody: markdown,
-      undoEvent: 'undo',
       memo: [
         {
           id: 'memo-a',
@@ -258,16 +189,53 @@ Nested text
           state: { kind: 'unorganized' },
         },
       ],
-      metadataAfterMove: true,
-      metadataAfterUndo: true,
-      referenceIndex: 52,
+      metadataAfterMove: {
+        adoptedTo: legacyAdoptedTo,
+        adoptedAt: legacyAdoptedAt,
+      },
+      metadataAfterUndo: {
+        adoptedTo: legacyAdoptedTo,
+        adoptedAt: legacyAdoptedAt,
+      },
+    })
+  })
+
+  it('moves a heading section in one annotated transaction', () => {
+    const { doc, markdown } = createHeadingSectionDocument()
+    let transactionCount = 0
+    let transactionOrigin: unknown
+    doc.on('afterTransaction', (transaction) => {
+      transactionCount += 1
+      transactionOrigin = transaction.origin
+    })
+    const move = moveBlock(doc, {
+      from: 0,
+      destination: markdown.length,
+    })._unsafeUnwrap()
+    const movedBody = readBody(doc)
+    const editorTransaction = EditorState.create({ doc: markdown }).update({
+      changes: { from: 0, to: markdown.length, insert: movedBody },
+      annotations: move.annotations,
+    })
+
+    const readOutput = () => ({
+      transactionCount,
+      annotation: move.annotations[0].value,
+      editorAnnotation: editorTransaction.annotation(blockMoved),
+      editorUserEvent: editorTransaction.annotation(Transaction.userEvent),
+      originAnnotations: Array.isArray(transactionOrigin)
+        ? transactionOrigin.map(
+            (annotation: { value: unknown }) => annotation.value,
+          )
+        : null,
+      annotationType: move.annotations[0].type === blockMoved,
+    })
+    expect(readOutput()).toEqual({
       transactionCount: 1,
       annotation: { from: 19, to: 63, seam: 0 },
       editorAnnotation: { from: 19, to: 63, seam: 0 },
       editorUserEvent: 'move',
       originAnnotations: [{ from: 19, to: 63, seam: 0 }, 'move'],
-      oldMarker: 32,
-      newMarker: 51,
       annotationType: true,
     })
   })

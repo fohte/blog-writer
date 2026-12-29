@@ -5,7 +5,6 @@ import { page, userEvent } from 'vitest/browser'
 import * as Y from 'yjs'
 
 import {
-  addEvidence,
   addMemo,
   dismissMemo,
   listMemos,
@@ -536,16 +535,26 @@ describe('MemoPanel', () => {
     const doc = new Y.Doc()
     const articleClaim = 'Article claim.'
     setBody(doc, articleClaim)
-    addEvidence(doc, {
-      id: 'evidence-a',
-      from: 0,
-      to: articleClaim.length,
-      claim: articleClaim,
-      sourceId: null,
-      quote: 'An example claim.',
-      verdict: 'supported',
-      checkedAt: '2026-01-02T03:04:05.000Z',
-    })._unsafeUnwrap()
+    const evidence = new Y.Map<unknown>()
+    const body = doc.getText('body')
+    evidence.set(
+      'from',
+      Y.relativePositionToJSON(
+        Y.createRelativePositionFromTypeIndex(body, 0, 1),
+      ),
+    )
+    evidence.set(
+      'to',
+      Y.relativePositionToJSON(
+        Y.createRelativePositionFromTypeIndex(body, articleClaim.length, -1),
+      ),
+    )
+    evidence.set('claim', articleClaim)
+    evidence.set('sourceId', null)
+    evidence.set('quote', 'An example claim.')
+    evidence.set('verdict', 'supported')
+    evidence.set('checkedAt', '2026-01-02T03:04:05.000Z')
+    doc.getMap<Y.Map<unknown>>('evidence').set('evidence-a', evidence)
     addMemo(doc, {
       id: 'memo-a',
       text: `A title\n\n${articleClaim}`,

@@ -17,8 +17,7 @@ export function ReauthenticationPrompt({
         <span aria-hidden="true" className="font-mono text-primary">
           !{' '}
         </span>
-        ログインが切れました。編集は端末に保存され続けます。同期と LLM
-        はログインすると再開します。
+        ログインが切れました。編集は端末に保存され続けます。同期はログインすると再開します。
       </p>
       <Button onClick={onLoginAgain} size="sm" type="button" variant="solid">
         ログインし直す

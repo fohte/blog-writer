@@ -26,7 +26,6 @@ import { listSources } from '#article/sources'
 import { ClaimEvidenceCard } from '#components/claim-evidence-card'
 import { MarkdownEditorImageUploadError } from '#components/markdown-editor-image-upload-error'
 import { evidenceDecorations } from '#editor/evidence-decorations'
-import { evidenceDrop } from '#editor/evidence-drop'
 import {
   type ArticleImageUploader,
   imageUploadExtension,
@@ -37,16 +36,10 @@ import {
 } from '#editor/markdown-block-widgets'
 import { markdownDecorations } from '#editor/markdown-decorations'
 import { replaceBody } from '#editor/replace-body'
-import type { SuggestionDecision } from '#editor/suggestion-layer'
 import { editorTheme, markdownHighlightStyle } from '#editor/theme'
 import { createOgpFetcherCache, type OgpFetcher } from '#lib/ogp-api'
 import { markdownExtensions } from '#markdown/parser'
 import type { MoveHistory } from '#outline/move-history'
-import {
-  decideClaimEvidenceSuggestion,
-  findClaimEvidenceSuggestion,
-  observeClaimEvidenceSuggestions,
-} from '#research/claim-evidence-layer'
 
 export interface MarkdownEditorHandle {
   replaceBody(value: string): void
@@ -58,9 +51,7 @@ export interface MarkdownEditorProps {
   initialSelection?: { anchor: number; head?: number }
   ariaLabel?: string
   className?: string
-  articleId?: string
   enableEvidence?: boolean
-  onEvidenceError?: (message: string) => void
   uploadArticleImage?: ArticleImageUploader
   fetchOgp?: OgpFetcher | undefined
   history: MoveHistory
@@ -87,9 +78,7 @@ export const MarkdownEditor = forwardRef<
     initialSelection,
     ariaLabel = 'Article body',
     className,
-    articleId,
     enableEvidence = true,
-    onEvidenceError,
     uploadArticleImage,
     fetchOgp,
     history,
@@ -97,7 +86,6 @@ export const MarkdownEditor = forwardRef<
   },
   ref,
 ) {
-  const [evidenceError, setEvidenceError] = useState<string>()
   const [imageUploadError, setImageUploadError] = useState<string>()
   const [activeEvidenceId, setActiveEvidenceId] = useState<string>()
   const [evidenceVersion, setEvidenceVersion] = useState(0)
@@ -106,8 +94,6 @@ export const MarkdownEditor = forwardRef<
   const extensionsCompartment = useRef(new Compartment()).current
   const evidenceExtensionsCompartment = useRef(new Compartment()).current
   const initialSelectionAtMount = useRef(initialSelection).current
-  const onEvidenceErrorRef = useRef(onEvidenceError)
-  onEvidenceErrorRef.current = onEvidenceError
   const uploadArticleImageRef = useRef(uploadArticleImage)
   uploadArticleImageRef.current = uploadArticleImage
   const fetchOgpRef = useRef(fetchOgp)
@@ -122,37 +108,13 @@ export const MarkdownEditor = forwardRef<
   const openEvidence = useCallback((id: string) => {
     setActiveEvidenceId((current) => (current === id ? undefined : id))
   }, [])
-  const reportEvidenceError = useCallback((message: string) => {
-    setEvidenceError(message)
-    onEvidenceErrorRef.current?.(message)
-  }, [])
-  const clearEvidenceError = useCallback(() => {
-    setEvidenceError(undefined)
-  }, [])
   const evidenceExtensions = useMemo(
     () => [
       ...(enableEvidence && text.doc !== null
         ? [evidenceDecorations(text.doc, openEvidence)]
         : []),
-      ...(text.doc && articleId !== undefined && articleId.length > 0
-        ? [
-            evidenceDrop(
-              text.doc,
-              articleId,
-              reportEvidenceError,
-              clearEvidenceError,
-            ),
-          ]
-        : []),
     ],
-    [
-      articleId,
-      clearEvidenceError,
-      enableEvidence,
-      openEvidence,
-      reportEvidenceError,
-      text,
-    ],
+    [enableEvidence, openEvidence, text],
   )
   const initialEvidenceExtensions = useRef(evidenceExtensions).current
   const initialCustomExtensions = useRef(extensions).current
@@ -292,13 +254,11 @@ export const MarkdownEditor = forwardRef<
       })
     }
     const unobserve = observeEvidence(doc, refresh)
-    const unobserveSuggestions = observeClaimEvidenceSuggestions(doc, refresh)
     const body = getBody(doc)
     body.observe(refresh)
     return () => {
       observing = false
       unobserve()
-      unobserveSuggestions()
       body.unobserve(refresh)
     }
   }, [activeEvidenceId, text])
@@ -317,18 +277,8 @@ export const MarkdownEditor = forwardRef<
     return {
       evidence,
       source: source ?? null,
-      suggestion: findClaimEvidenceSuggestion(text.doc, evidence.id),
     }
   }, [activeEvidenceId, evidenceVersion, text])
-
-  const decideSuggestion = (decision: SuggestionDecision) => {
-    if (text.doc && activeEvidence?.suggestion)
-      decideClaimEvidenceSuggestion(
-        text.doc,
-        activeEvidence.suggestion.id,
-        decision,
-      )
-  }
 
   return (
     <>
@@ -349,25 +299,6 @@ export const MarkdownEditor = forwardRef<
               verdict={activeEvidence.evidence.verdict}
               checkedAt={activeEvidence.evidence.checkedAt}
               edited={activeEvidence.evidence.edited}
-              suggestion={
-                activeEvidence.suggestion
-                  ? {
-                      original: text
-                        .toJSON()
-                        .slice(
-                          activeEvidence.suggestion.from,
-                          activeEvidence.suggestion.to,
-                        ),
-                      replacement: activeEvidence.suggestion.replacement,
-                      onAccept: () => {
-                        decideSuggestion('accept')
-                      },
-                      onReject: () => {
-                        decideSuggestion('reject')
-                      },
-                    }
-                  : undefined
-              }
               onRemove={() => {
                 if (!text.doc) return
                 removeEvidence(text.doc, activeEvidence.evidence.id)
@@ -377,11 +308,6 @@ export const MarkdownEditor = forwardRef<
           </div>
         ) : null}
       </div>
-      {evidenceError !== undefined ? (
-        <p className="text-sm text-destructive" role="alert">
-          {evidenceError}
-        </p>
-      ) : null}
       {imageUploadError !== undefined ? (
         <MarkdownEditorImageUploadError message={imageUploadError} />
       ) : null}

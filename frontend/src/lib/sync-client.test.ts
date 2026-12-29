@@ -3,7 +3,6 @@ import * as Y from 'yjs'
 
 import { TRASH_RETENTION_MS } from '#article/constants'
 import {
-  addEvidence,
   addMemo,
   addSource,
   dismissMemo,
@@ -14,11 +13,68 @@ import {
   moveBlock,
   readBody,
   setBody,
-  setFindings,
   setPremise,
 } from '#article/index'
 import type { Article, SyncClientOptions } from '#lib/sync-client'
 import { createSyncClient } from '#lib/sync-client'
+
+function seedEvidence(
+  doc: Y.Doc,
+  evidence: {
+    id: string
+    from: number
+    to: number
+    claim: string
+    sourceId: string | null
+    quote: string
+    verdict: 'supported' | 'insufficient' | 'outdated' | 'contradicted'
+    checkedAt: string
+  },
+): void {
+  const body = getBody(doc)
+  const data = new Y.Map<unknown>()
+  data.set(
+    'from',
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(body, evidence.from, 1),
+    ),
+  )
+  data.set(
+    'to',
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(body, evidence.to, -1),
+    ),
+  )
+  data.set('claim', evidence.claim)
+  data.set('sourceId', evidence.sourceId)
+  data.set('quote', evidence.quote)
+  data.set('verdict', evidence.verdict)
+  data.set('checkedAt', evidence.checkedAt)
+  doc.getMap<Y.Map<unknown>>('evidence').set(evidence.id, data)
+}
+
+function seedFindings(
+  doc: Y.Doc,
+  findings: {
+    id: string
+    sourceId: string
+    researchedHeading?: string
+    text: string
+    quote: string
+  }[],
+): void {
+  const data = doc.getMap<Y.Map<unknown>>('findings')
+  for (const finding of findings) {
+    const item = new Y.Map<unknown>()
+    item.set('sourceId', finding.sourceId)
+    if (finding.researchedHeading !== undefined) {
+      item.set('researchedHeading', finding.researchedHeading)
+    }
+    item.set('text', finding.text)
+    item.set('quote', finding.quote)
+    data.set(finding.id, item)
+  }
+}
 
 function addTitleProposal(doc: Y.Doc, id: string, replacement: string) {
   doc.getMap('titleProposals').set(
@@ -419,10 +475,15 @@ describe('createSyncClient', () => {
       checkedAt: '2026-02-01T00:00:00.000Z',
       summary: 'A source summary.',
     })._unsafeUnwrap()
-    setFindings(sourceDoc, 'source-a', [
-      { id: 'finding-a', text: 'A key point.', quote: 'A quotation.' },
-    ])._unsafeUnwrap()
-    addEvidence(sourceDoc, {
+    seedFindings(sourceDoc, [
+      {
+        id: 'finding-a',
+        sourceId: 'source-a',
+        text: 'A key point.',
+        quote: 'A quotation.',
+      },
+    ])
+    seedEvidence(sourceDoc, {
       id: 'evidence-a',
       from: 0,
       to: 1,
@@ -431,7 +492,7 @@ describe('createSyncClient', () => {
       quote: 'A quotation.',
       verdict: 'supported',
       checkedAt: '2026-02-01T00:00:00.000Z',
-    })._unsafeUnwrap()
+    })
     client.updateArticleTitle(sourceId, 'A garden article')._unsafeUnwrap()
     client
       .updateArticleExportSettings(sourceId, { exportSlug: 'a-garden-article' })

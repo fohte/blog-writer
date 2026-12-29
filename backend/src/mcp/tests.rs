@@ -19,14 +19,12 @@ use tokio::sync::Semaphore;
 use tokio::time::timeout;
 use tower::ServiceExt;
 use yrs::{
-    Any, Assoc, ClientID, Doc, GetString, IndexedSequence, Map, MapPrelim, MapRef, Number,
-    OffsetKind, Options, Out, ReadTxn, StateVector, Text, TextRef, Transact, Update,
-    updates::decoder::Decode,
+    Any, Assoc, ClientID, Doc, IndexedSequence, Map, MapPrelim, MapRef, Number, OffsetKind,
+    Options, Out, ReadTxn, StateVector, Text, Transact, Update, updates::decoder::Decode,
 };
 
 use crate::{
     app::AppState,
-    config::LlmConfig,
     host_origin::HostOriginPolicy,
     local_file_sync::sha256_hex,
     safe_fetch::{FetchResponse, SafeFetchError, SafeFetchFuture, SafeFetchService},
@@ -329,9 +327,9 @@ async fn mcp_http_proposes_body_edits_without_changing_the_body() -> TestResult 
     let body = call_tool(&app, 16, "get_body", json!({"id": ARTICLE_ID})).await?;
     let mut expected = fixture_article_detail(Vec::new());
     expected["memos"] = json!([
-        {"id": "fixture-adopted-memo", "title": "採用する", "content": "", "order": 1.0},
-        {"id": "fixture-unorganized-memo", "title": "確認する", "content": "", "order": 3.0},
-        {"id": "fixture-stale-anchor-memo", "title": "更新後の見出しを確認する", "content": "", "order": 4.0}
+        {"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0},
+        {"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0},
+        {"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}
     ]);
     expected["proposals"] = json!([
         {"id": proposal_ids[0], "original": "本文です。", "replacement": "本文を簡潔にします。", "note": "Use a more direct sentence.", "status": "pending"},
@@ -520,9 +518,9 @@ async fn mcp_http_propose_edits_returns_existing_ids_without_restoring_proposals
     let body = call_tool(&app, 22, "get_body", json!({"id": ARTICLE_ID})).await?;
 
     let mut expected_article = fixture_article_detail(vec![
-        json!({"id": "fixture-adopted-memo", "title": "採用する", "content": "", "order": 1.0}),
-        json!({"id": "fixture-unorganized-memo", "title": "確認する", "content": "", "order": 3.0}),
-        json!({"id": "fixture-stale-anchor-memo", "title": "更新後の見出しを確認する", "content": "", "order": 4.0}),
+        json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
+        json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
+        json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
     ]);
     expected_article["proposals"] = json!([{
         "id": proposal_id,
@@ -1057,23 +1055,16 @@ async fn mcp_http_persists_article_and_memos_across_sync_service_restart() -> Te
         "add_memos",
         json!({
             "id": article_id,
-            "texts": [
-                indoc! {"
-                    永続化するメモ
-
-                    本文 😀"},
-                "もう一つのメモ"
-            ],
+            "texts": ["永続化するメモ 😀", "もう一つのメモ"],
             "request_id": memo_request_id
         }),
     )
     .await?;
 
-    let restarted_state = AppState::new(None, LlmConfig::default(), Some(pool))?;
+    let restarted_state = AppState::new(None, Some(pool), None)?;
     let allowed_hosts = vec!["127.0.0.1:3000".to_owned()];
     let restarted_app = crate::app_for_config(
         restarted_state,
-        false,
         true,
         allowed_hosts.clone(),
         HostOriginPolicy::new(allowed_hosts, vec![]),
@@ -1101,8 +1092,8 @@ async fn mcp_http_persists_article_and_memos_across_sync_service_restart() -> Te
                     "premise": {"audience": null, "purpose": null, "claim": null},
                     "headings": [],
                     "memos": [
-                        {"id": memo_ids[0], "title": "永続化するメモ", "content": "本文 😀", "order": 0.0},
-                        {"id": memo_ids[1], "title": "もう一つのメモ", "content": "", "order": 1.0}
+                        {"id": memo_ids[0], "text": "永続化するメモ 😀", "order": 0.0},
+                        {"id": memo_ids[1], "text": "もう一つのメモ", "order": 1.0}
                     ],
                     "sources": [],
                     "findings": [],
@@ -1130,13 +1121,7 @@ async fn mcp_http_add_memos_serializes_concurrent_requests() -> TestResult {
     ];
     let arguments = json!({
         "id": ARTICLE_ID,
-        "texts": [
-            indoc! {"
-                日本語のタイトル
-
-                本文 😀"},
-            "絵文字 ☕️"
-        ],
+        "texts": ["日本語のメモ 😀", "絵文字 ☕️"],
         "request_id": request_id
     });
     let (first, concurrent) = tokio::join!(
@@ -1156,11 +1141,11 @@ async fn mcp_http_add_memos_serializes_concurrent_requests() -> TestResult {
             expected_tool_call_response(
                 49,
                 fixture_article_detail(vec![
-                    json!({"id": "fixture-adopted-memo", "title": "採用する", "content": "", "order": 1.0}),
-                    json!({"id": "fixture-unorganized-memo", "title": "確認する", "content": "", "order": 3.0}),
-                    json!({"id": "fixture-stale-anchor-memo", "title": "更新後の見出しを確認する", "content": "", "order": 4.0}),
-                    json!({"id": memo_ids[0], "title": "日本語のタイトル", "content": "本文 😀", "order": 5.0}),
-                    json!({"id": memo_ids[1], "title": "絵文字 ☕️", "content": "", "order": 6.0})
+                    json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
+                    json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
+                    json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
+                    json!({"id": memo_ids[0], "text": "日本語のメモ 😀", "order": 5.0}),
+                    json!({"id": memo_ids[1], "text": "絵文字 ☕️", "order": 6.0})
                 ]),
             ),
         )
@@ -1331,10 +1316,7 @@ async fn mcp_http_add_memos_broadcasts_article_and_index_updates_to_websocket_cl
         "add_memos",
         json!({
             "id": ARTICLE_ID,
-            "texts": [indoc! {"
-                WebSocket のタイトル
-
-                本文が届く 😀"}],
+            "texts": ["WebSocket に届くメモ 😀"],
             "request_id": request_id
         }),
     )
@@ -1348,7 +1330,6 @@ async fn mcp_http_add_memos_broadcasts_article_and_index_updates_to_websocket_cl
         &test_support::receive_binary(&mut index_client).await?,
     )?;
     let memos = read_memos_for_test(&article_doc)?;
-    let has_legacy_text = memo_has_legacy_text(&article_doc, &memo_id)?;
     let (title, has_created_at, updated_at) = read_article_index_entry(&index_doc, ARTICLE_ID)?;
     article_client.close(None).await?;
     index_client.close(None).await?;
@@ -1357,7 +1338,6 @@ async fn mcp_http_add_memos_broadcasts_article_and_index_updates_to_websocket_cl
         (
             normalize_tool_call_response(added)?,
             memos,
-            has_legacy_text,
             title,
             has_created_at,
             updated_at.is_some_and(|updated_at| updated_at > previous_updated_at),
@@ -1368,35 +1348,25 @@ async fn mcp_http_add_memos_broadcasts_article_and_index_updates_to_websocket_cl
                 (
                     "fixture-adopted-memo".to_owned(),
                     "採用する".to_owned(),
-                    String::new(),
                     1.0
                 ),
                 (
                     "fixture-dismissed-memo".to_owned(),
                     "保留する".to_owned(),
-                    String::new(),
                     2.0
                 ),
                 (
                     "fixture-unorganized-memo".to_owned(),
                     "確認する".to_owned(),
-                    String::new(),
                     3.0
                 ),
                 (
                     "fixture-stale-anchor-memo".to_owned(),
                     "更新後の見出しを確認する".to_owned(),
-                    String::new(),
                     4.0,
                 ),
-                (
-                    memo_id,
-                    "WebSocket のタイトル".to_owned(),
-                    "本文が届く 😀".to_owned(),
-                    5.0
-                ),
+                (memo_id, "WebSocket に届くメモ 😀".to_owned(), 5.0),
             ],
-            false,
             "設計メモ 😀".to_owned(),
             true,
             true,
@@ -1416,20 +1386,17 @@ async fn mcp_http_retries_preserve_edited_and_deleted_memos() -> TestResult {
     ];
     let arguments = json!({
         "id": ARTICLE_ID,
-        "texts": [
-            indoc! {"
-                元のタイトル
-
-                元の本文 😀"},
-            "削除するメモ"
-        ],
+        "texts": ["元のメモ 😀", "削除するメモ"],
         "request_id": request_id
     });
     let first = call_tool(&app, 51, "add_memos", arguments).await?;
-    update_document_memo_content(
+    update_document_map_string(
         &sync,
+        ARTICLE_ID,
+        "memos",
         &memo_ids[0],
-        "ユーザーが編集した本文 😀",
+        "text",
+        "ユーザーが更新したメモ 😀",
         OffsetKind::Utf16,
     )
     .await?;
@@ -1458,10 +1425,10 @@ async fn mcp_http_retries_preserve_edited_and_deleted_memos() -> TestResult {
             expected_tool_call_response(
                 53,
                 fixture_article_detail(vec![
-                    json!({"id": "fixture-adopted-memo", "title": "採用する", "content": "", "order": 1.0}),
-                    json!({"id": "fixture-unorganized-memo", "title": "確認する", "content": "", "order": 3.0}),
-                    json!({"id": "fixture-stale-anchor-memo", "title": "更新後の見出しを確認する", "content": "", "order": 4.0}),
-                    json!({"id": memo_ids[0], "title": "元のタイトル", "content": "ユーザーが編集した本文 😀", "order": 5.0})
+                    json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
+                    json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
+                    json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
+                    json!({"id": memo_ids[0], "text": "ユーザーが更新したメモ 😀", "order": 5.0})
                 ]),
             ),
         )
@@ -1544,9 +1511,9 @@ async fn mcp_http_add_source_saves_verified_findings_and_preserves_retries() -> 
 
     let article = call_tool(&app, 83, "get_article", json!({"id": ARTICLE_ID})).await?;
     let mut expected_article = fixture_article_detail(vec![
-        json!({"id": "fixture-adopted-memo", "title": "採用する", "content": "", "order": 1.0}),
-        json!({"id": "fixture-unorganized-memo", "title": "確認する", "content": "", "order": 3.0}),
-        json!({"id": "fixture-stale-anchor-memo", "title": "更新後の見出しを確認する", "content": "", "order": 4.0}),
+        json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
+        json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
+        json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
     ]);
     expected_article["sources"]
         .as_array_mut()
@@ -1697,9 +1664,9 @@ async fn mcp_http_add_source_saves_verified_findings_and_preserves_retries() -> 
         (
             expected_tool_call_response(86, output),
             fixture_article_detail(vec![
-                json!({"id": "fixture-adopted-memo", "title": "採用する", "content": "", "order": 1.0}),
-                json!({"id": "fixture-unorganized-memo", "title": "確認する", "content": "", "order": 3.0}),
-                json!({"id": "fixture-stale-anchor-memo", "title": "更新後の見出しを確認する", "content": "", "order": 4.0}),
+                json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
+                json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
+                json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
             ])["sources"]
                 .clone(),
             None,
@@ -1869,9 +1836,9 @@ async fn mcp_http_records_login_required_sources_without_key_points() -> TestRes
     .fetch_optional(&pool)
     .await?;
     let mut expected_article = fixture_article_detail(vec![
-        json!({"id": "fixture-adopted-memo", "title": "採用する", "content": "", "order": 1.0}),
-        json!({"id": "fixture-unorganized-memo", "title": "確認する", "content": "", "order": 3.0}),
-        json!({"id": "fixture-stale-anchor-memo", "title": "更新後の見出しを確認する", "content": "", "order": 4.0}),
+        json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
+        json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
+        json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
     ]);
     expected_article["sources"]
         .as_array_mut()
@@ -2155,9 +2122,9 @@ async fn mcp_http_rejects_invalid_add_source_inputs_without_writing(
             expected_tool_call_response(
                 96,
                 fixture_article_detail(vec![
-                    json!({"id": "fixture-adopted-memo", "title": "採用する", "content": "", "order": 1.0}),
-                    json!({"id": "fixture-unorganized-memo", "title": "確認する", "content": "", "order": 3.0}),
-                    json!({"id": "fixture-stale-anchor-memo", "title": "更新後の見出しを確認する", "content": "", "order": 4.0})
+                    json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
+                    json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
+                    json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0})
                 ])
             ),
         )
@@ -2397,7 +2364,6 @@ async fn mcp_endpoint_is_disabled_by_default() -> TestResult {
     let app = crate::app_for_config(
         AppState::default(),
         false,
-        false,
         allowed_hosts.clone(),
         HostOriginPolicy::new(allowed_hosts, vec![]),
     );
@@ -2411,28 +2377,6 @@ async fn mcp_endpoint_is_disabled_by_default() -> TestResult {
         )
         .await?;
     assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
-    Ok(())
-}
-
-#[tokio::test]
-async fn mcp_endpoint_is_unavailable_in_llm_api_only_mode() -> TestResult {
-    let allowed_hosts = vec!["127.0.0.1:3000".to_owned()];
-    let app = crate::app_for_config(
-        AppState::default(),
-        true,
-        true,
-        allowed_hosts.clone(),
-        HostOriginPolicy::new(allowed_hosts, vec![]),
-    );
-    let response = app
-        .oneshot(
-            Request::builder()
-                .uri("/mcp")
-                .header("host", "127.0.0.1:3000")
-                .body(Body::empty())?,
-        )
-        .await?;
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
     Ok(())
 }
 
@@ -2463,7 +2407,7 @@ async fn make_mcp_app_with_sync_and_pool(
     allowed_hosts: Vec<String>,
 ) -> TestResult<(axum::Router, SyncService, sqlx::AnyPool)> {
     let pool = crate::db::initialize(Some("sqlite::memory:")).await?;
-    let state = AppState::new(None, LlmConfig::default(), Some(pool.clone()))?;
+    let state = AppState::new(None, Some(pool.clone()), None)?;
     let sync = state
         .sync
         .as_ref()
@@ -2475,7 +2419,6 @@ async fn make_mcp_app_with_sync_and_pool(
     Ok((
         crate::app_for_config(
             state,
-            false,
             true,
             allowed_hosts.clone(),
             HostOriginPolicy::new(allowed_hosts, vec![]),
@@ -2491,7 +2434,7 @@ async fn make_mcp_app_with_fetcher(
     fetcher: Arc<dyn SafeFetchService>,
 ) -> TestResult<(axum::Router, SyncService, sqlx::AnyPool)> {
     let pool = crate::db::initialize(Some("sqlite::memory:")).await?;
-    let mut state = AppState::new(None, LlmConfig::default(), Some(pool.clone()))?;
+    let mut state = AppState::new(None, Some(pool.clone()), None)?;
     state.safe_fetch = fetcher;
     let sync = state
         .sync
@@ -2504,7 +2447,6 @@ async fn make_mcp_app_with_fetcher(
     Ok((
         crate::app_for_config(
             state,
-            false,
             true,
             allowed_hosts.clone(),
             HostOriginPolicy::new(allowed_hosts, vec![]),
@@ -2581,42 +2523,6 @@ async fn update_document_map_string(
     Ok(())
 }
 
-async fn update_document_memo_content(
-    sync: &SyncService,
-    memo_id: &str,
-    value: &str,
-    offset_kind: OffsetKind,
-) -> TestResult {
-    let document = sync.open_document(ARTICLE_ID.to_owned()).await?;
-    let base = Doc::with_options(Options {
-        client_id: ClientID::new(4002),
-        offset_kind,
-        ..Options::default()
-    });
-    base.transact_mut()
-        .apply_update(Update::decode_v1(&document.encode_state().await)?)?;
-    let state_vector = base.transact().state_vector();
-    let memos = base.get_or_insert_map("memos");
-    let memo = memos
-        .get(&base.transact(), memo_id)
-        .and_then(|memo| MapRef::try_from(memo).ok())
-        .ok_or("fixture memo is missing")?;
-    let content = memo
-        .get(&base.transact(), "content")
-        .and_then(|content| TextRef::try_from(content).ok())
-        .ok_or("fixture memo content is missing")?;
-    let current = content.get_string(&base.transact());
-    content.remove_range(
-        &mut base.transact_mut(),
-        0,
-        current.encode_utf16().count() as u32,
-    );
-    content.insert(&mut base.transact_mut(), 0, value);
-    let update = base.transact().encode_diff_v1(&state_vector);
-    document.apply_update(&update).await?;
-    Ok(())
-}
-
 async fn append_document_text(
     sync: &SyncService,
     document_id: &str,
@@ -2665,45 +2571,31 @@ async fn remove_document_map_entry(
     Ok(())
 }
 
-fn read_memos_for_test(doc: &Doc) -> TestResult<Vec<(String, String, String, f64)>> {
+fn read_memos_for_test(doc: &Doc) -> TestResult<Vec<(String, String, f64)>> {
     let transaction = doc.transact();
     let memos = transaction.get_map("memos").ok_or("memo map is missing")?;
     let mut memos = memos
         .iter(&transaction)
         .filter_map(|(id, value)| {
             let memo = MapRef::try_from(value).ok()?;
-            let title = match memo.get(&transaction, "title")? {
-                Out::Any(Any::String(title)) => title.to_string(),
+            let text = match memo.get(&transaction, "text")? {
+                Out::Any(Any::String(text)) => text.to_string(),
                 _ => return None,
             };
-            let content = memo
-                .get(&transaction, "content")
-                .and_then(|content| TextRef::try_from(content).ok())?
-                .get_string(&transaction);
             let order = match memo.get(&transaction, "order")? {
                 Out::Any(Any::Number(Number::Int(order))) => order as f64,
                 Out::Any(Any::Number(Number::Float(order))) => order,
                 _ => return None,
             };
-            Some((id.to_owned(), title, content, order))
+            Some((id.to_owned(), text, order))
         })
         .collect::<Vec<_>>();
     memos.sort_by(|left, right| {
-        left.3
-            .total_cmp(&right.3)
+        left.2
+            .total_cmp(&right.2)
             .then_with(|| left.0.cmp(&right.0))
     });
     Ok(memos)
-}
-
-fn memo_has_legacy_text(doc: &Doc, memo_id: &str) -> TestResult<bool> {
-    let transaction = doc.transact();
-    let memos = transaction.get_map("memos").ok_or("memo map is missing")?;
-    let memo = memos
-        .get(&transaction, memo_id)
-        .and_then(|value| MapRef::try_from(value).ok())
-        .ok_or("memo is missing")?;
-    Ok(memo.get(&transaction, "text").is_some())
 }
 
 async fn receive_optional_websocket_binary(
@@ -2977,12 +2869,6 @@ fn expected_tool_list() -> Value {
                             "request_id": {"description": "Stable request ID used to make retries idempotent.", "type": "string"}
                         }
                     },
-                    "outputSchema": {
-                        "$schema": "https://json-schema.org/draft/2020-12/schema",
-                        "required": ["ids"],
-                        "type": "object",
-                        "properties": {"ids": {"type": "array", "items": {"type": "string"}}}
-                    },
                     "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
                 },
                 {
@@ -3004,21 +2890,6 @@ fn expected_tool_list() -> Value {
                             "text": {"type": "string"}, "quote": {"type": "string"}
                         }, "required": ["text", "quote"]}}
                     },
-                    "outputSchema": {
-                        "$schema": "https://json-schema.org/draft/2020-12/schema",
-                        "required": ["source_id", "skipped_findings"],
-                        "type": "object",
-                        "properties": {
-                            "source_id": {"type": "string"},
-                            "skipped_findings": {"type": "array", "items": {"$ref": "#/$defs/SkippedFinding"}}
-                        },
-                        "$defs": {"SkippedFinding": {"type": "object", "properties": {
-                            "index": {"type": "integer", "format": "uint", "minimum": 0},
-                            "text": {"type": "string"},
-                            "quote": {"type": "string"},
-                            "reason": {"type": "string"}
-                        }, "required": ["index", "text", "quote", "reason"]}}
-                    },
                     "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
                 },
                 {
@@ -3033,12 +2904,6 @@ fn expected_tool_list() -> Value {
                             "request_id": {"description": "Stable request ID used to make retries idempotent.", "type": "string"}
                         }
                     },
-                    "outputSchema": {
-                        "$schema": "https://json-schema.org/draft/2020-12/schema",
-                        "required": ["id"],
-                        "type": "object",
-                        "properties": {"id": {"type": "string"}}
-                    },
                     "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
                 },
                 {
@@ -3050,68 +2915,6 @@ fn expected_tool_list() -> Value {
                         "type": "object",
                         "properties": {"id": {"description": "Article ID.", "type": "string"}}
                     },
-                    "outputSchema": {
-                        "$schema": "https://json-schema.org/draft/2020-12/schema",
-                        "$defs": {
-                            "Premise": {"type": "object", "properties": {
-                                "audience": {"type": ["string", "null"]},
-                                "purpose": {"type": ["string", "null"]},
-                                "claim": {"type": ["string", "null"]}
-                            }},
-                            "Heading": {"type": "object", "properties": {
-                                "level": {"type": "integer", "format": "uint8", "minimum": 0, "maximum": 255},
-                                "text": {"type": "string"},
-                                "from": {"type": "integer", "format": "uint32", "minimum": 0},
-                                "to": {"type": "integer", "format": "uint32", "minimum": 0},
-                                "children": {"type": "array", "items": {"$ref": "#/$defs/Heading"}}
-                            }, "required": ["level", "text", "from", "to", "children"]},
-                            "Memo": {"type": "object", "properties": {
-                                "id": {"type": "string"},
-                                "title": {"type": "string"},
-                                "content": {"type": "string"},
-                                "order": {"type": "number", "format": "double"}
-                            }, "required": ["id", "title", "content", "order"]},
-                            "Source": {"type": "object", "properties": {
-                                "id": {"type": "string"},
-                                "kind": {"type": "string"},
-                                "title": {"type": "string"},
-                                "url": {"type": ["string", "null"]},
-                                "file_name": {"type": ["string", "null"]},
-                                "checked_at": {"type": ["string", "null"]},
-                                "published_at": {"type": ["string", "null"]},
-                                "status": {"type": "string"},
-                                "summary": {"type": "string"},
-                                "added_at": {"type": ["string", "null"]}
-                            }, "required": ["id", "kind", "title", "status", "summary"]},
-                            "Finding": {"type": "object", "properties": {
-                                "id": {"type": "string"},
-                                "source_id": {"type": "string"},
-                                "researched_heading": {"type": ["string", "null"]},
-                                "text": {"type": "string"},
-                                "quote": {"type": "string"}
-                            }, "required": ["id", "source_id", "text", "quote"]},
-                            "Proposal": {"type": "object", "properties": {
-                                "id": {"type": "string"},
-                                "original": {"type": "string"},
-                                "replacement": {"type": "string"},
-                                "note": {"type": "string"},
-                                "status": {"type": "string"}
-                            }, "required": ["id", "original", "replacement", "note", "status"]}
-                        },
-                        "type": "object",
-                        "properties": {
-                            "id": {"type": "string"},
-                            "title": {"type": "string"},
-                            "premise": {"$ref": "#/$defs/Premise"},
-                            "headings": {"type": "array", "items": {"$ref": "#/$defs/Heading"}},
-                            "memos": {"type": "array", "items": {"$ref": "#/$defs/Memo"}},
-                            "sources": {"type": "array", "items": {"$ref": "#/$defs/Source"}},
-                            "findings": {"type": "array", "items": {"$ref": "#/$defs/Finding"}},
-                            "proposals": {"type": "array", "items": {"$ref": "#/$defs/Proposal"}},
-                            "title_proposals": {"type": "array", "items": {"$ref": "#/$defs/Proposal"}}
-                        },
-                        "required": ["id", "title", "premise", "headings", "memos", "sources", "findings", "proposals", "title_proposals"]
-                    },
                     "annotations": {"readOnlyHint": true}
                 },
                 {
@@ -3122,12 +2925,6 @@ fn expected_tool_list() -> Value {
                         "required": ["id"],
                         "type": "object",
                         "properties": {"id": {"description": "Article ID.", "type": "string"}}
-                    },
-                    "outputSchema": {
-                        "$schema": "https://json-schema.org/draft/2020-12/schema",
-                        "required": ["body", "revision"],
-                        "type": "object",
-                        "properties": {"body": {"type": "string"}, "revision": {"type": "string"}}
                     },
                     "annotations": {"readOnlyHint": true}
                 },
@@ -3141,21 +2938,6 @@ fn expected_tool_list() -> Value {
                             "type": ["string", "null"]
                         }},
                         "type": "object"
-                    },
-                    "outputSchema": {
-                        "$schema": "https://json-schema.org/draft/2020-12/schema",
-                        "$defs": {"ArticleSummary": {"type": "object", "properties": {
-                            "id": {"type": "string"},
-                            "title": {"type": "string"},
-                            "created_at": {"type": "integer", "format": "int64"},
-                            "updated_at": {"type": ["integer", "null"], "format": "int64"}
-                        }, "required": ["id", "title", "created_at"]}},
-                        "type": "object",
-                        "properties": {"articles": {
-                            "type": "array",
-                            "items": {"$ref": "#/$defs/ArticleSummary"}
-                        }},
-                        "required": ["articles"]
                     },
                     "annotations": {"readOnlyHint": true}
                 },
@@ -3179,12 +2961,6 @@ fn expected_tool_list() -> Value {
                             }, "required": ["original", "replacement", "note"]}
                         }
                     },
-                    "outputSchema": {
-                        "$schema": "https://json-schema.org/draft/2020-12/schema",
-                        "required": ["ids"],
-                        "type": "object",
-                        "properties": {"ids": {"type": "array", "items": {"type": "string"}}}
-                    },
                     "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
                 },
                 {
@@ -3200,12 +2976,6 @@ fn expected_tool_list() -> Value {
                             "note": {"description": "Reason for the proposed title.", "type": "string"},
                             "request_id": {"description": "Stable request ID used to make retries idempotent.", "type": "string"}
                         }
-                    },
-                    "outputSchema": {
-                        "$schema": "https://json-schema.org/draft/2020-12/schema",
-                        "required": ["id"],
-                        "type": "object",
-                        "properties": {"id": {"type": "string"}}
                     },
                     "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
                 }

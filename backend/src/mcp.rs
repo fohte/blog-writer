@@ -32,6 +32,10 @@ use writer::{
     ProposeEditsOutput, ProposeEditsParams, ProposeTitleOutput, ProposeTitleParams,
 };
 
+// Omit output schemas so connected clients can keep using evolving tool responses.
+// The tool macro infers schemas only from a return type named `Json`.
+type McpOutput<T> = Json<T>;
+
 #[derive(Clone)]
 struct ArticleMcpServer {
     sync: SyncService,
@@ -74,7 +78,7 @@ impl ArticleMcpServer {
     async fn add_source(
         &self,
         Parameters(params): Parameters<AddSourceParams>,
-    ) -> Result<Json<AddSourceOutput>, rmcp::ErrorData> {
+    ) -> Result<McpOutput<AddSourceOutput>, rmcp::ErrorData> {
         let request_lock = {
             let mut locks = self.source_locks.lock().await;
             locks.retain(|_, lock| lock.strong_count() > 0);
@@ -110,7 +114,7 @@ impl ArticleMcpServer {
     async fn create_article(
         &self,
         Parameters(params): Parameters<CreateArticleParams>,
-    ) -> Result<Json<CreateArticleOutput>, rmcp::ErrorData> {
+    ) -> Result<McpOutput<CreateArticleOutput>, rmcp::ErrorData> {
         writer::create_article(&self.sync, params)
             .await
             .map(Json)
@@ -130,7 +134,7 @@ impl ArticleMcpServer {
     async fn add_memos(
         &self,
         Parameters(params): Parameters<AddMemosParams>,
-    ) -> Result<Json<AddMemosOutput>, rmcp::ErrorData> {
+    ) -> Result<McpOutput<AddMemosOutput>, rmcp::ErrorData> {
         writer::add_memos(&self.sync, params)
             .await
             .map(Json)
@@ -150,7 +154,7 @@ impl ArticleMcpServer {
     async fn propose_edits(
         &self,
         Parameters(params): Parameters<ProposeEditsParams>,
-    ) -> Result<Json<ProposeEditsOutput>, rmcp::ErrorData> {
+    ) -> Result<McpOutput<ProposeEditsOutput>, rmcp::ErrorData> {
         writer::propose_edits(&self.sync, params)
             .await
             .map(Json)
@@ -170,7 +174,7 @@ impl ArticleMcpServer {
     async fn propose_title(
         &self,
         Parameters(params): Parameters<ProposeTitleParams>,
-    ) -> Result<Json<ProposeTitleOutput>, rmcp::ErrorData> {
+    ) -> Result<McpOutput<ProposeTitleOutput>, rmcp::ErrorData> {
         writer::propose_title(&self.sync, params)
             .await
             .map(Json)
@@ -185,7 +189,7 @@ impl ArticleMcpServer {
     async fn list_articles(
         &self,
         Parameters(params): Parameters<ListArticlesParams>,
-    ) -> Result<Json<ListArticlesOutput>, rmcp::ErrorData> {
+    ) -> Result<McpOutput<ListArticlesOutput>, rmcp::ErrorData> {
         reader::list_articles(&self.sync, params.query.as_deref())
             .await
             .map(|articles| Json(ListArticlesOutput { articles }))
@@ -200,7 +204,7 @@ impl ArticleMcpServer {
     async fn get_article(
         &self,
         Parameters(params): Parameters<ArticleIdParams>,
-    ) -> Result<Json<ArticleDetail>, rmcp::ErrorData> {
+    ) -> Result<McpOutput<ArticleDetail>, rmcp::ErrorData> {
         reader::get_article(&self.sync, &params.id)
             .await
             .map(Json)
@@ -215,7 +219,7 @@ impl ArticleMcpServer {
     async fn get_body(
         &self,
         Parameters(params): Parameters<ArticleIdParams>,
-    ) -> Result<Json<BodyContent>, rmcp::ErrorData> {
+    ) -> Result<McpOutput<BodyContent>, rmcp::ErrorData> {
         reader::get_body(&self.sync, &params.id)
             .await
             .map(Json)

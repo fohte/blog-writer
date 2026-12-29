@@ -21,7 +21,7 @@ export function flattenHeadingTree(headings: readonly Heading[]): Heading[] {
   return flattenHeadingTreeWithDepth(headings).map(({ heading }) => heading)
 }
 
-export function extractAtxHeadingText(
+function extractAtxHeadingText(
   markdown: string,
   from: number,
   to: number,

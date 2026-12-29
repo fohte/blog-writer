@@ -10,8 +10,6 @@ import {
   type ArticleEditorViewProps,
 } from '#components/article-editor-view'
 import { ArticleFileSyncBannerView } from '#components/article-file-sync-banner-view'
-import { ArticlePremisePanel } from '#components/article-premise-panel'
-import { ArticleOutline } from '#outline/article-outline'
 
 type StoryArgs = {
   layout: NonNullable<ArticleEditorViewProps['layout']>
@@ -77,15 +75,6 @@ function ArticleEditorPreview({
       <ArticleEditorView
         articleId="story-article"
         doc={doc}
-        bodyAccessory={
-          integrations
-            ? () => (
-                <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-sm">
-                  Draft request
-                </div>
-              )
-            : undefined
-        }
         editorExtensions={
           integrations ? () => [EditorView.lineWrapping] : undefined
         }
@@ -110,77 +99,13 @@ function ArticleEditorPreview({
         exportSection={undefined}
         onOpenExport={() => {}}
         onCloseExport={() => {}}
-        onRequest={integrations ? () => {} : undefined}
         initialOutlineMode={outlineMode}
         initialPanel={initialPanel}
         layout={layout}
         onBack={() => {}}
         onOpenSettings={() => {}}
         onViewChange={integrations ? () => {} : undefined}
-        outlineRenderer={
-          integrations
-            ? ({
-                doc: articleDoc,
-                history,
-                mobile,
-                onHeadingSelected,
-                view,
-                writing,
-              }) => (
-                <div className="flex flex-col gap-4">
-                  <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-sm">
-                    Outline suggestion
-                  </div>
-                  {view ? (
-                    <ArticleOutline
-                      doc={articleDoc}
-                      history={history}
-                      mobile={mobile}
-                      onHeadingSelected={onHeadingSelected}
-                      view={view}
-                      writing={writing}
-                    />
-                  ) : null}
-                </div>
-              )
-            : undefined
-        }
         onTitleChange={() => true}
-        premisePanel={
-          initialPanel === 'premise'
-            ? ({ doc: articleDoc }) => (
-                <ArticlePremisePanel
-                  discussion={{
-                    cancelled: false,
-                    draft: '',
-                    elapsedSeconds: 0,
-                    error: undefined,
-                    generating: false,
-                    messages: [
-                      {
-                        role: 'user',
-                        content: 'Make the claim more specific.',
-                      },
-                      {
-                        role: 'assistant',
-                        content: 'Which decision should the article clarify?',
-                      },
-                    ],
-                    onAccept: () => {},
-                    onCancel: () => {},
-                    onDraftChange: () => {},
-                    onReject: () => {},
-                    onSubmit: () => {},
-                    proposals: {
-                      claim:
-                        'A short checklist helps new maintainers catch risky changes.',
-                    },
-                  }}
-                  doc={articleDoc}
-                />
-              )
-            : undefined
-        }
         status={
           status === 'loading'
             ? { kind: 'loading' }
@@ -237,12 +162,12 @@ export const Desktop: Story = {
 }
 
 export const DesktopWithIntegrations: Story = {
-  name: 'the desktop layout places injected controls near their related content with the sources tab open.',
+  name: 'the desktop layout shows the file synchronization notice with the sources tab open.',
   args: { integrations: true, sources: true, initialPanel: 'sources' },
 }
 
 export const DesktopPremiseConversation: Story = {
-  name: 'the premise tab shows the premise fields, a reply, and a field-level suggestion.',
+  name: 'the premise tab shows the three premise fields.',
   args: { initialPanel: 'premise' },
 }
 
@@ -289,7 +214,7 @@ export const MobileMemo: Story = {
 }
 
 export const MobileArticleWithIntegrations: Story = {
-  name: 'the mobile article keeps the injected request inside the article and offers a request in the toolbar.',
+  name: 'the mobile article shows the file synchronization notice above its toolbar.',
   args: {
     integrations: true,
     layout: 'mobile',
@@ -300,15 +225,6 @@ export const MobileArticleWithIntegrations: Story = {
 export const MobileOutline: Story = {
   name: 'the mobile outline screen covers the article with a way back to the body.',
   args: { layout: 'mobile', initialPanel: 'outline' },
-}
-
-export const MobileOutlineWithIntegrations: Story = {
-  name: 'the mobile outline screen places outline suggestions above the outline.',
-  args: {
-    integrations: true,
-    layout: 'mobile',
-    initialPanel: 'outline',
-  },
 }
 
 export const MobileSources: Story = {

@@ -51,14 +51,10 @@ export function ArticleWorkspace({
   exportSection,
   onOpenExport,
   onCloseExport,
-  bodyAccessory,
-  onRequest,
   editorExtensions,
   articleNotice,
   exportScreen,
   onViewChange,
-  outlineRenderer,
-  premisePanel,
   readArticlePull,
   sourcesPanel,
 }: ArticleWorkspaceProps) {
@@ -76,8 +72,6 @@ export function ArticleWorkspace({
       <ArticleEditorPage
         key={article.id}
         article={article}
-        bodyAccessory={bodyAccessory}
-        onRequest={onRequest}
         client={client}
         editorExtensions={editorExtensions}
         error={error}
@@ -95,8 +89,6 @@ export function ArticleWorkspace({
         }}
         onOpenSettings={onOpenSettings}
         onViewChange={onViewChange}
-        outlineRenderer={outlineRenderer}
-        premisePanel={premisePanel}
         requiresAuthentication={requiresAuthentication}
         sourcesPanel={sourcesPanel}
         syncStatus={statuses[article.id] ?? client.getStatus(article.id)}

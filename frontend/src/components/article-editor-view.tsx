@@ -81,10 +81,6 @@ export function ArticleEditorView({
   initialOutlineMode = false,
   editorExtensions,
   fetchOgp,
-  bodyAccessory,
-  onRequest,
-  outlineRenderer,
-  premisePanel,
   articleNotice,
   exportScreen,
   exportActive,
@@ -167,9 +163,6 @@ export function ArticleEditorView({
     return ok(undefined)
   }
 
-  const showSources = () => {
-    setPanel('sources')
-  }
   const openExport = (section?: ArticleExportSection) => {
     onOpenExport(section)
   }
@@ -181,7 +174,6 @@ export function ArticleEditorView({
           history,
           view,
           replaceBody,
-          showSources,
           sourcesVisible: panel === 'sources',
           openExport,
         }
@@ -216,7 +208,7 @@ export function ArticleEditorView({
         />
       ) : null
     if (target === 'outline') {
-      if (!context || (!view && !outlineRenderer)) return null
+      if (!context || !view) return null
       const onHeadingSelected = () => {
         if (isMobile) setPanel('body')
       }
@@ -224,10 +216,7 @@ export function ArticleEditorView({
       const writing = writingOutline
         ? { onOpenBody: leaveOutlineMode }
         : undefined
-      const outlineContext = { ...context, mobile, onHeadingSelected, writing }
-      return outlineRenderer ? (
-        outlineRenderer(outlineContext)
-      ) : view ? (
+      return (
         <ArticleOutline
           doc={context.doc}
           history={context.history}
@@ -236,10 +225,9 @@ export function ArticleEditorView({
           view={view}
           writing={writing}
         />
-      ) : null
+      )
     }
     if (target === 'premise') {
-      if (context && premisePanel) return premisePanel(context)
       return doc ? <ArticlePremisePanel doc={doc} /> : null
     }
     if (target === 'sources')
@@ -265,7 +253,6 @@ export function ArticleEditorView({
           <div className="relative">
             <MarkdownEditor
               ariaLabel="本文"
-              articleId={articleId}
               // The negative margin offsets the editor's wide start padding, which holds the suggestion markers in the page margin.
               className="min-h-96 -ms-7"
               extensions={editorViewExtensions}
@@ -276,7 +263,6 @@ export function ArticleEditorView({
               text={body}
               uploadArticleImage={uploadArticleImage}
             />
-            {context ? bodyAccessory?.(context) : null}
           </div>
         ) : null}
       </ArticleBody>
@@ -471,7 +457,6 @@ export function ArticleEditorView({
                     {renderPanel('memo')}
                   </div>
                 </TabsPanel>
-                {/* Unmounting the premise panel discards its unsaved LLM conversation when the writer leaves the tab. */}
                 <TabsPanel value="premise">
                   <div className={isMobile ? 'p-4' : 'p-3.5'}>
                     {renderPanel('premise')}
@@ -497,13 +482,6 @@ export function ArticleEditorView({
         ) : selectedPanel === 'body' && context && view ? (
           <ArticleEditorMobileToolbar
             history={context.history}
-            onRequest={
-              onRequest
-                ? () => {
-                    onRequest(context)
-                  }
-                : undefined
-            }
             onShowMemo={() => {
               setPanel('memo')
             }}

@@ -8,7 +8,6 @@ import {
 } from '#components/block-move-menu'
 
 type MobileEditorToolbarProps = {
-  onRequest?: (() => void) | undefined
   onShowMemo: () => void
   onShowOutline: () => void
   moveActions: BlockMoveMenuAction[]
@@ -23,7 +22,6 @@ const toolbarButtonClass = 'h-11 px-3 font-sans text-sm'
 const iconButtonClass = 'size-11 font-sans text-muted-foreground-strong'
 
 export function MobileEditorToolbar({
-  onRequest,
   onShowMemo,
   onShowOutline,
   moveActions,
@@ -45,19 +43,6 @@ export function MobileEditorToolbar({
       }}
       role="toolbar"
     >
-      {onRequest ? (
-        <Button
-          className={toolbarButtonClass}
-          onClick={onRequest}
-          type="button"
-          variant="ghost"
-        >
-          <span aria-hidden="true" className="font-mono font-bold text-primary">
-            &gt;
-          </span>
-          依頼
-        </Button>
-      ) : null}
       <Button
         className={toolbarButtonClass}
         onClick={onShowMemo}

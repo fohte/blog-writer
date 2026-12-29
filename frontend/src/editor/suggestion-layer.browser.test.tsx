@@ -14,35 +14,32 @@ import { yCollab } from 'y-codemirror.next'
 import * as Y from 'yjs'
 
 import { getBody, setBody } from '#article/body'
-import { blockMoved } from '#article/index'
-import {
-  MarkdownEditor,
-  suggestionActionsPresentation,
-  transitionProposalEditorExtensions,
-} from '#editor/index'
+import { MarkdownEditor, suggestionActionsPresentation } from '#editor/index'
 import {
   createSuggestionLayer,
-  type SuggestionLayerOptions,
   type TextSuggestion,
 } from '#editor/suggestion-layer'
 import { altLabel } from '#lib/key-labels'
-import { saveLlmSettings } from '#lib/llm-settings'
 import { createMoveHistory, createOutlineEditorExtension } from '#outline/index'
 
 const initialText = 'opening sentence\nselected sentence\nclosing sentence'
 const cleanups: (() => void)[] = []
 
-interface CreateEditorOptions<Metadata = unknown> {
-  layerOptions?: SuggestionLayerOptions<Metadata>
+type SuggestionLayerConfiguration = NonNullable<
+  Parameters<typeof createSuggestionLayer>[0]
+>
+
+interface CreateEditorOptions {
+  layerOptions?: SuggestionLayerConfiguration
   selection?: number
   showMoveHandles?: boolean
 }
 
-function createEditor<Metadata = unknown>(
+function createEditor(
   content = initialText,
   onResolve?: (decision: string) => void,
   additionalExtensions: Extension[] = [],
-  options: CreateEditorOptions<Metadata> = {},
+  options: CreateEditorOptions = {},
 ) {
   const doc = new Y.Doc()
   setBody(doc, content)
@@ -50,12 +47,11 @@ function createEditor<Metadata = unknown>(
   const history = createMoveHistory(doc)
   const host = document.createElement('div')
   document.body.append(host)
-  const layer = createSuggestionLayer<Metadata>({
+  const layer = createSuggestionLayer({
     ...options.layerOptions,
-    onCancelInFlight: () => onResolve?.('cancel'),
-    onResolve: (suggestion, decision, acceptedRange) => {
+    onResolve: (suggestion, decision) => {
       onResolve?.(decision)
-      options.layerOptions?.onResolve?.(suggestion, decision, acceptedRange)
+      options.layerOptions?.onResolve?.(suggestion, decision)
     },
   })
   let view: EditorView | undefined
@@ -90,7 +86,7 @@ function createEditor<Metadata = unknown>(
     host.remove()
   })
 
-  const setSuggestion = (suggestion: TextSuggestion<Metadata>) => {
+  const setSuggestion = (suggestion: TextSuggestion) => {
     let result: ReturnType<typeof layer.setSuggestions> | undefined
     act(() => {
       result = layer.setSuggestions([suggestion])
@@ -132,14 +128,10 @@ function createInsertionEditor() {
   return { ...editor, content, from }
 }
 
-// An unfocused suggestion shows only a margin marker (one per line) or a seam
-// button; only the focused suggestion renders its diff.
+// An unfocused suggestion shows one margin marker per line; only the focused
+// suggestion renders its diff.
 function hasSuggestion(host: HTMLElement): boolean {
-  return (
-    host.querySelector(
-      '.cm-suggestion-marker, .cm-suggestion-seam-button, .suggestion-diff',
-    ) !== null
-  )
+  return host.querySelector('.cm-suggestion-marker, .suggestion-diff') !== null
 }
 
 function readTargets(host: HTMLElement): string[] {
@@ -176,14 +168,13 @@ afterEach(() => {
 })
 
 describe('suggestion layer', () => {
-  it('ignores invalid initial suggestion and in-flight ranges', () => {
+  it('ignores overlapping initial suggestions', () => {
     const { host } = createEditor('short', undefined, [], {
       layerOptions: {
         initialSuggestions: [
           { id: 'suggestion-a', from: 0, to: 3, replacement: 'one' },
           { id: 'suggestion-b', from: 2, to: 4, replacement: 'two' },
         ],
-        initialInFlight: { from: 0, to: 10 },
       },
     })
 
@@ -222,33 +213,6 @@ describe('suggestion layer', () => {
     })
   })
 
-  it('carries the in-flight label over to the resolved suggestion', () => {
-    const from = initialText.indexOf('selected')
-    const { host, layer } = createEditor(initialText, undefined, [], {
-      layerOptions: {
-        initialInFlight: {
-          from,
-          to: from + 'selected sentence'.length,
-          label: 'Shorten it',
-        },
-      },
-      selection: from,
-    })
-
-    act(() => {
-      layer.resolveInFlight('revised sentence').match(
-        () => undefined,
-        () => {
-          throw new Error('Could not resolve the in-flight suggestion')
-        },
-      )
-    })
-
-    expect(
-      host.querySelector('[aria-label="提案の操作"]')?.textContent ?? null,
-    ).toEqual('> Shorten it段落を置き換え却下 Esc採用 Tab')
-  })
-
   it('maps a suggestion after an outside edit and removes it after an edit inside the range', () => {
     const { host, setSuggestion, view } = createEditor()
     const from = initialText.indexOf('selected')
@@ -277,53 +241,6 @@ describe('suggestion layer', () => {
       afterOutsideEdit: ['selected sentence'],
       afterInsideEdit: false,
     })
-  })
-
-  it('keeps each suggestion layer state isolated in a shared editor', () => {
-    const otherLayer = createSuggestionLayer()
-    const { host, layer } = createEditor(initialText, undefined, [
-      otherLayer.extension,
-    ])
-    otherLayer
-      .setSuggestions([
-        {
-          id: 'other-layer-proposal',
-          from: 0,
-          to: 'opening'.length,
-          replacement: 'revised',
-        },
-      ])
-      .match(
-        () => undefined,
-        () => {
-          throw new Error('Could not set the other layer proposal')
-        },
-      )
-    layer.setInFlight({ from: 9, to: 16 }).match(
-      () => undefined,
-      () => {
-        throw new Error('Could not set the in-flight range')
-      },
-    )
-    layer.setSuggestions([]).match(
-      () => undefined,
-      () => {
-        throw new Error('Could not clear the body request suggestions')
-      },
-    )
-    layer.setInFlight(null).match(
-      () => undefined,
-      () => {
-        throw new Error('Could not clear the in-flight range')
-      },
-    )
-
-    const readOutput = () => ({
-      proposalWidgets: host.querySelectorAll('.cm-suggestion-widget').length,
-      generatingWidgets: host.querySelectorAll('.suggestion-diff-generating')
-        .length,
-    })
-    expect(readOutput()).toEqual({ proposalWidgets: 1, generatingWidgets: 0 })
   })
 
   it('keeps an inline suggestion on the same paragraph line', () => {
@@ -373,139 +290,25 @@ describe('suggestion layer', () => {
     })
   })
 
-  it('underlines a non-empty in-flight range and shows its label below the line', () => {
-    const content = 'A sentence with a pending phrase in the middle.'
-    const { host, layer } = createEditor(content)
-    const from = content.indexOf('pending')
-    let result: ReturnType<typeof layer.setInFlight> | undefined
-    act(() => {
-      result = layer.setInFlight({
-        from,
-        to: from + 'pending'.length,
-        label: 'Shorten it',
-      })
-    })
-    if (!result) throw new Error('Could not set in-flight state')
-    if (result.isErr()) throw new Error('Could not set in-flight state')
-
-    const line = host.querySelector('.cm-line')
-    const widget = host.querySelector('.cm-suggestion-widget')
-    const readOutput = () => ({
-      lineCount: host.querySelectorAll('.cm-line').length,
-      lineText: line?.textContent ?? null,
-      underlined:
-        host.querySelector('.cm-suggestion-in-flight-target')?.textContent ??
-        null,
-      widgetTag: widget?.tagName ?? null,
-      widgetFollowsLine: line?.nextElementSibling === widget,
-      label:
-        widget?.querySelector('.suggestion-generating-label')?.textContent ??
-        null,
-      status: widget?.querySelector('[role="status"]')?.textContent ?? null,
-    })
-    expect(readOutput()).toEqual({
-      lineCount: 1,
-      lineText: content,
-      underlined: 'pending',
-      widgetTag: 'DIV',
-      widgetFollowsLine: true,
-      label: '> Shorten it',
-      status: '作成中',
-    })
-  })
-
-  it('keeps the label and the elapsed time of an in-flight range moved by an outside edit', () => {
-    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
-    const { host, layer, view } = createEditor()
+  it('returns the current suggestions from the editor state', () => {
     const from = initialText.indexOf('selected')
-    act(() => {
-      layer
-        .setInFlight({
-          from,
-          to: from + 'selected sentence'.length,
-          label: 'Shorten it',
-        })
-        .match(
-          () => undefined,
-          () => undefined,
-        )
-    })
-
-    act(() => {
-      vi.advanceTimersByTime(2000)
-      view.dispatch({ changes: { from: 0, insert: 'new ' } })
-      vi.advanceTimersByTime(1000)
-    })
-
-    const readOutput = () => ({
-      inFlight: layer.getInFlight(),
-      bar: host.querySelector('.cm-suggestion-widget')?.textContent ?? null,
-    })
-    expect(readOutput()).toEqual({
-      inFlight: {
-        from: from + 'new '.length,
-        to: from + 'new selected sentence'.length,
-        label: 'Shorten it',
-      },
-      bar: '> Shorten it作成中 ··· 3s中止 Esc',
-    })
-  })
-
-  it('returns the current evidence suggestions from the editor state', () => {
-    const from = initialText.indexOf('selected')
-    const { layer, setSuggestion } = createEditor<{
-      evidenceIds: string[]
-    }>()
+    const { layer, setSuggestion } = createEditor()
     setSuggestion({
-      id: 'evidence-suggestion',
+      id: 'suggestion-a',
       from,
       to: from + 'selected sentence'.length,
       replacement: 'revised sentence',
-      metadata: { evidenceIds: ['evidence-a'] },
     })
 
     const readOutput = () => layer.getSuggestions()
     expect(readOutput()).toEqual([
       {
-        id: 'evidence-suggestion',
+        id: 'suggestion-a',
         from,
         to: from + 'selected sentence'.length,
         replacement: 'revised sentence',
-        metadata: { evidenceIds: ['evidence-a'] },
       },
     ])
-  })
-
-  it('cancels the in-flight work from the cancel button', async () => {
-    const events: string[] = []
-    const { host, layer } = createEditor(initialText, (event) =>
-      events.push(event),
-    )
-    const inFlightResult = layer.setInFlight({ from: 0, to: 7 })
-    if (inFlightResult.isErr()) throw new Error('Could not set in-flight state')
-    const cancelButton = await vi.waitFor(() => {
-      const button = Array.from(host.querySelectorAll('button')).find(
-        (candidate) => candidate.textContent.startsWith('中止'),
-      )
-      if (!button) throw new Error('The cancel button was not rendered')
-      return button
-    })
-
-    act(() => {
-      cancelButton.click()
-    })
-
-    const readOutput = () => ({
-      events,
-      inFlight: layer.getInFlight(),
-      generatingWidgets: host.querySelectorAll('.suggestion-diff-generating')
-        .length,
-    })
-    expect(readOutput()).toEqual({
-      events: ['cancel'],
-      inFlight: null,
-      generatingWidgets: 0,
-    })
   })
 
   it('focuses an unfocused suggestion when its margin marker is clicked', async () => {
@@ -544,38 +347,6 @@ describe('suggestion layer', () => {
     })
   })
 
-  it('focuses a transition suggestion when its seam button is clicked', async () => {
-    const content = 'First paragraph.\n\nSecond paragraph.\n\nLast paragraph.'
-    const { host, setSuggestion } = createEditor(content, undefined, [], {
-      layerOptions: { display: 'seam' },
-      selection: content.length,
-    })
-    setSuggestion({
-      id: 'transition-a',
-      from: 0,
-      to: content.indexOf('\n\nLast'),
-      replacement: 'First paragraph, then.\n\nSecond paragraph.',
-    })
-    const seams = Array.from(
-      host.querySelectorAll('.cm-suggestion-seam-button'),
-      (button) => button.textContent,
-    )
-
-    await userEvent.click(findButton(host, '↕'))
-
-    const readOutput = () => ({
-      seams,
-      seamsAfterClick: host.querySelectorAll('.cm-suggestion-seam-button')
-        .length,
-      actions: readActions(host),
-    })
-    expect(readOutput()).toEqual({
-      seams: ['↕ つなぎの文の修正案'],
-      seamsAfterClick: 0,
-      actions: ['却下', '採用 (前後 2 文)'],
-    })
-  })
-
   it('displays a zero-length suggestion at its insertion point', () => {
     const { body, content, from, host, view } = createInsertionEditor()
     act(() => {
@@ -604,188 +375,49 @@ describe('suggestion layer', () => {
     expect(body.toJSON()).toEqual('before new after')
   })
 
-  it('notifies metadata and tracks an accepted range through later edits', () => {
-    let resolution:
-      | {
-          acceptedRange?: {
-            current(): { from: number; to: number } | undefined
-          }
-          decision: string
-          suggestion: TextSuggestion<{ sourceIds: string[] }>
-        }
-      | undefined
-    const { body, layer, setSuggestion, view } = createEditor<{
-      sourceIds: string[]
-    }>(initialText, undefined, [], {
-      layerOptions: {
-        trackAcceptedRanges: true,
-        onResolve: (suggestion, decision, acceptedRange) => {
-          resolution = {
-            decision,
-            suggestion,
-            ...(acceptedRange === undefined ? {} : { acceptedRange }),
-          }
-        },
-      },
-    })
-    const from = initialText.indexOf('selected sentence')
-    setSuggestion({
-      id: 'suggestion-with-metadata',
-      from,
-      to: from + 'selected sentence'.length,
-      replacement: 'accepted sentence',
-      metadata: { sourceIds: ['source-a'] },
-    })
-
-    act(() => {
-      layer.accept('suggestion-with-metadata')
-    })
-    const initialRange = resolution?.acceptedRange?.current()
-    if (!initialRange) throw new Error('The accepted range was not reported')
-    act(() => {
-      view.dispatch({ changes: { from: 0, insert: 'new\n' } })
-    })
-    const rangeAfterPrefix = resolution?.acceptedRange?.current()
-    if (!rangeAfterPrefix) throw new Error('The accepted range was lost')
-    act(() => {
-      const range = resolution?.acceptedRange?.current()
-      if (!range) throw new Error('The accepted range was lost')
-      view.dispatch({
-        changes: { from: range.from + 9, insert: 'revised ' },
-      })
-    })
-    const rangeBeforeReplacement = resolution?.acceptedRange?.current()
-    if (!rangeBeforeReplacement) throw new Error('The accepted range was lost')
-    act(() => {
-      view.dispatch({
-        changes: { ...rangeBeforeReplacement, insert: 'updated sentence' },
-      })
-    })
-    const replacementRange = resolution?.acceptedRange?.current()
-    if (!replacementRange) throw new Error('The accepted range was lost')
-
-    const readOutput = () => ({
-      body: body.toJSON(),
-      decision: resolution?.decision,
-      initialRange,
-      metadata: resolution?.suggestion.metadata,
-      rangeAfterPrefix,
-      rangeBeforeReplacement,
-      replacementRange,
-      replacedText: body
-        .toJSON()
-        .slice(replacementRange.from, replacementRange.to),
-    })
-    expect(readOutput()).toEqual({
-      body: 'new\nopening sentence\nupdated sentence\nclosing sentence',
-      decision: 'accept',
-      initialRange: { from, to: from + 'accepted sentence'.length },
-      metadata: { sourceIds: ['source-a'] },
-      rangeAfterPrefix: {
-        from: from + 'new\n'.length,
-        to: from + 'new\n'.length + 'accepted sentence'.length,
-      },
-      rangeBeforeReplacement: {
-        from: from + 'new\n'.length,
-        to: from + 'new\n'.length + 'accepted revised sentence'.length,
-      },
-      replacementRange: {
-        from: from + 'new\n'.length,
-        to: from + 'new\n'.length + 'updated sentence'.length,
-      },
-      replacedText: 'updated sentence',
-    })
-  })
-
-  it('does not report an accepted range when tracking is disabled', () => {
-    let resolution:
-      | { acceptedRange: { current(): unknown } | undefined; decision: string }
-      | undefined
-    const { layer, setSuggestion } = createEditor(initialText, undefined, [], {
-      layerOptions: {
-        onResolve: (_suggestion, decision, acceptedRange) => {
-          resolution = { acceptedRange, decision }
-        },
-      },
-    })
-    const from = initialText.indexOf('selected sentence')
-    setSuggestion({
-      id: 'suggestion-without-range-tracking',
-      from,
-      to: from + 'selected sentence'.length,
-      replacement: 'accepted sentence',
-    })
-
-    act(() => {
-      layer.accept('suggestion-without-range-tracking')
-    })
-
-    expect(resolution).toEqual({
-      acceptedRange: undefined,
-      decision: 'accept',
-    })
-  })
-
-  it('tracks an accepted range when its entire text is replaced', () => {
-    let acceptedRange:
-      { current(): { from: number; to: number } | undefined } | undefined
-    const { body, layer, setSuggestion, view } = createEditor(
-      initialText,
-      undefined,
-      [],
-      {
-        layerOptions: {
-          trackAcceptedRanges: true,
-          onResolve: (_suggestion, _decision, range) => {
-            acceptedRange = range
-          },
-        },
-      },
-    )
-    const from = initialText.indexOf('selected sentence')
-    setSuggestion({
-      id: 'fully-replaced-suggestion',
-      from,
-      to: from + 'selected sentence'.length,
-      replacement: 'accepted sentence',
-    })
-    act(() => {
-      layer.accept('fully-replaced-suggestion')
-    })
-    const accepted = acceptedRange?.current()
-    if (!accepted) throw new Error('The accepted range was not reported')
-
-    act(() => {
-      view.dispatch({ changes: { ...accepted, insert: 'replacement text' } })
-    })
-    const current = acceptedRange?.current()
-    if (!current) throw new Error('The accepted range was lost')
-
-    const readOutput = () => ({
-      body: body.toJSON(),
-      current,
-      text: body.toJSON().slice(current.from, current.to),
-    })
-    expect(readOutput()).toEqual({
-      body: 'opening sentence\nreplacement text\nclosing sentence',
-      current: { from, to: from + 'replacement text'.length },
-      text: 'replacement text',
-    })
-  })
-
-  it('does not report an accepted range when a suggestion is rejected', () => {
-    let resolution:
-      | { acceptedRange: { current(): unknown } | undefined; decision: string }
-      | undefined
+  it('notifies the resolver when a suggestion is accepted', () => {
+    let resolution: { decision: string; suggestionId: string } | undefined
     const { body, layer, setSuggestion } = createEditor(
       initialText,
       undefined,
       [],
       {
         layerOptions: {
-          trackAcceptedRanges: true,
-          onResolve: (_suggestion, decision, acceptedRange) => {
-            resolution = { acceptedRange, decision }
+          onResolve: (suggestion, decision) => {
+            resolution = { decision, suggestionId: suggestion.id }
+          },
+        },
+      },
+    )
+    const from = initialText.indexOf('selected sentence')
+    setSuggestion({
+      id: 'accepted-suggestion',
+      from,
+      to: from + 'selected sentence'.length,
+      replacement: 'accepted sentence',
+    })
+
+    act(() => {
+      layer.accept('accepted-suggestion')
+    })
+
+    const readOutput = () => ({ body: body.toJSON(), resolution })
+    expect(readOutput()).toEqual({
+      body: 'opening sentence\naccepted sentence\nclosing sentence',
+      resolution: { decision: 'accept', suggestionId: 'accepted-suggestion' },
+    })
+  })
+
+  it('notifies the resolver when a suggestion is rejected', () => {
+    let resolution: { decision: string; suggestionId: string } | undefined
+    const { body, layer, setSuggestion } = createEditor(
+      initialText,
+      undefined,
+      [],
+      {
+        layerOptions: {
+          onResolve: (suggestion, decision) => {
+            resolution = { decision, suggestionId: suggestion.id }
           },
         },
       },
@@ -805,7 +437,10 @@ describe('suggestion layer', () => {
     const readOutput = () => ({ body: body.toJSON(), resolution })
     expect(readOutput()).toEqual({
       body: initialText,
-      resolution: { acceptedRange: undefined, decision: 'reject' },
+      resolution: {
+        decision: 'reject',
+        suggestionId: 'rejected-suggestion',
+      },
     })
   })
 
@@ -939,6 +574,54 @@ describe('suggestion layer', () => {
     expect(hasSuggestion(host)).toEqual(false)
   })
 
+  it('reuses a proposal widget when text before its range changes', () => {
+    const from = initialText.indexOf('selected sentence')
+    const to = from + 'selected sentence'.length
+    const { body, host, setSuggestion, view } = createEditor(
+      initialText,
+      undefined,
+      [],
+      { selection: from },
+    )
+    setSuggestion({
+      id: 'stable-proposal',
+      from,
+      to,
+      replacement: 'A more concise sentence.',
+    })
+    const widgetBeforeEdit = host.querySelector<HTMLElement>(
+      '.cm-suggestion-widget[data-suggestion-from]',
+    )
+    if (!widgetBeforeEdit)
+      throw new Error('The proposal widget was not rendered')
+
+    const insertedText = 'Earlier paragraph.\n\n'
+    act(() => {
+      view.dispatch({ changes: { from: 0, to: 0, insert: insertedText } })
+    })
+
+    const widgetAfterEdit = host.querySelector<HTMLElement>(
+      '.cm-suggestion-widget[data-suggestion-from]',
+    )
+    if (!widgetAfterEdit) throw new Error('The proposal widget was removed')
+    const readOutput = () => ({
+      body: body.toJSON(),
+      sameWidget: widgetAfterEdit === widgetBeforeEdit,
+      position: {
+        from: Number(widgetAfterEdit.dataset['suggestionFrom']),
+        to: Number(widgetAfterEdit.dataset['suggestionTo']),
+      },
+    })
+    expect(readOutput()).toEqual({
+      body: `${insertedText}${initialText}`,
+      sameWidget: true,
+      position: {
+        from: from + insertedText.length,
+        to: to + insertedText.length,
+      },
+    })
+  })
+
   it('drops a suggestion when a remote Yjs edit changes its range', () => {
     const { doc, host, setSuggestion } = createEditor()
     const peer = new Y.Doc()
@@ -963,221 +646,6 @@ describe('suggestion layer', () => {
 
     expect(hasSuggestion(host)).toEqual(false)
     peer.destroy()
-  })
-
-  it('resolves an in-flight suggestion at its mapped position after an outside edit', () => {
-    const { body, layer, view } = createEditor()
-    const from = initialText.indexOf('selected')
-    let inFlightResult: ReturnType<typeof layer.setInFlight> | undefined
-    act(() => {
-      inFlightResult = layer.setInFlight({
-        from,
-        to: from + 'selected sentence'.length,
-      })
-    })
-    if (!inFlightResult) throw new Error('Could not set in-flight state')
-    if (inFlightResult.isErr()) throw new Error('Could not set in-flight state')
-
-    let resolveResult: ReturnType<typeof layer.resolveInFlight> | undefined
-    act(() => {
-      view.dispatch({ changes: { from: 0, insert: 'new ' } })
-      resolveResult = layer.resolveInFlight('revised sentence')
-      view.dispatch({ selection: { anchor: from + 'new '.length } })
-      dispatchKey(view, 'Tab')
-    })
-    if (!resolveResult)
-      throw new Error('Could not resolve in-flight suggestion')
-    if (resolveResult.isErr())
-      throw new Error('Could not resolve in-flight suggestion')
-
-    expect(body.toJSON()).toEqual(
-      `new ${initialText.replace('selected sentence', 'revised sentence')}`,
-    )
-  })
-
-  it('rejects an in-flight range that overlaps an existing suggestion', () => {
-    const { host, setSuggestion, layer } = createEditor()
-    const from = initialText.indexOf('selected')
-    setSuggestion({
-      id: 'suggestion-a',
-      from,
-      to: from + 'selected sentence'.length,
-      replacement: 'revised sentence',
-    })
-
-    let result: ReturnType<typeof layer.setInFlight> | undefined
-    act(() => {
-      result = layer.setInFlight({ from: from + 2, to: from + 6 })
-    })
-    if (!result) throw new Error('Could not set in-flight state')
-    const inFlightResult = result
-
-    const readOutput = () => ({
-      error: inFlightResult.match(
-        () => null,
-        (error) => error.type,
-      ),
-      generating: host.querySelector('.suggestion-diff-generating') !== null,
-      targets: readTargets(host),
-    })
-    expect(readOutput()).toEqual({
-      error: 'overlapping-ranges',
-      generating: false,
-      targets: ['selected sentence'],
-    })
-  })
-
-  it('rejects a suggestion that overlaps an existing in-flight range', () => {
-    const { host, layer } = createEditor()
-    const from = initialText.indexOf('selected')
-    let inFlightResult: ReturnType<typeof layer.setInFlight> | undefined
-    act(() => {
-      inFlightResult = layer.setInFlight({
-        from,
-        to: from + 'selected sentence'.length,
-      })
-    })
-    if (!inFlightResult) throw new Error('Could not set in-flight state')
-    if (inFlightResult.isErr()) throw new Error('Could not set in-flight state')
-
-    let result: ReturnType<typeof layer.setSuggestions> | undefined
-    act(() => {
-      result = layer.setSuggestions([
-        {
-          id: 'suggestion-a',
-          from: from + 2,
-          to: from + 6,
-          replacement: 'revised',
-        },
-      ])
-    })
-    if (!result) throw new Error('Could not set suggestion')
-    const suggestionResult = result
-
-    const readOutput = () => ({
-      error: suggestionResult.match(
-        () => null,
-        (error) => error.type,
-      ),
-      generating:
-        host.querySelector('.suggestion-diff-generating')?.textContent ?? null,
-      suggestionVisible: hasSuggestion(host),
-    })
-    expect(readOutput()).toEqual({
-      error: 'overlapping-ranges',
-      generating: '作成中',
-      suggestionVisible: false,
-    })
-  })
-
-  it('resolves an in-flight insertion at a suggestion end boundary', () => {
-    const content = 'keep proposal'
-    const { body, host, setSuggestion, layer, view } = createEditor(content)
-    const from = content.indexOf('proposal')
-    setSuggestion({
-      id: 'suggestion-a',
-      from,
-      to: content.length,
-      replacement: 'revised proposal',
-    })
-
-    let inFlightResult: ReturnType<typeof layer.setInFlight> | undefined
-    act(() => {
-      inFlightResult = layer.setInFlight({
-        from: content.length,
-        to: content.length,
-      })
-    })
-    if (!inFlightResult) throw new Error('Could not set in-flight state')
-    const setInFlightResult = inFlightResult
-
-    let resolveResult: ReturnType<typeof layer.resolveInFlight> | undefined
-    act(() => {
-      resolveResult = layer.resolveInFlight('more text')
-    })
-    if (!resolveResult)
-      throw new Error('Could not resolve in-flight suggestion')
-    const resolutionResult = resolveResult
-    // Both suggestions share one line, which has a single margin marker until one is focused.
-    act(() => {
-      view.dispatch({ selection: { anchor: from } })
-    })
-
-    const readOutput = () => ({
-      inFlightError: setInFlightResult.match(
-        () => null,
-        (error) => error.type,
-      ),
-      resolveError: resolutionResult.match(
-        () => null,
-        (error) => error.type,
-      ),
-      body: body.toJSON(),
-      suggestionCount: host.querySelectorAll(
-        '.suggestion-diff, .cm-suggestion-marker',
-      ).length,
-      pendingCount: host.querySelectorAll('.suggestion-diff-generating').length,
-    })
-    expect(readOutput()).toEqual({
-      inFlightError: null,
-      resolveError: null,
-      body: content,
-      suggestionCount: 2,
-      pendingCount: 0,
-    })
-  })
-
-  it('resolves an in-flight insertion after accepting a suggestion before it', () => {
-    const content = 'abcdefghijklmnop'
-    const { body, host, layer, view } = createEditor(content)
-    const suggestionResult = layer.setSuggestions([
-      {
-        id: 'suggestion-main',
-        from: 5,
-        to: 13,
-        replacement: 'XYZ',
-      },
-    ])
-    if (suggestionResult.isErr()) throw new Error('Could not set suggestion')
-
-    const inFlightResult = layer.setInFlight({ from: 13, to: 13 })
-    if (inFlightResult.isErr()) throw new Error('Could not set in-flight state')
-
-    act(() => {
-      layer.accept('suggestion-main')
-    })
-    const widgetCountAfterAccept = host.querySelectorAll(
-      '.cm-suggestion-widget',
-    ).length
-
-    let resolveResult: ReturnType<typeof layer.resolveInFlight> | undefined
-    act(() => {
-      resolveResult = layer.resolveInFlight('!')
-    })
-    if (!resolveResult)
-      throw new Error('Could not resolve in-flight suggestion')
-    const resolutionResult = resolveResult
-
-    act(() => {
-      view.dispatch({ selection: { anchor: 8 } })
-      dispatchKey(view, 'Tab')
-    })
-
-    const readOutput = () => ({
-      widgetCountAfterAccept,
-      resolveError: resolutionResult.match(
-        () => null,
-        (error) => error.type,
-      ),
-      body: body.toJSON(),
-      suggestionCount: host.querySelectorAll('.cm-suggestion-widget').length,
-    })
-    expect(readOutput()).toEqual({
-      widgetCountAfterAccept: 1,
-      resolveError: null,
-      body: 'abcdeXYZ!nop',
-      suggestionCount: 0,
-    })
   })
 
   it.each([
@@ -1244,200 +712,6 @@ describe('suggestion layer', () => {
     })
 
     expect(body.toJSON()).toEqual(testCase.expectedBody)
-  })
-
-  it('ignores an in-flight result after an edit inside its range', () => {
-    const cancellations: string[] = []
-    const rangeEdits: string[] = []
-    const { body, host, layer, view } = createEditor(
-      initialText,
-      (event) => cancellations.push(event),
-      [],
-      {
-        layerOptions: {
-          onInFlightRangeEdited: () => rangeEdits.push('edited'),
-        },
-      },
-    )
-    const from = initialText.indexOf('selected')
-    let inFlightResult: ReturnType<typeof layer.setInFlight> | undefined
-    act(() => {
-      inFlightResult = layer.setInFlight({
-        from,
-        to: from + 'selected sentence'.length,
-      })
-    })
-    if (!inFlightResult) throw new Error('Could not set in-flight state')
-    if (inFlightResult.isErr()) throw new Error('Could not set in-flight state')
-
-    let resolveResult: ReturnType<typeof layer.resolveInFlight> | undefined
-    act(() => {
-      view.dispatch({ changes: { from: from + 2, insert: 'x' } })
-      resolveResult = layer.resolveInFlight('revised sentence')
-    })
-    if (!resolveResult)
-      throw new Error('Could not resolve in-flight suggestion')
-    if (resolveResult.isErr())
-      throw new Error('Could not resolve in-flight suggestion')
-
-    const readOutput = () => ({
-      body: body.toJSON(),
-      cancellations,
-      rangeEdits,
-      suggestion: hasSuggestion(host),
-    })
-    expect(readOutput()).toEqual({
-      body: initialText.replace('selected sentence', 'sexlected sentence'),
-      cancellations: [],
-      rangeEdits: ['edited'],
-      suggestion: false,
-    })
-  })
-
-  it('keeps a later transition proposal when the first seam is edited', async () => {
-    const settings = saveLlmSettings(() => window.localStorage, {
-      route: 'server',
-      bridgeUrl: '',
-    })
-    if (settings.isErr()) throw settings.error
-
-    const paragraphs = [
-      'Alpha sentence.',
-      'Beta sentence.',
-      'Gamma sentence.',
-      'Delta sentence.',
-      'Epsilon sentence.',
-    ] as const
-    const content = paragraphs.join('\n\n')
-    const [alpha, beta, gamma, delta, epsilon] = paragraphs
-
-    let resolveFetch: ((response: Response) => void) | undefined
-    const fetchMock = vi.fn<typeof fetch>(
-      () =>
-        new Promise((resolve) => {
-          resolveFetch = resolve
-        }),
-    )
-    vi.stubGlobal('fetch', fetchMock)
-
-    const doc = new Y.Doc()
-    setBody(doc, content)
-    const body = getBody(doc)
-    const history = createMoveHistory(doc)
-    const host = document.createElement('div')
-    document.body.append(host)
-    let view: EditorView | undefined
-    act(() => {
-      view = new EditorView({
-        parent: host,
-        state: EditorState.create({
-          doc: body.toJSON(),
-          extensions: [
-            history.extension,
-            yCollab(body, null, { undoManager: false }),
-            ...transitionProposalEditorExtensions({ doc, history }),
-          ],
-        }),
-      })
-    })
-    if (!view) throw new Error('The transition editor did not mount')
-    const editorView = view
-    cleanups.push(() => {
-      act(() => {
-        editorView.destroy()
-      })
-      history.destroy()
-      doc.destroy()
-      host.remove()
-    })
-
-    const seam0 = {
-      from: content.indexOf(alpha),
-      to: content.indexOf(beta) + beta.length,
-    }
-    const seam2 = {
-      from: content.indexOf(delta),
-      to: content.indexOf(epsilon) + epsilon.length,
-    }
-    await act(async () => {
-      editorView.dispatch({
-        annotations: [
-          blockMoved.of({
-            from: content.indexOf(beta),
-            to: content.indexOf(gamma),
-            seam: content.indexOf(epsilon),
-          }),
-          Transaction.userEvent.of('move'),
-        ],
-      })
-      await vi.waitFor(() => {
-        if (fetchMock.mock.calls.length !== 1)
-          throw new Error('The transition request did not start')
-      })
-    })
-
-    await act(async () => {
-      editorView.dispatch({
-        changes: { from: seam0.from + 2, to: seam0.from + 3, insert: 'x' },
-      })
-      resolveFetch?.(
-        new Response(
-          `data: ${JSON.stringify({
-            event: 'result',
-            data: {
-              suggestions: [
-                {
-                  seam_id: 'seam-0',
-                  ...seam0,
-                  replacement:
-                    'Discarded alpha boundary.\n\nDiscarded beta boundary.',
-                },
-                {
-                  seam_id: 'seam-2',
-                  ...seam2,
-                  replacement:
-                    'Preserved delta boundary.\n\nPreserved epsilon boundary.',
-                },
-              ],
-            },
-          })}\n\n`,
-          { headers: { 'content-type': 'text/event-stream' } },
-        ),
-      )
-      await new Promise((resolve) => setTimeout(resolve, 0))
-    })
-    // An unfocused transition shows only its seam button, so focus it to read the diff.
-    act(() => {
-      editorView.dispatch({ selection: { anchor: seam2.from } })
-    })
-
-    const readOutput = () => ({
-      body: body.toJSON(),
-      requestAborted: fetchMock.mock.calls[0]?.[1]?.signal?.aborted ?? null,
-      proposals: Array.from(
-        editorView.dom.querySelectorAll('.suggestion-diff'),
-        (widget) => ({
-          removed: Array.from(
-            widget.querySelectorAll('.suggestion-diff-removed'),
-            (node) => node.textContent,
-          ).join(''),
-          added: Array.from(
-            widget.querySelectorAll('.suggestion-diff-added'),
-            (node) => node.textContent,
-          ).join(''),
-        }),
-      ),
-    })
-    expect(readOutput()).toEqual({
-      body: content.replace('Alpha sentence.', 'Alxha sentence.'),
-      requestAborted: false,
-      proposals: [
-        {
-          removed: 'Delta sentenceEpsilon sentence',
-          added: 'Preserved delta boundaryPreserved epsilon boundary',
-        },
-      ],
-    })
   })
 
   it('drops a suggestion when its block is moved by delete and insert', () => {
@@ -1666,112 +940,6 @@ describe('suggestion layer', () => {
     expect(readOutput()).toEqual({ cursor: first, focusedCount: 1 })
   })
 
-  it('moves to a transition proposal when the cursor is outside a body request on Tab', () => {
-    const content = 'opening sentence\nselected sentence\n\nclosing sentence'
-    const transitionLayer = createSuggestionLayer()
-    const { body, host, layer, view } = createEditor(content, undefined, [
-      transitionLayer.extension,
-    ])
-    const bodyFrom = content.indexOf('selected')
-    const transitionFrom = content.indexOf('closing')
-    const bodyProposal = layer.setSuggestions([
-      {
-        id: 'body-request-proposal',
-        from: bodyFrom,
-        to: bodyFrom + 'selected sentence'.length,
-        replacement: 'revised sentence',
-      },
-    ])
-    const transitionProposal = transitionLayer.setSuggestions([
-      {
-        id: 'transition-proposal',
-        from: transitionFrom,
-        to: content.length,
-        replacement: 'closing transition',
-      },
-    ])
-    if (bodyProposal.isErr() || transitionProposal.isErr()) {
-      throw new Error('Could not set proposals in both layers')
-    }
-
-    const cursorOutsideBodyProposal = transitionFrom - 1
-    act(() => {
-      view.dispatch({ selection: { anchor: cursorOutsideBodyProposal } })
-      dispatchKey(view, 'Tab')
-    })
-
-    const readOutput = () => ({
-      body: body.toJSON(),
-      cursor: view.state.selection.main.head,
-      focusedProposalCount: host.querySelectorAll('.suggestion-diff').length,
-      focusedAddedText: Array.from(
-        host.querySelectorAll('.suggestion-diff-added'),
-        (node) => node.textContent,
-      ),
-    })
-    expect(readOutput()).toEqual({
-      body: content,
-      cursor: transitionFrom,
-      focusedProposalCount: 1,
-      focusedAddedText: ['transition'],
-    })
-  })
-
-  it('moves from an accepted body request to a transition proposal on Tab', () => {
-    const transitionLayer = createSuggestionLayer()
-    const { body, host, layer, view } = createEditor(initialText, undefined, [
-      transitionLayer.extension,
-    ])
-    const bodyFrom = initialText.indexOf('selected')
-    const transitionFrom = initialText.indexOf('closing')
-    const bodyProposal = layer.setSuggestions([
-      {
-        id: 'body-request-proposal',
-        from: bodyFrom,
-        to: bodyFrom + 'selected sentence'.length,
-        replacement: 'revised sentence',
-      },
-    ])
-    const transitionProposal = transitionLayer.setSuggestions([
-      {
-        id: 'transition-proposal',
-        from: transitionFrom,
-        to: initialText.length,
-        replacement: 'closing transition',
-      },
-    ])
-    if (bodyProposal.isErr() || transitionProposal.isErr()) {
-      throw new Error('Could not set proposals in both layers')
-    }
-
-    act(() => {
-      view.dispatch({ selection: { anchor: bodyFrom } })
-      dispatchKey(view, 'Tab')
-      dispatchKey(view, 'Tab')
-    })
-
-    const expectedBody = initialText.replace(
-      'selected sentence',
-      'revised sentence',
-    )
-    const expectedTransitionFrom = expectedBody.indexOf('closing sentence')
-    const readOutput = () => ({
-      body: body.toJSON(),
-      cursor: view.state.selection.main.head,
-      focusedProposalCount: host.querySelectorAll('.suggestion-diff').length,
-      focusedAddedText: Array.from(
-        host.querySelectorAll('.suggestion-diff-added'),
-        (node) => node.textContent,
-      ),
-    })
-    expect(readOutput()).toEqual({
-      body: expectedBody,
-      cursor: expectedTransitionFrom,
-      focusedProposalCount: 1,
-      focusedAddedText: ['transition'],
-    })
-  })
-
   describe('moving between suggestions', () => {
     const openingFrom = 0
     const selectedFrom = initialText.indexOf('selected')
@@ -1870,29 +1038,6 @@ describe('suggestion layer', () => {
       expect(event.defaultPrevented).toBe(false)
     })
 
-    it('counts the suggestions of every layer and follows a change in another layer', () => {
-      const otherLayer = createSuggestionLayer()
-      const { host, layer, view } = createEditor(initialText, undefined, [
-        otherLayer.extension,
-      ])
-      setLayerSuggestions(layer, [
-        lineSuggestion('own', selectedFrom, 'selected sentence'),
-      ])
-      setLayerSuggestions(otherLayer, [
-        lineSuggestion('other', openingFrom, 'opening sentence'),
-      ])
-      moveCursor(view, selectedFrom)
-      const withOtherLayer = readBar(host)
-
-      setLayerSuggestions(otherLayer, [])
-
-      const readOutput = () => ({ withOtherLayer, alone: readBar(host) })
-      expect(readOutput()).toEqual({
-        withOtherLayer: `段落を置き換え · 2 / 2${altLabel}] 次の提案却下 Esc採用 Tab`,
-        alone: '段落を置き換え却下 Esc採用 Tab',
-      })
-    })
-
     it('moves both ways from the buttons in the bottom sheet on a phone', async () => {
       const { host, view } = createEditorWithTwoSuggestions([
         suggestionActionsPresentation.of('sheet'),
@@ -1943,32 +1088,6 @@ describe('suggestion layer', () => {
       expect(readOutput()).toEqual({
         afterNext: '選択範囲を置き換え‹2/2›却下採用',
         afterPrevious: '選択範囲を置き換え‹1/2›却下採用',
-      })
-    })
-
-    it('moves back to a suggestion in another layer from the bottom sheet', async () => {
-      const otherLayer = createSuggestionLayer()
-      const { host, layer, view } = createEditor(initialText, undefined, [
-        suggestionActionsPresentation.of('sheet'),
-        otherLayer.extension,
-      ])
-      setLayerSuggestions(layer, [
-        lineSuggestion('own', closingFrom, 'closing sentence'),
-      ])
-      setLayerSuggestions(otherLayer, [
-        lineSuggestion('other', selectedFrom, 'selected sentence'),
-      ])
-      moveCursor(view, closingFrom)
-
-      await clickSheetButton(host, '前の提案')
-
-      const readOutput = () => ({
-        cursor: view.state.selection.main.head,
-        bar: readBar(host),
-      })
-      expect(readOutput()).toEqual({
-        cursor: selectedFrom,
-        bar: '段落を置き換え‹1/2›却下採用',
       })
     })
   })
@@ -2124,115 +1243,27 @@ describe('suggestion layer', () => {
     expect(body.toJSON()).toEqual('- revised sentence\nnext line')
   })
 
-  it('accepts a focused suggestion in another layer before indenting a list', () => {
-    const content = '- selected sentence\nnext line'
-    const secondLayer = createSuggestionLayer()
-    const { body, view } = createEditor(content, undefined, [
-      secondLayer.extension,
-    ])
-    const from = content.indexOf('selected')
-    let result: ReturnType<typeof secondLayer.setSuggestions> | undefined
-    act(() => {
-      result = secondLayer.setSuggestions([
-        {
-          id: 'suggestion-secondary',
-          from,
-          to: from + 'selected sentence'.length,
-          replacement: 'revised sentence',
-        },
-      ])
-      view.dispatch({ selection: { anchor: from } })
-      dispatchKey(view, 'Tab')
-    })
-    if (!result) throw new Error('Could not set suggestion')
-    if (result.isErr()) throw new Error('Could not set suggestion')
-
-    expect(body.toJSON()).toEqual('- revised sentence\nnext line')
-  })
-
-  it('cancels in-flight work before rejecting a focused suggestion', () => {
-    const events: string[] = []
-    const rangeEdits: string[] = []
-    const { body, host, layer, view } = createEditor(
+  it('rejects a focused suggestion when Escape is pressed', () => {
+    const from = initialText.indexOf('selected sentence')
+    let resolution: { decision: string; suggestionId: string } | undefined
+    const { body, host, layer, setSuggestion, view } = createEditor(
       initialText,
-      (event) => events.push(event),
+      undefined,
       [],
       {
         layerOptions: {
-          onInFlightRangeEdited: () => rangeEdits.push('edited'),
+          onResolve: (suggestion, decision) => {
+            resolution = { decision, suggestionId: suggestion.id }
+          },
         },
       },
     )
-    const from = initialText.indexOf('selected')
-    const result = layer.setSuggestions([
-      {
-        id: 'suggestion-a',
-        from,
-        to: from + 'selected sentence'.length,
-        replacement: 'revised sentence',
-      },
-    ])
-    if (result.isErr()) throw new Error('Could not set suggestions')
-    let inFlightResult: ReturnType<typeof layer.setInFlight> | undefined
-    act(() => {
-      inFlightResult = layer.setInFlight({
-        from: initialText.length,
-        to: initialText.length,
-      })
+    setSuggestion({
+      id: 'escape-rejected-suggestion',
+      from,
+      to: from + 'selected sentence'.length,
+      replacement: 'revised sentence',
     })
-    if (!inFlightResult) throw new Error('Could not set in-flight state')
-    if (inFlightResult.isErr()) throw new Error('Could not set in-flight state')
-
-    act(() => {
-      view.dispatch({ selection: { anchor: from } })
-      dispatchKey(view, 'Escape')
-    })
-    const afterCancel = host.querySelector('.suggestion-diff-text')?.textContent
-    act(() => {
-      dispatchKey(view, 'Escape')
-    })
-
-    const readOutput = () => ({
-      afterCancel,
-      afterReject: hasSuggestion(host),
-      body: body.toJSON(),
-      events,
-      rangeEdits,
-    })
-    expect(readOutput()).toEqual({
-      afterCancel: 'selectedrevised sentence',
-      afterReject: false,
-      body: initialText,
-      events: ['cancel', 'reject'],
-      rangeEdits: [],
-    })
-  })
-
-  it('cancels another layer in-flight work before rejecting a focused suggestion', () => {
-    const events: string[] = []
-    const secondLayer = createSuggestionLayer({
-      onCancelInFlight: () => events.push('cancel'),
-    })
-    const { body, host, layer, view } = createEditor(
-      initialText,
-      (event) => events.push(event),
-      [secondLayer.extension],
-    )
-    const from = initialText.indexOf('selected')
-    const suggestionResult = layer.setSuggestions([
-      {
-        id: 'suggestion-primary',
-        from,
-        to: from + 'selected sentence'.length,
-        replacement: 'revised sentence',
-      },
-    ])
-    if (suggestionResult.isErr()) throw new Error('Could not set suggestion')
-    const inFlightResult = secondLayer.setInFlight({
-      from: initialText.length,
-      to: initialText.length,
-    })
-    if (inFlightResult.isErr()) throw new Error('Could not set in-flight state')
 
     act(() => {
       view.dispatch({ selection: { anchor: from } })
@@ -2241,16 +1272,18 @@ describe('suggestion layer', () => {
 
     const readOutput = () => ({
       body: body.toJSON(),
-      suggestionWidgets: host.querySelectorAll('.cm-suggestion-widget').length,
-      generatingWidgets: host.querySelectorAll('.suggestion-diff-generating')
-        .length,
-      events,
+      hasSuggestion: hasSuggestion(host),
+      resolution,
+      suggestions: layer.getSuggestions().map(({ id }) => id),
     })
     expect(readOutput()).toEqual({
       body: initialText,
-      suggestionWidgets: 1,
-      generatingWidgets: 0,
-      events: ['cancel'],
+      hasSuggestion: false,
+      resolution: {
+        decision: 'reject',
+        suggestionId: 'escape-rejected-suggestion',
+      },
+      suggestions: [],
     })
   })
 

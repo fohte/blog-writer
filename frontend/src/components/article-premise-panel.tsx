@@ -2,20 +2,13 @@ import { useEffect, useState } from 'react'
 import type * as Y from 'yjs'
 
 import { getPremise, setPremise } from '#article/index'
-import {
-  type PremiseDiscussion,
-  PremisePanelView,
-} from '#components/premise-panel-view'
+import { PremisePanelView } from '#components/premise-panel-view'
 
 type ArticlePremisePanelProps = {
   doc: Y.Doc
-  discussion?: PremiseDiscussion | undefined
 }
 
-export function ArticlePremisePanel({
-  doc,
-  discussion,
-}: ArticlePremisePanelProps) {
+export function ArticlePremisePanel({ doc }: ArticlePremisePanelProps) {
   const [premise, setPremiseValue] = useState(() => getPremise(doc))
 
   useEffect(() => {
@@ -32,7 +25,6 @@ export function ArticlePremisePanel({
 
   return (
     <PremisePanelView
-      discussion={discussion}
       onValueChange={(field, value) => {
         setPremise(doc, field, value.length > 0 ? value : null)
         setPremiseValue(getPremise(doc))

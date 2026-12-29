@@ -7,7 +7,6 @@ import { blockMoveActions, type MoveHistory } from '#outline/index'
 type ArticleEditorMobileToolbarProps = {
   view: EditorView
   history: MoveHistory
-  onRequest?: (() => void) | undefined
   onShowMemo: () => void
   onShowOutline: () => void
 }
@@ -17,7 +16,6 @@ const ignore = () => undefined
 export function ArticleEditorMobileToolbar({
   view,
   history,
-  onRequest,
   onShowMemo,
   onShowOutline,
 }: ArticleEditorMobileToolbarProps) {
@@ -35,7 +33,6 @@ export function ArticleEditorMobileToolbar({
       onRedo={() => {
         history.redo(view).match(ignore, ignore)
       }}
-      onRequest={onRequest}
       onShowMemo={onShowMemo}
       onShowOutline={onShowOutline}
       onUndo={() => {

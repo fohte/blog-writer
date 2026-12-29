@@ -11,22 +11,17 @@ import {
   type OutlineHeadingEditing,
   OutlineHeadingInput,
 } from '#components/outline-heading-input'
-import {
-  outlineIndent,
-  OutlineProposalRow,
-  proposalHandlers,
-} from '#components/outline-proposal-row'
 import { OutlineRowBadges } from '#components/outline-row-badges'
 import {
   blockFrom,
   type FlatHeading,
   type OutlineDropTarget,
+  outlineIndent,
   sectionEnd,
   siblingHeading,
 } from '#components/outline-view-utils'
 import { useCoarsePointer } from '#hooks/use-coarse-pointer'
 import { cn } from '#lib/utils'
-import type { OutlineSuggestion } from '#proposals/outline'
 
 export function OutlineRow({
   heading,
@@ -40,9 +35,6 @@ export function OutlineRow({
   openMenu,
   onSelect,
   onMove,
-  proposal,
-  onProposalAccept,
-  onProposalReject,
 }: {
   heading: Heading
   depth: number
@@ -55,9 +47,6 @@ export function OutlineRow({
   openMenu: boolean
   onSelect: () => void
   onMove: (input: MoveBlockInput) => void
-  proposal?: OutlineSuggestion
-  onProposalAccept?: (id: string) => void
-  onProposalReject?: (id: string) => void
 }) {
   const rowRef = useRef<HTMLDivElement>(null)
   const handleRef = useRef<HTMLButtonElement>(null)
@@ -216,45 +205,31 @@ export function OutlineRow({
       data-drop-placement={isTarget ? target.placement : undefined}
       ref={rowRef}
     >
-      {proposal && !editing ? (
-        <OutlineProposalRow
-          depth={depth}
-          leading={handle}
-          level={heading.level}
-          onSelect={onSelect}
-          original={text}
-          proposal={proposal}
-          selected={active}
-          trailing={badges}
-          {...proposalHandlers(onProposalAccept, onProposalReject)}
-        />
-      ) : (
-        <div
-          aria-label={heading.text}
-          aria-selected={active || editing !== undefined}
-          className={cn(
-            'flex min-h-8 w-full items-center gap-2 py-1 pe-2 text-left text-sm hover:bg-accent/50 pointer-coarse:min-h-11',
-            (active || editing !== undefined) && 'bg-accent hover:bg-accent',
-          )}
-          onClick={onSelect}
-          onMouseDown={(event) => {
-            event.preventDefault()
-          }}
-          role="option"
-          style={{ paddingInlineStart: outlineIndent(depth) }}
-        >
-          {handle}
-          <span aria-hidden="true" className="font-mono text-xs text-primary">
-            {'#'.repeat(heading.level)}
-          </span>
-          {editing ? (
-            <OutlineHeadingInput editing={editing} text={heading.text} />
-          ) : (
-            <span className="min-w-0 flex-1 truncate">{text}</span>
-          )}
-          {badges}
-        </div>
-      )}
+      <div
+        aria-label={heading.text}
+        aria-selected={active || editing !== undefined}
+        className={cn(
+          'flex min-h-8 w-full items-center gap-2 py-1 pe-2 text-left text-sm hover:bg-accent/50 pointer-coarse:min-h-11',
+          (active || editing !== undefined) && 'bg-accent hover:bg-accent',
+        )}
+        onClick={onSelect}
+        onMouseDown={(event) => {
+          event.preventDefault()
+        }}
+        role="option"
+        style={{ paddingInlineStart: outlineIndent(depth) }}
+      >
+        {handle}
+        <span aria-hidden="true" className="font-mono text-xs text-primary">
+          {'#'.repeat(heading.level)}
+        </span>
+        {editing ? (
+          <OutlineHeadingInput editing={editing} text={heading.text} />
+        ) : (
+          <span className="min-w-0 flex-1 truncate">{text}</span>
+        )}
+        {badges}
+      </div>
     </div>
   )
 }

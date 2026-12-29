@@ -33,7 +33,7 @@ struct TestServer {
 
 async fn start_server(pool: AnyPool) -> TestResult<TestServer> {
     let (listener, host) = test_support::bind_ephemeral().await?;
-    let state = AppState::new(None, crate::config::LlmConfig::default(), Some(pool))?;
+    let state = AppState::new(None, Some(pool), None)?;
     let sync = state
         .sync
         .clone()

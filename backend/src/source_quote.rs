@@ -1,9 +1,5 @@
 use unicode_normalization::UnicodeNormalization;
 
-pub(crate) fn quote_exists(body: &str, quote: &str) -> bool {
-    quote_exists_in_normalized_body(&normalize(body), quote)
-}
-
 pub(crate) fn normalize_body(body: &str) -> String {
     normalize(body)
 }

@@ -14,7 +14,6 @@ import {
   refreshBlockWidgetExclusions,
 } from '#editor/markdown-block-widget-exclusions'
 import {
-  createSuggestionId,
   findFocusedSuggestion,
   findSuggestion,
 } from '#editor/suggestion-layer-controller-utils'
@@ -29,24 +28,12 @@ import {
 } from '#editor/suggestion-layer-navigation'
 import {
   focusForSelection,
-  hasOverlappingRange,
-  type InFlightSuggestion,
-  isRangeValid,
   mapRange,
-  rangesOverlap,
   type SuggestionLayerError,
   type SuggestionLayerState,
-  type SuggestionPosition,
-  type SuggestionReplacementMark,
   type TextSuggestion,
   validateSuggestions,
 } from '#editor/suggestion-layer-range'
-import {
-  type GetSuggestionLayerSnapshot,
-  registerSuggestionLayer,
-  suggestionLayerSnapshots,
-} from '#editor/suggestion-layer-registry'
-import { SuggestionRangeTracker } from '#editor/suggestion-layer-tracking'
 import type { SuggestionLayerOptions } from '#editor/suggestion-layer-types'
 import {
   createSuggestionDecorations,
@@ -54,32 +41,16 @@ import {
   suggestionLayerTheme,
 } from '#editor/suggestion-layer-view'
 
-type ScopedEffect<Value> = { scope: symbol; value: Value }
-
-const replaceInFlight =
-  StateEffect.define<ScopedEffect<InFlightSuggestion | null>>()
-const removeSuggestion = StateEffect.define<ScopedEffect<string>>()
-
-export class SuggestionLayerController<Metadata = unknown> {
+export class SuggestionLayerController {
   readonly extension: Extension
-  private readonly effectScope = Symbol()
+  private readonly removeSuggestion = StateEffect.define<string>()
   private readonly replaceSuggestions =
-    StateEffect.define<ScopedEffect<readonly TextSuggestion<Metadata>[]>>()
+    StateEffect.define<readonly TextSuggestion[]>()
   private view: EditorView | null = null
-  private readonly stateField: StateField<SuggestionLayerState<Metadata>>
-  private nextGeneratedId = 0
-  private readonly trackedRanges = new SuggestionRangeTracker()
-  private readonly getSuggestionLayerSnapshot: GetSuggestionLayerSnapshot =
-    () => {
-      const state = this.view?.state.field(this.stateField, false)
-      return {
-        suggestions: state?.suggestions ?? [],
-        inFlight: state?.inFlight ?? null,
-      }
-    }
+  private readonly stateField: StateField<SuggestionLayerState>
 
-  constructor(private readonly options: SuggestionLayerOptions<Metadata> = {}) {
-    this.stateField = StateField.define<SuggestionLayerState<Metadata>>({
+  constructor(private readonly options: SuggestionLayerOptions = {}) {
+    this.stateField = StateField.define<SuggestionLayerState>({
       create: (state) => {
         const suggestions = validateSuggestions(
           options.initialSuggestions ?? [],
@@ -88,51 +59,22 @@ export class SuggestionLayerController<Metadata = unknown> {
           (validSuggestions) => validSuggestions,
           () => [],
         )
-        const initialInFlight = options.initialInFlight ?? null
         return {
           suggestions,
-          inFlight:
-            initialInFlight !== null &&
-            isRangeValid(
-              initialInFlight.from,
-              initialInFlight.to,
-              state.doc.length,
-            ) &&
-            !suggestions.some((suggestion) =>
-              rangesOverlap(suggestion, initialInFlight),
-            )
-              ? initialInFlight
-              : null,
           focusedId: focusForSelection(suggestions, state.selection.main.head),
         }
       },
       update: (value, transaction) => {
         let suggestions = value.suggestions
-        let inFlight = value.inFlight
         let hasEffects = false
 
         for (const effect of transaction.effects) {
-          if (
-            effect.is(this.replaceSuggestions) &&
-            effect.value.scope === this.effectScope
-          ) {
-            suggestions = effect.value.value
+          if (effect.is(this.replaceSuggestions)) {
+            suggestions = effect.value
             hasEffects = true
           }
-          if (
-            effect.is(replaceInFlight) &&
-            effect.value.scope === this.effectScope
-          ) {
-            inFlight = effect.value.value
-            hasEffects = true
-          }
-          if (
-            effect.is(removeSuggestion) &&
-            effect.value.scope === this.effectScope
-          ) {
-            suggestions = suggestions.filter(
-              ({ id }) => id !== effect.value.value,
-            )
+          if (effect.is(this.removeSuggestion)) {
+            suggestions = suggestions.filter(({ id }) => id !== effect.value)
             hasEffects = true
           }
         }
@@ -150,11 +92,6 @@ export class SuggestionLayerController<Metadata = unknown> {
             )
             return range ? [{ ...suggestion, ...range }] : []
           })
-
-          if (inFlight) {
-            const range = mapRange(inFlight, transaction.changes, changedRanges)
-            inFlight = range ? { ...inFlight, ...range } : null
-          }
         }
 
         const focusedId = focusForSelection(
@@ -164,15 +101,13 @@ export class SuggestionLayerController<Metadata = unknown> {
         if (
           !hasEffects &&
           focusedId === value.focusedId &&
-          (!transaction.docChanged ||
-            (value.suggestions.length === 0 && value.inFlight === null))
+          (!transaction.docChanged || value.suggestions.length === 0)
         ) {
           return value
         }
 
         return {
           suggestions,
-          inFlight,
           focusedId,
         }
       },
@@ -186,22 +121,12 @@ export class SuggestionLayerController<Metadata = unknown> {
               leadingSuggestions,
             ],
             (state) =>
-              createSuggestionDecorations(
-                state.field(field),
-                state,
-                this,
-                options.display ?? 'marker',
-              ),
+              createSuggestionDecorations(state.field(field), state, this),
           ),
           blockWidgetExclusionProviders.from(
             field,
             (value) => () =>
-              value.inFlight
-                ? [
-                    ...value.suggestions.map(({ from, to }) => ({ from, to })),
-                    value.inFlight,
-                  ]
-                : value.suggestions.map(({ from, to }) => ({ from, to })),
+              value.suggestions.map(({ from, to }) => ({ from, to })),
           ),
         ]
       },
@@ -215,45 +140,16 @@ export class SuggestionLayerController<Metadata = unknown> {
       ),
       ViewPlugin.define((view) => {
         this.view = view
-        const unregister = registerSuggestionLayer(
-          view,
-          this.getSuggestionLayerSnapshot,
-        )
         return {
           destroy: () => {
-            unregister()
             if (this.view === view) {
               this.view = null
-              this.trackedRanges.clear()
             }
           },
         }
       }),
-      EditorView.updateListener.of((update) => {
-        if (update.docChanged) {
-          this.trackedRanges.map(update.changes)
-        }
-        const previousInFlight = update.startState.field(
-          this.stateField,
-          false,
-        )?.inFlight
-        const nextInFlight = update.state.field(
-          this.stateField,
-          false,
-        )?.inFlight
-        if (
-          update.docChanged &&
-          previousInFlight != null &&
-          nextInFlight === null
-        ) {
-          this.options.onInFlightRangeEdited?.()
-        }
-      }),
       Prec.highest(
-        keymap.of([
-          { key: 'Tab', run: () => this.acceptFocusedSuggestion() },
-          { key: 'Escape', run: () => this.cancelInFlight() },
-        ]),
+        keymap.of([{ key: 'Tab', run: () => this.acceptFocusedSuggestion() }]),
       ),
       Prec.high(
         keymap.of([
@@ -270,141 +166,23 @@ export class SuggestionLayerController<Metadata = unknown> {
   }
 
   setSuggestions(
-    suggestions: readonly TextSuggestion<Metadata>[],
+    suggestions: readonly TextSuggestion[],
   ): Result<void, SuggestionLayerError> {
     const view = this.view
     if (!view) return err({ type: 'not-mounted' })
     const validation = validateSuggestions(suggestions, view.state.doc.length)
     if (validation.isErr()) return err(validation.error)
-    const inFlight = view.state.field(this.stateField, false)?.inFlight
-    if (hasOverlappingRange(validation.value, inFlight)) {
-      return err({ type: 'overlapping-ranges' })
-    }
-
     view.dispatch({
       effects: [
-        this.replaceSuggestions.of({
-          scope: this.effectScope,
-          value: validation.value,
-        }),
+        this.replaceSuggestions.of(validation.value),
         refreshBlockWidgetExclusions.of(null),
       ],
     })
     return ok(undefined)
   }
 
-  addSuggestion(
-    suggestion: TextSuggestion<Metadata>,
-  ): Result<void, SuggestionLayerError> {
-    const suggestions =
-      this.view?.state.field(this.stateField, false)?.suggestions ?? []
-    return this.setSuggestions([...suggestions, suggestion])
-  }
-
-  resolveInFlight(
-    replacement: string | ((position: SuggestionPosition) => string),
-    details?: {
-      metadata?: Metadata
-      replacementMarks?: readonly SuggestionReplacementMark[]
-    },
-  ): Result<void, SuggestionLayerError> {
-    const view = this.view
-    const state = view?.state.field(this.stateField, false)
-    if (!view || !state?.inFlight) return ok(undefined)
-
-    const { label, ...position } = state.inFlight
-    const generatedId = createSuggestionId(
-      state.suggestions,
-      this.nextGeneratedId,
-    )
-    this.nextGeneratedId = generatedId.nextGeneratedId
-    const id = generatedId.id
-    const replacementText =
-      typeof replacement === 'string' ? replacement : replacement(position)
-    // The pending range is itself the replacement, so it is not a conflict.
-    const validation = validateSuggestions(
-      [
-        ...state.suggestions,
-        {
-          ...position,
-          id,
-          replacement: replacementText,
-          ...(label === undefined ? {} : { label }),
-          ...(details?.metadata === undefined
-            ? {}
-            : { metadata: details.metadata }),
-          ...(details?.replacementMarks === undefined
-            ? {}
-            : { replacementMarks: details.replacementMarks }),
-        },
-      ],
-      view.state.doc.length,
-    )
-    if (validation.isErr()) return err(validation.error)
-    view.dispatch({
-      effects: [
-        this.replaceSuggestions.of({
-          scope: this.effectScope,
-          value: validation.value,
-        }),
-        replaceInFlight.of({ scope: this.effectScope, value: null }),
-        refreshBlockWidgetExclusions.of(null),
-      ],
-    })
-    return ok(undefined)
-  }
-
-  setInFlight(
-    position: InFlightSuggestion | null,
-  ): Result<void, SuggestionLayerError> {
-    const view = this.view
-    if (!view) return err({ type: 'not-mounted' })
-    if (
-      position &&
-      !isRangeValid(position.from, position.to, view.state.doc.length)
-    ) {
-      return err({ type: 'invalid-range', id: 'in-flight' })
-    }
-    const suggestions =
-      view.state.field(this.stateField, false)?.suggestions ?? []
-    if (hasOverlappingRange(suggestions, position)) {
-      return err({ type: 'overlapping-ranges' })
-    }
-    view.dispatch({
-      effects: [
-        replaceInFlight.of({ scope: this.effectScope, value: position }),
-        refreshBlockWidgetExclusions.of(null),
-      ],
-    })
-    return ok(undefined)
-  }
-
-  getSuggestions(): readonly TextSuggestion<Metadata>[] {
+  getSuggestions(): readonly TextSuggestion[] {
     return this.view?.state.field(this.stateField, false)?.suggestions ?? []
-  }
-
-  getInFlight(): InFlightSuggestion | null {
-    const view = this.view
-    return view?.state.field(this.stateField, false)?.inFlight ?? null
-  }
-
-  overlapsOtherLayer(position: SuggestionPosition): boolean {
-    const view = this.view
-    if (!view) return false
-
-    for (const getRanges of suggestionLayerSnapshots(view)) {
-      if (getRanges === this.getSuggestionLayerSnapshot) continue
-      const { inFlight, suggestions } = getRanges()
-      if (
-        [...suggestions, ...(inFlight ? [inFlight] : [])].some((range) =>
-          rangesOverlap(range, position),
-        )
-      ) {
-        return true
-      }
-    }
-
-    return false
   }
 
   accept(id: string): void {
@@ -419,7 +197,7 @@ export class SuggestionLayerController<Metadata = unknown> {
         insert: suggestion.replacement,
       },
       effects: [
-        removeSuggestion.of({ scope: this.effectScope, value: id }),
+        this.removeSuggestion.of(id),
         refreshBlockWidgetExclusions.of(null),
       ],
       annotations: [
@@ -428,14 +206,7 @@ export class SuggestionLayerController<Metadata = unknown> {
       ],
     })
     view.focus()
-    const acceptedRange =
-      this.options.trackAcceptedRanges === true
-        ? this.trackedRanges.track({
-            from: suggestion.from,
-            to: suggestion.from + suggestion.replacement.length,
-          })
-        : undefined
-    this.options.onResolve?.(suggestion, 'accept', acceptedRange)
+    this.options.onResolve?.(suggestion, 'accept')
   }
 
   reject(id: string): void {
@@ -444,7 +215,7 @@ export class SuggestionLayerController<Metadata = unknown> {
     if (!view || !suggestion) return
     view.dispatch({
       effects: [
-        removeSuggestion.of({ scope: this.effectScope, value: id }),
+        this.removeSuggestion.of(id),
         refreshBlockWidgetExclusions.of(null),
       ],
     })
@@ -471,23 +242,6 @@ export class SuggestionLayerController<Metadata = unknown> {
 
   moveFocus(direction: SuggestionDirection): void {
     if (this.view) moveToAdjacentSuggestion(this.view, direction)
-  }
-
-  // Without a handler, cancelling only hides the marker while the work keeps running.
-  get inFlightCancellable(): boolean {
-    return this.options.onCancelInFlight !== undefined
-  }
-
-  cancelInFlight(): boolean {
-    const view = this.view
-    const state = view?.state.field(this.stateField, false)
-    if (!state?.inFlight) return false
-    this.setInFlight(null).match(
-      () => undefined,
-      () => undefined,
-    )
-    this.options.onCancelInFlight?.()
-    return true
   }
 
   private rejectFocusedSuggestion(): boolean {

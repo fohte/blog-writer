@@ -28,18 +28,12 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Default: Story = {
-  name: 'the toolbar offers the request, memo, outline, move, undo, and redo.',
-  args: { onRequest: () => {} },
-}
-
-export const WithoutRequest: Story = {
-  name: 'the toolbar leaves out the request when the editor cannot send one.',
+  name: 'the toolbar offers memo, outline, move, undo, and redo.',
 }
 
 export const MoveMenuOpen: Story = {
   name: 'the move menu lists the moves for the heading at the cursor.',
   args: {
-    onRequest: () => {},
     moveMenuOpen: true,
     moveActions: [
       { label: 'Move up', input: { from: 20, destination: 0 } },

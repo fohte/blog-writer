@@ -6,8 +6,7 @@ export function OfflineBanner() {
     >
       <span className="text-foreground">オフラインです。</span>
       <span>
-        すべての記事を開いて編集できます。変更は端末に保存され、つながったら同期します。LLM
-        はつながってから使えます。
+        すべての記事を開いて編集できます。変更は端末に保存され、つながったら同期します。
       </span>
     </div>
   )
