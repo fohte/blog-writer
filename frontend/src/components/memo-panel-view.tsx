@@ -40,6 +40,13 @@ function memoExcerpt(memo: Memo): string {
   return truncateText(memo.contentText, memoExcerptMaxLength)
 }
 
+function memoRowHeightClass(memo: Memo, isMobile: boolean): string {
+  if (!isMobile) return ''
+  return memo.title.length > 0 && memoExcerpt(memo).length > 0
+    ? 'min-h-16'
+    : 'min-h-13'
+}
+
 function MemoRowText({ memo, isMobile }: { memo: Memo; isMobile: boolean }) {
   const excerpt = memoExcerpt(memo)
   const textClass =
@@ -144,16 +151,10 @@ export function MemoPanelView({
                   memo.title || excerpt,
                   memoAccessibleLabelMaxLength,
                 )
-                const rowHeight =
-                  isMobile && memo.title.length > 0 && excerpt.length > 0
-                    ? 'min-h-16'
-                    : isMobile
-                      ? 'min-h-13'
-                      : ''
 
                 return (
                   <div
-                    className={`flex ${rowHeight} items-center border-b border-border ${
+                    className={`flex ${memoRowHeightClass(memo, isMobile)} items-center border-b border-border ${
                       isMobile ? 'gap-2.5 pl-4.5 pr-2' : 'gap-2 px-2 py-2'
                     }`}
                     data-memo-id={memo.id}
@@ -223,15 +224,7 @@ export function MemoPanelView({
                 <List aria-label="削除したメモ一覧">
                   {deletedMemos.map((memo) => (
                     <div
-                      className={`flex ${
-                        isMobile &&
-                        memo.title.length > 0 &&
-                        memo.contentText.length > 0
-                          ? 'min-h-16'
-                          : isMobile
-                            ? 'min-h-13'
-                            : ''
-                      } items-center border-t border-border text-muted-foreground ${
+                      className={`flex ${memoRowHeightClass(memo, isMobile)} items-center border-t border-border text-muted-foreground ${
                         isMobile ? 'gap-2.5 pl-4.5 pr-2' : 'gap-2 px-2 py-2'
                       }`}
                       style={rowTextStyle}

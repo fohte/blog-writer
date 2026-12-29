@@ -66,14 +66,12 @@ describe('MemoPanelView', () => {
     )
     const shortTitle = `${'標題'.repeat(16)}…`
     const readLongMemoOutput = () => ({
-      excerptLength: Array.from(excerpt).length,
-      excerptEndsWithEllipsis: excerpt.endsWith('…'),
+      excerpt,
       rowLabel: openButton?.getAttribute('aria-label'),
       menuLabel: menuButton?.getAttribute('aria-label'),
     })
     expect(readLongMemoOutput()).toEqual({
-      excerptLength: 161,
-      excerptEndsWithEllipsis: true,
+      excerpt: `${'本文'.repeat(80)}…`,
       rowLabel: `メモを開く: ${shortTitle}`,
       menuLabel: `メモ「${shortTitle}」の操作`,
     })

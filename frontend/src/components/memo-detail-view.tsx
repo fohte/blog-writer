@@ -7,13 +7,6 @@ import type { Memo } from '#article/index'
 import { MarkdownEditor } from '#components/markdown-editor'
 import { createMoveHistory } from '#outline/index'
 
-const memoEditorStyles = `
-.memo-detail-editor .cm-editor { font-size: 14px; }
-.memo-detail-editor .cm-content { padding: 0; }
-.memo-detail-editor .cm-scroller { line-height: 1.8; }
-.memo-detail-editor-phone .cm-editor { font-size: 16px; }
-`
-
 type MemoDetailViewProps = {
   memo: Memo
   isMobile: boolean
@@ -60,7 +53,6 @@ export function MemoDetailView({
         isMobile ? 'fixed inset-0 z-50' : ''
       }`}
     >
-      <style>{memoEditorStyles}</style>
       <header
         className={`flex shrink-0 items-center border-b border-border ${
           isMobile ? 'h-13 px-2 text-sm' : 'h-10 px-3.5 text-xs'
@@ -116,9 +108,7 @@ export function MemoDetailView({
           style={{ lineHeight: 1.8 }}
         >
           <p
-            className={`m-0 border border-border bg-card px-3 py-2.5 text-muted-foreground ${
-              isMobile ? 'text-sm' : ''
-            }`}
+            className="m-0 border border-border bg-card px-3 py-2.5 text-muted-foreground"
             style={{ fontSize: isMobile ? '14px' : '13px', lineHeight: 1.7 }}
           >
             このメモはまだ編集できません。同期が終わると、編集できるようになります。

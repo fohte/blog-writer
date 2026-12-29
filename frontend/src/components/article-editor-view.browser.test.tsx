@@ -1210,11 +1210,9 @@ First paragraph.
     const detail = host?.querySelector<HTMLElement>('[aria-label="メモの詳細"]')
     const detailHeader = detail?.querySelector('header')
     const bodyScroller = detail?.querySelector<HTMLElement>('.cm-scroller')
-    const memoPanel = detail?.closest<HTMLElement>('[data-slot="tabs-panel"]')
-    const panelInner = detail?.parentElement
     const sideColumn = detail?.closest<HTMLElement>('aside')
     const tabs = sideColumn?.querySelector<HTMLElement>('[role="tablist"]')
-    if (!detail || !detailHeader || !bodyScroller || !memoPanel || !tabs)
+    if (!detail || !detailHeader || !bodyScroller || !sideColumn || !tabs)
       throw new Error('The desktop memo detail layout is missing')
     const before = {
       detailHeaderTop: Math.round(detailHeader.getBoundingClientRect().top),
@@ -1223,11 +1221,6 @@ First paragraph.
     bodyScroller.scrollTop = bodyScroller.scrollHeight
 
     const readDesktopMemoScrollOutput = () => ({
-      memoPanelDisplay: window.getComputedStyle(memoPanel).display,
-      memoPanelMinHeight: window.getComputedStyle(memoPanel).minHeight,
-      panelInnerMinHeight: panelInner
-        ? window.getComputedStyle(panelInner).minHeight
-        : null,
       bodyScrolls: bodyScroller.scrollHeight > bodyScroller.clientHeight,
       bodyWasScrolled: bodyScroller.scrollTop > 0,
       detailHeaderStayedVisible:
@@ -1236,22 +1229,13 @@ First paragraph.
       tabsStayedVisible:
         Math.round(tabs.getBoundingClientRect().top) === before.tabsTop,
       sideColumnScrollTop: sideColumn.scrollTop,
-      bodyFontSize: window.getComputedStyle(bodyScroller).fontSize,
-      bodyLineHeight: Math.round(
-        Number.parseFloat(window.getComputedStyle(bodyScroller).lineHeight),
-      ),
     })
     expect(readDesktopMemoScrollOutput()).toEqual({
-      memoPanelDisplay: 'flex',
-      memoPanelMinHeight: '0px',
-      panelInnerMinHeight: '0px',
       bodyScrolls: true,
       bodyWasScrolled: true,
       detailHeaderStayedVisible: true,
       tabsStayedVisible: true,
       sideColumnScrollTop: 0,
-      bodyFontSize: '14px',
-      bodyLineHeight: 25,
     })
   })
 

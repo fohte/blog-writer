@@ -28,3 +28,19 @@ body[data-column-resizing],
 body[data-column-resizing] * {
   cursor: col-resize !important;
 }
+
+.memo-detail-editor .cm-editor {
+  font-size: 14px;
+}
+
+.memo-detail-editor .cm-content {
+  padding: 0;
+}
+
+.memo-detail-editor .cm-scroller {
+  line-height: 1.8;
+}
+
+.memo-detail-editor-phone .cm-editor {
+  font-size: 16px;
+}

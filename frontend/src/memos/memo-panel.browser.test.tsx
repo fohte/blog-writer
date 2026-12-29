@@ -485,40 +485,34 @@ describe('MemoPanel', () => {
     })
   })
 
-  it('returns to the memo list and focuses the input after clicking “メモを書く” from a detail', async () => {
-    const doc = new Y.Doc()
-    addMemo(doc, { id: 'memo-a', text: 'A title\n\nA body.', order: 0 })
-    mountMemoPanelWithWriteMemo(doc)
-    openMemo('memo-a')
+  it.each(['button', 'shortcut'] as const)(
+    'returns to the memo list and focuses the input after the %s from a detail',
+    async (trigger) => {
+      const doc = new Y.Doc()
+      addMemo(doc, { id: 'memo-a', text: 'A title\n\nA body.', order: 0 })
+      mountMemoPanelWithWriteMemo(doc)
+      openMemo('memo-a')
 
-    await act(async () => {
-      await userEvent.click(page.getByRole('button', { name: 'メモを書く' }))
-    })
+      await act(async () => {
+        if (trigger === 'button') {
+          await userEvent.click(
+            page.getByRole('button', { name: 'メモを書く' }),
+          )
+          return
+        }
+        const modifier = navigator.platform.includes('Mac') ? 'Meta' : 'Control'
+        await userEvent.keyboard(
+          `{${modifier}>}{Shift>}M{/Shift}{/${modifier}}`,
+        )
+      })
 
-    expect(readMemoWriteOutput()).toEqual({
-      detailOpen: false,
-      listVisible: true,
-      focusedElementId: 'new-memo',
-    })
-  })
-
-  it('returns to the memo list and focuses the input after the memo shortcut from a detail', async () => {
-    const doc = new Y.Doc()
-    addMemo(doc, { id: 'memo-a', text: 'A title\n\nA body.', order: 0 })
-    mountMemoPanelWithWriteMemo(doc)
-    openMemo('memo-a')
-    const modifier = navigator.platform.includes('Mac') ? 'Meta' : 'Control'
-
-    await act(async () => {
-      await userEvent.keyboard(`{${modifier}>}{Shift>}M{/Shift}{/${modifier}}`)
-    })
-
-    expect(readMemoWriteOutput()).toEqual({
-      detailOpen: false,
-      listVisible: true,
-      focusedElementId: 'new-memo',
-    })
-  })
+      expect(readMemoWriteOutput()).toEqual({
+        detailOpen: false,
+        listVisible: true,
+        focusedElementId: 'new-memo',
+      })
+    },
+  )
 
   it('returns to the memo list when another client deletes the open memo', () => {
     const doc = new Y.Doc()

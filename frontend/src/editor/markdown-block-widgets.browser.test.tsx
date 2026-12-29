@@ -491,6 +491,27 @@ describe('image paste and drop uploads', () => {
     expect(body.toJSON()).toEqual('Clipboard textDraft.')
   })
 
+  it('keeps a selection when pasting an image without an image uploader', async () => {
+    const { body, content } = mountMarkdownEditor('Draft.', [], undefined, {
+      initialSelection: { anchor: 0, head: 5 },
+    })
+    let event: Event | undefined
+
+    await act(async () => {
+      event = dispatchFilePaste(content, imageFile())
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      defaultPrevented: event?.defaultPrevented ?? false,
+    })
+    expect(readOutput()).toEqual({
+      body: 'Draft.',
+      defaultPrevented: true,
+    })
+  })
+
   it.each([
     { method: 'paste', outcome: 'succeeds', succeeds: true },
     { method: 'paste', outcome: 'fails', succeeds: false },
