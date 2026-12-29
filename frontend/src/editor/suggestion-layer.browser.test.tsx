@@ -125,7 +125,7 @@ function createInsertionEditor() {
   return { ...editor, content, from }
 }
 
-// An unfocused suggestion shows only a margin marker; only the focused
+// An unfocused suggestion shows one margin marker per line; only the focused
 // suggestion renders its diff.
 function hasSuggestion(host: HTMLElement): boolean {
   return host.querySelector('.cm-suggestion-marker, .suggestion-diff') !== null

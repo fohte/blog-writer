@@ -51,10 +51,7 @@ export type BlockMoved = {
 export const blockMoved = Annotation.define<BlockMoved>()
 
 export type MovePositionMapping = {
-  from: number
   to: number
-  newFrom: number
-  newTo: number
   mapPosition: (position: number) => number | undefined
   mapRangeEnd: (position: number) => number | undefined
 }
@@ -239,10 +236,7 @@ function applyMoveBlock(
     return withinRange === undefined ? undefined : newFrom + withinRange
   }
   const mapping: MovePositionMapping = {
-    from: range.from,
     to: range.to,
-    newFrom,
-    newTo,
     mapPosition,
     mapRangeEnd: (position) =>
       position === range.to ? newTo : mapPosition(position),

@@ -135,6 +135,48 @@ describe('article model', () => {
     doc.destroy()
   })
 
+  it('keeps a memo adopted to a heading inside a moved section', () => {
+    const doc = new Y.Doc()
+    const markdown = '# Alpha\n\n## Nested\n\n# Beta\n'
+    setBody(doc, markdown)
+    addMemo(doc, { id: 'memo-a', text: 'nested note', order: 0 })
+    setMemoAdoptedTo(doc, 'memo-a', markdown.indexOf('## Nested'))
+
+    let transactionCount = 0
+    doc.on('afterTransaction', () => {
+      transactionCount += 1
+    })
+    moveBlock(doc, { from: 0, destination: markdown.length })._unsafeUnwrap()
+
+    const readOutput = () => ({
+      body: readBody(doc),
+      memos: listMemos(doc),
+      transactionCount,
+    })
+    expect(readOutput()).toEqual({
+      body: '# Beta\n\n# Alpha\n\n## Nested\n',
+      memos: [
+        {
+          id: 'memo-a',
+          text: 'nested note',
+          order: 0,
+          state: {
+            kind: 'adopted',
+            heading: {
+              level: 2,
+              text: 'Nested',
+              from: 17,
+              to: 26,
+              children: [],
+            },
+          },
+        },
+      ],
+      transactionCount: 1,
+    })
+    doc.destroy()
+  })
+
   it('moves a single Markdown block', () => {
     const doc = new Y.Doc()
     const markdown = `# Heading
@@ -244,7 +286,7 @@ A
     })
   })
 
-  it('keeps an unregistered marker at the source seam when its block moves', () => {
+  it('keeps a relative marker at the source position when its block moves', () => {
     const doc = new Y.Doc()
     const markdown = `# Heading
 

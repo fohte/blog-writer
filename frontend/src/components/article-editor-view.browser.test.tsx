@@ -1206,6 +1206,12 @@ First paragraph.
     await act(async () => {
       await userEvent.click(page.getByRole('tab', { name: 'メモ' }))
     })
+    await vi.waitFor(() => {
+      expect(readPremiseState()).toEqual({
+        selectedTab: 'メモ',
+        fieldCount: 0,
+      })
+    })
     states.push(readPremiseState())
 
     expect(states).toEqual([

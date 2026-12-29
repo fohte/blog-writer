@@ -56,7 +56,7 @@ export function SuggestionActionBar({
   onReject,
 }: SuggestionActionBarProps) {
   if (presentation === 'sheet') {
-    const summary = joinDetails(target)
+    const summary = target ?? ''
     return (
       <div
         aria-label="提案の操作"
