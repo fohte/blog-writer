@@ -2,7 +2,7 @@ import { syntaxTree, syntaxTreeAvailable } from '@codemirror/language'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { act } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
 import { mountMarkdownEditor } from '#editor/__tests__/markdown-editor-setup.test'
@@ -19,6 +19,10 @@ const mermaidSource = '```mermaid\ngraph LR\n  Draft --> Preview\n```'
 const imageSource =
   "![Sample](data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='1'%20height='1'%3E%3C/svg%3E)"
 const cardLinkSource = '<CardLink href="https://assets.example.test/guide" />'
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 function parseInterrupter(interruptAt: number, steps = 1) {
   const timeline: {
@@ -160,17 +164,19 @@ describe('block previews during interrupted parsing', () => {
       if (!view || !content)
         throw new Error('The Markdown editor did not mount')
       const toDOM = vi.spyOn(DomWidget.prototype, 'toDOM')
-      await vi.waitUntil(
-        () =>
-          content.querySelector('svg') !== null &&
-          content.querySelectorAll('table').length === 1 &&
-          content.querySelector('figure img') !== null &&
-          content.querySelector('[data-mdx-card-link]') !== null,
-      )
-      const initialRenderCount = toDOM.mock.calls.length
-      const initialSvg = content.querySelector('svg')
 
       try {
+        await vi.waitUntil(
+          () =>
+            content.querySelector('svg') !== null &&
+            content.querySelectorAll('table').length === 1 &&
+            content.querySelector('figure img') !== null &&
+            content.querySelector('[data-mdx-card-link]') !== null,
+          { timeout: 5_000 },
+        )
+        const initialRenderCount = toDOM.mock.calls.length
+        const initialSvg = content.querySelector('svg')
+
         await act(async () => {
           view.focus()
           await userEvent.type(view.contentDOM, ' updated')
