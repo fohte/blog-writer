@@ -151,13 +151,7 @@ pub async fn enforce_host_origin(
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use axum::{
-        Router,
-        body::Body,
-        http::{HeaderMap, HeaderValue, Request},
-        middleware,
-        routing::get,
-    };
+    use axum::{Router, body::Body, http::Request, middleware, routing::get};
     use rstest::{fixture, rstest};
     use serde_json::{Value, json};
     use tower::ServiceExt;
@@ -229,16 +223,14 @@ mod tests {
             .with_target(false)
             .finish();
 
-        let mut headers = HeaderMap::new();
-        headers.append("host", HeaderValue::from_static("localhost:3000"));
-        headers.append("sec-fetch-site", HeaderValue::from_static("same-origin"));
-        headers.append("sec-fetch-site", HeaderValue::from_static("cross-site"));
-        headers.append("sec-fetch-mode", HeaderValue::from_static("navigate"));
-        headers.append("sec-fetch-dest", HeaderValue::from_static("empty"));
-        let mut request = Request::builder()
+        let request = Request::builder()
             .method("GET")
-            .uri("/articles/example?token=secret");
-        request.headers_mut().unwrap().extend(headers);
+            .uri("/articles/example?token=secret")
+            .header("host", "localhost:3000")
+            .header("sec-fetch-site", "same-origin")
+            .header("sec-fetch-site", "cross-site")
+            .header("sec-fetch-mode", "navigate")
+            .header("sec-fetch-dest", "empty");
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
