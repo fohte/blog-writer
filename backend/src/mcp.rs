@@ -25,11 +25,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{app::AppState, sync::SyncService};
-use reader::{ArticleDetail, ArticleSummary, BodyContent, McpReadError};
+use reader::{ArticleDetail, ArticleSummary, BodyContent, McpReadError, MemoContent};
 use source::{AddSourceOutput, AddSourceParams};
 use writer::{
-    AddMemosOutput, AddMemosParams, CreateArticleOutput, CreateArticleParams, McpWriteError,
+    CreateArticleOutput, CreateArticleParams, CreateMemoOutput, CreateMemoParams, McpWriteError,
     ProposeEditsOutput, ProposeEditsParams, ProposeTitleOutput, ProposeTitleParams,
+    UpdateMemoOutput, UpdateMemoParams,
 };
 
 // Omit output schemas so connected clients can keep using evolving tool responses.
@@ -56,6 +57,14 @@ struct ListArticlesParams {
 struct ArticleIdParams {
     #[schemars(description = "Article ID.")]
     id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct ArticleMemoIdParams {
+    #[schemars(description = "Article ID.")]
+    id: String,
+    #[schemars(description = "Memo ID from get_article.")]
+    memo_id: String,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -122,8 +131,8 @@ impl ArticleMcpServer {
     }
 
     #[tool(
-        name = "add_memos",
-        description = "Append one or more memos to an article. A nonblank first line of at most 60 characters becomes the title; leading blank lines after it are skipped. If the first line is blank or longer than 60 characters, the full text becomes the Markdown body with an empty title. Reusing request_id returns the same memo IDs without restoring or overwriting memos.",
+        name = "create_memo",
+        description = "Create a memo at the end of an article's memo list. Memos are a work area separate from the article body and are applied immediately without review. Save title and Markdown content exactly as provided; either may be empty, but not both blank. Use get_article to list memo IDs and get_memo to read full content. Use propose_edits for article body changes. Reusing request_id returns the original memo ID without recreating or overwriting the memo.",
         annotations(
             read_only_hint = false,
             idempotent_hint = true,
@@ -131,11 +140,31 @@ impl ArticleMcpServer {
             open_world_hint = false
         )
     )]
-    async fn add_memos(
+    async fn create_memo(
         &self,
-        Parameters(params): Parameters<AddMemosParams>,
-    ) -> Result<McpOutput<AddMemosOutput>, rmcp::ErrorData> {
-        writer::add_memos(&self.sync, params)
+        Parameters(params): Parameters<CreateMemoParams>,
+    ) -> Result<McpOutput<CreateMemoOutput>, rmcp::ErrorData> {
+        writer::create_memo(&self.sync, params)
+            .await
+            .map(Json)
+            .map_err(to_mcp_write_error)
+    }
+
+    #[tool(
+        name = "update_memo",
+        description = "Update a memo immediately without approval. Memos are a work area separate from the article body. Apply title, exact text replacement, and/or Markdown append; when replace and append are both provided, replace first. A replacement must match once; if it matches zero or multiple times, reread the memo with get_memo and retry. Use get_article to list memo IDs and get_memo to read full content. Use propose_edits for article body changes. Reusing request_id returns the original memo ID without applying changes again.",
+        annotations(
+            read_only_hint = false,
+            idempotent_hint = true,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn update_memo(
+        &self,
+        Parameters(params): Parameters<UpdateMemoParams>,
+    ) -> Result<McpOutput<UpdateMemoOutput>, rmcp::ErrorData> {
+        writer::update_memo(&self.sync, params)
             .await
             .map(Json)
             .map_err(to_mcp_write_error)
@@ -198,7 +227,7 @@ impl ArticleMcpServer {
 
     #[tool(
         name = "get_article",
-        description = "Read an article's title, headings, memos, sources, findings, and body and title change proposals with their statuses.",
+        description = "Read an article's title, headings, memo IDs, titles and Unicode character counts, sources, findings, and body and title change proposals with their statuses. Use get_memo to read a memo's full content.",
         annotations(read_only_hint = true)
     )]
     async fn get_article(
@@ -206,6 +235,21 @@ impl ArticleMcpServer {
         Parameters(params): Parameters<ArticleIdParams>,
     ) -> Result<McpOutput<ArticleDetail>, rmcp::ErrorData> {
         reader::get_article(&self.sync, &params.id)
+            .await
+            .map(Json)
+            .map_err(to_mcp_error)
+    }
+
+    #[tool(
+        name = "get_memo",
+        description = "Read one memo's complete Markdown content. Memos are a work area separate from the article body. Use get_article to list memo IDs.",
+        annotations(read_only_hint = true)
+    )]
+    async fn get_memo(
+        &self,
+        Parameters(params): Parameters<ArticleMemoIdParams>,
+    ) -> Result<McpOutput<MemoContent>, rmcp::ErrorData> {
+        reader::get_memo(&self.sync, &params.id, &params.memo_id)
             .await
             .map(Json)
             .map_err(to_mcp_error)
@@ -240,6 +284,7 @@ fn to_mcp_error(error: McpReadError) -> rmcp::ErrorData {
     match error {
         McpReadError::InvalidInput(message) => rmcp::ErrorData::invalid_params(message, None),
         McpReadError::NotFound => rmcp::ErrorData::resource_not_found("article not found", None),
+        McpReadError::MemoNotFound => rmcp::ErrorData::resource_not_found("memo not found", None),
         McpReadError::ArticleRead { article_id, source } => {
             tracing::error!(%article_id, error = %source, "MCP article read failed");
             rmcp::ErrorData::internal_error("failed to read article data", None)
@@ -256,10 +301,11 @@ fn to_mcp_write_error(error: McpWriteError) -> rmcp::ErrorData {
     match error {
         McpWriteError::InvalidInput(message) => rmcp::ErrorData::invalid_params(message, None),
         McpWriteError::NotFound => rmcp::ErrorData::resource_not_found("article not found", None),
-        McpWriteError::OriginalTextNotFound { .. } => {
+        McpWriteError::MemoNotFound => rmcp::ErrorData::resource_not_found("memo not found", None),
+        McpWriteError::OriginalTextNotFound { .. } | McpWriteError::MemoOriginalTextNotFound => {
             rmcp::ErrorData::new(rmcp::model::ErrorCode(-32010), message, None)
         }
-        McpWriteError::OriginalTextAmbiguous { .. } => {
+        McpWriteError::OriginalTextAmbiguous { .. } | McpWriteError::MemoOriginalTextAmbiguous => {
             rmcp::ErrorData::new(rmcp::model::ErrorCode(-32011), message, None)
         }
         McpWriteError::Sync(_)

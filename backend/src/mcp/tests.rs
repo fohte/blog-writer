@@ -31,6 +31,7 @@ use crate::{
     sync::{SyncService, test_support},
 };
 
+mod memo_tools;
 mod title_proposal;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
@@ -233,24 +234,9 @@ async fn mcp_http_reads_article_details_and_active_memos() -> TestResult {
                     }
                 ],
                 "memos": [
-                    {
-                        "id": "fixture-adopted-memo",
-                        "title": "採用する",
-                        "content": "",
-                        "order": 1.0
-                    },
-                    {
-                        "id": "fixture-unorganized-memo",
-                        "title": "確認する",
-                        "content": "",
-                        "order": 3.0
-                    },
-                    {
-                        "id": "fixture-stale-anchor-memo",
-                        "title": "更新後の見出しを確認する",
-                        "content": "",
-                        "order": 4.0
-                    }
+                    {"id": "fixture-adopted-memo", "title": "採用する", "character_count": 0},
+                    {"id": "fixture-unorganized-memo", "title": "確認する", "character_count": 0},
+                    {"id": "fixture-stale-anchor-memo", "title": "更新後の見出しを確認する", "character_count": 0}
                 ],
                 "sources": [{
                     "id": "fixture-source",
@@ -322,9 +308,9 @@ async fn mcp_http_proposes_body_edits_without_changing_the_body() -> TestResult 
     let body = call_tool(&app, 16, "get_body", json!({"id": ARTICLE_ID})).await?;
     let mut expected = fixture_article_detail(Vec::new());
     expected["memos"] = json!([
-        {"id": "fixture-adopted-memo", "title": "採用する", "content": "", "order": 1.0},
-        {"id": "fixture-unorganized-memo", "title": "確認する", "content": "", "order": 3.0},
-        {"id": "fixture-stale-anchor-memo", "title": "更新後の見出しを確認する", "content": "", "order": 4.0}
+        {"id": "fixture-adopted-memo", "title": "採用する", "character_count": 0},
+        {"id": "fixture-unorganized-memo", "title": "確認する", "character_count": 0},
+        {"id": "fixture-stale-anchor-memo", "title": "更新後の見出しを確認する", "character_count": 0}
     ]);
     expected["proposals"] = json!([
         {"id": proposal_ids[0], "original": "本文です。", "replacement": "本文を簡潔にします。", "note": "Use a more direct sentence.", "status": "pending"},
@@ -513,9 +499,9 @@ async fn mcp_http_propose_edits_returns_existing_ids_without_restoring_proposals
     let body = call_tool(&app, 22, "get_body", json!({"id": ARTICLE_ID})).await?;
 
     let mut expected_article = fixture_article_detail(vec![
-        memo_json("fixture-adopted-memo", "採用する", 1.0),
-        memo_json("fixture-unorganized-memo", "確認する", 3.0),
-        memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
+        memo_json("fixture-adopted-memo", "採用する"),
+        memo_json("fixture-unorganized-memo", "確認する"),
+        memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する"),
     ]);
     expected_article["proposals"] = json!([{
         "id": proposal_id,
@@ -1037,18 +1023,18 @@ async fn mcp_http_persists_article_and_memos_across_sync_service_restart() -> Te
     )
     .await?;
     let memo_request_id = "request-persist-memos";
-    let memo_key = sha256_hex(format!("blog-writer:mcp:add-memos:{memo_request_id}").as_bytes());
-    let memo_ids = vec![
-        format!("mcp-memo-{memo_key}-0"),
-        format!("mcp-memo-{memo_key}-1"),
-    ];
-    let added = call_tool(
+    let memo_id = format!(
+        "mcp-memo-{}",
+        sha256_hex(format!("blog-writer:mcp:create-memo:{memo_request_id}").as_bytes())
+    );
+    let created_memo = call_tool(
         &app,
         44,
-        "add_memos",
+        "create_memo",
         json!({
             "id": article_id,
-            "texts": ["永続化するメモ 😀", "もう一つのメモ"],
+            "title": "永続化するメモ 😀",
+            "content": "本文 😀",
             "request_id": memo_request_id
         }),
     )
@@ -1063,12 +1049,20 @@ async fn mcp_http_persists_article_and_memos_across_sync_service_restart() -> Te
         HostOriginPolicy::new(allowed_hosts, vec![]),
     );
     let article = call_tool(&restarted_app, 45, "get_article", json!({"id": article_id})).await?;
-    let articles = call_tool(&restarted_app, 46, "list_articles", json!({})).await?;
+    let memo = call_tool(
+        &restarted_app,
+        46,
+        "get_memo",
+        json!({"id": article_id, "memo_id": memo_id}),
+    )
+    .await?;
+    let articles = call_tool(&restarted_app, 47, "list_articles", json!({})).await?;
     assert_eq!(
         (
             normalize_tool_call_response(created)?,
-            normalize_tool_call_response(added)?,
+            normalize_tool_call_response(created_memo)?,
             normalize_tool_call_response(article)?,
+            normalize_tool_call_response(memo)?,
             normalize_created_article_timestamps(
                 normalize_tool_call_response(articles)?,
                 &article_id,
@@ -1076,7 +1070,7 @@ async fn mcp_http_persists_article_and_memos_across_sync_service_restart() -> Te
         ),
         (
             expected_tool_call_response(43, json!({"id": article_id})),
-            expected_tool_call_response(44, json!({"ids": memo_ids})),
+            expected_tool_call_response(44, json!({"id": memo_id})),
             expected_tool_call_response(
                 45,
                 json!({
@@ -1084,8 +1078,7 @@ async fn mcp_http_persists_article_and_memos_across_sync_service_restart() -> Te
                     "title": "永続化する記事",
                     "headings": [],
                     "memos": [
-                        {"id": memo_ids[0], "title": "永続化するメモ 😀", "content": "", "order": 0.0},
-                        {"id": memo_ids[1], "title": "もう一つのメモ", "content": "", "order": 1.0}
+                        {"id": memo_id, "title": "永続化するメモ 😀", "character_count": 4}
                     ],
                     "sources": [],
                     "findings": [],
@@ -1095,6 +1088,10 @@ async fn mcp_http_persists_article_and_memos_across_sync_service_restart() -> Te
             ),
             expected_tool_call_response(
                 46,
+                json!({"id": memo_id, "title": "永続化するメモ 😀", "content": "本文 😀"}),
+            ),
+            expected_tool_call_response(
+                47,
                 json!({"articles": [{"id": article_id, "title": "永続化する記事", "created_at": "number", "updated_at": "number"}]}),
             ),
         )
@@ -1103,22 +1100,22 @@ async fn mcp_http_persists_article_and_memos_across_sync_service_restart() -> Te
 }
 
 #[tokio::test]
-async fn mcp_http_add_memos_serializes_concurrent_requests() -> TestResult {
+async fn mcp_http_create_memo_serializes_concurrent_requests() -> TestResult {
     let (app, _) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
     let request_id = "request-concurrent-memos";
-    let memo_key = sha256_hex(format!("blog-writer:mcp:add-memos:{request_id}").as_bytes());
-    let memo_ids = vec![
-        format!("mcp-memo-{memo_key}-0"),
-        format!("mcp-memo-{memo_key}-1"),
-    ];
+    let memo_id = format!(
+        "mcp-memo-{}",
+        sha256_hex(format!("blog-writer:mcp:create-memo:{request_id}").as_bytes())
+    );
     let arguments = json!({
         "id": ARTICLE_ID,
-        "texts": ["日本語のメモ 😀", "絵文字 ☕️"],
+        "title": "日本語のメモ 😀",
+        "content": "絵文字 ☕️",
         "request_id": request_id
     });
     let (first, concurrent) = tokio::join!(
-        call_tool(&app, 47, "add_memos", arguments.clone()),
-        call_tool(&app, 48, "add_memos", arguments),
+        call_tool(&app, 47, "create_memo", arguments.clone()),
+        call_tool(&app, 48, "create_memo", arguments),
     );
     let article = call_tool(&app, 49, "get_article", json!({"id": ARTICLE_ID})).await?;
     assert_eq!(
@@ -1128,16 +1125,15 @@ async fn mcp_http_add_memos_serializes_concurrent_requests() -> TestResult {
             normalize_tool_call_response(article)?,
         ),
         (
-            expected_tool_call_response(47, json!({"ids": memo_ids})),
-            expected_tool_call_response(48, json!({"ids": memo_ids})),
+            expected_tool_call_response(47, json!({"id": memo_id})),
+            expected_tool_call_response(48, json!({"id": memo_id})),
             expected_tool_call_response(
                 49,
                 fixture_article_detail(vec![
-                    memo_json("fixture-adopted-memo", "採用する", 1.0),
-                    memo_json("fixture-unorganized-memo", "確認する", 3.0),
-                    memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
-                    memo_json(&memo_ids[0], "日本語のメモ 😀", 5.0),
-                    memo_json(&memo_ids[1], "絵文字 ☕️", 6.0)
+                    memo_json("fixture-adopted-memo", "採用する"),
+                    memo_json("fixture-unorganized-memo", "確認する"),
+                    memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する"),
+                    json!({"id": memo_id, "title": "日本語のメモ 😀", "character_count": 6})
                 ]),
             ),
         )
@@ -1147,7 +1143,7 @@ async fn mcp_http_add_memos_serializes_concurrent_requests() -> TestResult {
 
 #[rstest]
 #[tokio::test]
-async fn mcp_http_add_memos_does_not_persist_or_broadcast_retries_with_deleted_elements(
+async fn mcp_http_create_memo_does_not_persist_or_broadcast_retries_with_deleted_elements(
     #[future] mcp_websocket_server_with_articles: TestResult<McpWebSocketServer>,
 ) -> TestResult {
     let server = mcp_websocket_server_with_articles.await?;
@@ -1169,15 +1165,18 @@ async fn mcp_http_add_memos_does_not_persist_or_broadcast_retries_with_deleted_e
         test_support::count_updates(&server.pool, ARTICLE_ID).await?,
     );
     let request_id = "request-retry-with-deleted-elements";
-    let memo_key = sha256_hex(format!("blog-writer:mcp:add-memos:{request_id}").as_bytes());
-    let memo_id = format!("mcp-memo-{memo_key}-0");
+    let memo_id = format!(
+        "mcp-memo-{}",
+        sha256_hex(format!("blog-writer:mcp:create-memo:{request_id}").as_bytes())
+    );
     let first = call_tool(
         &server.app,
         60,
-        "add_memos",
+        "create_memo",
         json!({
             "id": ARTICLE_ID,
-            "texts": ["一度だけ追加するメモ 😀"],
+            "title": "一度だけ追加するメモ 😀",
+            "content": "本文",
             "request_id": request_id
         }),
     )
@@ -1197,10 +1196,11 @@ async fn mcp_http_add_memos_does_not_persist_or_broadcast_retries_with_deleted_e
     let retried = call_tool(
         &server.app,
         61,
-        "add_memos",
+        "create_memo",
         json!({
             "id": ARTICLE_ID,
-            "texts": ["再試行で追加しない"],
+            "title": "再試行で追加しない",
+            "content": "別の本文",
             "request_id": request_id
         }),
     )
@@ -1229,8 +1229,8 @@ async fn mcp_http_add_memos_does_not_persist_or_broadcast_retries_with_deleted_e
         ),
         (
             true,
-            expected_tool_call_response(60, json!({"ids": [memo_id.clone()]})),
-            expected_tool_call_response(61, json!({"ids": [memo_id]})),
+            expected_tool_call_response(60, json!({"id": memo_id.clone()})),
+            expected_tool_call_response(61, json!({"id": memo_id})),
             (1, 1),
             true,
             None,
@@ -1283,7 +1283,7 @@ async fn mcp_http_creates_articles_broadcast_to_websocket_clients(
 
 #[rstest]
 #[tokio::test]
-async fn mcp_http_add_memos_broadcasts_article_and_index_updates_to_websocket_clients(
+async fn mcp_http_create_memo_broadcasts_article_and_index_updates_to_websocket_clients(
     #[future] mcp_websocket_server_with_articles: TestResult<McpWebSocketServer>,
 ) -> TestResult {
     let server = mcp_websocket_server_with_articles.await?;
@@ -1300,15 +1300,18 @@ async fn mcp_http_add_memos_broadcasts_article_and_index_updates_to_websocket_cl
         .2
         .ok_or("seeded article has no updatedAt")?;
     let request_id = "request-broadcast-memos-over-websocket";
-    let memo_key = sha256_hex(format!("blog-writer:mcp:add-memos:{request_id}").as_bytes());
-    let memo_id = format!("mcp-memo-{memo_key}-0");
-    let added = call_tool(
+    let memo_id = format!(
+        "mcp-memo-{}",
+        sha256_hex(format!("blog-writer:mcp:create-memo:{request_id}").as_bytes())
+    );
+    let created = call_tool(
         &server.app,
         63,
-        "add_memos",
+        "create_memo",
         json!({
             "id": ARTICLE_ID,
-            "texts": ["WebSocket に届くメモ 😀"],
+            "title": "WebSocket に届くメモ 😀",
+            "content": "本文",
             "request_id": request_id
         }),
     )
@@ -1328,14 +1331,14 @@ async fn mcp_http_add_memos_broadcasts_article_and_index_updates_to_websocket_cl
 
     assert_eq!(
         (
-            normalize_tool_call_response(added)?,
+            normalize_tool_call_response(created)?,
             memos,
             title,
             has_created_at,
             updated_at.is_some_and(|updated_at| updated_at > previous_updated_at),
         ),
         (
-            expected_tool_call_response(63, json!({"ids": [memo_id.clone()]})),
+            expected_tool_call_response(63, json!({"id": memo_id.clone()})),
             vec![
                 (
                     "fixture-adopted-memo".to_owned(),
@@ -1370,57 +1373,93 @@ async fn mcp_http_add_memos_broadcasts_article_and_index_updates_to_websocket_cl
 #[tokio::test]
 async fn mcp_http_retries_preserve_edited_and_deleted_memos() -> TestResult {
     let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
-    let request_id = "request-retry-preserves-memos";
-    let memo_key = sha256_hex(format!("blog-writer:mcp:add-memos:{request_id}").as_bytes());
-    let memo_ids = vec![
-        format!("mcp-memo-{memo_key}-0"),
-        format!("mcp-memo-{memo_key}-1"),
-    ];
-    let arguments = json!({
-        "id": ARTICLE_ID,
-        "texts": ["元のメモ 😀", "削除するメモ"],
-        "request_id": request_id
-    });
-    let first = call_tool(&app, 51, "add_memos", arguments).await?;
+    let edited_request_id = "request-retry-preserves-edited-memo";
+    let deleted_request_id = "request-retry-preserves-deleted-memo";
+    let edited_memo_id = format!(
+        "mcp-memo-{}",
+        sha256_hex(format!("blog-writer:mcp:create-memo:{edited_request_id}").as_bytes())
+    );
+    let deleted_memo_id = format!(
+        "mcp-memo-{}",
+        sha256_hex(format!("blog-writer:mcp:create-memo:{deleted_request_id}").as_bytes())
+    );
+    let first = call_tool(
+        &app,
+        51,
+        "create_memo",
+        json!({"id": ARTICLE_ID, "title": "元のメモ 😀", "content": "本文", "request_id": edited_request_id}),
+    )
+    .await?;
+    let second = call_tool(
+        &app,
+        52,
+        "create_memo",
+        json!({"id": ARTICLE_ID, "title": "削除するメモ", "content": "削除本文", "request_id": deleted_request_id}),
+    )
+    .await?;
     update_document_map_string(
         &sync,
         ARTICLE_ID,
         "memos",
-        &memo_ids[0],
+        &edited_memo_id,
         "title",
         "ユーザーが更新したメモ 😀",
         OffsetKind::Utf16,
     )
     .await?;
-    remove_document_map_entry(&sync, ARTICLE_ID, "memos", &memo_ids[1], OffsetKind::Utf16).await?;
-    let retried = call_tool(
+    remove_document_map_entry(
+        &sync,
+        ARTICLE_ID,
+        "memos",
+        &deleted_memo_id,
+        OffsetKind::Utf16,
+    )
+    .await?;
+    let retried_edited = call_tool(
         &app,
-        52,
-        "add_memos",
+        53,
+        "create_memo",
         json!({
             "id": ARTICLE_ID,
-            "texts": ["再試行で復元しない", "別の内容"],
-            "request_id": request_id
+            "title": "再試行で上書きしない",
+            "content": "上書きしない本文",
+            "request_id": edited_request_id
         }),
     )
     .await?;
-    let article = call_tool(&app, 53, "get_article", json!({"id": ARTICLE_ID})).await?;
+    let retried_deleted = call_tool(
+        &app,
+        54,
+        "create_memo",
+        json!({
+            "id": ARTICLE_ID,
+            "title": "再試行で復元しない",
+            "content": "別の内容",
+            "request_id": deleted_request_id
+        }),
+    )
+    .await?;
+    let article = call_tool(&app, 55, "get_article", json!({"id": ARTICLE_ID})).await?;
     assert_eq!(
         (
             normalize_tool_call_response(first)?,
-            normalize_tool_call_response(retried)?,
+            normalize_tool_call_response(second)?,
+            normalize_tool_call_response(retried_edited)?,
+            normalize_tool_call_response(retried_deleted)?,
             normalize_tool_call_response(article)?,
         ),
         (
-            expected_tool_call_response(51, json!({"ids": memo_ids})),
-            expected_tool_call_response(52, json!({"ids": memo_ids})),
+            expected_tool_call_response(51, json!({"id": edited_memo_id})),
+            expected_tool_call_response(52, json!({"id": deleted_memo_id})),
+            expected_tool_call_response(53, json!({"id": edited_memo_id})),
+            expected_tool_call_response(54, json!({"id": deleted_memo_id})),
             expected_tool_call_response(
-                53,
+                55,
                 fixture_article_detail(vec![
-                    memo_json("fixture-adopted-memo", "採用する", 1.0),
-                    memo_json("fixture-unorganized-memo", "確認する", 3.0),
-                    memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
-                    memo_json(&memo_ids[0], "ユーザーが更新したメモ 😀", 5.0)
+                    memo_json("fixture-adopted-memo", "採用する"),
+                    memo_json("fixture-unorganized-memo", "確認する"),
+                    memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する"),
+                    json!({"id": edited_memo_id, "title": "ユーザーが更新したメモ 😀", "character_count": 2})
                 ]),
             ),
         )
@@ -1503,9 +1542,9 @@ async fn mcp_http_add_source_saves_verified_findings_and_preserves_retries() -> 
 
     let article = call_tool(&app, 83, "get_article", json!({"id": ARTICLE_ID})).await?;
     let mut expected_article = fixture_article_detail(vec![
-        memo_json("fixture-adopted-memo", "採用する", 1.0),
-        memo_json("fixture-unorganized-memo", "確認する", 3.0),
-        memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
+        memo_json("fixture-adopted-memo", "採用する"),
+        memo_json("fixture-unorganized-memo", "確認する"),
+        memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する"),
     ]);
     expected_article["sources"]
         .as_array_mut()
@@ -1656,9 +1695,9 @@ async fn mcp_http_add_source_saves_verified_findings_and_preserves_retries() -> 
         (
             expected_tool_call_response(86, output),
             fixture_article_detail(vec![
-                memo_json("fixture-adopted-memo", "採用する", 1.0),
-                memo_json("fixture-unorganized-memo", "確認する", 3.0),
-                memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
+                memo_json("fixture-adopted-memo", "採用する"),
+                memo_json("fixture-unorganized-memo", "確認する"),
+                memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する"),
             ])["sources"]
                 .clone(),
             None,
@@ -1828,9 +1867,9 @@ async fn mcp_http_records_login_required_sources_without_key_points() -> TestRes
     .fetch_optional(&pool)
     .await?;
     let mut expected_article = fixture_article_detail(vec![
-        memo_json("fixture-adopted-memo", "採用する", 1.0),
-        memo_json("fixture-unorganized-memo", "確認する", 3.0),
-        memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
+        memo_json("fixture-adopted-memo", "採用する"),
+        memo_json("fixture-unorganized-memo", "確認する"),
+        memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する"),
     ]);
     expected_article["sources"]
         .as_array_mut()
@@ -2114,9 +2153,9 @@ async fn mcp_http_rejects_invalid_add_source_inputs_without_writing(
             expected_tool_call_response(
                 96,
                 fixture_article_detail(vec![
-                    memo_json("fixture-adopted-memo", "採用する", 1.0),
-                    memo_json("fixture-unorganized-memo", "確認する", 3.0),
-                    memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0)
+                    memo_json("fixture-adopted-memo", "採用する"),
+                    memo_json("fixture-unorganized-memo", "確認する"),
+                    memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する")
                 ])
             ),
         )
@@ -2169,13 +2208,13 @@ async fn mcp_http_rejects_add_source_to_missing_or_trashed_articles(
 }
 
 #[tokio::test]
-async fn mcp_http_add_memos_updates_the_article_timestamp() -> TestResult {
+async fn mcp_http_create_memo_updates_the_article_timestamp() -> TestResult {
     let app = make_mcp_app(true).await?;
     let added = call_tool(
         &app,
         54,
-        "add_memos",
-        json!({"id": ARTICLE_ID, "texts": ["更新日時を進める"], "request_id": "request-update-time"}),
+        "create_memo",
+        json!({"id": ARTICLE_ID, "title": "更新日時を進める", "content": "本文", "request_id": "request-update-time"}),
     )
     .await?;
     let articles = call_tool(&app, 55, "list_articles", json!({})).await?;
@@ -2186,7 +2225,7 @@ async fn mcp_http_add_memos_updates_the_article_timestamp() -> TestResult {
         (
             expected_tool_call_response(
                 54,
-                json!({"ids": [format!("mcp-memo-{}-0", sha256_hex(b"blog-writer:mcp:add-memos:request-update-time"))]})
+                json!({"id": format!("mcp-memo-{}", sha256_hex(b"blog-writer:mcp:create-memo:request-update-time"))})
             ),
             expected_tool_call_response(
                 55,
@@ -2206,7 +2245,7 @@ async fn mcp_http_add_memos_updates_the_article_timestamp() -> TestResult {
 #[case::trashed_article("fixture-trashed-article")]
 #[case::missing_article("missing-fixture-article")]
 #[tokio::test]
-async fn mcp_http_rejects_memo_additions_to_missing_or_trashed_articles(
+async fn mcp_http_rejects_memo_creation_for_missing_or_trashed_articles(
     #[case] article_id: &str,
 ) -> TestResult {
     let (app, sync) = make_mcp_app_with_sync(true, vec!["127.0.0.1:3000".to_owned()]).await?;
@@ -2217,8 +2256,8 @@ async fn mcp_http_rejects_memo_additions_to_missing_or_trashed_articles(
     let response = call_tool(
         &app,
         39,
-        "add_memos",
-        json!({"id": article_id, "texts": ["追加しない"], "request_id": "request-rejected"}),
+        "create_memo",
+        json!({"id": article_id, "title": "追加しない", "content": "本文", "request_id": "request-rejected"}),
     )
     .await?;
     assert_eq!(
@@ -2247,16 +2286,18 @@ async fn mcp_http_rejects_memo_additions_to_missing_or_trashed_articles(
 }
 
 #[rstest]
-#[case::no_texts(json!({"id": ARTICLE_ID, "texts": [], "request_id": "request-invalid"}), "memos must contain at least one non-empty text")]
-#[case::blank_text(json!({"id": ARTICLE_ID, "texts": ["  "], "request_id": "request-invalid"}), "memos must contain at least one non-empty text")]
-#[case::blank_request_id(json!({"id": ARTICLE_ID, "texts": ["memo"], "request_id": " "}), "request_id must not be empty")]
+#[case::both_blank(json!({"id": ARTICLE_ID, "title": "  ", "content": " ", "request_id": "request-invalid"}), "memo title and content must not both be blank")]
+#[case::title_with_newline(json!({"id": ARTICLE_ID, "title": indoc! {"
+    two
+    lines"}, "content": "body", "request_id": "request-invalid"}), "memo title must not contain newline characters")]
+#[case::blank_request_id(json!({"id": ARTICLE_ID, "title": "memo", "content": "body", "request_id": " "}), "request_id must not be empty")]
 #[tokio::test]
 async fn mcp_http_reports_invalid_memo_inputs(
     #[case] arguments: Value,
     #[case] message: &str,
 ) -> TestResult {
     let app = make_mcp_app(true).await?;
-    let response = call_tool(&app, 40, "add_memos", arguments).await?;
+    let response = call_tool(&app, 40, "create_memo", arguments).await?;
     assert_eq!(
         response,
         json!({
@@ -2717,12 +2758,11 @@ fn fixture_article_detail(memos: Vec<Value>) -> Value {
     })
 }
 
-fn memo_json(id: &str, title: &str, order: f64) -> Value {
+fn memo_json(id: &str, title: &str) -> Value {
     json!({
         "id": id,
         "title": title,
-        "content": "",
-        "order": order
+        "character_count": 0
     })
 }
 
@@ -2853,21 +2893,6 @@ fn expected_tool_list() -> Value {
             "cacheScope": "public",
             "tools": [
                 {
-                    "name": "add_memos",
-                    "description": "Append one or more memos to an article. A nonblank first line of at most 60 characters becomes the title; leading blank lines after it are skipped. If the first line is blank or longer than 60 characters, the full text becomes the Markdown body with an empty title. Reusing request_id returns the same memo IDs without restoring or overwriting memos.",
-                    "inputSchema": {
-                        "$schema": "https://json-schema.org/draft/2020-12/schema",
-                        "required": ["id", "texts", "request_id"],
-                        "type": "object",
-                        "properties": {
-                            "id": {"description": "Article ID.", "type": "string"},
-                            "texts": {"description": "Memo texts to append. A nonblank first line of at most 60 characters becomes the title; leading blank lines after it are skipped. If the first line is blank or longer than 60 characters, the full text becomes the Markdown body with an empty title.", "type": "array", "items": {"type": "string"}},
-                            "request_id": {"description": "Stable request ID used to make retries idempotent.", "type": "string"}
-                        }
-                    },
-                    "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
-                },
-                {
                     "name": "add_source",
                     "description": "Add a URL source and save only key points whose quotes appear in its fetched body. Reusing request_id returns the original result without restoring or overwriting data.",
                     "inputSchema": {
@@ -2903,8 +2928,24 @@ fn expected_tool_list() -> Value {
                     "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
                 },
                 {
+                    "name": "create_memo",
+                    "description": "Create a memo at the end of an article's memo list. Memos are a work area separate from the article body and are applied immediately without review. Save title and Markdown content exactly as provided; either may be empty, but not both blank. Use get_article to list memo IDs and get_memo to read full content. Use propose_edits for article body changes. Reusing request_id returns the original memo ID without recreating or overwriting the memo.",
+                    "inputSchema": {
+                        "$schema": "https://json-schema.org/draft/2020-12/schema",
+                        "required": ["id", "title", "content", "request_id"],
+                        "type": "object",
+                        "properties": {
+                            "id": {"description": "Article ID.", "type": "string"},
+                            "title": {"description": "Memo title. Preserve the supplied text; an empty title is allowed; newline characters are not.", "type": "string"},
+                            "content": {"description": "Full Markdown content. Preserve the supplied text; an empty body is allowed.", "type": "string"},
+                            "request_id": {"description": "Stable request ID used to make retries idempotent.", "type": "string"}
+                        }
+                    },
+                    "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+                },
+                {
                     "name": "get_article",
-                    "description": "Read an article's title, headings, memos, sources, findings, and body and title change proposals with their statuses.",
+                    "description": "Read an article's title, headings, memo IDs, titles and Unicode character counts, sources, findings, and body and title change proposals with their statuses. Use get_memo to read a memo's full content.",
                     "inputSchema": {
                         "$schema": "https://json-schema.org/draft/2020-12/schema",
                         "required": ["id"],
@@ -2921,6 +2962,20 @@ fn expected_tool_list() -> Value {
                         "required": ["id"],
                         "type": "object",
                         "properties": {"id": {"description": "Article ID.", "type": "string"}}
+                    },
+                    "annotations": {"readOnlyHint": true}
+                },
+                {
+                    "name": "get_memo",
+                    "description": "Read one memo's complete Markdown content. Memos are a work area separate from the article body. Use get_article to list memo IDs.",
+                    "inputSchema": {
+                        "$schema": "https://json-schema.org/draft/2020-12/schema",
+                        "required": ["id", "memo_id"],
+                        "type": "object",
+                        "properties": {
+                            "id": {"description": "Article ID.", "type": "string"},
+                            "memo_id": {"description": "Memo ID from get_article.", "type": "string"}
+                        }
                     },
                     "annotations": {"readOnlyHint": true}
                 },
@@ -2974,6 +3029,30 @@ fn expected_tool_list() -> Value {
                         }
                     },
                     "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+                },
+                {
+                    "name": "update_memo",
+                    "description": "Update a memo immediately without approval. Memos are a work area separate from the article body. Apply title, exact text replacement, and/or Markdown append; when replace and append are both provided, replace first. A replacement must match once; if it matches zero or multiple times, reread the memo with get_memo and retry. Use get_article to list memo IDs and get_memo to read full content. Use propose_edits for article body changes. Reusing request_id returns the original memo ID without applying changes again.",
+                    "inputSchema": {
+                        "$schema": "https://json-schema.org/draft/2020-12/schema",
+                        "required": ["id", "memo_id", "request_id"],
+                        "type": "object",
+                        "properties": {
+                            "id": {"description": "Article ID.", "type": "string"},
+                            "memo_id": {"description": "Memo ID from get_article.", "type": "string"},
+                            "request_id": {"description": "Stable request ID used to make retries idempotent.", "type": "string"},
+                            "title": {"description": "Replacement memo title. An empty title is allowed; newline characters are not.", "type": ["string", "null"]},
+                            "replace": {"anyOf": [{"$ref": "#/$defs/MemoReplacement"}, {"type": "null"}], "description": "Replace one exact occurrence in the memo content."},
+                            "append": {"description": "Append Markdown to the end of the memo content.", "type": ["string", "null"]}
+                        },
+                        "$defs": {
+                            "MemoReplacement": {"type": "object", "properties": {
+                                "original": {"description": "Exact non-empty text to replace. It must occur exactly once in the current memo content.", "type": "string"},
+                                "replacement": {"description": "Replacement text. An empty string deletes the matching text.", "type": "string"}
+                            }, "required": ["original", "replacement"]}
+                        }
+                    },
+                    "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
                 }
             ]
         }
