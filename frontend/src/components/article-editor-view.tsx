@@ -454,7 +454,7 @@ export function ArticleEditorView({
                 className={
                   isMobile
                     ? 'w-full'
-                    : 'flex w-full flex-1 flex-col border-t border-border lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l [&>[role=tabpanel]]:flex [&>[role=tabpanel]]:flex-1 [&>[role=tabpanel]]:flex-col'
+                    : 'flex w-full flex-1 flex-col border-t border-border lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l'
                 }
               >
                 {isMobile ? null : renderTabs(sidePanels)}
