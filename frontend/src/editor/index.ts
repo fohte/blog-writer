@@ -13,6 +13,5 @@ export {
   type SuggestionLayerOptions,
   type SuggestionPosition,
   type TextSuggestion,
-  type TrackedSuggestionRange,
 } from '#editor/suggestion-layer'
 export { suggestionActionsPresentation } from '#editor/suggestion-layer-view'

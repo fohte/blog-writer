@@ -23,9 +23,6 @@ import type {
 
 export { suggestionLayerTheme } from '#editor/suggestion-layer-theme'
 
-/** `seam` collapses each unfocused suggestion into a divider after the line where it starts. */
-export type SuggestionDisplay = 'marker' | 'seam'
-
 type SuggestionActionsPresentation = 'inline' | 'sheet'
 
 export const suggestionActionsPresentation = Facet.define<
@@ -65,7 +62,6 @@ export function createSuggestionDecorations<Metadata = unknown>(
   state: SuggestionLayerState<Metadata>,
   editorState: EditorState,
   controller: SuggestionControllerActions,
-  display: SuggestionDisplay,
 ): DecorationSet {
   const { doc } = editorState
   const decorations: Range<Decoration>[] = []
@@ -80,23 +76,10 @@ export function createSuggestionDecorations<Metadata = unknown>(
           suggestion,
           doc,
           controller,
-          display,
           editorState.facet(suggestionActionsPresentation),
           editorState.facet(suggestionStops),
           leading.count,
         ),
-      )
-    } else if (display === 'seam') {
-      decorations.push(
-        Decoration.widget({
-          block: true,
-          side: 1,
-          widget: new SuggestionOpenerWidget(
-            suggestion.id,
-            display,
-            controller,
-          ),
-        }).range(doc.lineAt(from).to),
       )
     } else {
       if (from < to) decorations.push(targetMark.range(from, to))
@@ -107,11 +90,7 @@ export function createSuggestionDecorations<Metadata = unknown>(
           markerLine.range(lineStart),
           Decoration.widget({
             side: -1,
-            widget: new SuggestionOpenerWidget(
-              suggestion.id,
-              display,
-              controller,
-            ),
+            widget: new SuggestionOpenerWidget(suggestion.id, controller),
           }).range(lineStart),
         )
       }
@@ -125,7 +104,6 @@ function focusedDecorations(
   suggestion: TextSuggestion,
   doc: EditorState['doc'],
   controller: SuggestionControllerActions,
-  display: SuggestionDisplay,
   presentation: SuggestionActionsPresentation,
   stops: readonly SuggestionPosition[],
   leadingCount: number,
@@ -155,7 +133,6 @@ function focusedDecorations(
       widget: new SuggestionActionsWidget(
         suggestion,
         target,
-        display,
         presentation,
         leadingCount + stops.indexOf(suggestion) + 1,
         leadingCount + stops.length,
@@ -244,13 +221,12 @@ class SuggestionDiffWidget extends ReactWidget {
   }
 
   protected render(): ReactNode {
-    const { replacement, replacementMarks } = this.suggestion
+    const { replacement } = this.suggestion
     return (
       <SuggestionDiff
         inline={!this.block}
         original={this.original}
         replacement={replacement}
-        {...(replacementMarks === undefined ? {} : { replacementMarks })}
       />
     )
   }
@@ -260,7 +236,6 @@ class SuggestionActionsWidget extends ReactWidget {
   constructor(
     readonly suggestion: TextSuggestion,
     readonly target: string,
-    readonly display: SuggestionDisplay,
     readonly presentation: SuggestionActionsPresentation,
     readonly current: number,
     readonly total: number,
@@ -273,11 +248,9 @@ class SuggestionActionsWidget extends ReactWidget {
     return (
       other instanceof SuggestionActionsWidget &&
       other.suggestion.id === this.suggestion.id &&
-      other.suggestion.label === this.suggestion.label &&
       other.suggestion.note === this.suggestion.note &&
       other.suggestion.replacement === this.suggestion.replacement &&
       other.target === this.target &&
-      other.display === this.display &&
       other.presentation === this.presentation &&
       other.current === this.current &&
       other.total === this.total
@@ -291,10 +264,9 @@ class SuggestionActionsWidget extends ReactWidget {
   }
 
   protected render(): ReactNode {
-    const { id, label, note, replacement } = this.suggestion
+    const { id, note, replacement } = this.suggestion
     return (
       <SuggestionActionBar
-        label={label}
         navigation={
           this.total > 1
             ? {
@@ -319,7 +291,6 @@ class SuggestionActionsWidget extends ReactWidget {
         presentation={this.presentation}
         showsMarkupAsText={/<[a-z/!]|\]\(/iu.test(replacement)}
         target={this.target}
-        variant={this.display === 'seam' ? 'seam' : 'band'}
       />
     )
   }
@@ -328,34 +299,22 @@ class SuggestionActionsWidget extends ReactWidget {
 class SuggestionOpenerWidget extends WidgetType {
   constructor(
     readonly id: string,
-    readonly display: SuggestionDisplay,
     private readonly controller: SuggestionControllerActions,
   ) {
     super()
   }
 
   override eq(other: WidgetType): boolean {
-    return (
-      other instanceof SuggestionOpenerWidget &&
-      other.id === this.id &&
-      other.display === this.display
-    )
+    return other instanceof SuggestionOpenerWidget && other.id === this.id
   }
 
   override toDOM(): HTMLElement {
-    const seam = this.display === 'seam'
-    const container = document.createElement(seam ? 'div' : 'span')
-    if (seam) container.className = 'cm-suggestion-seam'
+    const container = document.createElement('span')
     const button = document.createElement('button')
     button.type = 'button'
-    button.className = seam
-      ? 'cm-suggestion-seam-button'
-      : 'cm-suggestion-marker'
-    button.textContent = seam ? '↕ つなぎの文の修正案' : '提案'
-    button.setAttribute(
-      'aria-label',
-      seam ? 'つなぎの文の修正案を開く' : '提案を開く',
-    )
+    button.className = 'cm-suggestion-marker'
+    button.textContent = '提案'
+    button.setAttribute('aria-label', '提案を開く')
     button.addEventListener('click', () => {
       this.controller.focus(this.id)
     })

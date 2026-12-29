@@ -157,7 +157,9 @@ export function SourcePanelView({
       </form>
 
       {sources.length === 0 && pending.length === 0 ? (
-        <p className="py-3 text-sm text-muted-foreground">資料はありません。</p>
+        <p className="py-3 text-sm text-muted-foreground">
+          資料はありません。URL やファイルを追加すると、本文を保存します。
+        </p>
       ) : null}
 
       <List aria-label="資料一覧">

@@ -46,9 +46,9 @@ function createEditor<Metadata = unknown>(
   document.body.append(host)
   const layer = createSuggestionLayer<Metadata>({
     ...options.layerOptions,
-    onResolve: (suggestion, decision, acceptedRange) => {
+    onResolve: (suggestion, decision) => {
       onResolve?.(decision)
-      options.layerOptions?.onResolve?.(suggestion, decision, acceptedRange)
+      options.layerOptions?.onResolve?.(suggestion, decision)
     },
   })
   let view: EditorView | undefined
@@ -125,14 +125,10 @@ function createInsertionEditor() {
   return { ...editor, content, from }
 }
 
-// An unfocused suggestion shows only a margin marker (one per line) or a seam
-// button; only the focused suggestion renders its diff.
+// An unfocused suggestion shows only a margin marker; only the focused
+// suggestion renders its diff.
 function hasSuggestion(host: HTMLElement): boolean {
-  return (
-    host.querySelector(
-      '.cm-suggestion-marker, .cm-suggestion-seam-button, .suggestion-diff',
-    ) !== null
-  )
+  return host.querySelector('.cm-suggestion-marker, .suggestion-diff') !== null
 }
 
 function readTargets(host: HTMLElement): string[] {
@@ -399,38 +395,6 @@ describe('suggestion layer', () => {
     })
   })
 
-  it('focuses a transition suggestion when its seam button is clicked', async () => {
-    const content = 'First paragraph.\n\nSecond paragraph.\n\nLast paragraph.'
-    const { host, setSuggestion } = createEditor(content, undefined, [], {
-      layerOptions: { display: 'seam' },
-      selection: content.length,
-    })
-    setSuggestion({
-      id: 'transition-a',
-      from: 0,
-      to: content.indexOf('\n\nLast'),
-      replacement: 'First paragraph, then.\n\nSecond paragraph.',
-    })
-    const seams = Array.from(
-      host.querySelectorAll('.cm-suggestion-seam-button'),
-      (button) => button.textContent,
-    )
-
-    await userEvent.click(findButton(host, '↕'))
-
-    const readOutput = () => ({
-      seams,
-      seamsAfterClick: host.querySelectorAll('.cm-suggestion-seam-button')
-        .length,
-      actions: readActions(host),
-    })
-    expect(readOutput()).toEqual({
-      seams: ['↕ つなぎの文の修正案'],
-      seamsAfterClick: 0,
-      actions: ['却下', '採用 (前後 2 文)'],
-    })
-  })
-
   it('displays a zero-length suggestion at its insertion point', () => {
     const { body, content, from, host, view } = createInsertionEditor()
     act(() => {
@@ -459,27 +423,19 @@ describe('suggestion layer', () => {
     expect(body.toJSON()).toEqual('before new after')
   })
 
-  it('notifies metadata and tracks an accepted range through later edits', () => {
+  it('notifies metadata when a suggestion is accepted', () => {
     let resolution:
       | {
-          acceptedRange?: {
-            current(): { from: number; to: number } | undefined
-          }
           decision: string
           suggestion: TextSuggestion<{ sourceIds: string[] }>
         }
       | undefined
-    const { body, layer, setSuggestion, view } = createEditor<{
+    const { body, layer, setSuggestion } = createEditor<{
       sourceIds: string[]
     }>(initialText, undefined, [], {
       layerOptions: {
-        trackAcceptedRanges: true,
-        onResolve: (suggestion, decision, acceptedRange) => {
-          resolution = {
-            decision,
-            suggestion,
-            ...(acceptedRange === undefined ? {} : { acceptedRange }),
-          }
+        onResolve: (suggestion, decision) => {
+          resolution = { decision, suggestion }
         },
       },
     })
@@ -495,152 +451,35 @@ describe('suggestion layer', () => {
     act(() => {
       layer.accept('suggestion-with-metadata')
     })
-    const initialRange = resolution?.acceptedRange?.current()
-    if (!initialRange) throw new Error('The accepted range was not reported')
-    act(() => {
-      view.dispatch({ changes: { from: 0, insert: 'new\n' } })
-    })
-    const rangeAfterPrefix = resolution?.acceptedRange?.current()
-    if (!rangeAfterPrefix) throw new Error('The accepted range was lost')
-    act(() => {
-      const range = resolution?.acceptedRange?.current()
-      if (!range) throw new Error('The accepted range was lost')
-      view.dispatch({
-        changes: { from: range.from + 9, insert: 'revised ' },
-      })
-    })
-    const rangeBeforeReplacement = resolution?.acceptedRange?.current()
-    if (!rangeBeforeReplacement) throw new Error('The accepted range was lost')
-    act(() => {
-      view.dispatch({
-        changes: { ...rangeBeforeReplacement, insert: 'updated sentence' },
-      })
-    })
-    const replacementRange = resolution?.acceptedRange?.current()
-    if (!replacementRange) throw new Error('The accepted range was lost')
 
     const readOutput = () => ({
       body: body.toJSON(),
-      decision: resolution?.decision,
-      initialRange,
-      metadata: resolution?.suggestion.metadata,
-      rangeAfterPrefix,
-      rangeBeforeReplacement,
-      replacementRange,
-      replacedText: body
-        .toJSON()
-        .slice(replacementRange.from, replacementRange.to),
+      decision: resolution?.decision ?? null,
+      suggestion: {
+        id: resolution?.suggestion.id ?? null,
+        metadata: resolution?.suggestion.metadata ?? null,
+      },
     })
     expect(readOutput()).toEqual({
-      body: 'new\nopening sentence\nupdated sentence\nclosing sentence',
+      body: 'opening sentence\naccepted sentence\nclosing sentence',
       decision: 'accept',
-      initialRange: { from, to: from + 'accepted sentence'.length },
-      metadata: { sourceIds: ['source-a'] },
-      rangeAfterPrefix: {
-        from: from + 'new\n'.length,
-        to: from + 'new\n'.length + 'accepted sentence'.length,
+      suggestion: {
+        id: 'suggestion-with-metadata',
+        metadata: { sourceIds: ['source-a'] },
       },
-      rangeBeforeReplacement: {
-        from: from + 'new\n'.length,
-        to: from + 'new\n'.length + 'accepted revised sentence'.length,
-      },
-      replacementRange: {
-        from: from + 'new\n'.length,
-        to: from + 'new\n'.length + 'updated sentence'.length,
-      },
-      replacedText: 'updated sentence',
     })
   })
 
-  it('does not report an accepted range when tracking is disabled', () => {
-    let resolution:
-      | { acceptedRange: { current(): unknown } | undefined; decision: string }
-      | undefined
-    const { layer, setSuggestion } = createEditor(initialText, undefined, [], {
-      layerOptions: {
-        onResolve: (_suggestion, decision, acceptedRange) => {
-          resolution = { acceptedRange, decision }
-        },
-      },
-    })
-    const from = initialText.indexOf('selected sentence')
-    setSuggestion({
-      id: 'suggestion-without-range-tracking',
-      from,
-      to: from + 'selected sentence'.length,
-      replacement: 'accepted sentence',
-    })
-
-    act(() => {
-      layer.accept('suggestion-without-range-tracking')
-    })
-
-    expect(resolution).toEqual({
-      acceptedRange: undefined,
-      decision: 'accept',
-    })
-  })
-
-  it('tracks an accepted range when its entire text is replaced', () => {
-    let acceptedRange:
-      { current(): { from: number; to: number } | undefined } | undefined
-    const { body, layer, setSuggestion, view } = createEditor(
-      initialText,
-      undefined,
-      [],
-      {
-        layerOptions: {
-          trackAcceptedRanges: true,
-          onResolve: (_suggestion, _decision, range) => {
-            acceptedRange = range
-          },
-        },
-      },
-    )
-    const from = initialText.indexOf('selected sentence')
-    setSuggestion({
-      id: 'fully-replaced-suggestion',
-      from,
-      to: from + 'selected sentence'.length,
-      replacement: 'accepted sentence',
-    })
-    act(() => {
-      layer.accept('fully-replaced-suggestion')
-    })
-    const accepted = acceptedRange?.current()
-    if (!accepted) throw new Error('The accepted range was not reported')
-
-    act(() => {
-      view.dispatch({ changes: { ...accepted, insert: 'replacement text' } })
-    })
-    const current = acceptedRange?.current()
-    if (!current) throw new Error('The accepted range was lost')
-
-    const readOutput = () => ({
-      body: body.toJSON(),
-      current,
-      text: body.toJSON().slice(current.from, current.to),
-    })
-    expect(readOutput()).toEqual({
-      body: 'opening sentence\nreplacement text\nclosing sentence',
-      current: { from, to: from + 'replacement text'.length },
-      text: 'replacement text',
-    })
-  })
-
-  it('does not report an accepted range when a suggestion is rejected', () => {
-    let resolution:
-      | { acceptedRange: { current(): unknown } | undefined; decision: string }
-      | undefined
+  it('notifies the resolver when a suggestion is rejected', () => {
+    let resolution: { decision: string; suggestionId: string } | undefined
     const { body, layer, setSuggestion } = createEditor(
       initialText,
       undefined,
       [],
       {
         layerOptions: {
-          trackAcceptedRanges: true,
-          onResolve: (_suggestion, decision, acceptedRange) => {
-            resolution = { acceptedRange, decision }
+          onResolve: (suggestion, decision) => {
+            resolution = { decision, suggestionId: suggestion.id }
           },
         },
       },
@@ -660,7 +499,10 @@ describe('suggestion layer', () => {
     const readOutput = () => ({ body: body.toJSON(), resolution })
     expect(readOutput()).toEqual({
       body: initialText,
-      resolution: { acceptedRange: undefined, decision: 'reject' },
+      resolution: {
+        decision: 'reject',
+        suggestionId: 'rejected-suggestion',
+      },
     })
   })
 
@@ -792,6 +634,54 @@ describe('suggestion layer', () => {
     })
 
     expect(hasSuggestion(host)).toEqual(false)
+  })
+
+  it('reuses a proposal widget when text before its range changes', () => {
+    const from = initialText.indexOf('selected sentence')
+    const to = from + 'selected sentence'.length
+    const { body, host, setSuggestion, view } = createEditor(
+      initialText,
+      undefined,
+      [],
+      { selection: from },
+    )
+    setSuggestion({
+      id: 'stable-proposal',
+      from,
+      to,
+      replacement: 'A more concise sentence.',
+    })
+    const widgetBeforeEdit = host.querySelector<HTMLElement>(
+      '.cm-suggestion-widget[data-suggestion-from]',
+    )
+    if (!widgetBeforeEdit)
+      throw new Error('The proposal widget was not rendered')
+
+    const insertedText = 'Earlier paragraph.\n\n'
+    act(() => {
+      view.dispatch({ changes: { from: 0, to: 0, insert: insertedText } })
+    })
+
+    const widgetAfterEdit = host.querySelector<HTMLElement>(
+      '.cm-suggestion-widget[data-suggestion-from]',
+    )
+    if (!widgetAfterEdit) throw new Error('The proposal widget was removed')
+    const readOutput = () => ({
+      body: body.toJSON(),
+      sameWidget: widgetAfterEdit === widgetBeforeEdit,
+      position: {
+        from: Number(widgetAfterEdit.dataset['suggestionFrom']),
+        to: Number(widgetAfterEdit.dataset['suggestionTo']),
+      },
+    })
+    expect(readOutput()).toEqual({
+      body: `${insertedText}${initialText}`,
+      sameWidget: true,
+      position: {
+        from: from + insertedText.length,
+        to: to + insertedText.length,
+      },
+    })
   })
 
   it('drops a suggestion when a remote Yjs edit changes its range', () => {

@@ -6,9 +6,7 @@ export type {
   SuggestionDecision,
   SuggestionLayerError,
   SuggestionPosition,
-  SuggestionReplacementMark,
   TextSuggestion,
-  TrackedSuggestionRange,
 } from '#editor/suggestion-layer-range'
 export type { SuggestionLayerOptions } from '#editor/suggestion-layer-types'
 

@@ -6,26 +6,13 @@ export interface TextSuggestion<Metadata = unknown> {
   from: number
   to: number
   replacement: string
-  replacementMarks?: readonly SuggestionReplacementMark[]
   metadata?: Metadata
   note?: string
-  label?: string
-}
-
-export type SuggestionReplacementMark = {
-  from: number
-  to: number
-  verdict: 'supported' | 'insufficient'
 }
 
 export interface SuggestionPosition {
   from: number
   to: number
-}
-
-export interface TrackedSuggestionRange {
-  current(): SuggestionPosition | undefined
-  dispose(): void
 }
 
 export type SuggestionDecision = 'accept' | 'reject'

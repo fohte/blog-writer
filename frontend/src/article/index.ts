@@ -12,7 +12,6 @@ export {
 } from '#article/errors'
 export {
   listEvidence,
-  listEvidenceOverlapping,
   observeEvidence,
   pruneEvidence,
   removeEvidence,
@@ -40,10 +39,8 @@ export {
 } from '#article/memos'
 export type {
   BlockMoved,
-  BlockMoveUpdater,
   MoveBlockInput,
   MoveBlockResult,
-  MovePositionMapping,
 } from '#article/move-block'
 export {
   blockMoved,
@@ -51,7 +48,6 @@ export {
   mapMoveBlockHistoryRemote,
   mapMoveBlockPosition,
   moveBlock,
-  registerBlockMoveUpdater,
   resolveMoveBlockStart,
   reverseBlockMove,
 } from '#article/move-block'

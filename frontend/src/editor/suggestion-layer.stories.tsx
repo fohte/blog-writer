@@ -8,14 +8,12 @@ import {
   MarkdownEditor,
   type TextSuggestion,
 } from '#editor/index'
-import type { SuggestionLayerOptions } from '#editor/suggestion-layer'
 import { createMoveHistory, createOutlineEditorExtension } from '#outline/index'
 
 interface StoryArgs {
   content: string
   suggestion?: TextSuggestion
   initialSelectionHead: number
-  display?: SuggestionLayerOptions['display']
   width?: string
 }
 
@@ -23,7 +21,6 @@ function SuggestionEditorPreview({
   content,
   suggestion,
   initialSelectionHead,
-  display,
   width,
 }: StoryArgs) {
   const { body, doc, history, layer } = useMemo(() => {
@@ -33,10 +30,9 @@ function SuggestionEditorPreview({
     const history = createMoveHistory(doc)
     const layer = createSuggestionLayer({
       initialSuggestions: suggestion ? [suggestion] : [],
-      ...(display ? { display } : {}),
     })
     return { body, doc, history, layer }
-  }, [content, display, initialSelectionHead, suggestion])
+  }, [content, initialSelectionHead, suggestion])
 
   useEffect(() => {
     return () => {
@@ -69,7 +65,6 @@ const fullLineSuggestion: TextSuggestion = {
   to: firstLineLength,
   replacement:
     'The editor preserves the article until its writer accepts a suggestion.',
-  label: 'Make it concise',
 }
 const inlineSuggestion: TextSuggestion = {
   id: 'suggestion-b',
@@ -87,7 +82,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const FocusedWholeLine: Story = {
-  name: 'the editor shows a focused paragraph suggestion as a diff with the request and actions below it.',
+  name: 'the editor shows a focused paragraph suggestion as a diff with actions below it.',
   args: {
     content,
     suggestion: fullLineSuggestion,
@@ -130,43 +125,4 @@ export const AnnotatedSuggestion: Story = {
 export const NarrowMidLineRange: Story = {
   name: 'the editor shows an inline suggestion in a 20rem-wide view.',
   args: { ...midLineArgs, width: '20rem' },
-}
-
-const seamContent = [
-  'The server only stores and relays changes. It also keeps the sign-in.',
-  '',
-  '## Implementation',
-  '',
-  'Next, the first decision was how to record each change. The rest follows.',
-].join('\n')
-const seamFrom = seamContent.indexOf('It also')
-const seamTo = seamContent.indexOf(' The rest')
-const seamSuggestion: TextSuggestion = {
-  id: 'transition-seam-0',
-  from: seamFrom,
-  to: seamTo,
-  replacement: seamContent
-    .slice(seamFrom, seamTo)
-    .replace('sign-in.', 'sign-in. So what does each device record?')
-    .replace('Next, the', 'The'),
-}
-
-export const CollapsedSeam: Story = {
-  name: 'the editor shows an unfocused transition suggestion as a divider between the paragraphs.',
-  args: {
-    content: seamContent,
-    suggestion: seamSuggestion,
-    initialSelectionHead: seamContent.length,
-    display: 'seam',
-  },
-}
-
-export const ExpandedSeam: Story = {
-  name: 'the editor shows a focused transition suggestion with actions for the sentences on both sides.',
-  args: {
-    content: seamContent,
-    suggestion: seamSuggestion,
-    initialSelectionHead: seamFrom + 1,
-    display: 'seam',
-  },
 }

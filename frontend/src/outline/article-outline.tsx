@@ -34,7 +34,6 @@ export interface ArticleOutlineProps {
   mobile?: boolean
   writing?: OutlineWriting | undefined
   onHeadingSelected?: () => void
-  onActiveHeadingChange?: ((heading: Heading | undefined) => void) | undefined
 }
 
 const HISTORY_FAILURE_PRESENTATION = {
@@ -63,7 +62,6 @@ export function ArticleOutline({
   mobile = false,
   writing,
   onHeadingSelected,
-  onActiveHeadingChange,
 }: ArticleOutlineProps) {
   const { headings, markdown } = useArticleHeadings(doc)
   const { memos } = useMemos(doc)
@@ -176,14 +174,6 @@ export function ArticleOutline({
     [doc, view],
   )
   const selectedHeadingFrom = activeFrom ?? selectedFrom
-
-  useEffect(() => {
-    onActiveHeadingChange?.(
-      flattenHeadingTree(headings).find(
-        (heading) => heading.from === selectedHeadingFrom,
-      ),
-    )
-  }, [headings, onActiveHeadingChange, selectedHeadingFrom])
 
   const { editing, editRow } = useOutlineKeyboard({
     headings,

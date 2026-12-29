@@ -41,7 +41,6 @@ import {
   registerSuggestionLayer,
   suggestionLayerSnapshots,
 } from '#editor/suggestion-layer-registry'
-import { SuggestionRangeTracker } from '#editor/suggestion-layer-tracking'
 import type { SuggestionLayerOptions } from '#editor/suggestion-layer-types'
 import {
   createSuggestionDecorations,
@@ -60,7 +59,6 @@ export class SuggestionLayerController<Metadata = unknown> {
     StateEffect.define<ScopedEffect<readonly TextSuggestion<Metadata>[]>>()
   private view: EditorView | null = null
   private readonly stateField: StateField<SuggestionLayerState<Metadata>>
-  private readonly trackedRanges = new SuggestionRangeTracker()
   private readonly getSuggestionLayerSnapshot: GetSuggestionLayerSnapshot =
     () => {
       const state = this.view?.state.field(this.stateField, false)
@@ -149,12 +147,7 @@ export class SuggestionLayerController<Metadata = unknown> {
               leadingSuggestions,
             ],
             (state) =>
-              createSuggestionDecorations(
-                state.field(field),
-                state,
-                this,
-                options.display ?? 'marker',
-              ),
+              createSuggestionDecorations(state.field(field), state, this),
           ),
           blockWidgetExclusionProviders.from(
             field,
@@ -182,14 +175,8 @@ export class SuggestionLayerController<Metadata = unknown> {
             unregister()
             if (this.view === view) {
               this.view = null
-              this.trackedRanges.clear()
             }
           },
-        }
-      }),
-      EditorView.updateListener.of((update) => {
-        if (update.docChanged) {
-          this.trackedRanges.map(update.changes)
         }
       }),
       Prec.highest(
@@ -226,14 +213,6 @@ export class SuggestionLayerController<Metadata = unknown> {
       ],
     })
     return ok(undefined)
-  }
-
-  addSuggestion(
-    suggestion: TextSuggestion<Metadata>,
-  ): Result<void, SuggestionLayerError> {
-    const suggestions =
-      this.view?.state.field(this.stateField, false)?.suggestions ?? []
-    return this.setSuggestions([...suggestions, suggestion])
   }
 
   getSuggestions(): readonly TextSuggestion<Metadata>[] {
@@ -276,14 +255,7 @@ export class SuggestionLayerController<Metadata = unknown> {
       ],
     })
     view.focus()
-    const acceptedRange =
-      this.options.trackAcceptedRanges === true
-        ? this.trackedRanges.track({
-            from: suggestion.from,
-            to: suggestion.from + suggestion.replacement.length,
-          })
-        : undefined
-    this.options.onResolve?.(suggestion, 'accept', acceptedRange)
+    this.options.onResolve?.(suggestion, 'accept')
   }
 
   reject(id: string): void {

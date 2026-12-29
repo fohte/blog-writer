@@ -145,15 +145,6 @@ export function listEvidence(doc: Y.Doc): EvidenceView[] {
   return listVisibleEvidence(doc).map(({ view }) => view)
 }
 
-export function listEvidenceOverlapping(
-  doc: Y.Doc,
-  range: { from: number; to: number },
-): EvidenceView[] {
-  return listVisibleEvidence(doc)
-    .filter(({ from, to }) => from < range.to && to > range.from)
-    .map(({ view }) => view)
-}
-
 export function pruneEvidence(doc: Y.Doc): void {
   const evidence = getEvidenceMap(doc)
   if (evidence.size === 0) return

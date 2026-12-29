@@ -17,11 +17,8 @@ function joinDetails(...parts: (string | undefined)[]): string {
 }
 
 export interface SuggestionActionBarProps {
-  /** `seam` is for a transition that rewrites the sentences on both sides of a seam. */
-  variant?: 'band' | 'seam'
   /** `sheet` pins the actions to the bottom of the screen for touch use on phones. */
   presentation?: 'inline' | 'sheet'
-  label?: string | undefined
   target?: string | undefined
   note?: string | undefined
   showsMarkupAsText?: boolean | undefined
@@ -49,9 +46,7 @@ function StaleWarning({ original }: { original: string }) {
 }
 
 export function SuggestionActionBar({
-  variant = 'band',
   presentation = 'inline',
-  label,
   target,
   note,
   showsMarkupAsText = false,
@@ -61,8 +56,7 @@ export function SuggestionActionBar({
   onReject,
 }: SuggestionActionBarProps) {
   if (presentation === 'sheet') {
-    // A seam always rewrites the sentences around it, so like the inline seam it needs no summary.
-    const summary = variant === 'seam' ? '' : joinDetails(label, target)
+    const summary = joinDetails(target)
     return (
       <div
         aria-label="提案の操作"
@@ -72,11 +66,6 @@ export function SuggestionActionBar({
         {summary.length > 0 || navigation !== undefined ? (
           <div className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground-strong">
-              {variant !== 'seam' && label !== undefined && label.length > 0 ? (
-                <span aria-hidden="true" className="text-primary">
-                  &gt;{' '}
-                </span>
-              ) : null}
               {summary}
             </span>
             {navigation === undefined ? null : (
@@ -134,42 +123,9 @@ export function SuggestionActionBar({
             type="button"
             variant="solid"
           >
-            {variant === 'seam'
-              ? '採用 (前後 2 文)'
-              : staleOriginal === undefined
-                ? '採用'
-                : '今の値を置き換える'}
+            {staleOriginal === undefined ? '採用' : '今の値を置き換える'}
           </Button>
         </div>
-      </div>
-    )
-  }
-
-  if (variant === 'seam') {
-    return (
-      <div
-        aria-label="提案の操作"
-        className="mt-4 flex justify-end gap-2"
-        role="group"
-      >
-        <Button
-          className="font-sans"
-          onClick={onReject}
-          size="sm"
-          type="button"
-          variant="outline"
-        >
-          却下
-        </Button>
-        <Button
-          className="font-sans"
-          onClick={onAccept}
-          size="sm"
-          type="button"
-          variant="solid"
-        >
-          採用 (前後 2 文)
-        </Button>
       </div>
     )
   }
@@ -187,14 +143,6 @@ export function SuggestionActionBar({
       className={`mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border bg-card px-2.5 py-2 text-xs text-muted-foreground ${staleOriginal === undefined ? 'border-border' : 'border-muted-foreground'}`}
       role="group"
     >
-      {label !== undefined && label.length > 0 ? (
-        <span className="font-mono">
-          <span aria-hidden="true" className="text-primary">
-            &gt;
-          </span>{' '}
-          {label}
-        </span>
-      ) : null}
       {staleOriginal === undefined ? null : (
         <StaleWarning original={staleOriginal} />
       )}
