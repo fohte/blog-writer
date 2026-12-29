@@ -220,10 +220,7 @@ export function buildMdxBlockWidgetDecorations(
       { sourceFrom: range.from, sourceRange: range, state },
     )
     decorations.push(
-      Decoration.replace({
-        widget,
-        block: true,
-      }).range(range.from, range.to),
+      Decoration.replace({ widget, block: true }).range(range.from, range.to),
     )
     ranges.push(range)
   }
@@ -278,10 +275,7 @@ export function buildMdxBlockWidgetDecorations(
 
     if (widget) {
       decorations.push(
-        Decoration.replace({
-          widget,
-          block: true,
-        }).range(range.from, range.to),
+        Decoration.replace({ widget, block: true }).range(range.from, range.to),
       )
       ranges.push(range)
     }
