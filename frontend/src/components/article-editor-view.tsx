@@ -175,6 +175,10 @@ export function ArticleEditorView({
           view,
           replaceBody,
           sourcesVisible: panel === 'sources',
+          isMobile,
+          closePanel: () => {
+            setPanel('body')
+          },
           openExport,
         }
       : undefined

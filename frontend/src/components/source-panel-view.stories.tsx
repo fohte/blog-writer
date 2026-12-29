@@ -9,7 +9,9 @@ const meta = {
     findings: [],
     evidence: [],
     pending: [],
-    expandedSourceId: null,
+    selectedSourceId: null,
+    bodyState: { kind: 'loading' },
+    isMobile: false,
     pasteTargetId: null,
     pastedBody: '',
     onAddUrl: () => true,
@@ -17,7 +19,10 @@ const meta = {
     onDrop: () => {},
     onDragOver: () => {},
     onPaste: () => {},
-    onToggleSource: () => {},
+    onSelectSource: () => {},
+    onBackToSources: () => {},
+    onClosePanel: () => {},
+    onRetryBody: () => {},
     onDeleteSource: () => {},
     onPasteTarget: () => {},
     onPastedBodyChange: () => {},
@@ -88,7 +93,7 @@ export const LoginRequired: Story = {
 }
 
 export const PreviouslyFailedAnalysis: Story = {
-  name: '以前に要約に失敗した資料を取得日と保存済みの要点で示す',
+  name: '以前の要約に失敗した資料を一覧に表示する',
   args: {
     sources: [
       {
@@ -105,7 +110,6 @@ export const PreviouslyFailedAnalysis: Story = {
         quote: '前回取得時に保存された要点です。',
       },
     ],
-    expandedSourceId: readySource.id,
   },
 }
 
@@ -137,30 +141,11 @@ export const NewlyAdded: Story = {
   },
 }
 
-export const Expanded: Story = {
-  name: '資料を開くと要約と要点を表示する',
-  args: {
-    sources: [readySource],
-    findings: [firstFinding],
-    expandedSourceId: readySource.id,
-  },
-}
-
 export const ImportingExisting: Story = {
   name: '既存資料の本文を更新している間は、行に取り込み中と表示する',
   args: {
     sources: [readySource],
     pending: [{ id: readySource.id, label: readySource.title }],
-  },
-}
-
-export const FindingCard: Story = {
-  name: '要点の資料カードに引用と要約を表示する',
-  args: {
-    sources: [readySource],
-    findings: [firstFinding],
-    expandedSourceId: readySource.id,
-    openFindingId: firstFinding.id,
   },
 }
 

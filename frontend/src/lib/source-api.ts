@@ -5,6 +5,7 @@ import type { components } from '#lib/api/schema.gen.d.ts'
 import { isRecord } from '#lib/guards'
 
 type FetchSourceBodyResponse = components['schemas']['FetchSourceBodyResponse']
+type SourceBodyResponse = components['schemas']['SourceBodyResponse']
 type ImportFileResponse = components['schemas']['ImportFileResponse']
 
 class SourceLoginRequiredError extends Error {
@@ -56,8 +57,31 @@ const isFetchResponse = (value: unknown): value is FetchSourceBodyResponse =>
 const isImportFileResponse = (value: unknown): value is ImportFileResponse =>
   isStringRecord(value, ['source_id', 'title', 'file_name'])
 
+const isSourceBodyResponse = (value: unknown): value is SourceBodyResponse =>
+  isStringRecord(value, ['article_id', 'body', 'source_id'])
+
 function sourceBodyUrl(articleId: string, sourceId: string): string {
   return `/api/articles/${encodeURIComponent(articleId)}/source-bodies/${encodeURIComponent(sourceId)}`
+}
+
+export function getSourceBody(
+  fetcher: typeof fetch,
+  articleId: string,
+  sourceId: string,
+  signal: AbortSignal,
+): ResultAsync<string, Error> {
+  return ResultAsync.fromPromise(
+    fetcher(sourceBodyUrl(articleId, sourceId), { signal }),
+    (cause) => new Error('資料本文を読み込めませんでした。', { cause }),
+  )
+    .andThen((response) =>
+      responseJson(
+        response,
+        isSourceBodyResponse,
+        '資料本文を読み込めませんでした',
+      ),
+    )
+    .map(({ body }) => body)
 }
 
 export function fetchSourceUrl(

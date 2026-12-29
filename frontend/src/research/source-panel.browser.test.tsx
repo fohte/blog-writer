@@ -12,6 +12,7 @@ import {
   updateSource,
 } from '#article/index'
 import { isRecord } from '#lib/guards'
+import { getSourceBody } from '#lib/source-api'
 import { SourcePanel } from '#research/source-panel'
 
 const seenKey = 'blog-writer.sources-seen-at.article-a'
@@ -21,7 +22,9 @@ let root: Root | undefined
 let fetchMock: ReturnType<typeof sourceFetchMock>
 let deleteStatus = 204
 let urlStatus = 200
+let sourceBodyStatus = 200
 let savedBodies: string[] = []
+let sourceBodies = new Map<string, string>()
 
 function seedEvidence(
   doc: Y.Doc,
@@ -81,12 +84,23 @@ function seedFindings(
   }
 }
 
-function mountSourcePanel(doc: Y.Doc) {
+function mountSourcePanel(
+  doc: Y.Doc,
+  options: { isMobile?: boolean; onCloseMobilePanel?: () => void } = {},
+) {
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
   act(() => {
-    root?.render(<SourcePanel articleId="article-a" doc={doc} visible />)
+    root?.render(
+      <SourcePanel
+        articleId="article-a"
+        doc={doc}
+        isMobile={options.isMobile ?? false}
+        onCloseMobilePanel={options.onCloseMobilePanel ?? (() => {})}
+        visible
+      />,
+    )
   })
 }
 
@@ -141,16 +155,34 @@ function sourceFetchMock() {
         ),
       )
     }
-    if (init?.method === 'PUT') {
+    if (init?.method === undefined || init.method === 'GET') {
+      return Promise.resolve(
+        new Response(
+          sourceBodyStatus === 200
+            ? JSON.stringify({
+                article_id: 'article-a',
+                source_id: sourceId,
+                body:
+                  sourceBodies.get(sourceId) ??
+                  '# Sample heading\n\nSaved Markdown body.',
+              })
+            : null,
+          { status: sourceBodyStatus },
+        ),
+      )
+    }
+    if (init.method === 'PUT') {
       const value: unknown =
         typeof init.body === 'string' ? JSON.parse(init.body) : undefined
       if (!isRecord(value) || typeof value['body'] !== 'string') {
         return Promise.resolve(new Response(null, { status: 400 }))
       }
       savedBodies.push(value['body'])
+      sourceBodies.set(sourceId, value['body'])
       return Promise.resolve(new Response(null, { status: 204 }))
     }
-    if (init?.method === 'DELETE') {
+    if (init.method === 'DELETE') {
+      sourceBodies.delete(sourceId)
       return Promise.resolve(new Response(null, { status: deleteStatus }))
     }
     return Promise.resolve(new Response(null, { status: 204 }))
@@ -295,6 +327,95 @@ function readSourceRow() {
   return host?.querySelector('[role="listitem"]')?.textContent
 }
 
+function clickSource(title: string) {
+  act(() => {
+    ;[...(host?.querySelectorAll('button') ?? [])]
+      .find((button) => button.textContent.trim() === title)
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+}
+
+function clickDetailBack() {
+  act(() => {
+    host
+      ?.querySelector<HTMLButtonElement>(
+        'button[aria-label="一覧に戻る"], button[aria-label="資料一覧に戻る"]',
+      )
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+}
+
+function addReadySource(
+  doc: Y.Doc,
+  id: string,
+  title: string,
+  url: string | null = 'https://data.example.invalid/report',
+  summary = '',
+) {
+  addSource(doc, {
+    id,
+    kind: 'url',
+    title,
+    url,
+    fileName: null,
+    checkedAt: '2026-12-10T00:00:00.000Z',
+    status: 'ready',
+    summary,
+  })._unsafeUnwrap()
+}
+
+function readDetailOutput() {
+  const detail = host?.querySelector('[aria-label="資料の詳細"]')
+  const detailText = detail?.textContent ?? ''
+  const title = detail?.querySelector('#source-detail-title')
+  const link = detail?.querySelector<HTMLAnchorElement>('a[target="_blank"]')
+  return {
+    title: title?.textContent,
+    metadata: title?.nextElementSibling?.textContent,
+    summary: detail?.querySelector('p.whitespace-pre-wrap')?.textContent,
+    finding: [...(detail?.querySelectorAll('button') ?? [])].find((button) =>
+      button.textContent.includes('要点'),
+    )?.textContent,
+    body: detail?.querySelector('.border-t .whitespace-pre-wrap')?.textContent,
+    back: detail?.querySelector<HTMLButtonElement>(
+      'button[aria-label="一覧に戻る"], button[aria-label="資料一覧に戻る"]',
+    )?.textContent,
+    close: [...(detail?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent === '閉じる',
+    )?.textContent,
+    link: link
+      ? { href: link.getAttribute('href'), target: link.target, rel: link.rel }
+      : undefined,
+    emptyLabels: {
+      summary: detailText.includes('要約はありません。'),
+      findings: detailText.includes('要点はありません。'),
+    },
+  }
+}
+
+function readBodyLoadOutput() {
+  return {
+    body: readDetailOutput().body,
+    status: host?.querySelector('[role="status"]')?.textContent,
+    alert: host?.querySelector('[role="alert"]')?.textContent,
+    fetchCalls: readFetchCalls(),
+    fetchSignals: fetchMock.mock.calls.map(([, init]) => init?.signal?.aborted),
+  }
+}
+
+async function waitForLoadedBody(expectedBody?: string) {
+  await act(async () => {
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
+  })
+  await vi.waitFor(() => {
+    const body = readDetailOutput().body
+    if (expectedBody === undefined ? body === undefined : body !== expectedBody)
+      throw new Error(
+        `source body is still loading: ${JSON.stringify(readBodyLoadOutput())}`,
+      )
+  })
+}
+
 function changeTextarea(textarea: HTMLTextAreaElement, value: string) {
   const descriptor = Object.getOwnPropertyDescriptor(
     HTMLTextAreaElement.prototype,
@@ -372,7 +493,9 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   deleteStatus = 204
   urlStatus = 200
+  sourceBodyStatus = 200
   savedBodies = []
+  sourceBodies = new Map()
   window.localStorage.clear()
   window.localStorage.setItem(seenKey, '2999-01-01T00:00:00.000Z')
   fetchMock = sourceFetchMock()
@@ -389,6 +512,22 @@ afterEach(() => {
 })
 
 describe('SourcePanel', () => {
+  it('reads a stored source body from the API', async () => {
+    sourceBodies.set('source-a', '# Sample heading')
+
+    const result = await getSourceBody(
+      fetchMock,
+      'article-a',
+      'source-a',
+      new AbortController().signal,
+    ).match(
+      (body) => ({ kind: 'success', body }),
+      (error) => ({ kind: 'error', message: error.message }),
+    )
+
+    expect(result).toEqual({ kind: 'success', body: '# Sample heading' })
+  })
+
   it('registers a pasted URL without extracting a summary or findings', async () => {
     const doc = new Y.Doc()
     mountSourcePanel(doc)
@@ -881,7 +1020,324 @@ describe('SourcePanel', () => {
     doc.destroy()
   })
 
-  it('shows saved summary and findings for an earlier analysis failure without retry controls', () => {
+  it('opens a source as a detail and returns to the unchanged list', async () => {
+    const doc = new Y.Doc()
+    addReadySource(
+      doc,
+      'source-a',
+      '資料ページ',
+      'https://data.example.invalid/report',
+      '保存済みの要約です。',
+    )
+    seedFindings(doc, [
+      {
+        id: 'finding-a',
+        sourceId: 'source-a',
+        text: '保存済みの要点です。',
+        quote: '保存済みの引用です。',
+      },
+    ])
+    const body = '# Saved heading\n\nSaved Markdown body.'
+    sourceBodies.set('source-a', body)
+    mountSourcePanel(doc)
+    clickSource('資料ページ')
+    await waitForLoadedBody(body)
+
+    const detail = readDetailOutput()
+    clickDetailBack()
+    const readOutput = () => ({
+      detail,
+      listAfterBack: readSourceRow(),
+      detailAfterBack: readDetailOutput().title,
+      fetchCalls: readFetchCalls(),
+    })
+    expect(readOutput()).toEqual({
+      detail: {
+        title: '資料ページ',
+        metadata: 'data.example.invalid · 取得 2026-12-10',
+        summary: '保存済みの要約です。',
+        finding: '保存済みの要点です。',
+        body,
+        back: '‹ 一覧',
+        close: undefined,
+        link: {
+          href: 'https://data.example.invalid/report',
+          target: '_blank',
+          rel: 'noreferrer',
+        },
+        emptyLabels: { summary: false, findings: false },
+      },
+      listAfterBack: '資料ページ×data.example.invalid · 取得 2026-12-10',
+      detailAfterBack: undefined,
+      fetchCalls: [
+        {
+          url: '/api/articles/article-a/source-bodies/source-a',
+          method: 'GET',
+        },
+      ],
+    })
+    doc.destroy()
+  })
+
+  it('shows a saved body without empty summary or finding labels', async () => {
+    const doc = new Y.Doc()
+    addReadySource(doc, 'source-a', '貼り付けた資料', null)
+    const body = '# Raw Markdown\n\n- First item'
+    sourceBodies.set('source-a', body)
+    mountSourcePanel(doc)
+    clickSource('貼り付けた資料')
+    await waitForLoadedBody(body)
+
+    expect(readDetailOutput()).toEqual({
+      title: '貼り付けた資料',
+      metadata: '貼り付けた資料 · 取得 2026-12-10',
+      summary: undefined,
+      finding: undefined,
+      body,
+      back: '‹ 一覧',
+      close: undefined,
+      link: undefined,
+      emptyLabels: { summary: false, findings: false },
+    })
+    doc.destroy()
+  })
+
+  it('shows the stored quote when a finding is opened in the detail', async () => {
+    const doc = new Y.Doc()
+    addReadySource(doc, 'source-a', '資料ページ', null)
+    seedFindings(doc, [
+      {
+        id: 'finding-a',
+        sourceId: 'source-a',
+        text: '保存済みの要点です。',
+        quote: '資料本文からの引用です。',
+      },
+    ])
+    mountSourcePanel(doc)
+    clickSource('資料ページ')
+    await waitForLoadedBody()
+    act(() => {
+      ;[...(host?.querySelectorAll('button') ?? [])]
+        .find((button) => button.textContent === '保存済みの要点です。')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+
+    const readOutput = () => ({
+      finding: [...(host?.querySelectorAll('button') ?? [])].find(
+        (button) => button.textContent === '保存済みの要点です。',
+      )?.textContent,
+      quote: document.body.querySelector('blockquote')?.textContent,
+    })
+    expect(readOutput()).toEqual({
+      finding: '保存済みの要点です。',
+      quote: '資料本文からの引用です。',
+    })
+    doc.destroy()
+  })
+
+  it('shows offline detail and loads the body when the browser reconnects', async () => {
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const doc = new Y.Doc()
+    addReadySource(doc, 'source-a', '資料ページ', null)
+    const body = '# Reconnected body'
+    sourceBodies.set('source-a', body)
+    mountSourcePanel(doc)
+    clickSource('資料ページ')
+    const offlineMessage = host?.querySelector('[role="status"]')?.textContent
+    const callsWhileOffline = readFetchCalls()
+    onLine.mockReturnValue(true)
+    act(() => {
+      window.dispatchEvent(new Event('online'))
+    })
+    await waitForLoadedBody(body)
+
+    const readOutput = () => ({
+      offlineMessage,
+      callsWhileOffline,
+      body: readDetailOutput().body,
+      fetchCalls: readFetchCalls(),
+    })
+    expect(readOutput()).toEqual({
+      offlineMessage: '本文はつながってから読めます。',
+      callsWhileOffline: [],
+      body,
+      fetchCalls: [
+        {
+          url: '/api/articles/article-a/source-bodies/source-a',
+          method: 'GET',
+        },
+      ],
+    })
+    doc.destroy()
+  })
+
+  it('retries a failed body load', async () => {
+    const doc = new Y.Doc()
+    sourceBodyStatus = 503
+    addReadySource(doc, 'source-a', '資料ページ', null)
+    const body = '# Retried body'
+    sourceBodies.set('source-a', body)
+    mountSourcePanel(doc)
+    clickSource('資料ページ')
+    await act(async () => {
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
+    })
+    await vi.waitFor(() => {
+      if (host?.querySelector('[role="alert"]') === null)
+        throw new Error('source body has not failed')
+    })
+    const firstError = host?.querySelector('[role="alert"]')?.textContent
+    sourceBodyStatus = 200
+    act(() => {
+      ;[...(host?.querySelectorAll('button') ?? [])]
+        .find((button) => button.textContent === 'もう一度読み込む')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await waitForLoadedBody(body)
+
+    const readOutput = () => ({
+      firstError,
+      alertAfterRetry: host?.querySelector('[role="alert"]')?.textContent,
+      body: readDetailOutput().body,
+      fetchCalls: readFetchCalls(),
+    })
+    expect(readOutput()).toEqual({
+      firstError: '!本文を読み込めませんでした。',
+      alertAfterRetry: undefined,
+      body,
+      fetchCalls: [
+        {
+          url: '/api/articles/article-a/source-bodies/source-a',
+          method: 'GET',
+        },
+        {
+          url: '/api/articles/article-a/source-bodies/source-a',
+          method: 'GET',
+        },
+      ],
+    })
+    doc.destroy()
+  })
+
+  it('ignores a late response after switching to another source', async () => {
+    const doc = new Y.Doc()
+    addReadySource(doc, 'source-a', '資料 A', null)
+    addReadySource(doc, 'source-b', '資料 B', null)
+    let resolveFirst: ((response: Response) => void) | undefined
+    const firstResponse = new Promise<Response>((resolve) => {
+      resolveFirst = resolve
+    })
+    fetchMock.mockImplementationOnce(() => firstResponse)
+    sourceBodies.set('source-b', '# Current body')
+    mountSourcePanel(doc)
+    clickSource('資料 A')
+    clickDetailBack()
+    clickSource('資料 B')
+    await waitForLoadedBody('# Current body')
+    await act(async () => {
+      resolveFirst?.(
+        new Response(
+          JSON.stringify({
+            article_id: 'article-a',
+            source_id: 'source-a',
+            body: '# Stale body',
+          }),
+          { status: 200 },
+        ),
+      )
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
+    })
+
+    const readOutput = () => ({
+      selectedTitle: readDetailOutput().title,
+      body: readDetailOutput().body,
+      fetchCalls: readFetchCalls(),
+    })
+    expect(readOutput()).toEqual({
+      selectedTitle: '資料 B',
+      body: '# Current body',
+      fetchCalls: [
+        {
+          url: '/api/articles/article-a/source-bodies/source-a',
+          method: 'GET',
+        },
+        {
+          url: '/api/articles/article-a/source-bodies/source-b',
+          method: 'GET',
+        },
+      ],
+    })
+    doc.destroy()
+  })
+
+  it('returns to the source list when another device removes the open source', async () => {
+    const doc = new Y.Doc()
+    addReadySource(doc, 'source-a', '資料ページ', null)
+    mountSourcePanel(doc)
+    clickSource('資料ページ')
+    await waitForLoadedBody()
+    act(() => {
+      doc.transact(() => {
+        doc.getMap('sources').delete('source-a')
+      })
+    })
+    await act(async () => {
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
+    })
+    await vi.waitFor(() => {
+      if (host?.querySelector('[aria-label="資料の詳細"]') !== null)
+        throw new Error('source detail is still open')
+    })
+
+    const readOutput = () => ({
+      detail: host?.querySelector('[aria-label="資料の詳細"]')?.textContent,
+      emptyMessage: host?.querySelector('p.py-3')?.textContent,
+      fetchCalls: readFetchCalls(),
+    })
+    expect(readOutput()).toEqual({
+      detail: undefined,
+      emptyMessage:
+        '資料はありません。URL やファイルを追加すると、本文を保存します。',
+      fetchCalls: [
+        {
+          url: '/api/articles/article-a/source-bodies/source-a',
+          method: 'GET',
+        },
+      ],
+    })
+    doc.destroy()
+  })
+
+  it('shows the mobile back and close actions in a full-screen detail', async () => {
+    const doc = new Y.Doc()
+    addReadySource(doc, 'source-a', '資料ページ')
+    const onCloseMobilePanel = vi.fn()
+    mountSourcePanel(doc, { isMobile: true, onCloseMobilePanel })
+    clickSource('資料ページ')
+    await waitForLoadedBody()
+    const detail = readDetailOutput()
+    act(() => {
+      ;[...(host?.querySelectorAll('button') ?? [])]
+        .find((button) => button.textContent === '閉じる')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+
+    const readOutput = () => ({
+      back: detail.back,
+      close: detail.close,
+      onCloseCalls: onCloseMobilePanel.mock.calls.length,
+      detailAfterClose: readDetailOutput().title,
+    })
+    expect(readOutput()).toEqual({
+      back: '‹ 資料',
+      close: '閉じる',
+      onCloseCalls: 1,
+      detailAfterClose: undefined,
+    })
+    doc.destroy()
+  })
+
+  it('opens an earlier analysis failure as a detail with its saved summary and findings', async () => {
     const doc = new Y.Doc()
     addSource(doc, {
       id: 'source-old',
@@ -902,25 +1358,33 @@ describe('SourcePanel', () => {
       },
     ])
     mountSourcePanel(doc)
-
-    act(() => {
-      ;[...(host?.querySelectorAll('button') ?? [])]
-        .find((button) => button.textContent.trim() === '資料ページ')
-        ?.click()
-    })
+    clickSource('資料ページ')
+    await waitForLoadedBody()
 
     const readOutput = () => ({
-      row: readSourceRow(),
-      findings: listFindings(doc),
+      detail: readDetailOutput(),
+      fetchCalls: readFetchCalls(),
     })
     expect(readOutput()).toEqual({
-      row: '資料ページ×data.example.invalid · 取得 2026-01-14保存済みの要約です。保存済みの要点です。',
-      findings: [
+      detail: {
+        title: '資料ページ',
+        metadata: 'data.example.invalid · 取得 2026-01-14',
+        summary: '保存済みの要約です。',
+        finding: '保存済みの要点です。',
+        body: '# Sample heading\n\nSaved Markdown body.',
+        back: '‹ 一覧',
+        close: undefined,
+        link: {
+          href: 'https://data.example.invalid/report',
+          target: '_blank',
+          rel: 'noreferrer',
+        },
+        emptyLabels: { summary: false, findings: false },
+      },
+      fetchCalls: [
         {
-          id: 'finding-old',
-          sourceId: 'source-old',
-          text: '保存済みの要点です。',
-          quote: '保存済みの引用です。',
+          url: '/api/articles/article-a/source-bodies/source-old',
+          method: 'GET',
         },
       ],
     })

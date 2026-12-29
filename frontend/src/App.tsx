@@ -203,6 +203,8 @@ export function App() {
             <SourcePanel
               articleId={context.articleId}
               doc={context.doc}
+              isMobile={context.isMobile}
+              onCloseMobilePanel={context.closePanel}
               visible={context.sourcesVisible}
             />
           )}

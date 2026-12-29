@@ -11,8 +11,11 @@ import {
 
 import type { Finding, Source } from '#article/index'
 import { isUnfetchedSource } from '#article/index'
-import { ResearchSourceCard } from '#components/research-source-card'
-import { formatCheckedAt, getSourceHost } from '#research/source-format'
+import {
+  type SourceDetailBodyState,
+  SourceDetailView,
+} from '#components/source-detail-view'
+import { getSourceLocation, getSourceState } from '#research/source-format'
 
 export type PendingSource = { id: string; label: string }
 
@@ -27,7 +30,9 @@ type SourcePanelViewProps = {
   findings: Finding[]
   evidence: SourceEvidence[]
   pending: PendingSource[]
-  expandedSourceId: string | null
+  selectedSourceId: string | null
+  bodyState: SourceDetailBodyState
+  isMobile: boolean
   openFindingId?: string
   pasteTargetId: string | null
   pastedBody: string
@@ -37,7 +42,10 @@ type SourcePanelViewProps = {
   onDrop: (event: DragEvent<HTMLElement>) => void
   onDragOver: (event: DragEvent<HTMLElement>) => void
   onPaste: (event: ClipboardEvent<HTMLElement>) => void
-  onToggleSource: (id: string) => void
+  onSelectSource: (id: string) => void
+  onBackToSources: () => void
+  onClosePanel: () => void
+  onRetryBody: () => void
   onDeleteSource: (id: string) => void
   onPasteTarget: (id: string | null) => void
   onPastedBodyChange: (body: string) => void
@@ -49,27 +57,6 @@ type SourcePanelViewProps = {
 // Mirrors the extensions the source body import accepts.
 const acceptedFileTypes = '.pdf,.md,.markdown,.txt'
 const importingLabel = '取り込み中'
-
-function getSourceLocation(source: Source): string {
-  if (source.url !== null) {
-    return getSourceHost(source.url) ?? 'Web ページ'
-  }
-  if (source.fileName !== null) {
-    const extension = source.fileName.split('.').at(-1)
-    return extension !== undefined && extension.length > 0
-      ? extension.toUpperCase()
-      : 'ファイル'
-  }
-  return '貼り付けた資料'
-}
-
-function getSourceState(source: Source, importing: boolean): string {
-  if (importing) return importingLabel
-  if (source.status === 'unavailable') return '取得できず'
-  if (source.status === 'loginRequired') return '取得できず (要ログイン)'
-  const checkedAt = formatCheckedAt(source.checkedAt)
-  return checkedAt === undefined ? '取得済み' : `取得 ${checkedAt}`
-}
 
 function countEvidence(evidence: SourceEvidence[], sourceId: string) {
   const items = evidence.filter((item) => item.sourceId === sourceId)
@@ -85,7 +72,9 @@ export function SourcePanelView({
   findings,
   evidence,
   pending,
-  expandedSourceId,
+  selectedSourceId,
+  bodyState,
+  isMobile,
   openFindingId,
   pasteTargetId,
   pastedBody,
@@ -95,7 +84,10 @@ export function SourcePanelView({
   onDrop,
   onDragOver,
   onPaste,
-  onToggleSource,
+  onSelectSource,
+  onBackToSources,
+  onClosePanel,
+  onRetryBody,
   onDeleteSource,
   onPasteTarget,
   onPastedBodyChange,
@@ -103,6 +95,11 @@ export function SourcePanelView({
   seenAt = null,
 }: SourcePanelViewProps) {
   const fileInput = useRef<HTMLInputElement>(null)
+  const selectedSource = sources.find(
+    (source) =>
+      source.id === selectedSourceId &&
+      (source.status === 'ready' || source.status === 'analysisFailed'),
+  )
 
   const submitUrl = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -113,215 +110,209 @@ export function SourcePanelView({
 
   return (
     <section
-      aria-labelledby="source-panel-heading"
-      className="flex flex-col gap-3"
+      aria-label={selectedSource ? '資料の詳細' : undefined}
+      aria-labelledby={selectedSource ? undefined : 'source-panel-heading'}
+      className={
+        selectedSource ? 'flex h-full min-h-0 flex-col' : 'flex flex-col gap-3'
+      }
       onDragOver={onDragOver}
       onDrop={onDrop}
       onPaste={onPaste}
       tabIndex={0}
     >
-      <h2 className="sr-only" id="source-panel-heading">
-        資料
-      </h2>
       {error === undefined ? null : <p role="alert">{error}</p>}
 
-      <form className="flex gap-2" onSubmit={submitUrl}>
-        <Input
-          aria-label="URL を追加"
-          className="min-w-0 flex-1"
-          name="url"
-          placeholder="URL を貼って追加"
+      {selectedSource ? (
+        <SourceDetailView
+          bodyState={bodyState}
+          findings={findings.filter(
+            (finding) => finding.sourceId === selectedSource.id,
+          )}
+          isMobile={isMobile}
+          onBack={onBackToSources}
+          onClose={onClosePanel}
+          onRetry={onRetryBody}
+          openFindingId={openFindingId}
+          source={selectedSource}
         />
-        <Button
-          onClick={() => {
-            fileInput.current?.click()
-          }}
-          type="button"
-          variant="outline"
-        >
-          ファイル
-        </Button>
-        <input
-          accept={acceptedFileTypes}
-          aria-label="ファイルを追加"
-          className="hidden"
-          multiple
-          onChange={(event) => {
-            const input = event.currentTarget
-            ;[...(input.files ?? [])].forEach(onAddFile)
-            input.value = ''
-          }}
-          ref={fileInput}
-          type="file"
-        />
-      </form>
+      ) : (
+        <>
+          <h2 className="sr-only" id="source-panel-heading">
+            資料
+          </h2>
 
-      {sources.length === 0 && pending.length === 0 ? (
-        <p className="py-3 text-sm text-muted-foreground">
-          資料はありません。URL やファイルを追加すると、本文を保存します。
-        </p>
-      ) : null}
+          <form className="flex gap-2" onSubmit={submitUrl}>
+            <Input
+              aria-label="URL を追加"
+              className="min-w-0 flex-1"
+              name="url"
+              placeholder="URL を貼って追加"
+            />
+            <Button
+              onClick={() => {
+                fileInput.current?.click()
+              }}
+              type="button"
+              variant="outline"
+            >
+              ファイル
+            </Button>
+            <input
+              accept={acceptedFileTypes}
+              aria-label="ファイルを追加"
+              className="hidden"
+              multiple
+              onChange={(event) => {
+                const input = event.currentTarget
+                ;[...(input.files ?? [])].forEach(onAddFile)
+                input.value = ''
+              }}
+              ref={fileInput}
+              type="file"
+            />
+          </form>
 
-      <List aria-label="資料一覧">
-        {pending
-          .filter(({ id }) => !sources.some((source) => source.id === id))
-          .map((item) => (
-            <div
-              className="flex flex-col gap-0.5 border-b border-border px-2 py-2.5 text-sm last:border-b-0"
-              key={item.id}
-              role="listitem"
-            >
-              <span className="truncate font-semibold text-muted-foreground">
-                {item.label}
-              </span>
-              <p
-                className="font-mono text-xs text-muted-foreground"
-                role="status"
-              >
-                {importingLabel}
-              </p>
-            </div>
-          ))}
-        {sources.map((source) => {
-          const sourceFindings = findings.filter(
-            (finding) => finding.sourceId === source.id,
-          )
-          const counts = countEvidence(evidence, source.id)
-          const isPending = pending.some((item) => item.id === source.id)
-          const openable =
-            source.status === 'ready' || source.status === 'analysisFailed'
-          const expanded = openable && expandedSourceId === source.id
-          const pasting = pasteTargetId === source.id
-          const details = [
-            getSourceLocation(source),
-            getSourceState(source, isPending),
-            ...(counts.edited > 0
-              ? [`確認後に編集 ${counts.edited.toString()}`]
-              : []),
-          ]
-          return (
-            <div
-              className="flex flex-col gap-0.5 border-b border-border px-2 py-2.5 text-sm last:border-b-0"
-              key={source.id}
-              role="listitem"
-            >
-              <div className="flex items-start gap-2">
-                {openable ? (
-                  <button
-                    aria-expanded={expanded}
-                    className="min-w-0 flex-1 text-left"
-                    onClick={() => {
-                      onToggleSource(source.id)
-                    }}
-                    type="button"
-                  >
-                    <span className="block truncate font-semibold">
-                      {source.title}
-                    </span>
-                  </button>
-                ) : (
-                  <span className="min-w-0 flex-1 truncate font-semibold">
-                    {source.title}
-                  </span>
-                )}
-                {counts.total > 0 ? (
-                  <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                    根拠 {counts.total}
-                    {counts.needsReview > 0
-                      ? ` · 要確認 ${counts.needsReview.toString()}`
-                      : null}
-                  </span>
-                ) : null}
-                {source.addedAt !== null && source.addedAt > (seenAt ?? '') ? (
-                  <span className="shrink-0 font-mono text-xs">新規</span>
-                ) : null}
-                <Button
-                  aria-label={`資料「${source.title}」を削除`}
-                  className="-my-1"
-                  disabled={isPending}
-                  onClick={() => {
-                    onDeleteSource(source.id)
-                  }}
-                  size="icon-xs"
-                  type="button"
-                  variant="ghost"
+          {sources.length === 0 && pending.length === 0 ? (
+            <p className="py-3 text-sm text-muted-foreground">
+              資料はありません。URL やファイルを追加すると、本文を保存します。
+            </p>
+          ) : null}
+
+          <List aria-label="資料一覧">
+            {pending
+              .filter(({ id }) => !sources.some((source) => source.id === id))
+              .map((item) => (
+                <div
+                  className="flex flex-col gap-0.5 border-b border-border px-2 py-2.5 text-sm last:border-b-0"
+                  key={item.id}
+                  role="listitem"
                 >
-                  ×
-                </Button>
-              </div>
-              <p
-                className="truncate font-mono text-xs text-muted-foreground"
-                role={isPending ? 'status' : undefined}
-              >
-                {details.join(' · ')}
-              </p>
-
-              {isUnfetchedSource(source) && !isPending ? (
-                <div className="mt-1 flex flex-col items-start gap-2">
-                  <Button
-                    onClick={() => {
-                      onPasteTarget(pasting ? null : source.id)
-                    }}
-                    size="xs"
-                    type="button"
-                    variant="outline"
+                  <span className="truncate font-semibold text-muted-foreground">
+                    {item.label}
+                  </span>
+                  <p
+                    className="font-mono text-xs text-muted-foreground"
+                    role="status"
                   >
-                    {pasting ? '貼り付け欄を閉じる' : '本文を貼り付けて登録'}
-                  </Button>
-                  {pasting ? (
-                    <div className="flex w-full flex-col gap-2">
-                      <Textarea
-                        aria-label="資料本文"
-                        onChange={(event) => {
-                          onPastedBodyChange(event.currentTarget.value)
-                        }}
-                        placeholder="資料の本文を貼り付け"
-                        value={pastedBody}
-                      />
-                      <Button
-                        className="self-start"
-                        disabled={pastedBody.trim().length === 0}
+                    {importingLabel}
+                  </p>
+                </div>
+              ))}
+            {sources.map((source) => {
+              const counts = countEvidence(evidence, source.id)
+              const isPending = pending.some((item) => item.id === source.id)
+              const openable =
+                source.status === 'ready' || source.status === 'analysisFailed'
+              const pasting = pasteTargetId === source.id
+              const details = [
+                getSourceLocation(source),
+                getSourceState(source, isPending),
+                ...(counts.edited > 0
+                  ? [`確認後に編集 ${counts.edited.toString()}`]
+                  : []),
+              ]
+              return (
+                <div
+                  className="flex flex-col gap-0.5 border-b border-border px-2 py-2.5 text-sm last:border-b-0"
+                  key={source.id}
+                  role="listitem"
+                >
+                  <div className="flex items-start gap-2">
+                    {openable ? (
+                      <button
+                        className="min-w-0 flex-1 text-left"
                         onClick={() => {
-                          onSavePastedBody(source)
+                          onSelectSource(source.id)
                         }}
-                        size="sm"
                         type="button"
                       >
-                        本文を登録
+                        <span className="block truncate font-semibold">
+                          {source.title}
+                        </span>
+                      </button>
+                    ) : (
+                      <span className="min-w-0 flex-1 truncate font-semibold">
+                        {source.title}
+                      </span>
+                    )}
+                    {counts.total > 0 ? (
+                      <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                        根拠 {counts.total}
+                        {counts.needsReview > 0
+                          ? ` · 要確認 ${counts.needsReview.toString()}`
+                          : null}
+                      </span>
+                    ) : null}
+                    {source.addedAt !== null &&
+                    source.addedAt > (seenAt ?? '') ? (
+                      <span className="shrink-0 font-mono text-xs">新規</span>
+                    ) : null}
+                    <Button
+                      aria-label={`資料「${source.title}」を削除`}
+                      className="-my-1"
+                      disabled={isPending}
+                      onClick={() => {
+                        onDeleteSource(source.id)
+                      }}
+                      size="icon-xs"
+                      type="button"
+                      variant="ghost"
+                    >
+                      ×
+                    </Button>
+                  </div>
+                  <p
+                    className="truncate font-mono text-xs text-muted-foreground"
+                    role={isPending ? 'status' : undefined}
+                  >
+                    {details.join(' · ')}
+                  </p>
+
+                  {isUnfetchedSource(source) && !isPending ? (
+                    <div className="mt-1 flex flex-col items-start gap-2">
+                      <Button
+                        onClick={() => {
+                          onPasteTarget(pasting ? null : source.id)
+                        }}
+                        size="xs"
+                        type="button"
+                        variant="outline"
+                      >
+                        {pasting
+                          ? '貼り付け欄を閉じる'
+                          : '本文を貼り付けて登録'}
                       </Button>
+                      {pasting ? (
+                        <div className="flex w-full flex-col gap-2">
+                          <Textarea
+                            aria-label="資料本文"
+                            onChange={(event) => {
+                              onPastedBodyChange(event.currentTarget.value)
+                            }}
+                            placeholder="資料の本文を貼り付け"
+                            value={pastedBody}
+                          />
+                          <Button
+                            className="self-start"
+                            disabled={pastedBody.trim().length === 0}
+                            onClick={() => {
+                              onSavePastedBody(source)
+                            }}
+                            size="sm"
+                            type="button"
+                          >
+                            本文を登録
+                          </Button>
+                        </div>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>
-              ) : null}
-              {expanded ? (
-                <div className="mt-2 flex flex-col gap-2 pl-2">
-                  <p className="whitespace-pre-wrap text-muted-foreground">
-                    {source.summary || '要約はありません。'}
-                  </p>
-                  {sourceFindings.length === 0 ? (
-                    <p className="text-muted-foreground">要点はありません。</p>
-                  ) : (
-                    <List aria-label={`${source.title}の要点`}>
-                      {sourceFindings.map((finding) => (
-                        <ResearchSourceCard
-                          key={finding.id}
-                          finding={finding}
-                          open={
-                            openFindingId === undefined
-                              ? undefined
-                              : openFindingId === finding.id
-                          }
-                          source={source}
-                        />
-                      ))}
-                    </List>
-                  )}
-                </div>
-              ) : null}
-            </div>
-          )
-        })}
-      </List>
+              )
+            })}
+          </List>
+        </>
+      )}
     </section>
   )
 }
