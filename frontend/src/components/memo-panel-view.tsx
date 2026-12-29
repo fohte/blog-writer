@@ -88,7 +88,7 @@ export function MemoPanelView({
                 <div
                   className={`flex border-b border-border ${
                     isMobile
-                      ? 'min-h-13 items-center gap-2.5 py-1.5 pl-4.5 pr-2'
+                      ? 'min-h-13 items-center gap-2.5 pl-4.5 pr-2'
                       : 'items-start gap-2 px-2 py-2'
                   }`}
                   data-memo-id={memo.id}
@@ -97,7 +97,7 @@ export function MemoPanelView({
                 >
                   <p
                     className={`min-w-0 flex-1 whitespace-pre-wrap ${
-                      isMobile ? 'memo-phone-row-text' : 'memo-row-text'
+                      isMobile ? 'memo-phone-row-text py-1.5' : 'memo-row-text'
                     }`}
                   >
                     {memo.text}
@@ -123,7 +123,7 @@ export function MemoPanelView({
           <div>
             <Button
               aria-expanded={deletedExpanded}
-              className={`justify-start gap-2 text-muted-foreground ${
+              className={`justify-start gap-2 border-0 text-muted-foreground ${
                 isMobile
                   ? 'h-12 px-4.5 memo-phone-deleted-toggle'
                   : 'h-10 px-3.5 text-xs'
