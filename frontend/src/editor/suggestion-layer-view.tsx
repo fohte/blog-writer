@@ -5,28 +5,23 @@ import {
   type EditorView,
   WidgetType,
 } from '@codemirror/view'
-import { type ReactNode, useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
 import { SuggestionActionBar } from '#components/suggestion-action-bar'
 import { SuggestionDiff } from '#components/suggestion-diff'
-import { SuggestionGeneratingBar } from '#components/suggestion-generating-bar'
 import {
   leadingSuggestions,
   type SuggestionDirection,
   suggestionStops,
 } from '#editor/suggestion-layer-navigation'
 import type {
-  InFlightSuggestion,
   SuggestionLayerState,
   SuggestionPosition,
   TextSuggestion,
 } from '#editor/suggestion-layer-range'
 
 export { suggestionLayerTheme } from '#editor/suggestion-layer-theme'
-
-/** `seam` collapses each unfocused suggestion into a divider after the line where it starts. */
-export type SuggestionDisplay = 'marker' | 'seam'
 
 type SuggestionActionsPresentation = 'inline' | 'sheet'
 
@@ -39,8 +34,6 @@ const rootsByDOM = new WeakMap<HTMLElement, Root>()
 
 interface SuggestionControllerActions {
   accept(id: string): void
-  cancelInFlight(): boolean
-  readonly inFlightCancellable: boolean
   focus(id: string): void
   moveFocus(direction: SuggestionDirection): void
   reject(id: string): void
@@ -49,9 +42,6 @@ interface SuggestionControllerActions {
 const targetMark = Decoration.mark({ class: 'cm-suggestion-target' })
 const focusedLine = Decoration.line({ class: 'cm-suggestion-focused-line' })
 const markerLine = Decoration.line({ class: 'cm-suggestion-marker-line' })
-const inFlightTargetMark = Decoration.mark({
-  class: 'cm-suggestion-in-flight-target',
-})
 
 function isFullLineRange(
   doc: EditorState['doc'],
@@ -68,11 +58,10 @@ function isFullLineRange(
   )
 }
 
-export function createSuggestionDecorations<Metadata = unknown>(
-  state: SuggestionLayerState<Metadata>,
+export function createSuggestionDecorations(
+  state: SuggestionLayerState,
   editorState: EditorState,
   controller: SuggestionControllerActions,
-  display: SuggestionDisplay,
 ): DecorationSet {
   const { doc } = editorState
   const decorations: Range<Decoration>[] = []
@@ -87,23 +76,10 @@ export function createSuggestionDecorations<Metadata = unknown>(
           suggestion,
           doc,
           controller,
-          display,
           editorState.facet(suggestionActionsPresentation),
           editorState.facet(suggestionStops),
           leading.count,
         ),
-      )
-    } else if (display === 'seam') {
-      decorations.push(
-        Decoration.widget({
-          block: true,
-          side: 1,
-          widget: new SuggestionOpenerWidget(
-            suggestion.id,
-            display,
-            controller,
-          ),
-        }).range(doc.lineAt(from).to),
       )
     } else {
       if (from < to) decorations.push(targetMark.range(from, to))
@@ -114,27 +90,11 @@ export function createSuggestionDecorations<Metadata = unknown>(
           markerLine.range(lineStart),
           Decoration.widget({
             side: -1,
-            widget: new SuggestionOpenerWidget(
-              suggestion.id,
-              display,
-              controller,
-            ),
+            widget: new SuggestionOpenerWidget(suggestion.id, controller),
           }).range(lineStart),
         )
       }
     }
-  }
-
-  if (state.inFlight) {
-    const { from, to } = state.inFlight
-    if (from < to) decorations.push(inFlightTargetMark.range(from, to))
-    decorations.push(
-      Decoration.widget({
-        block: true,
-        side: 1,
-        widget: new InFlightWidget(state.inFlight, controller),
-      }).range(doc.lineAt(to).to),
-    )
   }
 
   return Decoration.set(decorations, true)
@@ -144,7 +104,6 @@ function focusedDecorations(
   suggestion: TextSuggestion,
   doc: EditorState['doc'],
   controller: SuggestionControllerActions,
-  display: SuggestionDisplay,
   presentation: SuggestionActionsPresentation,
   stops: readonly SuggestionPosition[],
   leadingCount: number,
@@ -174,7 +133,6 @@ function focusedDecorations(
       widget: new SuggestionActionsWidget(
         suggestion,
         target,
-        display,
         presentation,
         leadingCount + stops.indexOf(suggestion) + 1,
         leadingCount + stops.length,
@@ -182,34 +140,6 @@ function focusedDecorations(
       ),
     }).range(actionsBeforeLine ? to : endLine.to),
   ]
-}
-
-function InFlightBar({
-  label,
-  onCancel,
-}: {
-  label: string | undefined
-  onCancel: (() => void) | undefined
-}) {
-  const [startedAt] = useState(() => Date.now())
-  const [now, setNow] = useState(startedAt)
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setNow(Date.now())
-    }, 1000)
-    return () => {
-      window.clearInterval(timer)
-    }
-  }, [])
-
-  return (
-    <SuggestionGeneratingBar
-      elapsedSeconds={Math.floor((now - startedAt) / 1000)}
-      label={label}
-      onCancel={onCancel}
-    />
-  )
 }
 
 function setRangeData(dom: HTMLElement, { from, to }: SuggestionPosition) {
@@ -291,13 +221,12 @@ class SuggestionDiffWidget extends ReactWidget {
   }
 
   protected render(): ReactNode {
-    const { replacement, replacementMarks } = this.suggestion
+    const { replacement } = this.suggestion
     return (
       <SuggestionDiff
         inline={!this.block}
         original={this.original}
         replacement={replacement}
-        {...(replacementMarks === undefined ? {} : { replacementMarks })}
       />
     )
   }
@@ -307,7 +236,6 @@ class SuggestionActionsWidget extends ReactWidget {
   constructor(
     readonly suggestion: TextSuggestion,
     readonly target: string,
-    readonly display: SuggestionDisplay,
     readonly presentation: SuggestionActionsPresentation,
     readonly current: number,
     readonly total: number,
@@ -320,11 +248,9 @@ class SuggestionActionsWidget extends ReactWidget {
     return (
       other instanceof SuggestionActionsWidget &&
       other.suggestion.id === this.suggestion.id &&
-      other.suggestion.label === this.suggestion.label &&
       other.suggestion.note === this.suggestion.note &&
       other.suggestion.replacement === this.suggestion.replacement &&
       other.target === this.target &&
-      other.display === this.display &&
       other.presentation === this.presentation &&
       other.current === this.current &&
       other.total === this.total
@@ -338,10 +264,9 @@ class SuggestionActionsWidget extends ReactWidget {
   }
 
   protected render(): ReactNode {
-    const { id, label, note, replacement } = this.suggestion
+    const { id, note, replacement } = this.suggestion
     return (
       <SuggestionActionBar
-        label={label}
         navigation={
           this.total > 1
             ? {
@@ -366,53 +291,6 @@ class SuggestionActionsWidget extends ReactWidget {
         presentation={this.presentation}
         showsMarkupAsText={/<[a-z/!]|\]\(/iu.test(replacement)}
         target={this.target}
-        variant={this.display === 'seam' ? 'seam' : 'band'}
-      />
-    )
-  }
-}
-
-class InFlightWidget extends ReactWidget {
-  constructor(
-    readonly position: InFlightSuggestion,
-    private readonly controller: SuggestionControllerActions,
-  ) {
-    super()
-  }
-
-  override eq(other: WidgetType): boolean {
-    return (
-      other instanceof InFlightWidget &&
-      other.position.label === this.position.label &&
-      other.position.from === this.position.from &&
-      other.position.to === this.position.to
-    )
-  }
-
-  override updateDOM(dom: HTMLElement, _view: EditorView, from: this): boolean {
-    if (from.position.label !== this.position.label) return false
-    setRangeData(dom, this.position)
-    return true
-  }
-
-  protected createDOM(): HTMLElement {
-    const dom = document.createElement('div')
-    dom.className = 'cm-suggestion-widget'
-    setRangeData(dom, this.position)
-    return dom
-  }
-
-  protected render(): ReactNode {
-    return (
-      <InFlightBar
-        label={this.position.label}
-        onCancel={
-          this.controller.inFlightCancellable
-            ? () => {
-                this.controller.cancelInFlight()
-              }
-            : undefined
-        }
       />
     )
   }
@@ -421,34 +299,22 @@ class InFlightWidget extends ReactWidget {
 class SuggestionOpenerWidget extends WidgetType {
   constructor(
     readonly id: string,
-    readonly display: SuggestionDisplay,
     private readonly controller: SuggestionControllerActions,
   ) {
     super()
   }
 
   override eq(other: WidgetType): boolean {
-    return (
-      other instanceof SuggestionOpenerWidget &&
-      other.id === this.id &&
-      other.display === this.display
-    )
+    return other instanceof SuggestionOpenerWidget && other.id === this.id
   }
 
   override toDOM(): HTMLElement {
-    const seam = this.display === 'seam'
-    const container = document.createElement(seam ? 'div' : 'span')
-    if (seam) container.className = 'cm-suggestion-seam'
+    const container = document.createElement('span')
     const button = document.createElement('button')
     button.type = 'button'
-    button.className = seam
-      ? 'cm-suggestion-seam-button'
-      : 'cm-suggestion-marker'
-    button.textContent = seam ? '↕ つなぎの文の修正案' : '提案'
-    button.setAttribute(
-      'aria-label',
-      seam ? 'つなぎの文の修正案を開く' : '提案を開く',
-    )
+    button.className = 'cm-suggestion-marker'
+    button.textContent = '提案'
+    button.setAttribute('aria-label', '提案を開く')
     button.addEventListener('click', () => {
       this.controller.focus(this.id)
     })

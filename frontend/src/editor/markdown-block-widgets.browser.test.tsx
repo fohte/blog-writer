@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { mountMarkdownEditor } from '#editor/__tests__/markdown-editor-setup.test'
 import { DomWidget } from '#editor/dom-widget'
-import { evidenceDrop } from '#editor/evidence-drop'
 import type { ArticleImageUploader } from '#editor/image-upload'
 
 const tableSource = [
@@ -381,14 +380,7 @@ describe('image paste and drop uploads', () => {
     const { body, content } = mountMarkdownEditor(
       'A research sentence.',
       [],
-      (doc) => [
-        evidenceDrop(
-          doc,
-          'article-example',
-          () => undefined,
-          () => undefined,
-        ),
-      ],
+      undefined,
       { uploadArticleImage: uploader },
     )
     const posAtCoords = vi

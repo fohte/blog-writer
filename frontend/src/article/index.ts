@@ -1,26 +1,6 @@
 export { countBodyCharacters, getBody, readBody, setBody } from '#article/body'
-export {
-  ArticleError,
-  InvalidBlockMoveError,
-  InvalidEvidenceError,
-  InvalidMemoError,
-  InvalidSourceError,
-  MemoAlreadyExistsError,
-  MemoNotFoundError,
-  SourceAlreadyExistsError,
-  SourceNotFoundError,
-} from '#article/errors'
-export type { AddEvidenceInput } from '#article/evidence'
-export {
-  addEvidence,
-  listEvidence,
-  listEvidenceOverlapping,
-  observeEvidence,
-  pruneEvidence,
-  removeEvidence,
-  setEvidence,
-} from '#article/evidence'
-export type { HeadingWithDepth } from '#article/headings'
+export { InvalidMemoError, MemoNotFoundError } from '#article/errors'
+export { listEvidence, observeEvidence, pruneEvidence } from '#article/evidence'
 export {
   deriveHeadingTree,
   flattenHeadingTree,
@@ -34,20 +14,13 @@ export {
   restoreMemo,
   updateMemoOrder,
 } from '#article/memos'
-export type {
-  BlockMoved,
-  BlockMoveUpdater,
-  MoveBlockInput,
-  MoveBlockResult,
-  MovePositionMapping,
-} from '#article/move-block'
+export type { MoveBlockInput } from '#article/move-block'
 export {
   blockMoved,
   getReverseMoveChange,
   mapMoveBlockHistoryRemote,
   mapMoveBlockPosition,
   moveBlock,
-  registerBlockMoveUpdater,
   resolveMoveBlockStart,
   reverseBlockMove,
 } from '#article/move-block'
@@ -55,7 +28,6 @@ export {
   findMoveBlockRange,
   topLevelBlocks,
 } from '#article/move-block-structure'
-export type { MoveConflict } from '#article/move-conflicts'
 export {
   getMoveConflicts,
   recordMoveConflictRestoration,
@@ -70,7 +42,6 @@ export {
   observeProposals,
   setProposalStatus,
 } from '#article/proposals'
-export type { AddFindingInput, AddSourceInput } from '#article/sources'
 export {
   addSource,
   countSources,
@@ -79,20 +50,12 @@ export {
   listFindings,
   listSources,
   observeSources,
-  setFindings,
   updateSource,
 } from '#article/sources'
 export type {
-  Evidence,
-  EvidenceVerdict,
-  EvidenceView,
   Finding,
   Heading,
   Memo,
-  MemoState,
-  Premise,
-  PremiseField,
   Source,
-  SourceKind,
   SourceStatus,
 } from '#article/types'

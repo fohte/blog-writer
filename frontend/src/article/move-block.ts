@@ -41,7 +41,7 @@ import {
   getMoveRecords,
 } from '#article/move-conflict-records'
 
-export type BlockMoved = {
+type BlockMoved = {
   from: number
   to: number
   seam: number
@@ -50,18 +50,10 @@ export type BlockMoved = {
 export const blockMoved = Annotation.define<BlockMoved>()
 
 export type MovePositionMapping = {
-  from: number
   to: number
-  newFrom: number
-  newTo: number
   mapPosition: (position: number) => number | undefined
   mapRangeEnd: (position: number) => number | undefined
 }
-
-/** Resolve old anchors before deletion and return the write to run after insertion. */
-export type BlockMoveUpdater = (
-  mapping: MovePositionMapping,
-) => (() => void) | undefined
 
 export type MoveBlockInput = {
   from: number
@@ -86,7 +78,6 @@ type ApplyMoveOptions = {
   removeRanges?: { from: number; to: number; text: string }[]
   validate?: boolean
 }
-const updatersByDoc = new WeakMap<Y.Doc, Set<BlockMoveUpdater>>()
 const historyByMove = new WeakMap<MoveBlockResult, MoveRecord>()
 
 function rememberMove(input: {
@@ -144,24 +135,6 @@ function reverseContentReplacements(
       text: '#'.repeat(replacement.to - replacement.from),
     }
   })
-}
-
-export function registerBlockMoveUpdater(
-  doc: Y.Doc,
-  updater: BlockMoveUpdater,
-): () => void {
-  let updaters = updatersByDoc.get(doc)
-  if (!updaters) {
-    updaters = new Set()
-    updatersByDoc.set(doc, updaters)
-  }
-  updaters.add(updater)
-  const registeredUpdaters = updaters
-
-  return () => {
-    registeredUpdaters.delete(updater)
-    if (registeredUpdaters.size === 0) updatersByDoc.delete(doc)
-  }
 }
 
 function applyMoveBlock(
@@ -262,10 +235,7 @@ function applyMoveBlock(
     return withinRange === undefined ? undefined : newFrom + withinRange
   }
   const mapping: MovePositionMapping = {
-    from: range.from,
     to: range.to,
-    newFrom,
-    newTo,
     mapPosition,
     mapRangeEnd: (position) =>
       position === range.to ? newTo : mapPosition(position),
@@ -286,9 +256,6 @@ function applyMoveBlock(
 
   doc.transact(() => {
     const finishEvidenceAnchorMove = prepareEvidenceAnchorMove(doc, mapping)
-    const finishUpdaterMoves = [...(updatersByDoc.get(doc) ?? [])]
-      .map((updater) => updater(mapping))
-      .filter((finishMove) => finishMove !== undefined)
     body.delete(deletionFrom, removedLength)
     body.insert(insertionIndex, insertion.text)
     const offsets = Array.from(
@@ -309,7 +276,6 @@ function applyMoveBlock(
     })
     if (moveRecord) getMoveRecords(doc).push([moveRecord])
     finishEvidenceAnchorMove()
-    for (const finishMove of finishUpdaterMoves) finishMove()
   }, origin)
 
   const move: MoveBlockResult = {

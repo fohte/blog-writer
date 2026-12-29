@@ -93,7 +93,6 @@ function BannerHarness({
             replaceEditorBody(view, value)
             return ok(undefined)
           },
-          showSources: () => {},
           sourcesVisible: false,
           openExport: (section) => {
             openedSections.push(section)
