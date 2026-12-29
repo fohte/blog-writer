@@ -7,7 +7,7 @@ import * as Y from 'yjs'
 
 import { mountMarkdownEditor } from '#editor/__tests__/markdown-editor-setup.test'
 import { DomWidget } from '#editor/dom-widget'
-import { SuggestionLayerController } from '#editor/suggestion-layer'
+import { createSuggestionLayer } from '#editor/suggestion-layer'
 import { dispatchDragEvents } from '#test-support/browser.test-support.test'
 
 function seedEvidence(
@@ -1220,7 +1220,7 @@ describe('Markdown block widget interactions', () => {
       const source = `before\n\n${markdown}\n\nafter`
       const from = source.indexOf(markdown)
       const suggestionId = `${block}-suggestion`
-      const layer = new SuggestionLayerController({
+      const layer = createSuggestionLayer({
         initialSuggestions: [
           {
             id: suggestionId,
@@ -1273,7 +1273,7 @@ describe('Markdown block widget interactions', () => {
   it('restores image source when a suggestion is added after mounting', () => {
     const source = `before\n\n${imageSource}\n\nafter`
     const from = source.indexOf(imageSource)
-    const layer = new SuggestionLayerController()
+    const layer = createSuggestionLayer()
     const { body, content } = mountMarkdownEditor(
       source,
       [layer.extension],

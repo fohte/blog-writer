@@ -58,8 +58,8 @@ function isFullLineRange(
   )
 }
 
-export function createSuggestionDecorations<Metadata = unknown>(
-  state: SuggestionLayerState<Metadata>,
+export function createSuggestionDecorations(
+  state: SuggestionLayerState,
   editorState: EditorState,
   controller: SuggestionControllerActions,
 ): DecorationSet {

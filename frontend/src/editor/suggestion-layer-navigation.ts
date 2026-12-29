@@ -12,15 +12,11 @@ export type SuggestionDirection = 'next' | 'previous'
 // macOS reports the character Option+] types, and CodeMirror does not fall back to the key's base name there.
 export const nextSuggestionKeys = [']', '‘']
 
-/** Every layer's suggestions in document order, because moving between them crosses layers. */
 export const suggestionStops = Facet.define<
   readonly SuggestionPosition[],
   readonly SuggestionPosition[]
 >({
-  combine: (layers) =>
-    layers
-      .flat()
-      .sort((left, right) => left.from - right.from || left.to - right.to),
+  combine: (values) => values[0] ?? [],
 })
 
 type LeadingSuggestions = {

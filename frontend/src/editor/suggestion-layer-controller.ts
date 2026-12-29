@@ -29,18 +29,11 @@ import {
 import {
   focusForSelection,
   mapRange,
-  rangesOverlap,
   type SuggestionLayerError,
   type SuggestionLayerState,
-  type SuggestionPosition,
   type TextSuggestion,
   validateSuggestions,
 } from '#editor/suggestion-layer-range'
-import {
-  type GetSuggestionLayerSnapshot,
-  registerSuggestionLayer,
-  suggestionLayerSnapshots,
-} from '#editor/suggestion-layer-registry'
 import type { SuggestionLayerOptions } from '#editor/suggestion-layer-types'
 import {
   createSuggestionDecorations,
@@ -52,23 +45,16 @@ type ScopedEffect<Value> = { scope: symbol; value: Value }
 
 const removeSuggestion = StateEffect.define<ScopedEffect<string>>()
 
-export class SuggestionLayerController<Metadata = unknown> {
+export class SuggestionLayerController {
   readonly extension: Extension
   private readonly effectScope = Symbol()
   private readonly replaceSuggestions =
-    StateEffect.define<ScopedEffect<readonly TextSuggestion<Metadata>[]>>()
+    StateEffect.define<ScopedEffect<readonly TextSuggestion[]>>()
   private view: EditorView | null = null
-  private readonly stateField: StateField<SuggestionLayerState<Metadata>>
-  private readonly getSuggestionLayerSnapshot: GetSuggestionLayerSnapshot =
-    () => {
-      const state = this.view?.state.field(this.stateField, false)
-      return {
-        suggestions: state?.suggestions ?? [],
-      }
-    }
+  private readonly stateField: StateField<SuggestionLayerState>
 
-  constructor(private readonly options: SuggestionLayerOptions<Metadata> = {}) {
-    this.stateField = StateField.define<SuggestionLayerState<Metadata>>({
+  constructor(private readonly options: SuggestionLayerOptions = {}) {
+    this.stateField = StateField.define<SuggestionLayerState>({
       create: (state) => {
         const suggestions = validateSuggestions(
           options.initialSuggestions ?? [],
@@ -166,13 +152,8 @@ export class SuggestionLayerController<Metadata = unknown> {
       ),
       ViewPlugin.define((view) => {
         this.view = view
-        const unregister = registerSuggestionLayer(
-          view,
-          this.getSuggestionLayerSnapshot,
-        )
         return {
           destroy: () => {
-            unregister()
             if (this.view === view) {
               this.view = null
             }
@@ -197,7 +178,7 @@ export class SuggestionLayerController<Metadata = unknown> {
   }
 
   setSuggestions(
-    suggestions: readonly TextSuggestion<Metadata>[],
+    suggestions: readonly TextSuggestion[],
   ): Result<void, SuggestionLayerError> {
     const view = this.view
     if (!view) return err({ type: 'not-mounted' })
@@ -215,23 +196,8 @@ export class SuggestionLayerController<Metadata = unknown> {
     return ok(undefined)
   }
 
-  getSuggestions(): readonly TextSuggestion<Metadata>[] {
+  getSuggestions(): readonly TextSuggestion[] {
     return this.view?.state.field(this.stateField, false)?.suggestions ?? []
-  }
-
-  overlapsOtherLayer(position: SuggestionPosition): boolean {
-    const view = this.view
-    if (!view) return false
-
-    for (const getRanges of suggestionLayerSnapshots(view)) {
-      if (getRanges === this.getSuggestionLayerSnapshot) continue
-      const { suggestions } = getRanges()
-      if (suggestions.some((range) => rangesOverlap(range, position))) {
-        return true
-      }
-    }
-
-    return false
   }
 
   accept(id: string): void {

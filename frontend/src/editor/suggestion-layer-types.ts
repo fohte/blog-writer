@@ -3,10 +3,7 @@ import type {
   TextSuggestion,
 } from '#editor/suggestion-layer-range'
 
-export interface SuggestionLayerOptions<Metadata = unknown> {
-  initialSuggestions?: readonly TextSuggestion<Metadata>[]
-  onResolve?: (
-    suggestion: TextSuggestion<Metadata>,
-    decision: SuggestionDecision,
-  ) => void
+export interface SuggestionLayerOptions {
+  initialSuggestions?: readonly TextSuggestion[]
+  onResolve?: (suggestion: TextSuggestion, decision: SuggestionDecision) => void
 }

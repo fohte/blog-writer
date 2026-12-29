@@ -8,7 +8,6 @@ import * as Y from 'yjs'
 
 import { getBody, setBody } from '#article/body'
 import { storedProposalExtension } from '#editor/stored-proposal-extension'
-import { createSuggestionLayer } from '#editor/suggestion-layer'
 import { createMoveHistory } from '#outline/index'
 
 const cleanups: (() => Promise<void>)[] = []
@@ -41,26 +40,12 @@ function writeProposal(
 
 function createEditor({
   includeProposal = true,
-  blockProposal = false,
-}: { includeProposal?: boolean; blockProposal?: boolean } = {}) {
+}: { includeProposal?: boolean } = {}) {
   const doc = new Y.Doc()
   const content = 'A clear sentence.'
   setBody(doc, content)
   const body = getBody(doc)
   if (includeProposal) writeProposal(doc)
-  const blockingLayer = blockProposal
-    ? createSuggestionLayer({
-        initialSuggestions: [
-          {
-            id: 'blocking-suggestion',
-            from: 2,
-            to: content.length,
-            replacement: 'blocked sentence.',
-          },
-        ],
-      })
-    : undefined
-
   const history = createMoveHistory(doc)
   const host = document.createElement('div')
   document.body.append(host)
@@ -75,7 +60,6 @@ function createEditor({
           indentUnit.of('  '),
           history.extension,
           yCollab(body, null, { undoManager: false }),
-          ...(blockingLayer ? [blockingLayer.extension] : []),
           storedProposalExtension(doc),
         ],
       }),
@@ -92,7 +76,7 @@ function createEditor({
     doc.destroy()
     host.remove()
   })
-  return { body, blockingLayer, doc, host }
+  return { body, doc, host }
 }
 
 beforeEach(() => {
@@ -199,36 +183,6 @@ describe('stored proposal extension', () => {
         { id: 'proposal-a', status: 'pending' },
         { id: 'proposal-b', status: 'pending' },
       ],
-    }
-    expect(readOutput()).toEqual(expected)
-  })
-
-  it('shows a proposal again after its overlapping layer is rejected', async () => {
-    const { blockingLayer, doc, host } = createEditor({ blockProposal: true })
-    if (!blockingLayer) throw new Error('The blocking layer did not mount')
-    await act(async () => {
-      await Promise.resolve()
-    })
-    const hiddenNote = host.querySelector('.suggestion-diff-note')?.textContent
-    await act(async () => {
-      blockingLayer.reject('blocking-suggestion')
-      await Promise.resolve()
-      await Promise.resolve()
-    })
-
-    const readOutput = () => ({
-      afterRejectingOverlap: host.querySelector('.suggestion-diff-note')
-        ?.textContent,
-      beforeResolvingOverlap: hiddenNote,
-      storedProposalStatus: doc
-        .getMap<Y.Map<unknown>>('proposals')
-        .get('proposal-a')
-        ?.get('status'),
-    })
-    const expected = {
-      afterRejectingOverlap: 'Keep the central point.',
-      beforeResolvingOverlap: undefined,
-      storedProposalStatus: 'pending',
     }
     expect(readOutput()).toEqual(expected)
   })

@@ -1,12 +1,11 @@
 import type { ChangeSet } from '@codemirror/state'
 import { err, ok, type Result } from 'neverthrow'
 
-export interface TextSuggestion<Metadata = unknown> {
+export interface TextSuggestion {
   id: string
   from: number
   to: number
   replacement: string
-  metadata?: Metadata
   note?: string
 }
 
@@ -22,8 +21,8 @@ export type SuggestionLayerError =
   | { type: 'overlapping-ranges' }
   | { type: 'not-mounted' }
 
-export interface SuggestionLayerState<Metadata = unknown> {
-  suggestions: readonly TextSuggestion<Metadata>[]
+export interface SuggestionLayerState {
+  suggestions: readonly TextSuggestion[]
   focusedId: string | null
 }
 
@@ -74,13 +73,13 @@ function isRangeValid(from: number, to: number, docLength: number): boolean {
   )
 }
 
-function orderSuggestions<Metadata>(
-  suggestions: readonly TextSuggestion<Metadata>[],
-): TextSuggestion<Metadata>[] {
+function orderSuggestions(
+  suggestions: readonly TextSuggestion[],
+): TextSuggestion[] {
   return [...suggestions].sort((a, b) => a.from - b.from || a.to - b.to)
 }
 
-export function rangesOverlap(
+function rangesOverlap(
   first: SuggestionPosition,
   second: SuggestionPosition,
 ): boolean {
@@ -107,10 +106,10 @@ export function withoutOverlaps<T extends SuggestionPosition>(
   )
 }
 
-export function validateSuggestions<Metadata = unknown>(
-  suggestions: readonly TextSuggestion<Metadata>[],
+export function validateSuggestions(
+  suggestions: readonly TextSuggestion[],
   docLength: number,
-): Result<TextSuggestion<Metadata>[], SuggestionLayerError> {
+): Result<TextSuggestion[], SuggestionLayerError> {
   const ids = new Set<string>()
   for (const suggestion of suggestions) {
     if (
@@ -143,8 +142,8 @@ export function suggestionAtCursor<Position extends SuggestionPosition>(
   )
 }
 
-export function focusForSelection<Metadata = unknown>(
-  suggestions: readonly TextSuggestion<Metadata>[],
+export function focusForSelection(
+  suggestions: readonly TextSuggestion[],
   head: number,
 ): string | null {
   return suggestionAtCursor(suggestions, head)?.id ?? null

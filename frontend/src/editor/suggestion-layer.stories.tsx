@@ -116,7 +116,6 @@ export const AnnotatedSuggestion: Story = {
     ...midLineArgs,
     suggestion: {
       ...inlineSuggestion,
-      metadata: { sourceIds: ['source-a'] },
       note: '根拠の資料: Sample source',
     },
   },

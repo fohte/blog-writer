@@ -17,7 +17,6 @@ import { getBody, setBody } from '#article/body'
 import { MarkdownEditor, suggestionActionsPresentation } from '#editor/index'
 import {
   createSuggestionLayer,
-  type SuggestionLayerOptions,
   type TextSuggestion,
 } from '#editor/suggestion-layer'
 import { altLabel } from '#lib/key-labels'
@@ -26,17 +25,21 @@ import { createMoveHistory, createOutlineEditorExtension } from '#outline/index'
 const initialText = 'opening sentence\nselected sentence\nclosing sentence'
 const cleanups: (() => void)[] = []
 
-interface CreateEditorOptions<Metadata = unknown> {
-  layerOptions?: SuggestionLayerOptions<Metadata>
+type SuggestionLayerConfiguration = NonNullable<
+  Parameters<typeof createSuggestionLayer>[0]
+>
+
+interface CreateEditorOptions {
+  layerOptions?: SuggestionLayerConfiguration
   selection?: number
   showMoveHandles?: boolean
 }
 
-function createEditor<Metadata = unknown>(
+function createEditor(
   content = initialText,
   onResolve?: (decision: string) => void,
   additionalExtensions: Extension[] = [],
-  options: CreateEditorOptions<Metadata> = {},
+  options: CreateEditorOptions = {},
 ) {
   const doc = new Y.Doc()
   setBody(doc, content)
@@ -44,7 +47,7 @@ function createEditor<Metadata = unknown>(
   const history = createMoveHistory(doc)
   const host = document.createElement('div')
   document.body.append(host)
-  const layer = createSuggestionLayer<Metadata>({
+  const layer = createSuggestionLayer({
     ...options.layerOptions,
     onResolve: (suggestion, decision) => {
       onResolve?.(decision)
@@ -83,7 +86,7 @@ function createEditor<Metadata = unknown>(
     host.remove()
   })
 
-  const setSuggestion = (suggestion: TextSuggestion<Metadata>) => {
+  const setSuggestion = (suggestion: TextSuggestion) => {
     let result: ReturnType<typeof layer.setSuggestions> | undefined
     act(() => {
       result = layer.setSuggestions([suggestion])
@@ -240,53 +243,6 @@ describe('suggestion layer', () => {
     })
   })
 
-  it('keeps each suggestion layer state isolated in a shared editor', () => {
-    const otherLayer = createSuggestionLayer()
-    const { host, layer } = createEditor(initialText, undefined, [
-      otherLayer.extension,
-    ])
-    layer
-      .setSuggestions([
-        {
-          id: 'primary-layer-proposal',
-          from: 9,
-          to: 16,
-          replacement: 'revised',
-        },
-      ])
-      .match(
-        () => undefined,
-        () => {
-          throw new Error('Could not set the primary layer proposal')
-        },
-      )
-    otherLayer
-      .setSuggestions([
-        {
-          id: 'other-layer-proposal',
-          from: 0,
-          to: 'opening'.length,
-          replacement: 'revised',
-        },
-      ])
-      .match(
-        () => undefined,
-        () => {
-          throw new Error('Could not set the other layer proposal')
-        },
-      )
-    layer.setSuggestions([]).match(
-      () => undefined,
-      () => {
-        throw new Error('Could not clear the suggestions')
-      },
-    )
-    const readOutput = () => ({
-      proposalWidgets: host.querySelectorAll('.cm-suggestion-widget').length,
-    })
-    expect(readOutput()).toEqual({ proposalWidgets: 1 })
-  })
-
   it('keeps an inline suggestion on the same paragraph line', () => {
     const content = 'A sentence with selected words in the middle.'
     const from = content.indexOf('selected')
@@ -334,27 +290,23 @@ describe('suggestion layer', () => {
     })
   })
 
-  it('returns the current evidence suggestions from the editor state', () => {
+  it('returns the current suggestions from the editor state', () => {
     const from = initialText.indexOf('selected')
-    const { layer, setSuggestion } = createEditor<{
-      evidenceIds: string[]
-    }>()
+    const { layer, setSuggestion } = createEditor()
     setSuggestion({
-      id: 'evidence-suggestion',
+      id: 'suggestion-a',
       from,
       to: from + 'selected sentence'.length,
       replacement: 'revised sentence',
-      metadata: { evidenceIds: ['evidence-a'] },
     })
 
     const readOutput = () => layer.getSuggestions()
     expect(readOutput()).toEqual([
       {
-        id: 'evidence-suggestion',
+        id: 'suggestion-a',
         from,
         to: from + 'selected sentence'.length,
         replacement: 'revised sentence',
-        metadata: { evidenceIds: ['evidence-a'] },
       },
     ])
   })
@@ -423,50 +375,36 @@ describe('suggestion layer', () => {
     expect(body.toJSON()).toEqual('before new after')
   })
 
-  it('notifies metadata when a suggestion is accepted', () => {
-    let resolution:
-      | {
-          decision: string
-          suggestion: TextSuggestion<{ sourceIds: string[] }>
-        }
-      | undefined
-    const { body, layer, setSuggestion } = createEditor<{
-      sourceIds: string[]
-    }>(initialText, undefined, [], {
-      layerOptions: {
-        onResolve: (suggestion, decision) => {
-          resolution = { decision, suggestion }
+  it('notifies the resolver when a suggestion is accepted', () => {
+    let resolution: { decision: string; suggestionId: string } | undefined
+    const { body, layer, setSuggestion } = createEditor(
+      initialText,
+      undefined,
+      [],
+      {
+        layerOptions: {
+          onResolve: (suggestion, decision) => {
+            resolution = { decision, suggestionId: suggestion.id }
+          },
         },
       },
-    })
+    )
     const from = initialText.indexOf('selected sentence')
     setSuggestion({
-      id: 'suggestion-with-metadata',
+      id: 'accepted-suggestion',
       from,
       to: from + 'selected sentence'.length,
       replacement: 'accepted sentence',
-      metadata: { sourceIds: ['source-a'] },
     })
 
     act(() => {
-      layer.accept('suggestion-with-metadata')
+      layer.accept('accepted-suggestion')
     })
 
-    const readOutput = () => ({
-      body: body.toJSON(),
-      decision: resolution?.decision ?? null,
-      suggestion: {
-        id: resolution?.suggestion.id ?? null,
-        metadata: resolution?.suggestion.metadata ?? null,
-      },
-    })
+    const readOutput = () => ({ body: body.toJSON(), resolution })
     expect(readOutput()).toEqual({
       body: 'opening sentence\naccepted sentence\nclosing sentence',
-      decision: 'accept',
-      suggestion: {
-        id: 'suggestion-with-metadata',
-        metadata: { sourceIds: ['source-a'] },
-      },
+      resolution: { decision: 'accept', suggestionId: 'accepted-suggestion' },
     })
   })
 
@@ -1100,29 +1038,6 @@ describe('suggestion layer', () => {
       expect(event.defaultPrevented).toBe(false)
     })
 
-    it('counts the suggestions of every layer and follows a change in another layer', () => {
-      const otherLayer = createSuggestionLayer()
-      const { host, layer, view } = createEditor(initialText, undefined, [
-        otherLayer.extension,
-      ])
-      setLayerSuggestions(layer, [
-        lineSuggestion('own', selectedFrom, 'selected sentence'),
-      ])
-      setLayerSuggestions(otherLayer, [
-        lineSuggestion('other', openingFrom, 'opening sentence'),
-      ])
-      moveCursor(view, selectedFrom)
-      const withOtherLayer = readBar(host)
-
-      setLayerSuggestions(otherLayer, [])
-
-      const readOutput = () => ({ withOtherLayer, alone: readBar(host) })
-      expect(readOutput()).toEqual({
-        withOtherLayer: `段落を置き換え · 2 / 2${altLabel}] 次の提案却下 Esc採用 Tab`,
-        alone: '段落を置き換え却下 Esc採用 Tab',
-      })
-    })
-
     it('moves both ways from the buttons in the bottom sheet on a phone', async () => {
       const { host, view } = createEditorWithTwoSuggestions([
         suggestionActionsPresentation.of('sheet'),
@@ -1173,32 +1088,6 @@ describe('suggestion layer', () => {
       expect(readOutput()).toEqual({
         afterNext: '選択範囲を置き換え‹2/2›却下採用',
         afterPrevious: '選択範囲を置き換え‹1/2›却下採用',
-      })
-    })
-
-    it('moves back to a suggestion in another layer from the bottom sheet', async () => {
-      const otherLayer = createSuggestionLayer()
-      const { host, layer, view } = createEditor(initialText, undefined, [
-        suggestionActionsPresentation.of('sheet'),
-        otherLayer.extension,
-      ])
-      setLayerSuggestions(layer, [
-        lineSuggestion('own', closingFrom, 'closing sentence'),
-      ])
-      setLayerSuggestions(otherLayer, [
-        lineSuggestion('other', selectedFrom, 'selected sentence'),
-      ])
-      moveCursor(view, closingFrom)
-
-      await clickSheetButton(host, '前の提案')
-
-      const readOutput = () => ({
-        cursor: view.state.selection.main.head,
-        bar: readBar(host),
-      })
-      expect(readOutput()).toEqual({
-        cursor: selectedFrom,
-        bar: '段落を置き換え‹1/2›却下採用',
       })
     })
   })
@@ -1354,30 +1243,48 @@ describe('suggestion layer', () => {
     expect(body.toJSON()).toEqual('- revised sentence\nnext line')
   })
 
-  it('accepts a focused suggestion in another layer before indenting a list', () => {
-    const content = '- selected sentence\nnext line'
-    const secondLayer = createSuggestionLayer()
-    const { body, view } = createEditor(content, undefined, [
-      secondLayer.extension,
-    ])
-    const from = content.indexOf('selected')
-    let result: ReturnType<typeof secondLayer.setSuggestions> | undefined
-    act(() => {
-      result = secondLayer.setSuggestions([
-        {
-          id: 'suggestion-secondary',
-          from,
-          to: from + 'selected sentence'.length,
-          replacement: 'revised sentence',
+  it('rejects a focused suggestion when Escape is pressed', () => {
+    const from = initialText.indexOf('selected sentence')
+    let resolution: { decision: string; suggestionId: string } | undefined
+    const { body, host, layer, setSuggestion, view } = createEditor(
+      initialText,
+      undefined,
+      [],
+      {
+        layerOptions: {
+          onResolve: (suggestion, decision) => {
+            resolution = { decision, suggestionId: suggestion.id }
+          },
         },
-      ])
-      view.dispatch({ selection: { anchor: from } })
-      dispatchKey(view, 'Tab')
+      },
+    )
+    setSuggestion({
+      id: 'escape-rejected-suggestion',
+      from,
+      to: from + 'selected sentence'.length,
+      replacement: 'revised sentence',
     })
-    if (!result) throw new Error('Could not set suggestion')
-    if (result.isErr()) throw new Error('Could not set suggestion')
 
-    expect(body.toJSON()).toEqual('- revised sentence\nnext line')
+    act(() => {
+      view.dispatch({ selection: { anchor: from } })
+      dispatchKey(view, 'Escape')
+    })
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      hasSuggestion: hasSuggestion(host),
+      resolution,
+      suggestions: layer.getSuggestions().map(({ id }) => id),
+    })
+    expect(readOutput()).toEqual({
+      body: initialText,
+      hasSuggestion: false,
+      resolution: {
+        decision: 'reject',
+        suggestionId: 'escape-rejected-suggestion',
+      },
+      suggestions: [],
+    })
   })
 
   it('passes Escape to the next keymap when there is no active state', () => {
