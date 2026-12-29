@@ -116,7 +116,9 @@ export function MemoPanelView({
         }}
       >
         <label
-          className={isMobile ? 'sr-only' : 'text-xs text-muted-foreground'}
+          className={
+            isMobile ? 'sr-only' : 'text-xs text-muted-foreground-strong'
+          }
           htmlFor="new-memo"
         >
           メモを足す <Kbd className="max-md:hidden">{writeMemoKeyLabel}</Kbd>

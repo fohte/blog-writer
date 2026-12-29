@@ -49,7 +49,7 @@ export function MemoRowMenu({
     <Popover onOpenChange={setOpen} open={open}>
       <PopoverTrigger
         aria-label={`メモ「${text}」の操作`}
-        className="flex h-6 w-6 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent pointer-coarse:h-11 pointer-coarse:w-11"
+        className="flex h-6 w-6 shrink-0 items-center justify-center text-muted-foreground-strong hover:bg-accent pointer-coarse:h-11 pointer-coarse:w-11"
         type="button"
       >
         ⋯

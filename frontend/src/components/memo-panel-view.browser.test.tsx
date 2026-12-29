@@ -207,6 +207,12 @@ describe('MemoPanelView', () => {
     const deletedToggle = Array.from(
       panel.querySelectorAll<HTMLButtonElement>('button'),
     ).find((button) => button.textContent.includes('削除したメモ'))
+    const addMemoLabel = panel.querySelector<HTMLLabelElement>(
+      'label[for="new-memo"]',
+    )
+    const activeMenu = activeRow?.querySelector<HTMLButtonElement>(
+      'button[aria-label^="メモ「"]',
+    )
     const activeExcerpt = activeRow?.querySelector<HTMLElement>(
       '[data-memo-excerpt]',
     )
@@ -216,7 +222,14 @@ describe('MemoPanelView', () => {
     const deletedExcerpt = deletedRow?.querySelector<HTMLElement>(
       '[data-memo-excerpt]',
     )
-    if (!activeExcerpt || !untitledExcerpt || !deletedExcerpt || !deletedToggle)
+    if (
+      !activeExcerpt ||
+      !untitledExcerpt ||
+      !deletedExcerpt ||
+      !deletedToggle ||
+      !addMemoLabel ||
+      !activeMenu
+    )
       throw new Error('The memo text is missing')
 
     const readMemoColorOutput = () => ({
@@ -224,12 +237,16 @@ describe('MemoPanelView', () => {
       untitledExcerpt: getComputedStyle(untitledExcerpt).color,
       deletedExcerpt: getComputedStyle(deletedExcerpt).color,
       deletedToggle: getComputedStyle(deletedToggle).color,
+      addMemoLabel: getComputedStyle(addMemoLabel).color,
+      activeMenu: getComputedStyle(activeMenu).color,
     })
     expect(readMemoColorOutput()).toEqual({
       activeExcerpt: 'rgb(161, 161, 170)',
       untitledExcerpt: 'rgb(161, 161, 170)',
       deletedExcerpt: 'rgb(161, 161, 170)',
       deletedToggle: 'rgb(161, 161, 170)',
+      addMemoLabel: 'rgb(161, 161, 170)',
+      activeMenu: 'rgb(161, 161, 170)',
     })
   })
 
