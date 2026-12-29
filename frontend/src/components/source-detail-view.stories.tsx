@@ -63,7 +63,28 @@ export const Loaded: Story = {
 export const AnalysisFailed: Story = {
   name: '要約生成に失敗しても保存済みの要点と本文を表示する',
   args: {
-    source: { ...source, status: 'analysisFailed' },
+    source: {
+      ...source,
+      status: 'analysisFailed',
+      summary: '前回の調査で確認した同期結果をまとめています。',
+    },
+    findings: [
+      {
+        ...finding,
+        text: '前回保存した確認結果を表示しています。',
+      },
+      anotherFinding,
+    ],
+    bodyState: {
+      kind: 'loaded',
+      body: `# 保存された調査結果
+
+解析に失敗しても、保存済みの本文は読み返せます。
+
+## 以前の確認内容
+
+- 保存済みの要点を引き続き確認できます。`,
+    },
   },
   tags: ['desktop-only'],
 }
