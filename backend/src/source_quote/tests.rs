@@ -1,6 +1,6 @@
 use rstest::rstest;
 
-use super::quote_exists;
+use super::{normalize_body, quote_exists_in_normalized_body};
 
 #[rstest]
 #[case::nfkc_fullwidth("ＡＢＣ を使う", "ABC を使う", true)]
@@ -13,5 +13,10 @@ fn checks_quotes_after_normalization(
     #[case] quote: &str,
     #[case] expected: bool,
 ) {
-    assert_eq!(quote_exists(body, quote), expected);
+    let normalized_body = normalize_body(body);
+
+    assert_eq!(
+        quote_exists_in_normalized_body(&normalized_body, quote),
+        expected
+    );
 }
