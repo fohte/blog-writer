@@ -29,7 +29,7 @@ const meta = {
     onPointerLeave: noop,
     onPointerMove: noop,
     onPointerUp: noop,
-    state: 'idle',
+    highlighted: false,
     value: 640,
   },
 } satisfies Meta<typeof ColumnResizeHandle>
@@ -37,21 +37,9 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-export const Dragging: Story = {
-  name: 'the separator stays highlighted while the column is being resized',
-  args: { state: 'dragging' },
-  render: renderHandle,
-}
-
-export const Hovered: Story = {
-  name: 'the separator line appears when the pointer is over it',
-  args: { state: 'hovered' },
-  render: renderHandle,
-}
-
-export const Focused: Story = {
-  name: 'the separator line appears while it has keyboard focus',
-  args: { state: 'focused' },
+export const Highlighted: Story = {
+  name: 'the separator line appears during interaction',
+  args: { highlighted: true },
   render: renderHandle,
 }
 

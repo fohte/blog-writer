@@ -9,10 +9,7 @@ import {
   useSyncExternalStore,
 } from 'react'
 
-import {
-  ColumnResizeHandle,
-  type ResizeHandleState,
-} from '#components/column-resize-handle'
+import { ColumnResizeHandle } from '#components/column-resize-handle'
 import {
   DESKTOP_VIEWPORT_QUERY,
   useDesktopViewport,
@@ -154,14 +151,6 @@ export function ResizableSideColumn({
     setPreferredWidth(defaultWidth)
     rememberWidth(defaultWidth)
   }
-  const state: ResizeHandleState = dragging
-    ? 'dragging'
-    : focused
-      ? 'focused'
-      : hovered
-        ? 'hovered'
-        : 'idle'
-
   useEffect(() => {
     if (!dragging) return
     document.body.setAttribute('data-column-resizing', 'true')
@@ -214,7 +203,7 @@ export function ResizableSideColumn({
           }}
           onPointerMove={handlePointerMove}
           onPointerUp={stopDragging}
-          state={state}
+          highlighted={dragging || focused || hovered}
           value={width}
         />
       ) : null}

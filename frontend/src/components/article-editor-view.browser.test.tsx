@@ -299,6 +299,18 @@ function dispatchPointerEvent(
   )
 }
 
+function dispatchPointerOut(target: HTMLElement, relatedTarget: Element) {
+  target.dispatchEvent(
+    new PointerEvent('pointerout', {
+      bubbles: true,
+      cancelable: true,
+      relatedTarget,
+      pointerId: 1,
+      pointerType: 'mouse',
+    }),
+  )
+}
+
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   await page.viewport(1280, 800)
@@ -450,6 +462,27 @@ describe('article editor screen', () => {
       expect(readSeparatorHighlight()).toEqual({ highlighted: false })
     },
   )
+
+  it('keeps the separator highlighted during a drag after focus and hover end', async () => {
+    await openArticle(createArticle('article-resize-drag-highlight'))
+    const separator = getSideColumnSeparator()
+    const state: boolean[] = []
+    act(() => {
+      dispatchPointerEvent(separator, 'pointerdown', 100)
+    })
+    act(() => {
+      separator.blur()
+      dispatchPointerOut(separator, document.body)
+    })
+    state.push(document.activeElement === separator)
+    state.push(readSeparatorHighlight().highlighted)
+    act(() => {
+      dispatchPointerEvent(separator, 'pointerup', 100)
+    })
+    state.push(readSeparatorHighlight().highlighted)
+
+    expect(state).toEqual([false, true, false])
+  })
 
   it('saves the final width once when pointer resizing ends', async () => {
     const article = createArticle('article-pointer-resize')

@@ -3,10 +3,8 @@ import type {
   PointerEvent as ReactPointerEvent,
 } from 'react'
 
-export type ResizeHandleState = 'idle' | 'hovered' | 'focused' | 'dragging'
-
 type ResizeHandleProps = {
-  state: ResizeHandleState
+  highlighted: boolean
   value: number
   min: number
   max: number
@@ -23,7 +21,7 @@ type ResizeHandleProps = {
 }
 
 export function ColumnResizeHandle({
-  state,
+  highlighted,
   value,
   min,
   max,
@@ -38,8 +36,6 @@ export function ColumnResizeHandle({
   onPointerMove,
   onPointerUp,
 }: ResizeHandleProps) {
-  const highlighted = state !== 'idle'
-
   return (
     <div
       aria-label="列の幅"
