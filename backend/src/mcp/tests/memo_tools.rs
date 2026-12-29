@@ -17,7 +17,9 @@ async fn mcp_memo_tools_create_and_read_the_exact_memo_with_a_lightweight_articl
         json!({
             "id": ARTICLE_ID,
             "title": "# 調査メモ 😀",
-            "content": "日本語 😀\n本文",
+            "content": indoc! {"
+                日本語 😀
+                本文"},
             "request_id": request_id
         }),
     )
@@ -41,9 +43,9 @@ async fn mcp_memo_tools_create_and_read_the_exact_memo_with_a_lightweight_articl
             expected_tool_call_response(1, json!({"id": memo_id})),
             {
                 let mut detail = fixture_article_detail(vec![
-                    memo_json("fixture-adopted-memo", "採用する", 1.0),
-                    memo_json("fixture-unorganized-memo", "確認する", 3.0),
-                    memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
+                    memo_json("fixture-adopted-memo", "採用する"),
+                    memo_json("fixture-unorganized-memo", "確認する"),
+                    memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する"),
                 ]);
                 detail["memos"]
                     .as_array_mut()
@@ -56,7 +58,9 @@ async fn mcp_memo_tools_create_and_read_the_exact_memo_with_a_lightweight_articl
                 json!({
                     "id": memo_id,
                     "title": "# 調査メモ 😀",
-                    "content": "日本語 😀\n本文"
+                    "content": indoc! {"
+                        日本語 😀
+                        本文"}
                 }),
             ),
         )
@@ -224,8 +228,7 @@ async fn mcp_update_memo_merges_a_concurrent_utf16_text_edit() -> TestResult {
         .get(&client.transact(), "content")
         .and_then(|value| yrs::TextRef::try_from(value).ok())
         .ok_or("created memo content is missing from the client copy")?;
-    let end = content.len(&client.transact());
-    content.insert(&mut client.transact_mut(), end, " UI");
+    content.insert(&mut client.transact_mut(), 1, "UI");
     let concurrent_update = client.transact().encode_diff_v1(&client_state);
 
     let updated = call_tool(
@@ -258,7 +261,7 @@ async fn mcp_update_memo_merges_a_concurrent_utf16_text_edit() -> TestResult {
             expected_tool_call_response(9, json!({"id": memo_id})),
             expected_tool_call_response(
                 10,
-                json!({"id": memo_id, "title": "Merge", "content": "前 😀 updated 後 UI"}),
+                json!({"id": memo_id, "title": "Merge", "content": "前UI 😀 updated 後"}),
             ),
         )
     );
@@ -267,10 +270,12 @@ async fn mcp_update_memo_merges_a_concurrent_utf16_text_edit() -> TestResult {
 
 #[rstest]
 #[case::no_changes(json!({}), -32602, "at least one memo change must be provided")]
-#[case::title_with_newline(json!({"title": "two\nlines"}), -32602, "memo title must not contain newline characters")]
+#[case::title_with_newline(json!({"title": indoc! {"
+    two
+    lines"}}), -32602, "memo title must not contain newline characters")]
 #[case::unicode_line_separator(json!({"title": "two\u{2028}lines"}), -32602, "memo title must not contain newline characters")]
 #[case::empty_original(json!({"replace": {"original": "", "replacement": "text"}}), -32602, "memo replacement original must not be empty")]
-#[case::blank_append(json!({"append": "  \n "}), -32602, "memo append must not be blank")]
+#[case::blank_append(json!({"append": "  "}), -32602, "memo append must not be blank")]
 #[case::missing_original(json!({"title": "Changed", "replace": {"original": "absent", "replacement": "value"}}), -32010, "memo replacement text was not found; reread the memo and retry with its current text")]
 #[case::ambiguous_original(json!({"title": "Changed", "replace": {"original": "cat", "replacement": "value"}}), -32011, "memo replacement text occurs more than once; reread the memo and choose unique text")]
 #[tokio::test]
@@ -365,19 +370,48 @@ async fn mcp_get_and_update_memo_use_the_same_not_found_error_for_missing_or_dis
     Ok(())
 }
 
-#[tokio::test]
-async fn mcp_update_memo_append_adds_only_the_missing_blank_line() -> TestResult {
-    let app = make_mcp_app(true).await?;
-    let memo_id = create_test_memo(
-        &app,
-        "request-create-append-boundary",
-        "Append",
-        indoc! {"
-            line
+#[rstest]
+#[case::empty_content("", "next", "next")]
+#[case::one_trailing_newline(
+    indoc! {"
+        line
+    "},
+    "next",
+    indoc! {"
+        line
 
-            "},
-    )
-    .await?;
+        next"}
+)]
+#[case::leading_newline_in_append(
+    "line",
+    indoc! {"
+
+        next"},
+    indoc! {"
+        line
+
+        next"}
+)]
+#[case::existing_blank_line(
+    indoc! {"
+        line
+
+    "},
+    "next",
+    indoc! {"
+        line
+
+        next"}
+)]
+#[tokio::test]
+async fn mcp_update_memo_append_adds_only_the_missing_blank_line(
+    #[case] content: &str,
+    #[case] append: &str,
+    #[case] expected: &str,
+) -> TestResult {
+    let app = make_mcp_app(true).await?;
+    let memo_id =
+        create_test_memo(&app, "request-create-append-boundary", "Append", content).await?;
     let updated = call_tool(
         &app,
         16,
@@ -386,7 +420,7 @@ async fn mcp_update_memo_append_adds_only_the_missing_blank_line() -> TestResult
             "id": ARTICLE_ID,
             "memo_id": memo_id,
             "request_id": "request-append-boundary",
-            "append": "next"
+            "append": append
         }),
     )
     .await?;
@@ -410,10 +444,7 @@ async fn mcp_update_memo_append_adds_only_the_missing_blank_line() -> TestResult
                 json!({
                     "id": memo_id,
                     "title": "Append",
-                    "content": indoc! {"
-                        line
-
-                        next"}
+                    "content": expected
                 }),
             ),
         )

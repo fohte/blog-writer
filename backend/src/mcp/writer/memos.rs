@@ -17,7 +17,9 @@ use super::{
 pub struct CreateMemoParams {
     #[schemars(description = "Article ID.")]
     id: String,
-    #[schemars(description = "Memo title. Preserve the supplied text; an empty title is allowed.")]
+    #[schemars(
+        description = "Memo title. Preserve the supplied text; an empty title is allowed; newline characters are not."
+    )]
     title: String,
     #[schemars(
         description = "Full Markdown content. Preserve the supplied text; an empty body is allowed."
@@ -157,6 +159,9 @@ pub async fn update_memo(
     let request_key = request_key("update-memo", &params.request_id);
     let article_id = params.id;
     let memo_id = params.memo_id;
+    let title = params.title;
+    let replace = params.replace;
+    let append = params.append;
     let log_article_id = article_id.clone();
 
     sync.mutate_documents(
@@ -198,71 +203,22 @@ pub async fn update_memo(
                 .unwrap_or_default();
             drop(transaction);
 
-            if params.title.is_none() && params.replace.is_none() && params.append.is_none() {
-                return Err(McpWriteError::InvalidInput(
-                    "at least one memo change must be provided",
-                ));
-            }
-            if params.title.as_deref().is_some_and(title_has_newline) {
-                return Err(McpWriteError::InvalidInput(
-                    "memo title must not contain newline characters",
-                ));
-            }
-            if params
-                .replace
-                .as_ref()
-                .is_some_and(|replacement| replacement.original.is_empty())
-            {
-                return Err(McpWriteError::InvalidInput(
-                    "memo replacement original must not be empty",
-                ));
-            }
-            if params
-                .append
+            let changes = validate_changes(
+                title.as_deref(),
+                replace.as_ref(),
+                append.as_deref(),
+                &previous_content,
+            )?;
+
+            if let Some(title) = changes
+                .title
                 .as_deref()
-                .is_some_and(|append| append.trim().is_empty())
-            {
-                return Err(McpWriteError::InvalidInput("memo append must not be blank"));
-            }
-
-            let replacement_range = if let Some(replacement) = &params.replace {
-                let occurrences = find_occurrences(&previous_content, &replacement.original);
-                match occurrences.as_slice() {
-                    [] => return Err(McpWriteError::MemoOriginalTextNotFound),
-                    [byte_offset] => Some((
-                        previous_content[..*byte_offset].encode_utf16().count(),
-                        replacement.original.encode_utf16().count(),
-                        *byte_offset,
-                    )),
-                    _ => return Err(McpWriteError::MemoOriginalTextAmbiguous),
-                }
-            } else {
-                None
-            };
-
-            let mut content_after_replacement = previous_content.clone();
-            if let (Some(replacement), Some((_, _, byte_offset))) =
-                (&params.replace, replacement_range)
-            {
-                let end = byte_offset + replacement.original.len();
-                content_after_replacement
-                    .replace_range(byte_offset..end, replacement.replacement.as_str());
-            }
-            let append_text = params.append.as_ref().map(|append| {
-                format!(
-                    "{}{}",
-                    append_separator(&content_after_replacement, append),
-                    append
-                )
-            });
-
-            if previous_title != params.title.as_deref().unwrap_or(&previous_title)
-                && let Some(title) = params.title.as_deref()
+                .filter(|title| *title != previous_title)
             {
                 memo.insert(&mut article_doc.transact_mut(), "title", title);
             }
 
-            if replacement_range.is_some() || append_text.is_some() {
+            if changes.replacement.is_some() || changes.append_text.is_some() {
                 let content = match content {
                     Some(content) => content,
                     None => memo.insert(
@@ -271,26 +227,23 @@ pub async fn update_memo(
                         TextPrelim::new(""),
                     ),
                 };
-                if let (Some(replacement), Some((start, length, _))) =
-                    (&params.replace, replacement_range)
+                if let Some(replacement) = &changes.replacement
                     && replacement.original != replacement.replacement
                 {
-                    let start = u32::try_from(start).map_err(|_| {
-                        McpWriteError::InvalidInput("memo replacement range is too large")
-                    })?;
-                    let length = u32::try_from(length).map_err(|_| {
-                        McpWriteError::InvalidInput("memo replacement range is too large")
-                    })?;
-                    content.remove_range(&mut article_doc.transact_mut(), start, length);
+                    content.remove_range(
+                        &mut article_doc.transact_mut(),
+                        replacement.utf16_start,
+                        replacement.utf16_length,
+                    );
                     if !replacement.replacement.is_empty() {
                         content.insert(
                             &mut article_doc.transact_mut(),
-                            start,
+                            replacement.utf16_start,
                             replacement.replacement.as_str(),
                         );
                     }
                 }
-                if let Some(append) = append_text {
+                if let Some(append) = &changes.append_text {
                     let end = content.len(&article_doc.transact());
                     content.insert(&mut article_doc.transact_mut(), end, append.as_str());
                 }
@@ -309,6 +262,94 @@ pub async fn update_memo(
     .map(|id| UpdateMemoOutput { id })
     .map_err(map_mutation_error)
     .map_err(|error| log_write_error("update_memo", &log_article_id, error))
+}
+
+struct MemoChanges {
+    title: Option<String>,
+    replacement: Option<MemoReplacementPlan>,
+    append_text: Option<String>,
+}
+
+struct MemoReplacementPlan {
+    original: String,
+    replacement: String,
+    byte_range: std::ops::Range<usize>,
+    utf16_start: u32,
+    utf16_length: u32,
+}
+
+fn validate_changes(
+    title: Option<&str>,
+    replace: Option<&MemoReplacement>,
+    append: Option<&str>,
+    previous_content: &str,
+) -> Result<MemoChanges, McpWriteError> {
+    if title.is_none() && replace.is_none() && append.is_none() {
+        return Err(McpWriteError::InvalidInput(
+            "at least one memo change must be provided",
+        ));
+    }
+    if let Some(title) = title {
+        validate_title(title)?;
+    }
+
+    let replacement = replace
+        .map(|replacement| plan_replacement(previous_content, replacement))
+        .transpose()?;
+    let mut content_after_replacement = previous_content.to_owned();
+    if let Some(replacement) = &replacement {
+        content_after_replacement.replace_range(
+            replacement.byte_range.clone(),
+            replacement.replacement.as_str(),
+        );
+    }
+
+    let append_text = append
+        .map(|append| {
+            if append.trim().is_empty() {
+                return Err(McpWriteError::InvalidInput("memo append must not be blank"));
+            }
+            Ok(format!(
+                "{}{}",
+                append_separator(&content_after_replacement, append),
+                append
+            ))
+        })
+        .transpose()?;
+
+    Ok(MemoChanges {
+        title: title.map(str::to_owned),
+        replacement,
+        append_text,
+    })
+}
+
+fn plan_replacement(
+    previous_content: &str,
+    replacement: &MemoReplacement,
+) -> Result<MemoReplacementPlan, McpWriteError> {
+    if replacement.original.is_empty() {
+        return Err(McpWriteError::InvalidInput(
+            "memo replacement original must not be empty",
+        ));
+    }
+    let byte_offset = match find_occurrences(previous_content, &replacement.original).as_slice() {
+        [] => return Err(McpWriteError::MemoOriginalTextNotFound),
+        [byte_offset] => *byte_offset,
+        _ => return Err(McpWriteError::MemoOriginalTextAmbiguous),
+    };
+    let utf16_start = u32::try_from(previous_content[..byte_offset].encode_utf16().count())
+        .map_err(|_| McpWriteError::InvalidInput("memo replacement range is too large"))?;
+    let utf16_length = u32::try_from(replacement.original.encode_utf16().count())
+        .map_err(|_| McpWriteError::InvalidInput("memo replacement range is too large"))?;
+
+    Ok(MemoReplacementPlan {
+        original: replacement.original.clone(),
+        replacement: replacement.replacement.clone(),
+        byte_range: byte_offset..byte_offset + replacement.original.len(),
+        utf16_start,
+        utf16_length,
+    })
 }
 
 fn existing_memo_request_id(

@@ -504,9 +504,9 @@ async fn mcp_http_propose_edits_returns_existing_ids_without_restoring_proposals
     let body = call_tool(&app, 22, "get_body", json!({"id": ARTICLE_ID})).await?;
 
     let mut expected_article = fixture_article_detail(vec![
-        memo_json("fixture-adopted-memo", "採用する", 1.0),
-        memo_json("fixture-unorganized-memo", "確認する", 3.0),
-        memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
+        memo_json("fixture-adopted-memo", "採用する"),
+        memo_json("fixture-unorganized-memo", "確認する"),
+        memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する"),
     ]);
     expected_article["proposals"] = json!([{
         "id": proposal_id,
@@ -1138,9 +1138,9 @@ async fn mcp_http_create_memo_serializes_concurrent_requests() -> TestResult {
             expected_tool_call_response(
                 49,
                 fixture_article_detail(vec![
-                    memo_json("fixture-adopted-memo", "採用する", 1.0),
-                    memo_json("fixture-unorganized-memo", "確認する", 3.0),
-                    memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
+                    memo_json("fixture-adopted-memo", "採用する"),
+                    memo_json("fixture-unorganized-memo", "確認する"),
+                    memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する"),
                     json!({"id": memo_id, "title": "日本語のメモ 😀", "character_count": 6})
                 ]),
             ),
@@ -1464,9 +1464,9 @@ async fn mcp_http_retries_preserve_edited_and_deleted_memos() -> TestResult {
             expected_tool_call_response(
                 55,
                 fixture_article_detail(vec![
-                    memo_json("fixture-adopted-memo", "採用する", 1.0),
-                    memo_json("fixture-unorganized-memo", "確認する", 3.0),
-                    memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
+                    memo_json("fixture-adopted-memo", "採用する"),
+                    memo_json("fixture-unorganized-memo", "確認する"),
+                    memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する"),
                     json!({"id": edited_memo_id, "title": "ユーザーが更新したメモ 😀", "character_count": 2})
                 ]),
             ),
@@ -1550,9 +1550,9 @@ async fn mcp_http_add_source_saves_verified_findings_and_preserves_retries() -> 
 
     let article = call_tool(&app, 83, "get_article", json!({"id": ARTICLE_ID})).await?;
     let mut expected_article = fixture_article_detail(vec![
-        memo_json("fixture-adopted-memo", "採用する", 1.0),
-        memo_json("fixture-unorganized-memo", "確認する", 3.0),
-        memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
+        memo_json("fixture-adopted-memo", "採用する"),
+        memo_json("fixture-unorganized-memo", "確認する"),
+        memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する"),
     ]);
     expected_article["sources"]
         .as_array_mut()
@@ -1703,9 +1703,9 @@ async fn mcp_http_add_source_saves_verified_findings_and_preserves_retries() -> 
         (
             expected_tool_call_response(86, output),
             fixture_article_detail(vec![
-                memo_json("fixture-adopted-memo", "採用する", 1.0),
-                memo_json("fixture-unorganized-memo", "確認する", 3.0),
-                memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
+                memo_json("fixture-adopted-memo", "採用する"),
+                memo_json("fixture-unorganized-memo", "確認する"),
+                memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する"),
             ])["sources"]
                 .clone(),
             None,
@@ -1875,9 +1875,9 @@ async fn mcp_http_records_login_required_sources_without_key_points() -> TestRes
     .fetch_optional(&pool)
     .await?;
     let mut expected_article = fixture_article_detail(vec![
-        memo_json("fixture-adopted-memo", "採用する", 1.0),
-        memo_json("fixture-unorganized-memo", "確認する", 3.0),
-        memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
+        memo_json("fixture-adopted-memo", "採用する"),
+        memo_json("fixture-unorganized-memo", "確認する"),
+        memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する"),
     ]);
     expected_article["sources"]
         .as_array_mut()
@@ -2161,9 +2161,9 @@ async fn mcp_http_rejects_invalid_add_source_inputs_without_writing(
             expected_tool_call_response(
                 96,
                 fixture_article_detail(vec![
-                    memo_json("fixture-adopted-memo", "採用する", 1.0),
-                    memo_json("fixture-unorganized-memo", "確認する", 3.0),
-                    memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0)
+                    memo_json("fixture-adopted-memo", "採用する"),
+                    memo_json("fixture-unorganized-memo", "確認する"),
+                    memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する")
                 ])
             ),
         )
@@ -2294,8 +2294,10 @@ async fn mcp_http_rejects_memo_creation_for_missing_or_trashed_articles(
 }
 
 #[rstest]
-#[case::both_blank(json!({"id": ARTICLE_ID, "title": "  ", "content": "\n", "request_id": "request-invalid"}), "memo title and content must not both be blank")]
-#[case::title_with_newline(json!({"id": ARTICLE_ID, "title": "two\nlines", "content": "body", "request_id": "request-invalid"}), "memo title must not contain newline characters")]
+#[case::both_blank(json!({"id": ARTICLE_ID, "title": "  ", "content": " ", "request_id": "request-invalid"}), "memo title and content must not both be blank")]
+#[case::title_with_newline(json!({"id": ARTICLE_ID, "title": indoc! {"
+    two
+    lines"}, "content": "body", "request_id": "request-invalid"}), "memo title must not contain newline characters")]
 #[case::blank_request_id(json!({"id": ARTICLE_ID, "title": "memo", "content": "body", "request_id": " "}), "request_id must not be empty")]
 #[tokio::test]
 async fn mcp_http_reports_invalid_memo_inputs(
@@ -2769,7 +2771,7 @@ fn fixture_article_detail(memos: Vec<Value>) -> Value {
     })
 }
 
-fn memo_json(id: &str, title: &str, _order: f64) -> Value {
+fn memo_json(id: &str, title: &str) -> Value {
     json!({
         "id": id,
         "title": title,
@@ -2947,7 +2949,7 @@ fn expected_tool_list() -> Value {
                         "type": "object",
                         "properties": {
                             "id": {"description": "Article ID.", "type": "string"},
-                            "title": {"description": "Memo title. Preserve the supplied text; an empty title is allowed.", "type": "string"},
+                            "title": {"description": "Memo title. Preserve the supplied text; an empty title is allowed; newline characters are not.", "type": "string"},
                             "content": {"description": "Full Markdown content. Preserve the supplied text; an empty body is allowed.", "type": "string"},
                             "request_id": {"description": "Stable request ID used to make retries idempotent.", "type": "string"}
                         }
