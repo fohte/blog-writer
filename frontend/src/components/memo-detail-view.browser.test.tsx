@@ -39,7 +39,7 @@ function renderMemoDetail({
 }: {
   isMobile: boolean
   width: number
-  height: number
+  height: number | 'auto'
   text?: string
   legacy?: boolean
   dark?: boolean
@@ -49,7 +49,7 @@ function renderMemoDetail({
   frameElement.style.top = '120px'
   frameElement.style.left = '0'
   frameElement.style.width = `${String(width)}px`
-  frameElement.style.height = `${String(height)}px`
+  frameElement.style.height = height === 'auto' ? height : `${String(height)}px`
   frameElement.style.display = 'flex'
   frameElement.style.flexDirection = 'column'
   frameElement.style.transform = 'translateZ(0)'
@@ -230,15 +230,14 @@ describe('MemoDetailView', () => {
     'focuses the body when its lower area is clicked at $label',
     async ({ width, height }) => {
       await page.viewport(width, height)
+      // The stacked layout has no definite height for percentage min-heights to resolve against.
       const frameElement = renderMemoDetail({
         isMobile: false,
         width,
-        height: 250,
+        height: 'auto',
         text: 'A title',
       })
 
-      // The stacked layout has no definite height for percentage min-heights to resolve against.
-      frameElement.style.height = 'auto'
       const bodyEditor = page.getByRole('textbox', { name: 'メモの本文' })
       await bodyEditor.click({ position: { x: 8, y: 180 } })
 
