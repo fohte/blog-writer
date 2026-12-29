@@ -60,7 +60,7 @@ export function MemoDetailView({
       >
         <Button
           className={`font-sans font-normal ${
-            isMobile ? 'h-11 px-2.5' : 'h-full px-2'
+            isMobile ? 'h-11 px-2.5' : 'h-full px-0 pr-3 text-xs'
           }`}
           onClick={onBack}
           type="button"
@@ -73,7 +73,7 @@ export function MemoDetailView({
         {isLegacy ? null : (
           <Button
             className={`font-sans font-normal text-muted-foreground ${
-              isMobile ? 'h-11 px-3' : 'h-full px-2'
+              isMobile ? 'h-11 px-3' : 'h-full px-0 pl-3 text-xs'
             }`}
             onClick={onDelete}
             type="button"
@@ -108,7 +108,7 @@ export function MemoDetailView({
           style={{ lineHeight: 1.8 }}
         >
           <p
-            className="m-0 border border-border bg-card px-3 py-2.5 text-muted-foreground"
+            className="m-0 border border-border bg-card px-3 py-2.5 text-muted-foreground-strong"
             style={{ fontSize: isMobile ? '14px' : '13px', lineHeight: 1.7 }}
           >
             このメモはまだ編集できません。同期が終わると、編集できるようになります。
@@ -131,13 +131,17 @@ export function MemoDetailView({
             className={`h-auto shrink-0 rounded-none border-0 bg-transparent px-0 py-0 text-lg leading-normal font-bold shadow-none focus-visible:ring-0 md:text-lg dark:bg-transparent ${
               isMobile ? 'text-xl' : ''
             }`}
+            style={isMobile ? { lineHeight: '30px' } : undefined}
             onChange={(event) => {
               onTitleChange(event.currentTarget.value)
             }}
             placeholder="タイトル"
             value={memo.title}
           />
-          <div className="relative min-h-0 flex-1 overflow-hidden">
+          <div
+            className="relative min-h-48 flex-1 overflow-hidden lg:min-h-0"
+            data-memo-body-container
+          >
             {historyState && memo.content ? (
               <MarkdownEditor
                 ariaLabel="メモの本文"

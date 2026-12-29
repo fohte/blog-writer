@@ -54,7 +54,10 @@ function MemoRowText({ memo, isMobile }: { memo: Memo; isMobile: boolean }) {
 
   if (memo.title.length === 0)
     return (
-      <span className={`${textClass} text-muted-foreground`} data-memo-excerpt>
+      <span
+        className={`${textClass} text-muted-foreground-strong`}
+        data-memo-excerpt
+      >
         {excerpt}
       </span>
     )
@@ -66,7 +69,7 @@ function MemoRowText({ memo, isMobile }: { memo: Memo; isMobile: boolean }) {
       </span>
       {excerpt.length === 0 ? null : (
         <span
-          className={`${textClass} self-stretch text-muted-foreground`}
+          className={`${textClass} self-stretch text-muted-foreground-strong`}
           style={{ fontSize: isMobile ? '13px' : '12px' }}
           data-memo-excerpt
         >
@@ -137,7 +140,7 @@ export function MemoPanelView({
       <div className="flex flex-col">
         {activeMemos.length === 0 ? (
           <p
-            className={`pt-2 pb-4 text-sm text-muted-foreground lg:pb-1 ${horizontalInset}`}
+            className={`pt-2 pb-4 text-sm text-muted-foreground-strong lg:pb-1 ${horizontalInset}`}
             data-empty-memos
           >
             メモはありません。
@@ -151,6 +154,8 @@ export function MemoPanelView({
                   memo.title || excerpt,
                   memoAccessibleLabelMaxLength,
                 )
+
+                const isTwoLineRow = memo.title.length > 0 && excerpt.length > 0
 
                 return (
                   <div
@@ -179,17 +184,23 @@ export function MemoPanelView({
                       <MemoRowText isMobile={isMobile} memo={memo} />
                     </button>
                     {memo.content === undefined ? null : (
-                      <MemoRowMenu
-                        canMoveDown={index < activeMemos.length - 1}
-                        canMoveUp={index > 0}
-                        onDelete={() => {
-                          onDeleteMemo(memo.id)
-                        }}
-                        onMove={(direction) => {
-                          onMoveMemo(memo.id, direction)
-                        }}
-                        text={menuLabel}
-                      />
+                      <div
+                        className={
+                          !isMobile && isTwoLineRow ? 'self-start' : ''
+                        }
+                      >
+                        <MemoRowMenu
+                          canMoveDown={index < activeMemos.length - 1}
+                          canMoveUp={index > 0}
+                          onDelete={() => {
+                            onDeleteMemo(memo.id)
+                          }}
+                          onMove={(direction) => {
+                            onMoveMemo(memo.id, direction)
+                          }}
+                          text={menuLabel}
+                        />
+                      </div>
                     )}
                   </div>
                 )
@@ -202,7 +213,7 @@ export function MemoPanelView({
           <div>
             <Button
               aria-expanded={deletedExpanded}
-              className={`justify-start gap-2 border-0 font-sans text-muted-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground ${
+              className={`justify-start gap-2 border-0 font-sans text-muted-foreground-strong aria-expanded:bg-transparent aria-expanded:text-muted-foreground-strong ${
                 isMobile
                   ? 'h-12 px-4.5 memo-phone-deleted-toggle'
                   : 'h-10 px-3.5 text-xs'
@@ -224,7 +235,7 @@ export function MemoPanelView({
                 <List aria-label="削除したメモ一覧">
                   {deletedMemos.map((memo) => (
                     <div
-                      className={`flex ${memoRowHeightClass(memo, isMobile)} items-center border-t border-border text-muted-foreground ${
+                      className={`flex ${memoRowHeightClass(memo, isMobile)} items-center border-t border-border text-muted-foreground-strong ${
                         isMobile ? 'gap-2.5 pl-4.5 pr-2' : 'gap-2 px-2 py-2'
                       }`}
                       style={rowTextStyle}
@@ -239,7 +250,9 @@ export function MemoPanelView({
                         <MemoRowText isMobile={isMobile} memo={memo} />
                       </span>
                       <Button
-                        className="h-auto rounded-none border-border px-2.5 py-0.5 font-sans font-normal text-foreground"
+                        className={`${
+                          isMobile ? 'h-11' : 'h-auto'
+                        } rounded-none border-border px-2.5 py-0.5 font-sans font-normal text-foreground`}
                         onClick={() => {
                           onRestoreMemo(memo.id)
                         }}
