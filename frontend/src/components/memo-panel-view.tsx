@@ -75,12 +75,18 @@ export function MemoPanelView({
           <List aria-label="メモ一覧">
             {activeMemos.map((memo, index) => (
               <div
-                className="flex items-start gap-2 border-b border-border py-2 max-md:min-h-13 max-md:items-center max-md:py-0"
+                className={`flex gap-2 border-b border-border ${
+                  isMobile ? 'min-h-13 items-center py-0' : 'items-start py-2'
+                }`}
                 data-memo-id={memo.id}
                 key={memo.id}
                 role="listitem"
               >
-                <p className="min-w-0 flex-1 py-1.5 text-sm whitespace-pre-wrap max-md:memo-phone-row-text">
+                <p
+                  className={`min-w-0 flex-1 py-1.5 whitespace-pre-wrap ${
+                    isMobile ? 'memo-phone-row-text' : 'text-sm'
+                  }`}
+                >
                   {memo.text}
                 </p>
                 <MemoRowMenu
@@ -103,7 +109,11 @@ export function MemoPanelView({
           <div>
             <Button
               aria-expanded={deletedExpanded}
-              className="h-10 justify-start gap-2 px-3.5 text-xs text-muted-foreground max-md:h-12 max-md:px-4.5 max-md:memo-phone-deleted-toggle"
+              className={`justify-start gap-2 text-muted-foreground ${
+                isMobile
+                  ? 'h-12 px-4.5 memo-phone-deleted-toggle'
+                  : 'h-10 px-3.5 text-xs'
+              }`}
               onClick={() => {
                 onDeletedExpandedChange(!deletedExpanded)
               }}

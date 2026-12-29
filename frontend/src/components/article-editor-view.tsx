@@ -197,7 +197,8 @@ export function ArticleEditorView({
   }
 
   const renderPanel = (target: ArticleEditorPanel) => {
-    if (target === 'memo') return doc ? <MemoPanel doc={doc} /> : null
+    if (target === 'memo')
+      return doc ? <MemoPanel doc={doc} isMobile={isMobile} /> : null
     if (target === 'outline') {
       if (!context || (!view && !outlineRenderer)) return null
       const onHeadingSelected = () => {
@@ -439,8 +440,7 @@ export function ArticleEditorView({
               className={
                 isMobile
                   ? ''
-                  : // TabsPanel takes no className; stretching it keeps deleted memos at the bottom.
-                    'flex flex-col border-t border-border lg:w-85 lg:shrink-0 lg:overflow-y-auto lg:border-t-0 lg:border-l [&>[role=tabpanel]]:flex [&>[role=tabpanel]]:flex-1 [&>[role=tabpanel]]:flex-col'
+                  : 'flex flex-col border-t border-border lg:w-85 lg:shrink-0 lg:overflow-y-auto lg:border-t-0 lg:border-l'
               }
             >
               {isMobile ? null : renderTabs(sidePanels)}

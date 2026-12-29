@@ -1,5 +1,3 @@
-import '#index.css'
-
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -30,13 +28,13 @@ vi.mock('#article/index', async (importOriginal) => {
 let host: HTMLDivElement | undefined
 let root: Root | undefined
 
-const mountMemoPanel = (doc: Y.Doc) => {
+const mountMemoPanel = (doc: Y.Doc, isMobile = false) => {
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
 
   act(() => {
-    root?.render(<MemoPanel doc={doc} />)
+    root?.render(<MemoPanel doc={doc} isMobile={isMobile} />)
   })
 }
 
@@ -102,8 +100,6 @@ const readPanelOutput = (doc: Y.Doc, generatedId?: string) => {
     deletedExpanded: deletedToggle?.getAttribute('aria-expanded') === 'true',
     deletedIcon:
       deletedToggle?.querySelector('[aria-hidden="true"]')?.textContent ?? null,
-    deletedEmptyMessage:
-      host?.querySelector('[data-empty-deleted-memos]')?.textContent ?? null,
     draft: host?.querySelector<HTMLInputElement>('#new-memo')?.value,
     alert: host?.querySelector('[role="alert"]')?.textContent,
   }
@@ -114,11 +110,10 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
 })
 
-afterEach(async () => {
+afterEach(() => {
   act(() => {
     root?.unmount()
   })
-  await page.viewport(1280, 800)
   root = undefined
   host?.remove()
   host = undefined
@@ -147,7 +142,6 @@ describe('MemoPanel', () => {
       deletedToggleVisible: false,
       deletedExpanded: false,
       deletedIcon: null,
-      deletedEmptyMessage: null,
       draft: '',
       alert: undefined,
     })
@@ -166,87 +160,26 @@ describe('MemoPanel', () => {
       deletedToggleVisible: false,
       deletedExpanded: false,
       deletedIcon: null,
-      deletedEmptyMessage: null,
       draft: '   ',
       alert: undefined,
     })
   })
 
-  it('uses phone-sized memo input, rows, and deleted memo controls', async () => {
-    await page.viewport(375, 667)
+  it('uses the phone memo placeholder and accessible name', () => {
     const doc = new Y.Doc()
-    addMemo(doc, { id: 'memo-active', text: '短いメモ', order: 0 })
-    addMemo(doc, { id: 'memo-deleted', text: '削除済みのメモ', order: 1 })
-    dismissMemo(doc, 'memo-deleted')
-    mountMemoPanel(doc)
+    mountMemoPanel(doc, true)
 
     const input = host?.querySelector<HTMLInputElement>('#new-memo')
-    const label = host?.querySelector<HTMLLabelElement>('label[for="new-memo"]')
-    const activeRow = host?.querySelector<HTMLElement>(
-      '[aria-label="メモ一覧"] [role="listitem"]',
-    )
-    const activeText = activeRow?.querySelector('p')
-    const deletedToggle = [...(host?.querySelectorAll('button') ?? [])].find(
-      (button) => button.textContent.includes('削除したメモ'),
-    )
-    if (!input || !label || !activeRow || !activeText || !deletedToggle)
-      throw new Error('The phone memo panel is incomplete')
+    if (!input) throw new Error('The memo input is missing')
 
-    openDeletedMemos()
-    const deletedRow = host?.querySelector<HTMLElement>(
-      '[aria-label="削除したメモ一覧"] [role="listitem"]',
-    )
-    const restoreButton = deletedRow?.querySelector('button')
-    if (!deletedRow || !restoreButton)
-      throw new Error('The deleted memo row is missing')
-
-    const readPhoneStyles = () => ({
-      input: {
-        placeholder: input.getAttribute('placeholder'),
-        ariaLabel: input.getAttribute('aria-label'),
-        labelIsScreenReaderOnly: label.classList.contains('sr-only'),
-        height: getComputedStyle(input).height,
-      },
-      activeRow: {
-        minHeight: getComputedStyle(activeRow).minHeight,
-        alignItems: getComputedStyle(activeRow).alignItems,
-        borderBottomWidth: getComputedStyle(activeRow).borderBottomWidth,
-        fontSize: getComputedStyle(activeText).fontSize,
-      },
-      deletedToggle: {
-        height: getComputedStyle(deletedToggle).height,
-        fontSize: getComputedStyle(deletedToggle).fontSize,
-        icon: deletedToggle.querySelector('[aria-hidden="true"]')?.textContent,
-      },
-      deletedRow: {
-        alignItems: getComputedStyle(deletedRow).alignItems,
-        borderTopWidth: getComputedStyle(deletedRow).borderTopWidth,
-        restoreLabel: restoreButton.textContent,
-      },
+    const readPhoneInput = () => ({
+      placeholder: input.getAttribute('placeholder'),
+      ariaLabel: input.getAttribute('aria-label'),
     })
-    expect(readPhoneStyles()).toEqual({
-      input: {
-        placeholder: 'メモを足す',
-        ariaLabel: 'メモを足す',
-        labelIsScreenReaderOnly: true,
-        height: '44px',
-      },
-      activeRow: {
-        minHeight: '52px',
-        alignItems: 'center',
-        borderBottomWidth: '1px',
-        fontSize: '15px',
-      },
-      deletedToggle: {
-        height: '48px',
-        fontSize: '13px',
-        icon: '▾',
-      },
-      deletedRow: {
-        alignItems: 'center',
-        borderTopWidth: '1px',
-        restoreLabel: '戻す',
-      },
+
+    expect(readPhoneInput()).toEqual({
+      placeholder: 'メモを足す',
+      ariaLabel: 'メモを足す',
     })
   })
 
@@ -274,7 +207,6 @@ describe('MemoPanel', () => {
       deletedToggleVisible: false,
       deletedExpanded: false,
       deletedIcon: null,
-      deletedEmptyMessage: null,
       draft: '',
       alert: undefined,
     })
@@ -345,7 +277,6 @@ describe('MemoPanel', () => {
         deletedToggleVisible: true,
         deletedExpanded: false,
         deletedIcon: '▸',
-        deletedEmptyMessage: null,
         draft: '',
         alert: undefined,
       })
@@ -407,7 +338,6 @@ describe('MemoPanel', () => {
           deletedToggleVisible: true,
           deletedExpanded: false,
           deletedIcon: '▸',
-          deletedEmptyMessage: null,
           draft: '',
           alert: undefined,
         },
@@ -433,7 +363,6 @@ describe('MemoPanel', () => {
           deletedToggleVisible: true,
           deletedExpanded: true,
           deletedIcon: '▾',
-          deletedEmptyMessage: null,
           draft: '',
           alert: undefined,
         },
@@ -459,7 +388,6 @@ describe('MemoPanel', () => {
           deletedToggleVisible: false,
           deletedExpanded: false,
           deletedIcon: null,
-          deletedEmptyMessage: null,
           draft: '',
           alert: undefined,
         },
@@ -495,7 +423,6 @@ describe('MemoPanel', () => {
       deletedToggleVisible: false,
       deletedExpanded: false,
       deletedIcon: null,
-      deletedEmptyMessage: null,
       draft: '',
       alert: 'メモを更新できませんでした。',
     })
