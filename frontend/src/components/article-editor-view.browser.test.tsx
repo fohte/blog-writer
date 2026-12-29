@@ -1940,7 +1940,7 @@ First paragraph.
     })
   })
 
-  it('guides an empty article to write a memo', async () => {
+  it('guides an empty article to write a memo until a memo exists', async () => {
     const article: Article = {
       id: 'article-empty',
       title: 'A fresh draft',
@@ -1953,7 +1953,8 @@ First paragraph.
     await act(async () => {
       await userEvent.click(page.getByRole('button', { name: article.title }))
     })
-    const startButtonVisible = host?.querySelector('article button') !== null
+    const emptyGuideBeforeMemo =
+      host?.querySelector('article p')?.textContent ?? null
 
     await act(async () => {
       await userEvent.click(page.getByRole('button', { name: 'メモを書く' }))
@@ -1966,16 +1967,21 @@ First paragraph.
       await userEvent.keyboard('A first thought')
       await userEvent.keyboard('{Enter}')
     })
+    const emptyGuideAfterMemo =
+      host?.querySelector('article p')?.textContent ?? null
 
     const readEmptyArticleOutput = () => ({
-      startButtonVisible,
+      emptyGuideBeforeMemo,
       selectedTab,
       focusedElementId,
+      emptyGuideAfterMemo,
     })
     expect(readEmptyArticleOutput()).toEqual({
-      startButtonVisible: true,
+      emptyGuideBeforeMemo:
+        'まずはメモに思いつくことを書き出すか、そのまま本文を書き始めます。',
       selectedTab: 'メモ',
       focusedElementId: 'new-memo',
+      emptyGuideAfterMemo: null,
     })
   })
 

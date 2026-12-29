@@ -18,7 +18,6 @@ use crate::{
     app::{AppState, router},
     db,
     host_origin::HostOriginPolicy,
-    local_file_sync::sha256_hex,
     sync::{
         SyncService, protocol,
         test_support::{self, Client, apply_frame, count_updates, receive_binary},
@@ -625,12 +624,54 @@ async fn migrates_premise_on_load(pool: AnyPool) -> TestResult {
     let third_update_count = count_updates(&pool, doc_id).await?;
     drop(third_doc);
 
-    let initial_values = ["読む人 😀".to_owned(), " \t ".to_owned(), claim.to_owned()];
-    let updated_values = [
-        "読む人 😀".to_owned(),
-        "目的 🪷".to_owned(),
-        claim.to_owned(),
-    ];
+    let existing_memo = MemoSnapshot {
+        id: "existing-memo".to_owned(),
+        title: Some("既存メモ".to_owned()),
+        content: Some("既存本文 🪷".to_owned()),
+        legacy_text: None,
+        order: Some(8.0),
+        dismissed: Some(false),
+        adopted_to: None,
+        adopted_at: None,
+    };
+    let original_premise_memo = MemoSnapshot {
+        id: "premise-9d47a739f8692bde6413bc1b248dbc3fe3a7ecd59f207cf7cc287605fa17d231".to_owned(),
+        title: Some("前提".to_owned()),
+        content: Some(
+            indoc! {"
+                想定読者: 読む人 😀
+
+                主張: 主張
+                続き 📝"}
+            .to_owned(),
+        ),
+        legacy_text: None,
+        order: Some(9.0),
+        dismissed: None,
+        adopted_to: None,
+        adopted_at: None,
+    };
+    let updated_premise_memo = MemoSnapshot {
+        id: "premise-255bf9f23ff15a20b5c790202a9fa54d44426d5047961486181311c951537af8".to_owned(),
+        title: Some("前提".to_owned()),
+        content: Some(
+            indoc! {"
+                想定読者: 読む人 😀
+
+                目的: 目的 🪷
+
+                主張: 主張
+                続き 📝"}
+            .to_owned(),
+        ),
+        legacy_text: None,
+        order: Some(10.0),
+        dismissed: None,
+        adopted_to: None,
+        adopted_at: None,
+    };
+    let initial_snapshots = vec![existing_memo.clone(), original_premise_memo.clone()];
+    let updated_snapshots = vec![existing_memo, updated_premise_memo, original_premise_memo];
     assert_eq!(
         (
             first_snapshot,
@@ -643,16 +684,16 @@ async fn migrates_premise_on_load(pool: AnyPool) -> TestResult {
             third_update_count,
         ),
         (
-            expected_premise_snapshots(&[initial_values.clone()]),
+            initial_snapshots.clone(),
             [
                 Some("読む人 😀".to_owned()),
                 Some(" \t ".to_owned()),
                 Some(claim.to_owned()),
             ],
             1,
-            expected_premise_snapshots(&[initial_values.clone()]),
+            initial_snapshots,
             1,
-            expected_premise_snapshots(&[initial_values.clone(), updated_values]),
+            updated_snapshots,
             [
                 Some("読む人 😀".to_owned()),
                 Some("目的 🪷".to_owned()),
@@ -675,7 +716,7 @@ async fn keeps_existing_premise_memo_unchanged(pool: AnyPool) -> TestResult {
     }
     let memo = source_doc.get_or_insert_map("memos").insert(
         &mut source_doc.transact_mut(),
-        expected_premise_memo_id(&values),
+        "premise-6bb700ac33a7805bef859909aed84578ab80ba60d46eca2a0773ddae7b0ccf39",
         MapPrelim::default(),
     );
     memo.insert(&mut source_doc.transact_mut(), "title", "手動編集済み");
@@ -707,7 +748,7 @@ async fn keeps_existing_premise_memo_unchanged(pool: AnyPool) -> TestResult {
     drop(second_doc);
 
     let expected = vec![MemoSnapshot {
-        id: expected_premise_memo_id(&values),
+        id: "premise-6bb700ac33a7805bef859909aed84578ab80ba60d46eca2a0773ddae7b0ccf39".to_owned(),
         title: Some("手動編集済み".to_owned()),
         content: Some("残す本文".to_owned()),
         legacy_text: None,
@@ -869,7 +910,6 @@ async fn waits_to_migrate_live_premise_until_next_load(pool: AnyPool) -> TestRes
     let second_update_count = count_updates(&pool, doc_id).await?;
     drop(reloaded);
 
-    let values = ["読者 🐈".to_owned(), "目的".to_owned(), String::new()];
     assert_eq!(
         (
             live_snapshot,
@@ -881,7 +921,8 @@ async fn waits_to_migrate_live_premise_until_next_load(pool: AnyPool) -> TestRes
             Vec::<MemoSnapshot>::new(),
             1,
             vec![MemoSnapshot {
-                id: expected_premise_memo_id(&values),
+                id: "premise-9c3df4de1d20cace557cf7611772adc018e5dc977d4f1902ee76e8addd793830"
+                    .to_owned(),
                 title: Some("前提".to_owned()),
                 content: Some(
                     indoc! {"
@@ -919,50 +960,6 @@ fn premise_values_from_update(update: &[u8]) -> TestResult<[Option<String>; 3]> 
             _ => None,
         }),
     )
-}
-
-fn expected_premise_snapshots(values: &[[String; 3]]) -> Vec<MemoSnapshot> {
-    let mut snapshots = vec![MemoSnapshot {
-        id: "existing-memo".to_owned(),
-        title: Some("既存メモ".to_owned()),
-        content: Some("既存本文 🪷".to_owned()),
-        legacy_text: None,
-        order: Some(8.0),
-        dismissed: Some(false),
-        adopted_to: None,
-        adopted_at: None,
-    }];
-    for (index, values) in values.iter().enumerate() {
-        let paragraph_separator = char::from(10).to_string().repeat(2);
-        let content = ["想定読者", "目的", "主張"]
-            .into_iter()
-            .zip(values)
-            .filter(|(_, value)| !value.trim().is_empty())
-            .map(|(label, value)| format!("{label}: {value}"))
-            .collect::<Vec<_>>()
-            .join(&paragraph_separator);
-        snapshots.push(MemoSnapshot {
-            id: expected_premise_memo_id(values),
-            title: Some("前提".to_owned()),
-            content: Some(content),
-            legacy_text: None,
-            order: Some(9.0 + index as f64),
-            dismissed: None,
-            adopted_to: None,
-            adopted_at: None,
-        });
-    }
-    snapshots.sort_by(|left, right| left.id.cmp(&right.id));
-    snapshots
-}
-
-fn expected_premise_memo_id(values: &[String; 3]) -> String {
-    let mut framed_values = Vec::new();
-    for value in values {
-        framed_values.extend_from_slice(&(value.len() as u64).to_le_bytes());
-        framed_values.extend_from_slice(value.as_bytes());
-    }
-    format!("premise-{}", sha256_hex(&framed_values))
 }
 
 async fn migrates_legacy_memos_after_open_document(pool: AnyPool) -> TestResult {

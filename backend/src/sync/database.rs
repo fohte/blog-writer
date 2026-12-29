@@ -5,6 +5,8 @@ use yrs::{
     updates::decoder::Decode,
 };
 
+use crate::memo::next_memo_order;
+
 #[derive(Clone, Copy)]
 pub(super) enum DatabaseKind {
     Postgres,
@@ -189,17 +191,7 @@ fn migrate_premise(doc: &Doc) {
     if memos.get(&transaction, id.as_str()).is_some() {
         return;
     }
-    let order = memos
-        .iter(&transaction)
-        .filter_map(|(_, value)| MapRef::try_from(value).ok())
-        .filter_map(|memo| match memo.get(&transaction, "order")? {
-            Out::Any(Any::Number(yrs::Number::Int(order))) => Some(order as f64),
-            Out::Any(Any::Number(yrs::Number::Float(order))) if order.is_finite() => Some(order),
-            _ => None,
-        })
-        .fold(memos.iter(&transaction).count() as f64, |next, order| {
-            next.max(order + 1.0)
-        });
+    let order = next_memo_order(&memos, &transaction);
     drop(transaction);
 
     let mut transaction = doc.transact_mut();
