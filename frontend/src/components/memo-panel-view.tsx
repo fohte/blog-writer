@@ -38,9 +38,11 @@ export function MemoPanelView({
   const deletedMemos = memos.filter((memo) => memo.state.kind === 'dismissed')
 
   return (
-    <section aria-label="メモ" className="flex flex-1 flex-col gap-4">
+    <section aria-label="メモ" className="flex flex-1 flex-col">
       <form
-        className="flex flex-col gap-1.5"
+        className={`flex flex-col gap-1.5 ${
+          isMobile ? 'px-4.5 py-3' : 'px-3.5 pt-3.5 pb-2.5'
+        }`}
         onSubmit={(event) => {
           event.preventDefault()
           if (draft.trim().length > 0) onAddMemo()
@@ -67,43 +69,54 @@ export function MemoPanelView({
       {error === undefined ? null : <p role="alert">{error}</p>}
 
       <div className="flex flex-col">
-        {memos.length === 0 ? (
-          <p className="text-sm text-muted-foreground" data-empty-memos>
+        {activeMemos.length === 0 ? (
+          <p
+            className={`pt-2 pb-1 text-sm text-muted-foreground ${
+              isMobile ? 'px-4.5' : 'px-3.5'
+            }`}
+            data-empty-memos
+          >
             メモはありません。
           </p>
-        ) : activeMemos.length > 0 ? (
-          <List aria-label="メモ一覧">
-            {activeMemos.map((memo, index) => (
-              <div
-                className={`flex gap-2 border-b border-border ${
-                  isMobile ? 'min-h-13 items-center py-0' : 'items-start py-2'
-                }`}
-                data-memo-id={memo.id}
-                key={memo.id}
-                role="listitem"
-              >
-                <p
-                  className={`min-w-0 flex-1 py-1.5 whitespace-pre-wrap ${
-                    isMobile ? 'memo-phone-row-text' : 'text-sm'
-                  }`}
-                >
-                  {memo.text}
-                </p>
-                <MemoRowMenu
-                  canMoveDown={index < activeMemos.length - 1}
-                  canMoveUp={index > 0}
-                  onDelete={() => {
-                    onDeleteMemo(memo.id)
-                  }}
-                  onMove={(direction) => {
-                    onMoveMemo(memo.id, direction)
-                  }}
-                  text={memo.text}
-                />
-              </div>
-            ))}
-          </List>
         ) : null}
+
+        {activeMemos.length === 0 ? null : (
+          <div className={isMobile ? '' : 'px-1.5'}>
+            <List aria-label="メモ一覧">
+              {activeMemos.map((memo, index) => (
+                <div
+                  className={`flex border-b border-border ${
+                    isMobile
+                      ? 'min-h-13 items-center gap-2.5 py-0 pl-4.5 pr-2'
+                      : 'items-start gap-2 px-2 py-2'
+                  }`}
+                  data-memo-id={memo.id}
+                  key={memo.id}
+                  role="listitem"
+                >
+                  <p
+                    className={`min-w-0 flex-1 whitespace-pre-wrap ${
+                      isMobile ? 'memo-phone-row-text' : 'memo-row-text'
+                    }`}
+                  >
+                    {memo.text}
+                  </p>
+                  <MemoRowMenu
+                    canMoveDown={index < activeMemos.length - 1}
+                    canMoveUp={index > 0}
+                    onDelete={() => {
+                      onDeleteMemo(memo.id)
+                    }}
+                    onMove={(direction) => {
+                      onMoveMemo(memo.id, direction)
+                    }}
+                    text={memo.text}
+                  />
+                </div>
+              ))}
+            </List>
+          </div>
+        )}
 
         {deletedMemos.length > 0 ? (
           <div>
@@ -127,30 +140,40 @@ export function MemoPanelView({
               <span className="font-mono">{deletedMemos.length}</span>
             </Button>
             {deletedExpanded ? (
-              <List aria-label="削除したメモ一覧">
-                {deletedMemos.map((memo) => (
-                  <div
-                    className="flex items-center gap-2 border-t border-border py-2"
-                    data-memo-id={memo.id}
-                    key={memo.id}
-                    role="listitem"
-                  >
-                    <p className="min-w-0 flex-1 py-1.5 text-sm text-muted-foreground whitespace-pre-wrap">
-                      {memo.text}
-                    </p>
-                    <Button
-                      onClick={() => {
-                        onRestoreMemo(memo.id)
-                      }}
-                      size="sm"
-                      type="button"
-                      variant="outline"
+              <div className={isMobile ? '' : 'px-1.5'}>
+                <List aria-label="削除したメモ一覧">
+                  {deletedMemos.map((memo) => (
+                    <div
+                      className={`flex items-center border-t border-border ${
+                        isMobile
+                          ? 'gap-2.5 py-0 pl-4.5 pr-2'
+                          : 'gap-2 px-2 py-2'
+                      }`}
+                      data-memo-id={memo.id}
+                      key={memo.id}
+                      role="listitem"
                     >
-                      戻す
-                    </Button>
-                  </div>
-                ))}
-              </List>
+                      <p
+                        className={`min-w-0 flex-1 text-muted-foreground whitespace-pre-wrap ${
+                          isMobile ? 'memo-phone-row-text' : 'memo-row-text'
+                        }`}
+                      >
+                        {memo.text}
+                      </p>
+                      <Button
+                        onClick={() => {
+                          onRestoreMemo(memo.id)
+                        }}
+                        size="sm"
+                        type="button"
+                        variant="outline"
+                      >
+                        戻す
+                      </Button>
+                    </div>
+                  ))}
+                </List>
+              </div>
             ) : null}
           </div>
         ) : null}

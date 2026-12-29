@@ -29,6 +29,13 @@ const mixedMemos = [
   },
 ]
 
+const deletedOnlyMemo = {
+  id: 'memo-deleted',
+  text: '削除したメモ',
+  order: 0,
+  state: { kind: 'dismissed' as const },
+}
+
 const meta = {
   component: MemoPanelView,
   args: {
@@ -74,6 +81,12 @@ export const DeletedMemosOpen: Story = {
   tags: ['desktop-only'],
 }
 
+export const DeletedMemosOnly: Story = {
+  name: 'the panel shows its empty active list above deleted memos.',
+  args: { memos: [deletedOnlyMemo] },
+  tags: ['desktop-only'],
+}
+
 export const FullMemoText: Story = {
   name: 'a memo with multiple lines stays fully visible.',
   args: {
@@ -110,6 +123,12 @@ export const PhoneMemoList: Story = {
 export const PhoneDeletedMemosOpen: Story = {
   name: 'the phone memo list shows deleted notes and restore actions.',
   args: { isMobile: true, deletedExpanded: true, memos: mixedMemos },
+  tags: ['mobile-only'],
+}
+
+export const PhoneDeletedMemosOnly: Story = {
+  name: 'the phone panel shows its empty active list above deleted memos.',
+  args: { isMobile: true, memos: [deletedOnlyMemo] },
   tags: ['mobile-only'],
 }
 
