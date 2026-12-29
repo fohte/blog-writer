@@ -157,6 +157,16 @@ function readSeparatorCount() {
   }
 }
 
+function readStackedResizeOutput() {
+  return {
+    cursorOverrideActive: document.body.hasAttribute('data-column-resizing'),
+    savedWidth: window.localStorage.getItem(
+      'blog-writer.article-editor.side-column-width',
+    ),
+    separatorCount: readSeparatorCount().separatorCount,
+  }
+}
+
 function readColumnOrder() {
   const main = host?.querySelector('main')
   const columns = main?.parentElement
@@ -201,17 +211,22 @@ function readOutlinePanelLayout() {
     fillsStackWidth:
       Math.round(nav.getBoundingClientRect().width) ===
       Math.round(parent.getBoundingClientRect().width),
-    isDesktopViewport: window.matchMedia('(min-width: 1024px)').matches,
   }
 }
 
 function readSeparatorGeometry(separator: HTMLElement) {
   const sideColumn = getSideColumn()
+  const bounds = separator.getBoundingClientRect()
   return {
     fillsSideColumnHeight:
-      Math.round(separator.getBoundingClientRect().height) ===
+      Math.round(bounds.height) ===
       Math.round(sideColumn.getBoundingClientRect().height),
-    width: separator.getBoundingClientRect().width,
+    hitsAtBottom:
+      document.elementFromPoint(bounds.left + 1, bounds.bottom - 1) ===
+      separator,
+    hitsAtTop:
+      document.elementFromPoint(bounds.left + 1, bounds.top + 1) === separator,
+    width: bounds.width,
   }
 }
 
@@ -267,6 +282,7 @@ function dispatchPointerEvent(
       pointerId,
       pointerType: 'mouse',
       button: type === 'pointerdown' ? 0 : -1,
+      buttons: type === 'pointerdown' || type === 'pointermove' ? 1 : 0,
       clientX,
     }),
   )
@@ -383,6 +399,8 @@ describe('article editor screen', () => {
 
     expect(readSeparatorGeometry(getSideColumnSeparator())).toEqual({
       fillsSideColumnHeight: true,
+      hitsAtBottom: true,
+      hitsAtTop: true,
       width: 3,
     })
   })
@@ -408,6 +426,35 @@ describe('article editor screen', () => {
       savedWidth: '500',
       sideColumnWidth: 500,
       width: '500',
+    })
+  })
+
+  it('stops and saves pointer resizing when the columns become stacked', async () => {
+    await openArticle(createArticle('article-resize-viewport-change'))
+    const separator = getSideColumnSeparator()
+    act(() => {
+      dispatchPointerEvent(separator, 'pointerdown', 100)
+      dispatchPointerEvent(separator, 'pointermove', 84)
+    })
+    await act(async () => {
+      await page.viewport(900, 800)
+    })
+
+    expect(readStackedResizeOutput()).toEqual({
+      cursorOverrideActive: false,
+      savedWidth: '496',
+      separatorCount: 0,
+    })
+
+    await act(async () => {
+      await page.viewport(1280, 800)
+    })
+    expect(readSideColumnOutput(getSideColumnSeparator())).toEqual({
+      max: '536',
+      min: '340',
+      savedWidth: '496',
+      sideColumnWidth: 496,
+      width: '496',
     })
   })
 
@@ -540,20 +587,8 @@ describe('article editor screen', () => {
       await openArticle(
         createArticle(`article-outline-width-${String(viewportWidth)}`),
       )
-      await vi.waitFor(() => {
-        expect(host?.querySelector('.cm-content')).not.toBeNull()
-      })
-      const modifier = modifierKey()
-      await act(async () => {
-        await userEvent.keyboard(
-          `{${modifier}>}{Shift>}O{/Shift}{/${modifier}}`,
-        )
-      })
 
-      expect(readOutlinePanelLayout()).toEqual({
-        fillsStackWidth: true,
-        isDesktopViewport: false,
-      })
+      expect(readOutlinePanelLayout()).toEqual({ fillsStackWidth: true })
     },
   )
 

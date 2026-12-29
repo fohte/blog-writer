@@ -13,6 +13,10 @@ import {
   ColumnResizeHandle,
   type ResizeHandleState,
 } from '#components/column-resize-handle'
+import {
+  DESKTOP_VIEWPORT_QUERY,
+  useDesktopViewport,
+} from '#hooks/use-mobile-viewport'
 
 const defaultWidth = 480
 const minWidth = 340
@@ -71,13 +75,14 @@ export function ResizableSideColumn({
     getViewportWidth,
     getServerViewportWidth,
   )
+  const viewportIsDesktop = useDesktopViewport()
   const maxWidth = Math.max(
     minWidth,
     viewportWidth - (outlineMode ? 0 : OUTLINE_COLUMN_WIDTH) - minContentWidth,
   )
   const [preferredWidth, setPreferredWidth] = useState(readSavedWidth)
   const width = Math.min(preferredWidth, maxWidth)
-  const isDesktop = !disabled && viewportWidth >= 1024
+  const isDesktop = !disabled && viewportIsDesktop
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
   const [dragging, setDragging] = useState(false)
@@ -120,16 +125,6 @@ export function ResizableSideColumn({
     })().match(ignore, ignore)
     setDragging(true)
   }
-  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const currentDrag = drag.current
-    if (!currentDrag || currentDrag.pointerId !== event.pointerId) return
-    const nextWidth = getBoundedWidth(
-      currentDrag.startWidth + currentDrag.startX - event.clientX,
-    )
-    if (nextWidth === width) return
-    drag.current = { ...currentDrag, lastWidth: nextWidth }
-    setPreferredWidth(nextWidth)
-  }
   const stopDragging = (event: ReactPointerEvent<HTMLDivElement>) => {
     const currentDrag = drag.current
     if (currentDrag?.pointerId !== event.pointerId) return
@@ -138,6 +133,20 @@ export function ResizableSideColumn({
     if (currentDrag.lastWidth !== null) rememberWidth(currentDrag.lastWidth)
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId)
+  }
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const currentDrag = drag.current
+    if (!currentDrag || currentDrag.pointerId !== event.pointerId) return
+    if (event.buttons === 0) {
+      stopDragging(event)
+      return
+    }
+    const nextWidth = getBoundedWidth(
+      currentDrag.startWidth + currentDrag.startX - event.clientX,
+    )
+    if (nextWidth === width) return
+    drag.current = { ...currentDrag, lastWidth: nextWidth }
+    setPreferredWidth(nextWidth)
   }
   const handleDoubleClick = () => {
     setPreferredWidth(defaultWidth)
@@ -153,16 +162,27 @@ export function ResizableSideColumn({
 
   useEffect(() => {
     if (!dragging) return
-    const previousValue = document.body.getAttribute('data-column-resizing')
     document.body.setAttribute('data-column-resizing', 'true')
     return () => {
-      if (previousValue === null) {
-        document.body.removeAttribute('data-column-resizing')
-      } else {
-        document.body.setAttribute('data-column-resizing', previousValue)
-      }
+      document.body.removeAttribute('data-column-resizing')
     }
   }, [dragging])
+
+  useEffect(() => {
+    if (!dragging) return
+    const handleViewportResize = () => {
+      if (!disabled && window.matchMedia(DESKTOP_VIEWPORT_QUERY).matches) return
+      const currentDrag = drag.current
+      if (currentDrag === null) return
+      drag.current = null
+      setDragging(false)
+      if (currentDrag.lastWidth !== null) rememberWidth(currentDrag.lastWidth)
+    }
+    window.addEventListener('resize', handleViewportResize)
+    return () => {
+      window.removeEventListener('resize', handleViewportResize)
+    }
+  }, [disabled, dragging])
 
   return (
     <div
