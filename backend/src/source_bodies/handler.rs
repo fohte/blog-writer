@@ -276,18 +276,18 @@ mod tests {
             ..AppState::default()
         });
         let non_html_api = test_api(
-            pool.clone(),
+            pool,
             Some(FetchResponse {
                 final_url: Url::parse("https://example.test/files/document")?,
                 body: b"PDF document".to_vec(),
                 content_type: Some("application/pdf".to_owned()),
             }),
         );
-        let extracted_body = indoc! {
-            "This is the first paragraph with enough text for the reader extraction to identify the main article content.
+        let extracted_body = indoc! {"
+            This is the first paragraph with enough text for the reader extraction to identify the main article content.
 
-            Read the [reference guide](https://example.test/guide) for the complete explanation of this example."
-        }
+            Read the [reference guide](https://example.test/guide) for the complete explanation of this example.
+        "}
         .trim_end()
         .to_owned();
 
