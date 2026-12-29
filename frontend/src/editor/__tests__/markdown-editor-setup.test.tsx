@@ -27,10 +27,8 @@ interface MountedMarkdownEditor {
 }
 
 type MarkdownEditorMountOptions = {
-  articleId?: string
   className?: string
   initialSelection?: { anchor: number; head?: number }
-  onEvidenceError?: (message: string) => void
   uploadArticleImage?: ArticleImageUploader
   fetchOgp?: OgpFetcher
   showMoveHandles?: boolean
@@ -79,18 +77,12 @@ export function mountMarkdownEditor(
   act(() => {
     root.render(
       <MarkdownEditor
-        {...(options.articleId !== undefined
-          ? { articleId: options.articleId }
-          : {})}
         extensions={mountedExtensions}
         {...(options.className !== undefined
           ? { className: options.className }
           : {})}
         {...(options.initialSelection !== undefined
           ? { initialSelection: options.initialSelection }
-          : {})}
-        {...(options.onEvidenceError !== undefined
-          ? { onEvidenceError: options.onEvidenceError }
           : {})}
         {...(options.uploadArticleImage !== undefined
           ? { uploadArticleImage: options.uploadArticleImage }
@@ -139,18 +131,12 @@ export function mountMarkdownEditor(
       act(() => {
         root.render(
           <MarkdownEditor
-            {...(options.articleId !== undefined
-              ? { articleId: options.articleId }
-              : {})}
             extensions={extensions}
             {...(options.className !== undefined
               ? { className: options.className }
               : {})}
             {...(options.initialSelection !== undefined
               ? { initialSelection: options.initialSelection }
-              : {})}
-            {...(options.onEvidenceError !== undefined
-              ? { onEvidenceError: options.onEvidenceError }
               : {})}
             {...(options.uploadArticleImage !== undefined
               ? { uploadArticleImage: options.uploadArticleImage }

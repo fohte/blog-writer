@@ -8,8 +8,8 @@ import { getBody } from '#article/body'
 import { addEvidence } from '#article/evidence'
 import { addSource } from '#article/sources'
 import type { EvidenceVerdict } from '#article/types'
+import { MarkdownEditor } from '#components/markdown-editor'
 import type { ArticleImageUploader } from '#editor/image-upload'
-import { bodyRequestExtensions, MarkdownEditor } from '#editor/index'
 import { createMoveHistory, createOutlineEditorExtension } from '#outline/index'
 
 interface StoryEvidence {
@@ -25,7 +25,6 @@ interface StoryArgs {
   evidence?: StoryEvidence[]
   showMoveHandles?: boolean
   focusedBlockIndex?: number
-  showRequestMarker?: boolean
 }
 
 const defaultContent = [
@@ -70,7 +69,6 @@ function MarkdownEditorPreview({
   evidence = noEvidence,
   showMoveHandles = false,
   focusedBlockIndex,
-  showRequestMarker = false,
 }: StoryArgs) {
   const viewRef = useRef<EditorView | null>(null)
   const focusStoryHandle = useCallback(
@@ -134,10 +132,9 @@ function MarkdownEditorPreview({
     const history = createMoveHistory(doc)
     const extensions = [
       ...(showMoveHandles ? [createOutlineEditorExtension(history)] : []),
-      ...(showRequestMarker ? bodyRequestExtensions({ doc, history }) : []),
     ]
     return { body, doc, history, extensions }
-  }, [content, evidence, showMoveHandles, showRequestMarker])
+  }, [content, evidence, showMoveHandles])
 
   useEffect(() => {
     return () => {
@@ -343,14 +340,5 @@ export const KeyboardFocusedBlockHandle: Story = {
     focusedBlockIndex: 0,
     initialSelection: { anchor: 0 },
     showMoveHandles: true,
-  },
-}
-
-export const RequestMarker: Story = {
-  name: 'the cursor line has a request marker beside it while the text stays in place.',
-  args: {
-    content: '# Overview\n\nA first paragraph.\n\nA second paragraph.\n',
-    initialSelection: { anchor: 12 },
-    showRequestMarker: true,
   },
 }

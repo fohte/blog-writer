@@ -8,17 +8,14 @@ import {
   MarkdownEditor,
   type TextSuggestion,
 } from '#editor/index'
-import type {
-  InFlightSuggestion,
-  SuggestionLayerOptions,
-} from '#editor/suggestion-layer'
+import type { SuggestionLayerOptions } from '#editor/suggestion-layer'
 import { createMoveHistory, createOutlineEditorExtension } from '#outline/index'
 
 interface StoryArgs {
   content: string
   suggestion?: TextSuggestion
   initialSelectionHead: number
-  initialInFlight?: InFlightSuggestion
+  initialInFlight?: NonNullable<SuggestionLayerOptions['initialInFlight']>
   display?: SuggestionLayerOptions['display']
   width?: string
 }

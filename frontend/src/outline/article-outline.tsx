@@ -24,7 +24,6 @@ import {
   type OutlineWriting,
   useOutlineKeyboard,
 } from '#outline/use-outline-keyboard'
-import type { OutlineProposalState } from '#proposals/outline'
 
 export interface ArticleOutlineProps {
   doc: Y.Doc
@@ -36,9 +35,6 @@ export interface ArticleOutlineProps {
   writing?: OutlineWriting | undefined
   onHeadingSelected?: () => void
   onActiveHeadingChange?: ((heading: Heading | undefined) => void) | undefined
-  proposalState?: OutlineProposalState
-  onProposalAccept?: (id: string) => void
-  onProposalReject?: (id: string) => void
 }
 
 const HISTORY_FAILURE_PRESENTATION = {
@@ -68,9 +64,6 @@ export function ArticleOutline({
   writing,
   onHeadingSelected,
   onActiveHeadingChange,
-  proposalState,
-  onProposalAccept,
-  onProposalReject,
 }: ArticleOutlineProps) {
   const { headings, markdown } = useArticleHeadings(doc)
   const { memos } = useMemos(doc)
@@ -210,14 +203,11 @@ export function ArticleOutline({
           ? {}
           : { activeFrom: selectedHeadingFrom })}
         {...(error === undefined ? {} : { error })}
-        {...(proposalState === undefined ? {} : { proposalState })}
         memoCounts={memoCounts}
         moveConflictCounts={moveConflictCounts}
         onMove={handleMove}
         onAdoptMemo={handleAdoptMemo}
         onInsertMemo={handleInsertMemo}
-        {...(onProposalAccept === undefined ? {} : { onProposalAccept })}
-        {...(onProposalReject === undefined ? {} : { onProposalReject })}
         onSelect={(from) => {
           setError(undefined)
           if (writing) {

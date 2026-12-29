@@ -3,7 +3,6 @@ import type { SuggestionLayerOptions } from '#editor/suggestion-layer-types'
 
 export { SuggestionLayerController }
 export type {
-  InFlightSuggestion,
   SuggestionDecision,
   SuggestionLayerError,
   SuggestionPosition,

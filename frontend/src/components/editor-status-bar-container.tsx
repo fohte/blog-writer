@@ -3,7 +3,6 @@ import type * as Y from 'yjs'
 
 import { countBodyCharacters, getBody } from '#article/index'
 import { EditorStatusBar } from '#components/editor-status-bar'
-import { loadLlmSettings } from '#lib/llm-settings'
 import type { SyncState } from '#lib/sync-client'
 
 type EditorStatusBarContainerProps = {
@@ -18,13 +17,6 @@ export function EditorStatusBarContainer({
   syncedAt,
 }: EditorStatusBarContainerProps) {
   const [characterCount, setCharacterCount] = useState<number>()
-  const [llmRoute] = useState(() =>
-    loadLlmSettings(() => window.localStorage).match(
-      ({ route }) => route,
-      () => undefined,
-    ),
-  )
-
   useEffect(() => {
     if (!doc) return
     const body = getBody(doc)
@@ -42,7 +34,6 @@ export function EditorStatusBarContainer({
   return (
     <EditorStatusBar
       characterCount={characterCount}
-      llmRoute={llmRoute}
       syncStatus={syncStatus}
       syncedAt={syncedAt}
     />

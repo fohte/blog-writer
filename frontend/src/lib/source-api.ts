@@ -4,22 +4,8 @@ import type { SourceStatus } from '#article/index'
 import type { components } from '#lib/api/schema.gen.d.ts'
 import { isRecord } from '#lib/guards'
 
-type SourceBody = components['schemas']['SourceBodyResponse']
 type FetchSourceBodyResponse = components['schemas']['FetchSourceBodyResponse']
 type ImportFileResponse = components['schemas']['ImportFileResponse']
-type RestoreSourceBodyRequest =
-  components['schemas']['RestoreSourceBodyRequest']
-type SaveSourceBodyIfUnchangedRequest =
-  components['schemas']['SaveSourceBodyIfUnchangedRequest']
-
-export class SourceBodyConflictError extends Error {
-  constructor() {
-    super(
-      '資料本文が別の操作で変更されたため、調査結果を保存できませんでした。',
-    )
-    this.name = 'SourceBodyConflictError'
-  }
-}
 
 class SourceLoginRequiredError extends Error {
   constructor() {
@@ -30,7 +16,8 @@ class SourceLoginRequiredError extends Error {
 
 /** The status to store for a source whose page could not be fetched. */
 export function failedFetchStatus(error: Error): SourceStatus {
-  return error.cause instanceof SourceLoginRequiredError
+  return error instanceof SourceLoginRequiredError ||
+    error.cause instanceof SourceLoginRequiredError
     ? 'loginRequired'
     : 'unavailable'
 }
@@ -59,9 +46,6 @@ function responseJson<T>(
       : errAsync(new Error(`${label}: invalid response`)),
   )
 }
-
-const isSourceBody = (value: unknown): value is SourceBody =>
-  isStringRecord(value, ['source_id', 'article_id', 'body'])
 
 const isFetchResponse = (value: unknown): value is FetchSourceBodyResponse =>
   isRecord(value) &&
@@ -128,39 +112,6 @@ export function uploadSourceFile(
   )
 }
 
-export function getSourceBody(
-  fetcher: typeof fetch,
-  articleId: string,
-  sourceId: string,
-  signal: AbortSignal,
-): ResultAsync<SourceBody, Error> {
-  return getOptionalSourceBody(fetcher, articleId, sourceId, signal).andThen(
-    (source) =>
-      source === undefined
-        ? errAsync(new Error('資料本文を読み込めませんでした: HTTP 404'))
-        : okAsync(source),
-  )
-}
-
-export function getOptionalSourceBody(
-  fetcher: typeof fetch,
-  articleId: string,
-  sourceId: string,
-  signal: AbortSignal,
-): ResultAsync<SourceBody | undefined, Error> {
-  return ResultAsync.fromPromise(
-    fetcher(sourceBodyUrl(articleId, sourceId), { signal }),
-    (cause) => new Error('資料本文を読み込めませんでした。', { cause }),
-  ).andThen((response) => {
-    if (response.status === 404) return okAsync(undefined)
-    return responseJson(
-      response,
-      isSourceBody,
-      '資料本文を読み込めませんでした',
-    )
-  })
-}
-
 export function saveSourceBody(
   fetcher: typeof fetch,
   articleId: string,
@@ -187,38 +138,6 @@ export function saveSourceBody(
   )
 }
 
-export function saveSourceBodyIfUnchanged(
-  fetcher: typeof fetch,
-  articleId: string,
-  sourceId: string,
-  expectedBody: string | undefined,
-  body: string,
-  signal: AbortSignal,
-): ResultAsync<void, Error> {
-  const requestBody: SaveSourceBodyIfUnchangedRequest = {
-    expected_body: expectedBody ?? null,
-    body,
-  }
-  return ResultAsync.fromPromise(
-    fetcher(`${sourceBodyUrl(articleId, sourceId)}/save-if-unchanged`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(requestBody),
-      signal,
-    }),
-    (cause) => new Error('資料本文を保存できませんでした。', { cause }),
-  ).andThen((response) => {
-    if (response.ok) return okAsync(undefined)
-    return response.status === 409
-      ? errAsync(new SourceBodyConflictError())
-      : errAsync(
-          new Error(
-            `資料本文を保存できませんでした: HTTP ${response.status.toString()}`,
-          ),
-        )
-  })
-}
-
 export function deleteSourceBody(
   fetcher: typeof fetch,
   articleId: string,
@@ -236,34 +155,4 @@ export function deleteSourceBody(
           ),
         ),
   )
-}
-
-export function restoreSourceBody(
-  fetcher: typeof fetch,
-  articleId: string,
-  sourceId: string,
-  expectedBody: string,
-  restoreBody: string | undefined,
-): ResultAsync<void, Error> {
-  const body: RestoreSourceBodyRequest = {
-    expected_body: expectedBody,
-    restore_body: restoreBody ?? null,
-  }
-  return ResultAsync.fromPromise(
-    fetcher(`${sourceBodyUrl(articleId, sourceId)}/restore`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    }),
-    (cause) => new Error('資料本文を復元できませんでした。', { cause }),
-  ).andThen((response) => {
-    if (response.ok) return okAsync(undefined)
-    return response.status === 409
-      ? errAsync(new SourceBodyConflictError())
-      : errAsync(
-          new Error(
-            `資料本文を復元できませんでした: HTTP ${response.status.toString()}`,
-          ),
-        )
-  })
 }

@@ -8,7 +8,6 @@ import type { ArticleExportSection } from '#components/article-export-screen'
 import type { OgpFetcher } from '#lib/ogp-api'
 import type { SyncState } from '#lib/sync-client'
 import type { MoveHistory } from '#outline/index'
-import type { OutlineWriting } from '#outline/use-outline-keyboard'
 
 export type ArticleEditorPanel =
   'memo' | 'outline' | 'body' | 'premise' | 'sources'
@@ -28,12 +27,6 @@ export type ArticleExportContext = ArticleEditorContext & {
   syncStatus: SyncState | undefined
   onBack: () => void
 }
-type ArticleOutlineRenderContext = ArticleEditorContext & {
-  mobile: boolean
-  onHeadingSelected: () => void
-  writing: OutlineWriting | undefined
-}
-
 export class EditorNotReadyError extends Error {
   constructor() {
     super('The article editor is not ready')
@@ -53,12 +46,6 @@ export interface ArticleEditorViewProps {
   editorExtensions?:
     ((context: { doc: Y.Doc; history: MoveHistory }) => Extension[]) | undefined
   fetchOgp?: OgpFetcher | undefined
-  bodyAccessory?: ((context: ArticleEditorContext) => ReactNode) | undefined
-  /** Opens the body request from the mobile toolbar; the toolbar hides the request button without it. */
-  onRequest?: ((context: ArticleEditorContext) => void) | undefined
-  outlineRenderer?:
-    ((context: ArticleOutlineRenderContext) => ReactNode) | undefined
-  premisePanel?: ((context: ArticleEditorContext) => ReactNode) | undefined
   /** Renders above every panel so the writer notices it whichever panel is open. */
   articleNotice?: ((context: ArticleEditorContext) => ReactNode) | undefined
   exportScreen?: ((context: ArticleExportContext) => ReactNode) | undefined
@@ -82,7 +69,6 @@ export interface ArticleEditorViewProps {
 
 export type ArticleEditorIntegrationProps = Pick<
   ArticleEditorViewProps,
-  | 'bodyAccessory'
   | 'editorExtensions'
   | 'exportScreen'
   | 'exportActive'
@@ -90,9 +76,6 @@ export type ArticleEditorIntegrationProps = Pick<
   | 'onOpenExport'
   | 'onCloseExport'
   | 'articleNotice'
-  | 'onRequest'
   | 'onViewChange'
-  | 'outlineRenderer'
-  | 'premisePanel'
   | 'sourcesPanel'
 >

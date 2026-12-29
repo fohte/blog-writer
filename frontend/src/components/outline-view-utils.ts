@@ -1,7 +1,5 @@
 import { flattenHeadingTreeWithDepth } from '#article/index'
 import type { Heading } from '#article/types'
-import { headingLevel } from '#components/outline-proposal-row'
-import type { OutlineSuggestion } from '#proposals/outline'
 
 export type FlatHeading = ReturnType<typeof flattenHeadingTreeWithDepth>[number]
 
@@ -18,51 +16,8 @@ export function blockFrom(source: { data: Record<string, unknown> }) {
     : undefined
 }
 
-type OutlineViewEntry =
-  | {
-      kind: 'heading'
-      from: number
-      heading: Heading
-      depth: number
-      proposal?: OutlineSuggestion
-    }
-  | {
-      kind: 'addition'
-      from: number
-      proposal: OutlineSuggestion
-      depth: number
-    }
-
-export function outlineViewEntries(
-  headings: FlatHeading[],
-  suggestions: readonly OutlineSuggestion[],
-): OutlineViewEntry[] {
-  const headingProposals = new Map(
-    suggestions
-      .filter((proposal) => proposal.from !== proposal.to)
-      .map((proposal) => [proposal.anchorFrom ?? proposal.from, proposal]),
-  )
-  const additions = suggestions.filter(
-    (proposal) => proposal.from === proposal.to,
-  )
-  return [
-    ...headings.map(({ heading, depth }) => {
-      const proposal = headingProposals.get(heading.from)
-      return {
-        kind: 'heading' as const,
-        from: heading.from,
-        heading,
-        depth,
-        ...(proposal === undefined ? {} : { proposal }),
-      }
-    }),
-    ...additions.map((proposal) => ({
-      kind: 'addition' as const,
-      from: proposal.from,
-      proposal,
-      depth: headingLevel(proposal.replacement) - 1,
-    })),
-  ].sort((left, right) => left.from - right.from)
+export function outlineIndent(depth: number): string {
+  return `${String(0.5 + depth * 1.25)}rem`
 }
 
 export function sectionEnd(

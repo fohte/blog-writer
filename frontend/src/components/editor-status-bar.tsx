@@ -1,8 +1,7 @@
 import { Kbd } from '@fohte/ui/kbd'
 
 import { formatLocalTime } from '#article/format-local-date'
-import { altLabel, modLabel, writeMemoKeyLabel } from '#lib/key-labels'
-import type { LlmRoute } from '#lib/llm-settings'
+import { altLabel, writeMemoKeyLabel } from '#lib/key-labels'
 import type { SyncState } from '#lib/sync-client'
 
 const serverStateLabels: Record<SyncState, string> = {
@@ -12,22 +11,15 @@ const serverStateLabels: Record<SyncState, string> = {
   synced: ' · 同期済み',
 }
 
-const llmRouteLabels: Record<LlmRoute, string> = {
-  server: 'LLM サーバー',
-  local: 'LLM ローカル',
-}
-
 type EditorStatusBarProps = {
   syncStatus?: SyncState | undefined
   syncedAt?: number | undefined
-  llmRoute?: LlmRoute | undefined
   characterCount?: number | undefined
 }
 
 export function EditorStatusBar({
   syncStatus,
   syncedAt,
-  llmRoute,
   characterCount,
 }: EditorStatusBarProps) {
   return (
@@ -39,14 +31,10 @@ export function EditorStatusBar({
           ? ` ${formatLocalTime(syncedAt)}`
           : ''}
       </span>
-      {llmRoute === undefined ? null : <span>{llmRouteLabels[llmRoute]}</span>}
       {characterCount === undefined ? null : (
         <span>{characterCount.toLocaleString('ja-JP')} 字</span>
       )}
       <span className="flex-1" />
-      <span>
-        <Kbd>{modLabel}J</Kbd> 依頼
-      </span>
       <span>
         <Kbd>Tab</Kbd> 提案を選ぶ・採用
       </span>

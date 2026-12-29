@@ -7,6 +7,7 @@ import {
   addEvidence,
   addSource,
   getBody,
+  listEvidence,
   listFindings,
   listSources,
   setFindings,
@@ -22,12 +23,7 @@ let root: Root | undefined
 let fetchMock: ReturnType<typeof sourceFetchMock>
 let deleteStatus = 204
 let urlStatus = 200
-let researchStatus = 200
 let savedBodies: string[] = []
-
-function isUnknownArray(value: unknown): value is unknown[] {
-  return Array.isArray(value)
-}
 
 function mountSourcePanel(doc: Y.Doc) {
   host = document.createElement('div')
@@ -36,34 +32,6 @@ function mountSourcePanel(doc: Y.Doc) {
   act(() => {
     root?.render(<SourcePanel articleId="article-a" doc={doc} visible />)
   })
-}
-
-function eventResponse(data: unknown): Response {
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      controller.enqueue(
-        new TextEncoder().encode(
-          `event: result\ndata: ${JSON.stringify({ event: 'result', data })}\n\n`,
-        ),
-      )
-      controller.close()
-    },
-  })
-  return new Response(stream, { status: 200 })
-}
-
-function getResearchRequest(body: BodyInit | null | undefined) {
-  if (typeof body !== 'string') return { sourceId: 'source-a', body: '' }
-  const value: unknown = JSON.parse(body)
-  if (!isRecord(value) || !isUnknownArray(value['sources'])) {
-    return { sourceId: 'source-a', body: '' }
-  }
-  const source = value['sources'][0]
-  if (!isRecord(source)) return { sourceId: 'source-a', body: '' }
-  return {
-    sourceId: typeof source['id'] === 'string' ? source['id'] : 'source-a',
-    body: typeof source['body'] === 'string' ? source['body'] : '',
-  }
 }
 
 function sourceFetchMock() {
@@ -117,28 +85,6 @@ function sourceFetchMock() {
         ),
       )
     }
-    if (url.endsWith('/api/research/key-points')) {
-      if (researchStatus !== 200) {
-        return Promise.resolve(new Response(null, { status: researchStatus }))
-      }
-      const request = getResearchRequest(init?.body)
-      return Promise.resolve(
-        eventResponse({
-          sources: [
-            {
-              id: request.sourceId,
-              summary: request.body,
-              key_points: [
-                {
-                  text: '利用者数が増加しました。',
-                  quote: '利用者数は増加しました。',
-                },
-              ],
-            },
-          ],
-        }),
-      )
-    }
     if (init?.method === 'PUT') {
       const value: unknown =
         typeof init.body === 'string' ? JSON.parse(init.body) : undefined
@@ -150,18 +96,6 @@ function sourceFetchMock() {
     }
     if (init?.method === 'DELETE') {
       return Promise.resolve(new Response(null, { status: deleteStatus }))
-    }
-    if (init?.method === 'GET' || init?.method === undefined) {
-      return Promise.resolve(
-        new Response(
-          JSON.stringify({
-            source_id: sourceId,
-            article_id: 'article-a',
-            body: '利用者数は増加しました。',
-          }),
-          { status: 200 },
-        ),
-      )
     }
     return Promise.resolve(new Response(null, { status: 204 }))
   })
@@ -377,38 +311,6 @@ function hasElementWithText(selector: string, text: string) {
   return findElementWithText(selector, text) !== undefined
 }
 
-function readAnalysisFailureOutput(doc: Y.Doc) {
-  const sourceRow = host?.querySelector('[role="listitem"]')
-  return {
-    ...readOutput(doc),
-    alert: host?.querySelector('[role="alert"]')?.textContent,
-    sourceState: sourceRow?.querySelector('p')?.textContent,
-    pasteActionVisible: hasElementWithText('button', '本文を貼り付けて登録'),
-    retryActionVisible: hasElementWithText('button', '要約をやり直す'),
-    emptyFindingsNoticeVisible: hasElementWithText('p', '要点はありません。'),
-    fetchCalls: readFetchCalls(),
-  }
-}
-
-function readExistingAnalysisFailureOutput(doc: Y.Doc) {
-  const sourceRow = host?.querySelector('[role="listitem"]')
-  return {
-    sources: listSources(doc).map(({ addedAt, checkedAt, ...source }) => ({
-      ...source,
-      checkedAt: checkedAt === null ? null : 'normalized-date',
-      addedAt: addedAt === null ? null : 'normalized-date',
-    })),
-    findings: listFindings(doc),
-    alert: host?.querySelector('[role="alert"]')?.textContent,
-    sourceState: sourceRow?.querySelector('p')?.textContent,
-    pasteActionVisible: hasElementWithText('button', '本文を貼り付けて登録'),
-    retryActionVisible: hasElementWithText('button', '要約をやり直す'),
-    emptyFindingsNoticeVisible: hasElementWithText('p', '要点はありません。'),
-    savedBodies,
-    fetchCalls: readFetchCalls(),
-  }
-}
-
 function readBodyRecoveryOutput(doc: Y.Doc) {
   return { ...readOutput(doc), savedBodies, fetchCalls: readFetchCalls() }
 }
@@ -420,37 +322,10 @@ function readRecoveryCycleOutput(
   return { failedImport, recovered: readBodyRecoveryOutput(doc) }
 }
 
-async function clickRetrySourceAnalysis() {
-  const startingCallCount = fetchMock.mock.calls.length
-  await act(async () => {
-    findElementWithText('button', '要約をやり直す')?.dispatchEvent(
-      new MouseEvent('click', { bubbles: true }),
-    )
-    await vi.waitFor(() => {
-      if (fetchMock.mock.calls.length < startingCallCount + 2)
-        throw new Error('source analysis retry has not reached the LLM API')
-    })
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
-  })
-}
-
-function readAnalysisRetryCycleOutput(
-  initialFailure: ReturnType<typeof readAnalysisFailureOutput>,
-  retriedFailure: ReturnType<typeof readAnalysisFailureOutput>,
-  doc: Y.Doc,
-) {
-  return {
-    initialFailure,
-    retriedFailure,
-    recovered: { ...readOutput(doc), fetchCalls: readFetchCalls() },
-  }
-}
-
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   deleteStatus = 204
   urlStatus = 200
-  researchStatus = 200
   savedBodies = []
   window.localStorage.clear()
   window.localStorage.setItem(seenKey, '2999-01-01T00:00:00.000Z')
@@ -468,7 +343,7 @@ afterEach(() => {
 })
 
 describe('SourcePanel', () => {
-  it('registers a pasted URL and its summary and findings in the article document', async () => {
+  it('registers a pasted URL without extracting a summary or findings', async () => {
     const doc = new Y.Doc()
     mountSourcePanel(doc)
     dispatchPaste(
@@ -477,7 +352,7 @@ describe('SourcePanel', () => {
     )
     await settleUi(doc)
 
-    expect(readOutput(doc)).toEqual({
+    expect(readRouteOutput(doc)).toEqual({
       sources: [
         {
           id: 'generated-source',
@@ -489,23 +364,22 @@ describe('SourcePanel', () => {
           addedAt: 'normalized-date',
           publishedAt: '2025-03-04',
           status: 'ready',
-          summary: '利用者数は増加しました。',
+          summary: '',
         },
       ],
-      findings: [
-        {
-          id: 'generated-finding',
-          sourceId: 'generated-source',
-          text: '利用者数が増加しました。',
-          quote: '利用者数は増加しました。',
-        },
-      ],
+      findings: [],
       renderedTitle: '資料のタイトル',
+      fetchCalls: [
+        {
+          url: '/api/articles/article-a/source-bodies/generated-source/url',
+          method: 'POST',
+        },
+      ],
     })
     doc.destroy()
   })
 
-  it('registers a dropped file and its extracted summary and findings', async () => {
+  it('registers a dropped file without extracting a summary or findings', async () => {
     const doc = new Y.Doc()
     mountSourcePanel(doc)
     const transfer = new DataTransfer()
@@ -525,7 +399,7 @@ describe('SourcePanel', () => {
     })
     await settleUi(doc)
 
-    expect(readOutput(doc)).toEqual({
+    expect(readRouteOutput(doc)).toEqual({
       sources: [
         {
           id: 'generated-source',
@@ -537,18 +411,17 @@ describe('SourcePanel', () => {
           addedAt: 'normalized-date',
           publishedAt: null,
           status: 'ready',
-          summary: '利用者数は増加しました。',
+          summary: '',
         },
       ],
-      findings: [
-        {
-          id: 'generated-finding',
-          sourceId: 'generated-source',
-          text: '利用者数が増加しました。',
-          quote: '利用者数は増加しました。',
-        },
-      ],
+      findings: [],
       renderedTitle: 'annual-summary',
+      fetchCalls: [
+        {
+          url: '/api/articles/article-a/source-bodies/generated-source/file',
+          method: 'POST',
+        },
+      ],
     })
     doc.destroy()
   })
@@ -559,7 +432,11 @@ describe('SourcePanel', () => {
     const field = submitUrlField('https://data.example.invalid/report')
     await settleUi(doc)
 
-    expect(readUrlFieldOutput(doc, field)).toEqual({
+    const readOutput = () => ({
+      ...readUrlFieldOutput(doc, field),
+      fetchCalls: readFetchCalls(),
+    })
+    expect(readOutput()).toEqual({
       sources: [
         {
           id: 'generated-source',
@@ -571,20 +448,19 @@ describe('SourcePanel', () => {
           addedAt: 'normalized-date',
           publishedAt: '2025-03-04',
           status: 'ready',
-          summary: '利用者数は増加しました。',
+          summary: '',
         },
       ],
-      findings: [
-        {
-          id: 'generated-finding',
-          sourceId: 'generated-source',
-          text: '利用者数が増加しました。',
-          quote: '利用者数は増加しました。',
-        },
-      ],
+      findings: [],
       renderedTitle: '資料のタイトル',
       alert: undefined,
       fieldValue: '',
+      fetchCalls: [
+        {
+          url: '/api/articles/article-a/source-bodies/generated-source/url',
+          method: 'POST',
+        },
+      ],
     })
     doc.destroy()
   })
@@ -619,7 +495,7 @@ describe('SourcePanel', () => {
     })
     await settleUi(doc)
 
-    expect(readOutput(doc)).toEqual({
+    expect(readRouteOutput(doc)).toEqual({
       sources: [
         {
           id: 'generated-source',
@@ -631,18 +507,17 @@ describe('SourcePanel', () => {
           addedAt: 'normalized-date',
           publishedAt: null,
           status: 'ready',
-          summary: '利用者数は増加しました。',
+          summary: '',
         },
       ],
-      findings: [
-        {
-          id: 'generated-finding',
-          sourceId: 'generated-source',
-          text: '利用者数が増加しました。',
-          quote: '利用者数は増加しました。',
-        },
-      ],
+      findings: [],
       renderedTitle: 'annual-summary',
+      fetchCalls: [
+        {
+          url: '/api/articles/article-a/source-bodies/generated-source/file',
+          method: 'POST',
+        },
+      ],
     })
     doc.destroy()
   })
@@ -699,62 +574,6 @@ describe('SourcePanel', () => {
     expect(readSourceRow()).toBe(
       '資料ページ根拠 2 · 要確認 2×data.example.invalid · 取得 2026-01-14 · 確認後に編集 1',
     )
-    doc.destroy()
-  })
-
-  it('sends LLM requests to the local bridge while source bodies stay on the server', async () => {
-    const doc = new Y.Doc()
-    window.localStorage.setItem('blog-writer.llm.route', 'local')
-    window.localStorage.setItem(
-      'blog-writer.llm.bridge-url',
-      'http://127.0.0.1:4123/',
-    )
-    mountSourcePanel(doc)
-    dispatchPaste(
-      host?.querySelector('[aria-labelledby="source-panel-heading"]'),
-      'https://data.example.invalid/report',
-    )
-    await settleUi(doc)
-
-    expect(readRouteOutput(doc)).toEqual({
-      sources: [
-        {
-          id: 'generated-source',
-          kind: 'url',
-          title: '資料のタイトル',
-          url: 'https://data.example.invalid/report',
-          fileName: null,
-          checkedAt: 'normalized-date',
-          addedAt: 'normalized-date',
-          publishedAt: '2025-03-04',
-          status: 'ready',
-          summary: '利用者数は増加しました。',
-        },
-      ],
-      findings: [
-        {
-          id: 'generated-finding',
-          sourceId: 'generated-source',
-          text: '利用者数が増加しました。',
-          quote: '利用者数は増加しました。',
-        },
-      ],
-      renderedTitle: '資料のタイトル',
-      fetchCalls: [
-        {
-          url: '/api/articles/article-a/source-bodies/generated-source/url',
-          method: 'POST',
-        },
-        {
-          url: '/api/articles/article-a/source-bodies/generated-source',
-          method: 'GET',
-        },
-        {
-          url: 'http://127.0.0.1:4123/api/research/key-points',
-          method: 'POST',
-        },
-      ],
-    })
     doc.destroy()
   })
 
@@ -994,17 +813,10 @@ describe('SourcePanel', () => {
             addedAt: 'normalized-date',
             publishedAt: null,
             status: 'ready',
-            summary: body,
+            summary: '',
           },
         ],
-        findings: [
-          {
-            id: 'generated-finding',
-            sourceId: 'generated-source',
-            text: '利用者数が増加しました。',
-            quote: '利用者数は増加しました。',
-          },
-        ],
+        findings: [],
         renderedTitle: 'data.example.invalid',
         savedBodies: [body],
         fetchCalls: [
@@ -1016,210 +828,72 @@ describe('SourcePanel', () => {
             url: '/api/articles/article-a/source-bodies/generated-source',
             method: 'PUT',
           },
-          { url: '/api/research/key-points', method: 'POST' },
         ],
       },
     })
     doc.destroy()
   })
 
-  it('distinguishes a failed LLM request after the source body is stored', async () => {
+  it('shows saved summary and findings for an earlier analysis failure without retry controls', () => {
     const doc = new Y.Doc()
-    researchStatus = 500
+    addSource(doc, {
+      id: 'source-old',
+      kind: 'url',
+      title: '資料ページ',
+      url: 'https://data.example.invalid/report',
+      fileName: null,
+      checkedAt: '2026-01-14T00:00:00.000Z',
+      status: 'analysisFailed',
+      summary: '保存済みの要約です。',
+    })._unsafeUnwrap()
+    setFindings(doc, 'source-old', [
+      {
+        id: 'finding-old',
+        text: '保存済みの要点です。',
+        quote: '保存済みの引用です。',
+      },
+    ])._unsafeUnwrap()
     mountSourcePanel(doc)
-    dispatchPaste(
-      host?.querySelector('[aria-labelledby="source-panel-heading"]'),
-      'https://data.example.invalid/report',
-    )
-    await settleUi(doc)
 
-    expect(readAnalysisFailureOutput(doc)).toEqual({
-      sources: [
+    act(() => {
+      ;[...(host?.querySelectorAll('button') ?? [])]
+        .find((button) => button.textContent.trim() === '資料ページ')
+        ?.click()
+    })
+
+    const readOutput = () => {
+      const row = host?.querySelector('[role="listitem"]')
+      return {
+        sourceStatus: row?.querySelector('p')?.textContent,
+        summaryVisible:
+          row?.textContent.includes('保存済みの要約です。') ?? false,
+        findingVisible:
+          row?.textContent.includes('保存済みの要点です。') ?? false,
+        retryVisible: hasElementWithText('button', '要約をやり直す'),
+        findings: listFindings(doc),
+      }
+    }
+    expect(readOutput()).toEqual({
+      sourceStatus: 'data.example.invalid · 取得 2026-01-14',
+      summaryVisible: true,
+      findingVisible: true,
+      retryVisible: false,
+      findings: [
         {
-          id: 'generated-source',
-          kind: 'url',
-          title: '資料のタイトル',
-          url: 'https://data.example.invalid/report',
-          fileName: null,
-          checkedAt: 'normalized-date',
-          addedAt: 'normalized-date',
-          publishedAt: '2025-03-04',
-          status: 'analysisFailed',
-          summary: '',
+          id: 'finding-old',
+          sourceId: 'source-old',
+          text: '保存済みの要点です。',
+          quote: '保存済みの引用です。',
         },
       ],
-      findings: [],
-      renderedTitle: '資料のタイトル',
-      alert:
-        '資料本文は保存済みですが、要約と要点の作成に失敗しました: LLM API returned status 500',
-      sourceState: 'data.example.invalid · 要約失敗',
-      pasteActionVisible: false,
-      retryActionVisible: true,
-      emptyFindingsNoticeVisible: false,
-      fetchCalls: [
-        {
-          url: '/api/articles/article-a/source-bodies/generated-source/url',
-          method: 'POST',
-        },
-        {
-          url: '/api/articles/article-a/source-bodies/generated-source',
-          method: 'GET',
-        },
-        { url: '/api/research/key-points', method: 'POST' },
-      ],
     })
     doc.destroy()
   })
 
-  it('retries analysis from the stored body and stays failed until it succeeds', async () => {
+  it('saves a pasted body while preserving the saved summary, findings, and evidence', async () => {
     const doc = new Y.Doc()
-    researchStatus = 500
-    mountSourcePanel(doc)
-    dispatchPaste(
-      host?.querySelector('[aria-labelledby="source-panel-heading"]'),
-      'https://data.example.invalid/report',
-    )
-    await settleUi(doc)
-    const initialFailure = readAnalysisFailureOutput(doc)
-
-    await clickRetrySourceAnalysis()
-    await settleUi(doc)
-    const retriedFailure = readAnalysisFailureOutput(doc)
-
-    researchStatus = 200
-    await clickRetrySourceAnalysis()
-    await settleUi(doc)
-
-    expect(
-      readAnalysisRetryCycleOutput(initialFailure, retriedFailure, doc),
-    ).toEqual({
-      initialFailure: {
-        sources: [
-          {
-            id: 'generated-source',
-            kind: 'url',
-            title: '資料のタイトル',
-            url: 'https://data.example.invalid/report',
-            fileName: null,
-            checkedAt: 'normalized-date',
-            addedAt: 'normalized-date',
-            publishedAt: '2025-03-04',
-            status: 'analysisFailed',
-            summary: '',
-          },
-        ],
-        findings: [],
-        renderedTitle: '資料のタイトル',
-        alert:
-          '資料本文は保存済みですが、要約と要点の作成に失敗しました: LLM API returned status 500',
-        sourceState: 'data.example.invalid · 要約失敗',
-        pasteActionVisible: false,
-        retryActionVisible: true,
-        emptyFindingsNoticeVisible: false,
-        fetchCalls: [
-          {
-            url: '/api/articles/article-a/source-bodies/generated-source/url',
-            method: 'POST',
-          },
-          {
-            url: '/api/articles/article-a/source-bodies/generated-source',
-            method: 'GET',
-          },
-          { url: '/api/research/key-points', method: 'POST' },
-        ],
-      },
-      retriedFailure: {
-        sources: [
-          {
-            id: 'generated-source',
-            kind: 'url',
-            title: '資料のタイトル',
-            url: 'https://data.example.invalid/report',
-            fileName: null,
-            checkedAt: 'normalized-date',
-            addedAt: 'normalized-date',
-            publishedAt: '2025-03-04',
-            status: 'analysisFailed',
-            summary: '',
-          },
-        ],
-        findings: [],
-        renderedTitle: '資料のタイトル',
-        alert:
-          '資料本文は保存済みですが、要約と要点の作成に失敗しました: LLM API returned status 500',
-        sourceState: 'data.example.invalid · 要約失敗',
-        pasteActionVisible: false,
-        retryActionVisible: true,
-        emptyFindingsNoticeVisible: false,
-        fetchCalls: [
-          {
-            url: '/api/articles/article-a/source-bodies/generated-source/url',
-            method: 'POST',
-          },
-          {
-            url: '/api/articles/article-a/source-bodies/generated-source',
-            method: 'GET',
-          },
-          { url: '/api/research/key-points', method: 'POST' },
-          {
-            url: '/api/articles/article-a/source-bodies/generated-source',
-            method: 'GET',
-          },
-          { url: '/api/research/key-points', method: 'POST' },
-        ],
-      },
-      recovered: {
-        sources: [
-          {
-            id: 'generated-source',
-            kind: 'url',
-            title: '資料のタイトル',
-            url: 'https://data.example.invalid/report',
-            fileName: null,
-            checkedAt: 'normalized-date',
-            addedAt: 'normalized-date',
-            publishedAt: '2025-03-04',
-            status: 'ready',
-            summary: '利用者数は増加しました。',
-          },
-        ],
-        findings: [
-          {
-            id: 'generated-finding',
-            sourceId: 'generated-source',
-            text: '利用者数が増加しました。',
-            quote: '利用者数は増加しました。',
-          },
-        ],
-        renderedTitle: '資料のタイトル',
-        fetchCalls: [
-          {
-            url: '/api/articles/article-a/source-bodies/generated-source/url',
-            method: 'POST',
-          },
-          {
-            url: '/api/articles/article-a/source-bodies/generated-source',
-            method: 'GET',
-          },
-          { url: '/api/research/key-points', method: 'POST' },
-          {
-            url: '/api/articles/article-a/source-bodies/generated-source',
-            method: 'GET',
-          },
-          { url: '/api/research/key-points', method: 'POST' },
-          {
-            url: '/api/articles/article-a/source-bodies/generated-source',
-            method: 'GET',
-          },
-          { url: '/api/research/key-points', method: 'POST' },
-        ],
-      },
-    })
-    doc.destroy()
-  })
-
-  it('clears stale findings when analysis fails after saving pasted body text', async () => {
-    const doc = new Y.Doc()
+    const claim = 'A checked sentence.'
+    getBody(doc).insert(0, claim)
     addSource(doc, {
       id: 'source-a',
       kind: 'url',
@@ -1227,21 +901,30 @@ describe('SourcePanel', () => {
       url: 'https://data.example.invalid/report',
       fileName: null,
       checkedAt: null,
-      publishedAt: null,
       status: 'unavailable',
-    })
+      summary: '保存済みの要約です。',
+    })._unsafeUnwrap()
     setFindings(doc, 'source-a', [
       {
-        id: 'finding-old',
-        text: '以前の要点',
-        quote: '以前の引用',
+        id: 'finding-a',
+        text: '保存済みの要点です。',
+        quote: '保存済みの引用です。',
       },
-    ])
-    researchStatus = 500
+    ])._unsafeUnwrap()
+    addEvidence(doc, {
+      id: 'evidence-a',
+      from: 0,
+      to: claim.length,
+      claim,
+      sourceId: 'source-a',
+      quote: '根拠の引用です。',
+      verdict: 'supported',
+      checkedAt: '2026-01-14T00:00:00.000Z',
+    })._unsafeUnwrap()
     mountSourcePanel(doc)
     const textarea = openPasteField()
     if (!textarea) throw new Error('paste field is not rendered')
-    const body = '新しい資料本文を貼り付けます。'
+    const body = '本文を手動登録します。'
     changeTextarea(textarea, body)
     act(() => {
       ;[...(host?.querySelectorAll('button') ?? [])]
@@ -1250,8 +933,23 @@ describe('SourcePanel', () => {
     })
     await settleUi(doc)
 
-    expect(readExistingAnalysisFailureOutput(doc)).toEqual({
-      sources: [
+    const readOutput = () => ({
+      source: listSources(doc).map(({ addedAt, checkedAt, ...item }) => ({
+        ...item,
+        addedAt: addedAt === null ? null : 'normalized-date',
+        checkedAt: checkedAt === null ? null : 'normalized-date',
+      })),
+      findings: listFindings(doc),
+      evidence: listEvidence(doc).map(({ id, sourceId, quote }) => ({
+        id,
+        sourceId,
+        quote,
+      })),
+      savedBodies,
+      fetchCalls: readFetchCalls(),
+    })
+    expect(readOutput()).toEqual({
+      source: [
         {
           id: 'source-a',
           kind: 'url',
@@ -1259,62 +957,34 @@ describe('SourcePanel', () => {
           url: 'https://data.example.invalid/report',
           fileName: null,
           checkedAt: 'normalized-date',
-          addedAt: 'normalized-date',
           publishedAt: null,
-          status: 'analysisFailed',
-          summary: '',
+          status: 'ready',
+          summary: '保存済みの要約です。',
+          addedAt: 'normalized-date',
         },
       ],
-      findings: [],
-      alert:
-        '資料本文は保存済みですが、要約と要点の作成に失敗しました: LLM API returned status 500',
-      sourceState: 'data.example.invalid · 要約失敗',
-      pasteActionVisible: false,
-      retryActionVisible: true,
-      emptyFindingsNoticeVisible: false,
+      findings: [
+        {
+          id: 'finding-a',
+          sourceId: 'source-a',
+          text: '保存済みの要点です。',
+          quote: '保存済みの引用です。',
+        },
+      ],
+      evidence: [
+        {
+          id: 'evidence-a',
+          sourceId: 'source-a',
+          quote: '根拠の引用です。',
+        },
+      ],
       savedBodies: [body],
       fetchCalls: [
         {
           url: '/api/articles/article-a/source-bodies/source-a',
           method: 'PUT',
         },
-        { url: '/api/research/key-points', method: 'POST' },
       ],
-    })
-    doc.destroy()
-  })
-
-  it('reports LLM settings read errors without switching to the server route', async () => {
-    const doc = new Y.Doc()
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-      throw new Error('storage is unavailable')
-    })
-    mountSourcePanel(doc)
-    dispatchPaste(
-      host?.querySelector('[aria-labelledby="source-panel-heading"]'),
-      'https://data.example.invalid/report',
-    )
-    await settleUi(doc)
-
-    expect(readImportFailureOutput(doc)).toEqual({
-      sources: [
-        {
-          id: 'generated-source',
-          kind: 'url',
-          title: 'data.example.invalid',
-          url: 'https://data.example.invalid/report',
-          fileName: null,
-          checkedAt: null,
-          addedAt: 'normalized-date',
-          publishedAt: null,
-          status: 'unavailable',
-          summary: '',
-        },
-      ],
-      findings: [],
-      renderedTitle: 'data.example.invalid',
-      alert: 'LLM 設定を読み込めませんでした。',
-      fetchCalls: [],
     })
     doc.destroy()
   })

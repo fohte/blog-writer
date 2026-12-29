@@ -10,12 +10,11 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 const details = {
-  llmRoute: 'server',
   characterCount: 3412,
 } as const
 
 export const Synced: Story = {
-  name: 'the status bar shows the last sync time, the LLM route and the character count, followed by key hints.',
+  name: 'the status bar shows the last sync time, character count, and editing key hints.',
   args: {
     ...details,
     syncStatus: 'synced',
@@ -33,17 +32,7 @@ export const Unsynced: Story = {
   args: { ...details, syncStatus: 'unsynced' },
 }
 
-export const LocalLlm: Story = {
-  name: 'the status bar shows that requests go to the LLM on this device.',
-  args: {
-    ...details,
-    llmRoute: 'local',
-    syncStatus: 'synced',
-    syncedAt: new Date(2026, 0, 15, 23, 2).getTime(),
-  },
-}
-
 export const ArticleLoading: Story = {
-  name: 'the status bar shows only the save state while the LLM route and the article are unknown.',
+  name: 'the status bar shows the save state while the article is loading.',
   args: { syncStatus: 'unsynced' },
 }

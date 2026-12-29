@@ -16,22 +16,3 @@ export {
   type TrackedSuggestionRange,
 } from '#editor/suggestion-layer'
 export { suggestionActionsPresentation } from '#editor/suggestion-layer-view'
-export {
-  BodyRequestAccessory,
-  type BodyRequestAccessoryContext,
-  type BodyRequestEditorContext,
-  bodyRequestExtensions,
-  type BodyRequestPreset,
-  type BodyRequestPresetSelection,
-  openBodyRequest,
-} from '#proposals/body-request'
-export {
-  createOutlineProposalExtension,
-  OutlineProposalAccessory,
-  type OutlineProposalAccessoryContext,
-  type OutlineProposalEditorContext,
-  type OutlineProposalOptions,
-  type OutlineProposalState,
-  type OutlineSuggestion,
-} from '#proposals/outline'
-export { transitionProposalEditorExtensions } from '#proposals/transition'

@@ -14,19 +14,13 @@ import { yCollab } from 'y-codemirror.next'
 import * as Y from 'yjs'
 
 import { getBody, setBody } from '#article/body'
-import { blockMoved } from '#article/index'
-import {
-  MarkdownEditor,
-  suggestionActionsPresentation,
-  transitionProposalEditorExtensions,
-} from '#editor/index'
+import { MarkdownEditor, suggestionActionsPresentation } from '#editor/index'
 import {
   createSuggestionLayer,
   type SuggestionLayerOptions,
   type TextSuggestion,
 } from '#editor/suggestion-layer'
 import { altLabel } from '#lib/key-labels'
-import { saveLlmSettings } from '#lib/llm-settings'
 import { createMoveHistory, createOutlineEditorExtension } from '#outline/index'
 
 const initialText = 'opening sentence\nselected sentence\nclosing sentence'
@@ -308,7 +302,7 @@ describe('suggestion layer', () => {
     layer.setSuggestions([]).match(
       () => undefined,
       () => {
-        throw new Error('Could not clear the body request suggestions')
+        throw new Error('Could not clear the suggestions')
       },
     )
     layer.setInFlight(null).match(
@@ -1294,152 +1288,6 @@ describe('suggestion layer', () => {
     })
   })
 
-  it('keeps a later transition proposal when the first seam is edited', async () => {
-    const settings = saveLlmSettings(() => window.localStorage, {
-      route: 'server',
-      bridgeUrl: '',
-    })
-    if (settings.isErr()) throw settings.error
-
-    const paragraphs = [
-      'Alpha sentence.',
-      'Beta sentence.',
-      'Gamma sentence.',
-      'Delta sentence.',
-      'Epsilon sentence.',
-    ] as const
-    const content = paragraphs.join('\n\n')
-    const [alpha, beta, gamma, delta, epsilon] = paragraphs
-
-    let resolveFetch: ((response: Response) => void) | undefined
-    const fetchMock = vi.fn<typeof fetch>(
-      () =>
-        new Promise((resolve) => {
-          resolveFetch = resolve
-        }),
-    )
-    vi.stubGlobal('fetch', fetchMock)
-
-    const doc = new Y.Doc()
-    setBody(doc, content)
-    const body = getBody(doc)
-    const history = createMoveHistory(doc)
-    const host = document.createElement('div')
-    document.body.append(host)
-    let view: EditorView | undefined
-    act(() => {
-      view = new EditorView({
-        parent: host,
-        state: EditorState.create({
-          doc: body.toJSON(),
-          extensions: [
-            history.extension,
-            yCollab(body, null, { undoManager: false }),
-            ...transitionProposalEditorExtensions({ doc, history }),
-          ],
-        }),
-      })
-    })
-    if (!view) throw new Error('The transition editor did not mount')
-    const editorView = view
-    cleanups.push(() => {
-      act(() => {
-        editorView.destroy()
-      })
-      history.destroy()
-      doc.destroy()
-      host.remove()
-    })
-
-    const seam0 = {
-      from: content.indexOf(alpha),
-      to: content.indexOf(beta) + beta.length,
-    }
-    const seam2 = {
-      from: content.indexOf(delta),
-      to: content.indexOf(epsilon) + epsilon.length,
-    }
-    await act(async () => {
-      editorView.dispatch({
-        annotations: [
-          blockMoved.of({
-            from: content.indexOf(beta),
-            to: content.indexOf(gamma),
-            seam: content.indexOf(epsilon),
-          }),
-          Transaction.userEvent.of('move'),
-        ],
-      })
-      await vi.waitFor(() => {
-        if (fetchMock.mock.calls.length !== 1)
-          throw new Error('The transition request did not start')
-      })
-    })
-
-    await act(async () => {
-      editorView.dispatch({
-        changes: { from: seam0.from + 2, to: seam0.from + 3, insert: 'x' },
-      })
-      resolveFetch?.(
-        new Response(
-          `data: ${JSON.stringify({
-            event: 'result',
-            data: {
-              suggestions: [
-                {
-                  seam_id: 'seam-0',
-                  ...seam0,
-                  replacement:
-                    'Discarded alpha boundary.\n\nDiscarded beta boundary.',
-                },
-                {
-                  seam_id: 'seam-2',
-                  ...seam2,
-                  replacement:
-                    'Preserved delta boundary.\n\nPreserved epsilon boundary.',
-                },
-              ],
-            },
-          })}\n\n`,
-          { headers: { 'content-type': 'text/event-stream' } },
-        ),
-      )
-      await new Promise((resolve) => setTimeout(resolve, 0))
-    })
-    // An unfocused transition shows only its seam button, so focus it to read the diff.
-    act(() => {
-      editorView.dispatch({ selection: { anchor: seam2.from } })
-    })
-
-    const readOutput = () => ({
-      body: body.toJSON(),
-      requestAborted: fetchMock.mock.calls[0]?.[1]?.signal?.aborted ?? null,
-      proposals: Array.from(
-        editorView.dom.querySelectorAll('.suggestion-diff'),
-        (widget) => ({
-          removed: Array.from(
-            widget.querySelectorAll('.suggestion-diff-removed'),
-            (node) => node.textContent,
-          ).join(''),
-          added: Array.from(
-            widget.querySelectorAll('.suggestion-diff-added'),
-            (node) => node.textContent,
-          ).join(''),
-        }),
-      ),
-    })
-    expect(readOutput()).toEqual({
-      body: content.replace('Alpha sentence.', 'Alxha sentence.'),
-      requestAborted: false,
-      proposals: [
-        {
-          removed: 'Delta sentenceEpsilon sentence',
-          added: 'Preserved delta boundaryPreserved epsilon boundary',
-        },
-      ],
-    })
-  })
-
   it('drops a suggestion when its block is moved by delete and insert', () => {
     const content = 'before\nmove this block\nafter'
     const { body, doc, host, setSuggestion } = createEditor(content)
@@ -1664,112 +1512,6 @@ describe('suggestion layer', () => {
       focusedCount: host.querySelectorAll('.suggestion-diff').length,
     })
     expect(readOutput()).toEqual({ cursor: first, focusedCount: 1 })
-  })
-
-  it('moves to a transition proposal when the cursor is outside a body request on Tab', () => {
-    const content = 'opening sentence\nselected sentence\n\nclosing sentence'
-    const transitionLayer = createSuggestionLayer()
-    const { body, host, layer, view } = createEditor(content, undefined, [
-      transitionLayer.extension,
-    ])
-    const bodyFrom = content.indexOf('selected')
-    const transitionFrom = content.indexOf('closing')
-    const bodyProposal = layer.setSuggestions([
-      {
-        id: 'body-request-proposal',
-        from: bodyFrom,
-        to: bodyFrom + 'selected sentence'.length,
-        replacement: 'revised sentence',
-      },
-    ])
-    const transitionProposal = transitionLayer.setSuggestions([
-      {
-        id: 'transition-proposal',
-        from: transitionFrom,
-        to: content.length,
-        replacement: 'closing transition',
-      },
-    ])
-    if (bodyProposal.isErr() || transitionProposal.isErr()) {
-      throw new Error('Could not set proposals in both layers')
-    }
-
-    const cursorOutsideBodyProposal = transitionFrom - 1
-    act(() => {
-      view.dispatch({ selection: { anchor: cursorOutsideBodyProposal } })
-      dispatchKey(view, 'Tab')
-    })
-
-    const readOutput = () => ({
-      body: body.toJSON(),
-      cursor: view.state.selection.main.head,
-      focusedProposalCount: host.querySelectorAll('.suggestion-diff').length,
-      focusedAddedText: Array.from(
-        host.querySelectorAll('.suggestion-diff-added'),
-        (node) => node.textContent,
-      ),
-    })
-    expect(readOutput()).toEqual({
-      body: content,
-      cursor: transitionFrom,
-      focusedProposalCount: 1,
-      focusedAddedText: ['transition'],
-    })
-  })
-
-  it('moves from an accepted body request to a transition proposal on Tab', () => {
-    const transitionLayer = createSuggestionLayer()
-    const { body, host, layer, view } = createEditor(initialText, undefined, [
-      transitionLayer.extension,
-    ])
-    const bodyFrom = initialText.indexOf('selected')
-    const transitionFrom = initialText.indexOf('closing')
-    const bodyProposal = layer.setSuggestions([
-      {
-        id: 'body-request-proposal',
-        from: bodyFrom,
-        to: bodyFrom + 'selected sentence'.length,
-        replacement: 'revised sentence',
-      },
-    ])
-    const transitionProposal = transitionLayer.setSuggestions([
-      {
-        id: 'transition-proposal',
-        from: transitionFrom,
-        to: initialText.length,
-        replacement: 'closing transition',
-      },
-    ])
-    if (bodyProposal.isErr() || transitionProposal.isErr()) {
-      throw new Error('Could not set proposals in both layers')
-    }
-
-    act(() => {
-      view.dispatch({ selection: { anchor: bodyFrom } })
-      dispatchKey(view, 'Tab')
-      dispatchKey(view, 'Tab')
-    })
-
-    const expectedBody = initialText.replace(
-      'selected sentence',
-      'revised sentence',
-    )
-    const expectedTransitionFrom = expectedBody.indexOf('closing sentence')
-    const readOutput = () => ({
-      body: body.toJSON(),
-      cursor: view.state.selection.main.head,
-      focusedProposalCount: host.querySelectorAll('.suggestion-diff').length,
-      focusedAddedText: Array.from(
-        host.querySelectorAll('.suggestion-diff-added'),
-        (node) => node.textContent,
-      ),
-    })
-    expect(readOutput()).toEqual({
-      body: expectedBody,
-      cursor: expectedTransitionFrom,
-      focusedProposalCount: 1,
-      focusedAddedText: ['transition'],
-    })
   })
 
   describe('moving between suggestions', () => {

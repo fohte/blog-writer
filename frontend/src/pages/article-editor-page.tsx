@@ -30,8 +30,6 @@ export function ArticleEditorPage({
   syncedAt,
   requiresAuthentication,
   onLoginAgain,
-  bodyAccessory,
-  onRequest,
   editorExtensions,
   articleNotice,
   exportScreen,
@@ -40,8 +38,6 @@ export function ArticleEditorPage({
   onOpenExport,
   onCloseExport,
   onViewChange,
-  outlineRenderer,
-  premisePanel,
   sourcesPanel,
 }: ArticleEditorPageProps) {
   const [doc, setDoc] = useState<Y.Doc>()
@@ -65,8 +61,6 @@ export function ArticleEditorPage({
     <ArticleEditorView
       key={article.id}
       articleId={article.id}
-      bodyAccessory={bodyAccessory}
-      onRequest={onRequest}
       doc={doc}
       editorExtensions={editorExtensions}
       fetchOgp={getOgp}
@@ -80,8 +74,6 @@ export function ArticleEditorPage({
       onOpenSettings={onOpenSettings}
       onViewChange={onViewChange}
       onLoginAgain={onLoginAgain}
-      outlineRenderer={outlineRenderer}
-      premisePanel={premisePanel}
       onTitleChange={(title) =>
         client.updateArticleTitle(article.id, title).match(
           () => {

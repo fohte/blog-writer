@@ -189,7 +189,7 @@ describe('article editor screen', () => {
     ).toBe(14)
   })
 
-  it('shows the last sync time, the LLM route and a live character count in the status bar', async () => {
+  it('shows the last sync time and a live character count in the status bar', async () => {
     const article: Article = {
       id: 'article-status-bar',
       title: 'A useful article',
@@ -215,7 +215,6 @@ describe('article editor screen', () => {
     await vi.waitFor(() => {
       expect(readStatusItems()).toEqual([
         '端末に保存済み · 同期済み 02:14',
-        'LLM サーバー',
         '4 字',
       ])
     })
@@ -225,7 +224,6 @@ describe('article editor screen', () => {
 
     expect(readStatusItems()).toEqual([
       '端末に保存済み · 同期済み 02:14',
-      'LLM サーバー',
       '7 字',
     ])
   })
@@ -1139,17 +1137,11 @@ First paragraph.
         extensionHistory = history
         return []
       },
-      bodyAccessory: () => (
-        <div data-testid="body-accessory">Draft request</div>
-      ),
       articleNotice: ({ articleId, history }) => {
         capturedArticleId = articleId
         contextHistory = history
         return null
       },
-      outlineRenderer: () => (
-        <div data-testid="outline-renderer">Outline renderer</div>
-      ),
       sourcesPanel: <div data-testid="source-material">Source material</div>,
     })
 
@@ -1168,13 +1160,6 @@ First paragraph.
       articleId: capturedArticleId,
       sameDocument: extensionDoc === articleDoc,
       sameHistory: extensionHistory === contextHistory,
-      bodyAccessory: host?.querySelector('[data-testid="body-accessory"]')
-        ?.textContent,
-      relativeBodyContainer: host
-        ?.querySelector('[data-testid="body-accessory"]')
-        ?.parentElement?.classList.contains('relative'),
-      outlineRenderer: host?.querySelector('[data-testid="outline-renderer"]')
-        ?.textContent,
       sourceMaterial: host?.querySelector('[data-testid="source-material"]')
         ?.textContent,
       savedPremise: articleDoc.getMap('premise').get('audience'),
@@ -1187,15 +1172,12 @@ First paragraph.
       articleId: article.id,
       sameDocument: true,
       sameHistory: true,
-      bodyAccessory: 'Draft request',
-      relativeBodyContainer: true,
-      outlineRenderer: 'Outline renderer',
       sourceMaterial: 'Source material',
       savedPremise: 'Designers',
     })
   })
 
-  it('replaces the premise fields with the injected panel only while the premise tab is selected', async () => {
+  it('shows the three editable premise fields when the premise tab is selected', async () => {
     const article: Article = {
       id: 'article-premise-toggle',
       title: 'A useful article',
@@ -1204,9 +1186,7 @@ First paragraph.
     const articleDoc = new Y.Doc()
     doc = articleDoc
     setBody(articleDoc, '# Starting point\n')
-    renderWorkspace(article, articleDoc, {
-      premisePanel: () => <div data-testid="premise-panel">Discussion</div>,
-    })
+    renderWorkspace(article, articleDoc)
 
     await act(async () => {
       await userEvent.click(page.getByRole('button', { name: article.title }))
@@ -1216,9 +1196,6 @@ First paragraph.
         ?.textContent,
       fieldCount:
         host?.querySelectorAll('textarea[id^="premise-"]').length ?? 0,
-      panel:
-        host?.querySelector('[data-testid="premise-panel"]')?.textContent ??
-        null,
     })
     const states = [readPremiseState()]
 
@@ -1229,17 +1206,12 @@ First paragraph.
     await act(async () => {
       await userEvent.click(page.getByRole('tab', { name: 'メモ' }))
     })
-    // Base UI removes the previous panel on a later animation frame.
-    await vi.waitFor(() => {
-      if (readPremiseState().panel !== null)
-        throw new Error('The premise panel was not removed')
-    })
     states.push(readPremiseState())
 
     expect(states).toEqual([
-      { selectedTab: 'メモ', fieldCount: 0, panel: null },
-      { selectedTab: '前提', fieldCount: 0, panel: 'Discussion' },
-      { selectedTab: 'メモ', fieldCount: 0, panel: null },
+      { selectedTab: 'メモ', fieldCount: 0 },
+      { selectedTab: '前提', fieldCount: 3 },
+      { selectedTab: 'メモ', fieldCount: 0 },
     ])
   })
 
@@ -1619,7 +1591,7 @@ First paragraph.
     })
     expect(readBannerOutput()).toEqual({
       offlineBanner:
-        'オフラインです。すべての記事を開いて編集できます。変更は端末に保存され、つながったら同期します。LLM はつながってから使えます。',
+        'オフラインです。すべての記事を開いて編集できます。変更は端末に保存され、つながったら同期します。',
       onlineBanner: undefined,
     })
   })
