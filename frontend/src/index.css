@@ -44,3 +44,9 @@ body[data-column-resizing] * {
 .memo-detail-editor-phone .cm-editor {
   font-size: 16px;
 }
+
+@media (width < 64rem) {
+  .memo-detail-editor:not(.memo-detail-editor-phone) .cm-content {
+    min-height: 12rem;
+  }
+}

@@ -222,29 +222,32 @@ describe('MemoDetailView', () => {
     })
   })
 
-  it('keeps the memo body editor tall in the narrow stacked layout', async () => {
-    await page.viewport(900, 812)
-    const frameElement = renderMemoDetail({
-      isMobile: false,
-      width: 900,
-      height: 250,
-      text: 'A title',
-    })
+  it.each([
+    { label: '900x800', width: 900, height: 800 },
+    { label: '1023x600', width: 1023, height: 600 },
+    { label: '768x1024', width: 768, height: 1024 },
+  ])(
+    'focuses the body when its lower area is clicked at $label',
+    async ({ width, height }) => {
+      await page.viewport(width, height)
+      const frameElement = renderMemoDetail({
+        isMobile: false,
+        width,
+        height: 250,
+        text: 'A title',
+      })
 
-    const editorContainer = frameElement.querySelector<HTMLElement>(
-      '[data-memo-body-container]',
-    )
-    if (!editorContainer) throw new Error('The memo body editor is missing')
+      const bodyEditor = page.getByRole('textbox', { name: 'メモの本文' })
+      await bodyEditor.click({ position: { x: 8, y: 180 } })
 
-    const readBodyEditorOutput = () => ({
-      minHeight: getComputedStyle(editorContainer).minHeight,
-      height: Math.round(editorContainer.getBoundingClientRect().height),
-    })
-    expect(readBodyEditorOutput()).toEqual({
-      minHeight: '192px',
-      height: 192,
-    })
-  })
+      const readBodyFocusOutput = () => ({
+        bodyEditorHasFocus:
+          frameElement.querySelector('.memo-detail-editor .cm-content') ===
+          document.activeElement,
+      })
+      expect(readBodyFocusOutput()).toEqual({ bodyEditorHasFocus: true })
+    },
+  )
 
   it('lets the phone body editor shrink with a short visible area', async () => {
     await page.viewport(667, 375)
