@@ -28,7 +28,7 @@ export function MemoDetailView({
 }: MemoDetailViewProps) {
   const historyState = useMemo(() => {
     if (memo.content === undefined) return undefined
-    // Keep history bookkeeping outside the article document.
+    // createMoveHistory writes block-move metadata into the document it receives.
     const historyDocument = new Y.Doc()
     return {
       document: historyDocument,

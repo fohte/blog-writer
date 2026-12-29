@@ -2966,14 +2966,14 @@ fn expected_tool_list() -> Value {
             "tools": [
                 {
                     "name": "add_memos",
-                    "description": "Append one or more memos to an article. Reusing request_id returns the same memo IDs without restoring or overwriting memos.",
+                    "description": "Append one or more memos to an article. A nonblank first line of at most 60 characters becomes the title; leading blank lines after it are skipped. If the first line is blank or longer than 60 characters, the full text becomes the Markdown body with an empty title. Reusing request_id returns the same memo IDs without restoring or overwriting memos.",
                     "inputSchema": {
                         "$schema": "https://json-schema.org/draft/2020-12/schema",
                         "required": ["id", "texts", "request_id"],
                         "type": "object",
                         "properties": {
                             "id": {"description": "Article ID.", "type": "string"},
-                            "texts": {"description": "One or more memo texts to append.", "type": "array", "items": {"type": "string"}},
+                            "texts": {"description": "Memo texts to append. A nonblank first line of at most 60 characters becomes the title; leading blank lines after it are skipped. If the first line is blank or longer than 60 characters, the full text becomes the Markdown body with an empty title.", "type": "array", "items": {"type": "string"}},
                             "request_id": {"description": "Stable request ID used to make retries idempotent.", "type": "string"}
                         }
                     },

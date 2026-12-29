@@ -57,7 +57,9 @@ pub(super) struct CreateArticleParams {
 pub(super) struct AddMemosParams {
     #[schemars(description = "Article ID.")]
     id: String,
-    #[schemars(description = "One or more memo texts to append.")]
+    #[schemars(
+        description = "Memo texts to append. A nonblank first line of at most 60 characters becomes the title; leading blank lines after it are skipped. If the first line is blank or longer than 60 characters, the full text becomes the Markdown body with an empty title."
+    )]
     texts: Vec<String>,
     #[schemars(description = "Stable request ID used to make retries idempotent.")]
     request_id: String,

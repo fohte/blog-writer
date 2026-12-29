@@ -81,6 +81,8 @@ function readMemo(id: string, memo: MemoData): Memo {
   return {
     id,
     title: isLegacy || typeof title !== 'string' ? '' : title,
+    contentText:
+      content?.toJSON() ?? (typeof legacyText === 'string' ? legacyText : ''),
     ...(isLegacy
       ? {
           legacyText: typeof legacyText === 'string' ? legacyText : '',

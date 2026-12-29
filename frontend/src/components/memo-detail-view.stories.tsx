@@ -25,6 +25,7 @@ function MemoDetailStory(args: StoryArgs) {
         memo: {
           id: 'memo-example',
           title: '',
+          contentText: args.legacyText,
           legacyText: args.legacyText,
           order: 0,
           state: { kind: 'unorganized' as const },
@@ -37,6 +38,7 @@ function MemoDetailStory(args: StoryArgs) {
     const memo: Memo = {
       id: 'memo-example',
       title: args.title,
+      contentText: args.markdown,
       content,
       order: 0,
       state: { kind: 'unorganized' },

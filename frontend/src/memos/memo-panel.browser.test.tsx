@@ -101,17 +101,15 @@ const readPanelOutput = (doc: Y.Doc, generatedId?: string) => {
   )
 
   return {
-    memos: listMemos(doc).map(
-      ({ id, title, content, legacyText, order, state }) => ({
-        id: id === generatedId ? 'generated-id' : id,
-        text:
-          content === undefined
-            ? (legacyText ?? '')
-            : `${title}${content.length > 0 ? `\n${content.toJSON()}` : ''}`,
-        order,
-        state,
-      }),
-    ),
+    memos: listMemos(doc).map(({ id, title, contentText, order, state }) => ({
+      id: id === generatedId ? 'generated-id' : id,
+      text:
+        title.length === 0
+          ? contentText
+          : `${title}${contentText.length > 0 ? `\n${contentText}` : ''}`,
+      order,
+      state,
+    })),
     activeRows: [
       ...(host?.querySelectorAll('[aria-label="メモ一覧"] [data-memo-open]') ??
         []),
@@ -562,7 +560,7 @@ describe('MemoPanel', () => {
     })
   })
 
-  it('keeps a memo with multiple lines fully visible', () => {
+  it('shows a title and body excerpt for a memo with multiple lines', () => {
     const doc = new Y.Doc()
     addMemo(doc, {
       id: 'memo-a',
@@ -581,6 +579,47 @@ describe('MemoPanel', () => {
         },
       ],
       activeRows: ['最初の行です。次の行には補足を書きます。'],
+      activeEmptyMessage: null,
+      deletedRows: [],
+      deletedToggleVisible: false,
+      deletedExpanded: false,
+      deletedIcon: null,
+      draft: '',
+      alert: undefined,
+    })
+  })
+
+  it('refreshes a memo row excerpt after a remote content edit', () => {
+    const doc = new Y.Doc()
+    addMemo(doc, {
+      id: 'memo-a',
+      text: 'A title\n\nOriginal body.',
+      order: 0,
+    })
+    const remoteDoc = new Y.Doc()
+    Y.applyUpdate(remoteDoc, Y.encodeStateAsUpdate(doc))
+    const remoteMemo = remoteDoc.getMap<Y.Map<unknown>>('memos').get('memo-a')
+    const remoteContent = remoteMemo?.get('content')
+    if (!(remoteContent instanceof Y.Text))
+      throw new Error('The remote memo content is missing')
+    const stateVector = Y.encodeStateVector(doc)
+    mountMemoPanel(doc)
+
+    act(() => {
+      remoteContent.insert(remoteContent.length, ' Remote update.')
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(remoteDoc, stateVector))
+    })
+
+    expect(readPanelOutput(doc)).toEqual({
+      memos: [
+        {
+          id: 'memo-a',
+          text: 'A title\nOriginal body. Remote update.',
+          order: 0,
+          state: { kind: 'unorganized' },
+        },
+      ],
+      activeRows: ['A titleOriginal body. Remote update.'],
       activeEmptyMessage: null,
       deletedRows: [],
       deletedToggleVisible: false,

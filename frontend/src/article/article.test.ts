@@ -24,12 +24,14 @@ import {
 } from '#article/index'
 
 function readMemoOutput(doc: Y.Doc) {
-  return listMemos(doc).map(({ content, legacyText, ...memo }) => ({
-    ...memo,
-    ...(content === undefined
-      ? { legacyText: legacyText ?? '' }
-      : { content: content.toJSON() }),
-  }))
+  return listMemos(doc).map(
+    ({ content, contentText, legacyText, ...memo }) => ({
+      ...memo,
+      ...(content === undefined
+        ? { legacyText: legacyText ?? '' }
+        : { content: contentText }),
+    }),
+  )
 }
 
 describe('article model', () => {

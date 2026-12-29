@@ -23,7 +23,7 @@ type MemoPanelViewProps = {
 }
 
 function memoExcerpt(memo: Memo): string {
-  return memo.content?.toJSON() ?? memo.legacyText ?? ''
+  return memo.contentText
 }
 
 function MemoRowText({ memo }: { memo: Memo }) {

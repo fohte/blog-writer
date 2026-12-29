@@ -119,7 +119,7 @@ impl ArticleMcpServer {
 
     #[tool(
         name = "add_memos",
-        description = "Append one or more memos to an article. Reusing request_id returns the same memo IDs without restoring or overwriting memos.",
+        description = "Append one or more memos to an article. A nonblank first line of at most 60 characters becomes the title; leading blank lines after it are skipped. If the first line is blank or longer than 60 characters, the full text becomes the Markdown body with an empty title. Reusing request_id returns the same memo IDs without restoring or overwriting memos.",
         annotations(
             read_only_hint = false,
             idempotent_hint = true,

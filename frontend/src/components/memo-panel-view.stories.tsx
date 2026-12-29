@@ -40,6 +40,7 @@ function createMemoFixture(data: MemoStoryData, doc: Y.Doc): Memo {
     return {
       id: data.id,
       title: '',
+      contentText: data.legacyText,
       legacyText: data.legacyText,
       order: data.order,
       state: data.state,
@@ -52,6 +53,7 @@ function createMemoFixture(data: MemoStoryData, doc: Y.Doc): Memo {
   return {
     id: data.id,
     title: data.title,
+    contentText: data.body,
     content,
     order: data.order,
     state: data.state,

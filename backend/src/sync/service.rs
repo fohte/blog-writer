@@ -260,6 +260,53 @@ impl SyncDocument {
         match result {
             Ok(()) => {
                 self.publish_update(update);
+                self.migrate_memos_after_update(&mut state).await?;
+                Ok(())
+            }
+            Err(error) => {
+                if let Some(update) = partial_update {
+                    self.publish_update(&update);
+                }
+                Err(error.into())
+            }
+        }
+    }
+
+    async fn migrate_memos_after_update(
+        &self,
+        state: &mut protocol::DocumentState,
+    ) -> Result<(), SyncError> {
+        if !database::has_unmigrated_memos(state.doc()) {
+            return Ok(());
+        }
+        let state_vector = state.doc().transact().state_vector();
+        let state_update = protocol::encode_state(state);
+        let migration_doc = Doc::with_options(Options {
+            client_id: Doc::new().client_id(),
+            offset_kind: state.doc().offset_kind(),
+            ..Options::default()
+        });
+        migration_doc
+            .transact_mut()
+            .apply_update(Update::decode_v1(&state_update)?)?;
+        database::migrate_memos(&migration_doc);
+        let migration_update = migration_doc.transact().encode_diff_v1(&state_vector);
+        if migration_update.is_empty() {
+            return Ok(());
+        }
+
+        database::append_update(
+            &self.inner.pool,
+            self.inner.kind,
+            &self.inner.id,
+            &migration_update,
+        )
+        .await?;
+        let update = Update::decode_v1(&migration_update)?;
+        let (result, partial_update) = state.apply_update(update);
+        match result {
+            Ok(()) => {
+                self.publish_update(&migration_update);
                 Ok(())
             }
             Err(error) => {

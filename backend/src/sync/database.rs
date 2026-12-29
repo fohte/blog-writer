@@ -102,7 +102,19 @@ pub(super) async fn load_and_compact(
     Ok(doc)
 }
 
-fn migrate_memos(doc: &Doc) {
+pub(super) fn has_unmigrated_memos(doc: &Doc) -> bool {
+    let transaction = doc.transact();
+    let Some(memos) = transaction.get_map("memos") else {
+        return false;
+    };
+    memos.iter(&transaction).any(|(_, value)| {
+        MapRef::try_from(value)
+            .ok()
+            .is_some_and(|memo| memo.get(&transaction, "content").is_none())
+    })
+}
+
+pub(super) fn migrate_memos(doc: &Doc) {
     let memos = {
         let transaction = doc.transact();
         transaction.get_map("memos")
