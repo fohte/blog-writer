@@ -63,9 +63,9 @@ async fn mcp_http_proposes_a_title_without_changing_it(#[case] current: &str) ->
     let articles = call_tool(&app, 3, "list_articles", json!({})).await?;
 
     let mut expected_article = fixture_article_detail(vec![
-        json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
-        json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
-        json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
+        json!({"id": "fixture-adopted-memo", "title": "採用する", "content": "", "order": 1.0}),
+        json!({"id": "fixture-unorganized-memo", "title": "確認する", "content": "", "order": 3.0}),
+        json!({"id": "fixture-stale-anchor-memo", "title": "更新後の見出しを確認する", "content": "", "order": 4.0}),
     ]);
     expected_article["title"] = json!(current);
     expected_article["title_proposals"] = json!([{

@@ -2,11 +2,13 @@ use std::{collections::HashMap, error::Error, time::Duration};
 
 use axum::Router;
 use futures_util::SinkExt;
-use sqlx::{AnyPool, ConnectOptions, postgres::PgPool, sqlite::SqlitePool};
+use indoc::indoc;
+use sqlx::{AnyPool, ConnectOptions, Row, postgres::PgPool, sqlite::SqlitePool};
 use tokio::{net::TcpListener, time::timeout};
 use tokio_tungstenite::{connect_async, tungstenite::Message as ClientMessage};
 use yrs::{
-    Array, ArrayPrelim, Doc, GetString, ReadTxn, StateVector, Transact, Update,
+    Any, Array, ArrayPrelim, Doc, GetString, Map, MapPrelim, MapRef, Number, OffsetKind, Options,
+    Out, ReadTxn, StateVector, TextPrelim, Transact, Update,
     sync::{Awareness, AwarenessUpdate, Message as YMessage, SyncMessage},
     types::{Text, ToJson},
     updates::{decoder::Decode, encoder::Encode},
@@ -327,6 +329,343 @@ async fn any_pool(url: &str) -> TestResult<AnyPool> {
 
 type DocumentContents = (String, yrs::Any);
 
+#[derive(Clone, Debug, PartialEq)]
+struct MemoSnapshot {
+    id: String,
+    title: Option<String>,
+    content: Option<String>,
+    legacy_text: Option<String>,
+    order: Option<f64>,
+    dismissed: Option<bool>,
+    adopted_to: Option<String>,
+    adopted_at: Option<f64>,
+}
+
+#[derive(Debug, PartialEq)]
+struct MemoMigrationResult {
+    first_load: Vec<MemoSnapshot>,
+    second_load: Vec<MemoSnapshot>,
+    persisted_after_first_load: Vec<MemoSnapshot>,
+    saved_update_unchanged: bool,
+    update_counts: (i64, i64),
+}
+
+#[derive(Debug, PartialEq)]
+struct LiveMemoMigrationResult {
+    published_update_count: usize,
+    client_snapshot: Vec<MemoSnapshot>,
+    persisted_snapshot: Vec<MemoSnapshot>,
+    update_counts: (i64, i64),
+}
+
+fn memo_snapshots_from_update(update: &[u8]) -> TestResult<Vec<MemoSnapshot>> {
+    let doc = Doc::with_options(Options {
+        offset_kind: OffsetKind::Utf16,
+        ..Options::default()
+    });
+    doc.transact_mut()
+        .apply_update(Update::decode_v1(update)?)?;
+    let transaction = doc.transact();
+    let Some(memos) = transaction.get_map("memos") else {
+        return Ok(Vec::new());
+    };
+    let mut snapshots = memos
+        .iter(&transaction)
+        .filter_map(|(id, value)| {
+            let memo = MapRef::try_from(value).ok()?;
+            let title = match memo.get(&transaction, "title") {
+                Some(Out::Any(Any::String(value))) => Some(value.to_string()),
+                _ => None,
+            };
+            let content = match memo.get(&transaction, "content") {
+                Some(Out::YText(value)) => Some(value.get_string(&transaction)),
+                _ => None,
+            };
+            let legacy_text = match memo.get(&transaction, "text") {
+                Some(Out::Any(Any::String(value))) => Some(value.to_string()),
+                _ => None,
+            };
+            let order = match memo.get(&transaction, "order") {
+                Some(Out::Any(Any::Number(Number::Int(value)))) => Some(value as f64),
+                Some(Out::Any(Any::Number(Number::Float(value)))) => Some(value),
+                _ => None,
+            };
+            let dismissed = match memo.get(&transaction, "dismissed") {
+                Some(Out::Any(Any::Bool(value))) => Some(value),
+                _ => None,
+            };
+            let adopted_to = match memo.get(&transaction, "adoptedTo") {
+                Some(Out::Any(Any::String(value))) => Some(value.to_string()),
+                _ => None,
+            };
+            let adopted_at = match memo.get(&transaction, "adoptedAt") {
+                Some(Out::Any(Any::Number(Number::Int(value)))) => Some(value as f64),
+                Some(Out::Any(Any::Number(Number::Float(value)))) => Some(value),
+                _ => None,
+            };
+            Some(MemoSnapshot {
+                id: id.to_string(),
+                title,
+                content,
+                legacy_text,
+                order,
+                dismissed,
+                adopted_to,
+                adopted_at,
+            })
+        })
+        .collect::<Vec<_>>();
+    snapshots.sort_by(|left, right| left.id.cmp(&right.id));
+    Ok(snapshots)
+}
+
+async fn stored_update(
+    pool: &AnyPool,
+    kind: super::database::DatabaseKind,
+    doc_id: &str,
+) -> TestResult<Vec<u8>> {
+    let query = match kind {
+        super::database::DatabaseKind::Postgres => {
+            "SELECT update_data FROM sync_updates WHERE doc_id = $1 ORDER BY update_id"
+        }
+        super::database::DatabaseKind::Sqlite => {
+            "SELECT update_data FROM sync_updates WHERE doc_id = ?1 ORDER BY update_id"
+        }
+    };
+    let row = sqlx::query(query).bind(doc_id).fetch_one(pool).await?;
+    Ok(row.try_get(0)?)
+}
+
+async fn migrates_legacy_memos_once(pool: AnyPool) -> TestResult {
+    let kind = super::database::DatabaseKind::from_pool(&pool)?;
+    let doc_id = "memo-migration-document";
+    let legacy_doc = Doc::new();
+    let memos = legacy_doc.get_or_insert_map("memos");
+    let legacy_memo = memos.insert(
+        &mut legacy_doc.transact_mut(),
+        "legacy-memo",
+        MapPrelim::default(),
+    );
+    legacy_memo.insert(
+        &mut legacy_doc.transact_mut(),
+        "text",
+        indoc! {"
+            題名 😀
+
+            本文 🎐
+            続き"},
+    );
+    legacy_memo.insert(&mut legacy_doc.transact_mut(), "order", 4.5);
+    legacy_memo.insert(&mut legacy_doc.transact_mut(), "dismissed", true);
+    legacy_memo.insert(
+        &mut legacy_doc.transact_mut(),
+        "adoptedTo",
+        "outline-anchor",
+    );
+    legacy_memo.insert(&mut legacy_doc.transact_mut(), "adoptedAt", 123_i64);
+
+    let existing_memo = memos.insert(
+        &mut legacy_doc.transact_mut(),
+        "existing-memo",
+        MapPrelim::default(),
+    );
+    existing_memo.insert(&mut legacy_doc.transact_mut(), "text", "保護する旧 text 🗒️");
+    existing_memo.insert(&mut legacy_doc.transact_mut(), "title", "既存タイトル 😀");
+    existing_memo.insert(
+        &mut legacy_doc.transact_mut(),
+        "content",
+        TextPrelim::new("既存本文 🪷"),
+    );
+    existing_memo.insert(&mut legacy_doc.transact_mut(), "order", 8.0);
+    existing_memo.insert(&mut legacy_doc.transact_mut(), "dismissed", false);
+
+    let update = legacy_doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    super::database::append_update(&pool, kind, doc_id, &update).await?;
+
+    let first_doc = super::database::load_and_compact(&pool, kind, doc_id).await?;
+    let first_update = first_doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    let first_load = memo_snapshots_from_update(&first_update)?;
+    drop(first_doc);
+    let first_saved_update = stored_update(&pool, kind, doc_id).await?;
+    let persisted_after_first_load = memo_snapshots_from_update(&first_saved_update)?;
+    let first_count = count_updates(&pool, doc_id).await?;
+
+    let second_doc = super::database::load_and_compact(&pool, kind, doc_id).await?;
+    let second_update = second_doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    let second_load = memo_snapshots_from_update(&second_update)?;
+    drop(second_doc);
+    let second_saved_update = stored_update(&pool, kind, doc_id).await?;
+    let second_count = count_updates(&pool, doc_id).await?;
+
+    let expected = vec![
+        MemoSnapshot {
+            id: "existing-memo".to_owned(),
+            title: Some("既存タイトル 😀".to_owned()),
+            content: Some("既存本文 🪷".to_owned()),
+            legacy_text: Some("保護する旧 text 🗒️".to_owned()),
+            order: Some(8.0),
+            dismissed: Some(false),
+            adopted_to: None,
+            adopted_at: None,
+        },
+        MemoSnapshot {
+            id: "legacy-memo".to_owned(),
+            title: Some("題名 😀".to_owned()),
+            content: Some(
+                indoc! {"
+                    本文 🎐
+                    続き"}
+                .to_owned(),
+            ),
+            legacy_text: Some(
+                indoc! {"
+                    題名 😀
+
+                    本文 🎐
+                    続き"}
+                .to_owned(),
+            ),
+            order: Some(4.5),
+            dismissed: Some(true),
+            adopted_to: Some("outline-anchor".to_owned()),
+            adopted_at: Some(123.0),
+        },
+    ];
+    assert_eq!(
+        MemoMigrationResult {
+            first_load,
+            second_load,
+            persisted_after_first_load,
+            saved_update_unchanged: first_saved_update == second_saved_update,
+            update_counts: (first_count, second_count),
+        },
+        MemoMigrationResult {
+            first_load: expected.clone(),
+            second_load: expected.clone(),
+            persisted_after_first_load: expected,
+            saved_update_unchanged: true,
+            update_counts: (1, 1),
+        },
+    );
+    Ok(())
+}
+
+async fn migrates_legacy_memos_after_open_document(pool: AnyPool) -> TestResult {
+    let server = start_server(pool.clone()).await?;
+    let doc_id = "late-memo-migration-document";
+    let document = server.sync.open_document(doc_id).await?;
+    let mut published = document.subscribe_updates();
+    let client_doc = Doc::with_options(Options {
+        offset_kind: OffsetKind::Utf16,
+        ..Options::default()
+    });
+    let memos = client_doc.get_or_insert_map("memos");
+    let memo = memos.insert(
+        &mut client_doc.transact_mut(),
+        "late-memo",
+        MapPrelim::default(),
+    );
+    memo.insert(
+        &mut client_doc.transact_mut(),
+        "text",
+        indoc! {"
+            Late title 😀
+
+            Body 🛰️
+            Next line"},
+    );
+    memo.insert(&mut client_doc.transact_mut(), "order", 2.0);
+    memo.insert(&mut client_doc.transact_mut(), "dismissed", false);
+    let update = client_doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+
+    document.apply_update(&update).await?;
+    let published_updates = vec![published.recv().await?, published.recv().await?];
+    let relayed_doc = client_doc;
+    for update in &published_updates {
+        relayed_doc
+            .transact_mut()
+            .apply_update(Update::decode_v1(update)?)?;
+    }
+    let relayed_state = relayed_doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    let client_snapshot = memo_snapshots_from_update(&relayed_state)?;
+    let first_count = count_updates(&pool, doc_id).await?;
+    drop(document);
+
+    let reloaded_document = server.sync.open_document(doc_id).await?;
+    let persisted_snapshot = memo_snapshots_from_update(&reloaded_document.encode_state().await)?;
+    let second_count = count_updates(&pool, doc_id).await?;
+    drop(reloaded_document);
+    server.server.task.abort();
+
+    assert_eq!(
+        LiveMemoMigrationResult {
+            published_update_count: published_updates.len(),
+            client_snapshot,
+            persisted_snapshot,
+            update_counts: (first_count, second_count),
+        },
+        LiveMemoMigrationResult {
+            published_update_count: 2,
+            client_snapshot: vec![MemoSnapshot {
+                id: "late-memo".to_owned(),
+                title: Some("Late title 😀".to_owned()),
+                content: Some(
+                    indoc! {"
+                        Body 🛰️
+                        Next line"}
+                    .to_owned(),
+                ),
+                legacy_text: Some(
+                    indoc! {"
+                        Late title 😀
+
+                        Body 🛰️
+                        Next line"}
+                    .to_owned(),
+                ),
+                order: Some(2.0),
+                dismissed: Some(false),
+                adopted_to: None,
+                adopted_at: None,
+            }],
+            persisted_snapshot: vec![MemoSnapshot {
+                id: "late-memo".to_owned(),
+                title: Some("Late title 😀".to_owned()),
+                content: Some(
+                    indoc! {"
+                        Body 🛰️
+                        Next line"}
+                    .to_owned(),
+                ),
+                legacy_text: Some(
+                    indoc! {"
+                        Late title 😀
+
+                        Body 🛰️
+                        Next line"}
+                    .to_owned(),
+                ),
+                order: Some(2.0),
+                dismissed: Some(false),
+                adopted_to: None,
+                adopted_at: None,
+            }],
+            update_counts: (2, 1),
+        },
+    );
+    Ok(())
+}
+
 fn document_contents(doc: &Doc) -> DocumentContents {
     let body = doc.get_or_insert_text("body").get_string(&doc.transact());
     let items = doc.get_or_insert_array("items").to_json(&doc.transact());
@@ -584,6 +923,30 @@ async fn restores_and_compacts_after_postgres_restart(pool: PgPool) -> TestResul
 async fn restores_and_compacts_after_sqlite_restart(pool: SqlitePool) -> TestResult {
     let url = pool.connect_options().to_url_lossy().to_string();
     survives_restart_and_compacts(any_pool(&url).await?).await
+}
+
+#[sqlx::test]
+async fn migrates_legacy_memos_once_over_postgres(pool: PgPool) -> TestResult {
+    let url = pool.connect_options().to_url_lossy().to_string();
+    migrates_legacy_memos_once(any_pool(&url).await?).await
+}
+
+#[sqlx::test]
+async fn migrates_legacy_memos_once_over_sqlite(pool: SqlitePool) -> TestResult {
+    let url = pool.connect_options().to_url_lossy().to_string();
+    migrates_legacy_memos_once(any_pool(&url).await?).await
+}
+
+#[sqlx::test]
+async fn migrates_legacy_memos_after_open_document_over_postgres(pool: PgPool) -> TestResult {
+    let url = pool.connect_options().to_url_lossy().to_string();
+    migrates_legacy_memos_after_open_document(any_pool(&url).await?).await
+}
+
+#[sqlx::test]
+async fn migrates_legacy_memos_after_open_document_over_sqlite(pool: SqlitePool) -> TestResult {
+    let url = pool.connect_options().to_url_lossy().to_string();
+    migrates_legacy_memos_after_open_document(any_pool(&url).await?).await
 }
 
 #[sqlx::test]

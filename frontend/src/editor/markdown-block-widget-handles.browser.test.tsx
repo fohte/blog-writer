@@ -447,6 +447,15 @@ describe('Markdown block widget handles', () => {
           selection: { anchor: next.indexOf('After paragraph.') + 1 },
         })
       })
+      await act(async () => {
+        await vi.waitUntil(
+          () =>
+            content.querySelectorAll('.cm-markdown-block-widget').length ===
+              1 &&
+            host.querySelectorAll('.cm-markdown-block-widget-handle').length ===
+              expectedWidgetHandleCount,
+        )
+      })
 
       const readOutput = () => ({
         body: body.toJSON(),

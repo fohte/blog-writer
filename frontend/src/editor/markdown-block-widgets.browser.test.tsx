@@ -57,10 +57,16 @@ function fileTransfer(file: File): DataTransfer {
   return transfer
 }
 
-function dispatchFilePaste(content: HTMLElement | null, file: File): Event {
+function dispatchFilePaste(
+  content: HTMLElement | null,
+  file: File,
+  plainText?: string,
+): Event {
   const event = new Event('paste', { bubbles: true, cancelable: true })
+  const transfer = fileTransfer(file)
+  if (plainText !== undefined) transfer.setData('text/plain', plainText)
   Object.defineProperty(event, 'clipboardData', {
-    value: fileTransfer(file),
+    value: transfer,
   })
   content?.dispatchEvent(event)
   return event
@@ -471,6 +477,40 @@ describe('image paste and drop uploads', () => {
       }
     },
   )
+
+  it('pastes plain text from a mixed clipboard when no image uploader is configured', async () => {
+    const { body, content } = mountMarkdownEditor('Draft.', [], undefined, {
+      initialSelection: { anchor: 0 },
+    })
+
+    await act(async () => {
+      dispatchFilePaste(content, imageFile(), 'Clipboard text')
+      await vi.waitUntil(() => body.toJSON() === 'Clipboard textDraft.')
+    })
+
+    expect(body.toJSON()).toEqual('Clipboard textDraft.')
+  })
+
+  it('keeps a selection when pasting an image without an image uploader', async () => {
+    const { body, content } = mountMarkdownEditor('Draft.', [], undefined, {
+      initialSelection: { anchor: 0, head: 5 },
+    })
+    let event: Event | undefined
+
+    await act(async () => {
+      event = dispatchFilePaste(content, imageFile())
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      defaultPrevented: event?.defaultPrevented ?? false,
+    })
+    expect(readOutput()).toEqual({
+      body: 'Draft.',
+      defaultPrevented: true,
+    })
+  })
 
   it.each([
     { method: 'paste', outcome: 'succeeds', succeeds: true },

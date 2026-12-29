@@ -10,6 +10,7 @@ pub(crate) mod html;
 pub(crate) mod images;
 pub mod local_file_sync;
 pub mod mcp;
+pub(crate) mod memo_text;
 pub mod ogp;
 pub mod safe_fetch;
 pub mod source_bodies;

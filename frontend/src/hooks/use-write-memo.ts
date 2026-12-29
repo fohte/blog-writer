@@ -1,10 +1,13 @@
 import { useCallback, useEffect } from 'react'
 import { flushSync } from 'react-dom'
 
+export const MEMO_WRITE_REQUEST_EVENT = 'blog-writer:write-memo'
+
 export function useWriteMemo(setPanel: (panel: 'memo') => void): () => void {
   const writeMemo = useCallback(() => {
     flushSync(() => {
       setPanel('memo')
+      window.dispatchEvent(new Event(MEMO_WRITE_REQUEST_EVENT))
     })
     document.getElementById('new-memo')?.focus()
   }, [setPanel])

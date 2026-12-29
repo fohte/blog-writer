@@ -13,6 +13,7 @@ export {
   observeMemos,
   restoreMemo,
   updateMemoOrder,
+  updateMemoTitle,
 } from '#article/memos'
 export type { MoveBlockInput } from '#article/move-block'
 export {

@@ -8,16 +8,6 @@
 @import '@fontsource/ibm-plex-mono/500.css';
 @import '@fontsource/ibm-plex-mono/600.css';
 
-@utility memo-row-text {
-  font-size: 14px;
-  line-height: 1.6;
-}
-
-@utility memo-phone-row-text {
-  font-size: 15px;
-  line-height: 1.6;
-}
-
 @utility memo-phone-deleted-toggle {
   font-size: 13px;
 }
@@ -37,4 +27,27 @@
 body[data-column-resizing],
 body[data-column-resizing] * {
   cursor: col-resize !important;
+}
+
+.memo-detail-editor .cm-editor {
+  font-size: 14px;
+}
+
+.memo-detail-editor .cm-content {
+  padding: 0;
+}
+
+.memo-detail-editor .cm-scroller {
+  line-height: 1.8;
+}
+
+.memo-detail-editor-phone .cm-editor {
+  font-size: 16px;
+}
+
+@media (width < 64rem) {
+  .memo-detail-body-wide,
+  .memo-detail-body-wide .cm-content {
+    min-height: 12rem;
+  }
 }

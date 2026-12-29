@@ -51,6 +51,7 @@ export interface MarkdownEditorProps {
   initialSelection?: { anchor: number; head?: number }
   ariaLabel?: string
   className?: string
+  enableEvidence?: boolean
   uploadArticleImage?: ArticleImageUploader
   fetchOgp?: OgpFetcher | undefined
   history: MoveHistory
@@ -77,6 +78,7 @@ export const MarkdownEditor = forwardRef<
     initialSelection,
     ariaLabel = 'Article body',
     className,
+    enableEvidence = true,
     uploadArticleImage,
     fetchOgp,
     history,
@@ -108,11 +110,11 @@ export const MarkdownEditor = forwardRef<
   }, [])
   const evidenceExtensions = useMemo(
     () => [
-      ...(text.doc !== null
+      ...(enableEvidence && text.doc !== null
         ? [evidenceDecorations(text.doc, openEvidence)]
         : []),
     ],
-    [openEvidence, text],
+    [enableEvidence, openEvidence, text],
   )
   const initialEvidenceExtensions = useRef(evidenceExtensions).current
   const initialCustomExtensions = useRef(extensions).current

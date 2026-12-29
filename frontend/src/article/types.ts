@@ -8,7 +8,10 @@ export type MemoState = { kind: 'unorganized' } | { kind: 'dismissed' }
 
 export type Memo = {
   id: string
-  text: string
+  title: string
+  contentText: string
+  content?: Y.Text
+  legacyText?: string
   order: number
   state: MemoState
 }
