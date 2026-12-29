@@ -57,6 +57,7 @@ export function ArticleBody({
             まずはメモに思いつくことを書き出すか、そのまま本文を書き始めます。
           </p>
           <Button
+            className="self-start"
             onClick={onWriteMemo}
             size="sm"
             type="button"
