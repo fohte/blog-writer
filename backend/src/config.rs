@@ -174,13 +174,6 @@ impl Config {
         })
     }
 
-    pub fn from_bind_addr(value: Option<&str>) -> Result<Self, ConfigError> {
-        Self::from_values(ConfigValues {
-            bind_addr: value,
-            ..ConfigValues::default()
-        })
-    }
-
     fn from_values(values: ConfigValues<'_>) -> Result<Self, ConfigError> {
         let bind_addr = values.bind_addr.unwrap_or(DEFAULT_BIND_ADDR);
         let bind_addr: SocketAddr = bind_addr
@@ -306,11 +299,11 @@ mod tests {
     #[test]
     fn reads_database_url_from_environment() {
         let actual = Config::from_env_with(|name| {
-            (name == DATABASE_URL_ENV).then(|| OsString::from("sqlite://example.db"))
+            (name == DATABASE_URL_ENV).then(|| OsString::from("sqlite://sample.db"))
         })
         .map(|config| config.database_url);
 
-        assert_eq!(actual, Ok(Some("sqlite://example.db".to_owned())));
+        assert_eq!(actual, Ok(Some("sqlite://sample.db".to_owned())));
     }
 
     #[rstest]
@@ -379,21 +372,21 @@ mod tests {
             _ => None,
         });
 
-        assert_eq!(actual, Config::from_bind_addr(None));
+        assert_eq!(actual, Config::from_env_with(|_| None));
     }
 
     #[rstest]
     #[case::comma_separated(
         Some("127.0.0.1:4312"),
-        Some("editor.example, preview.example:4312"),
-        Some("https://editor.example, http://preview.example:4312"),
+        Some("Editor.Example, preview.example:4312"),
+        Some("https://Editor.Example, http://preview.example:4312"),
         Ok(Config {
             bind_addr: "127.0.0.1:4312".parse::<SocketAddr>().unwrap(),
             mcp_enabled: false,
             database_url: None,
-            allowed_hosts: vec!["editor.example".to_owned(), "preview.example:4312".to_owned()],
+            allowed_hosts: vec!["Editor.Example".to_owned(), "preview.example:4312".to_owned()],
             allowed_origins: vec![
-                "https://editor.example".to_owned(),
+                "https://Editor.Example".to_owned(),
                 "http://preview.example:4312".to_owned(),
             ],
             export: None,
