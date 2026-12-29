@@ -88,7 +88,7 @@ describe('block previews during interrupted parsing', () => {
       })
 
       const closingTagStart = source.indexOf('</ImageGrid>')
-      const cutAt = interrupter.timeline[0]?.parsedTo ?? -1
+      const cutAt = interrupter.timeline.find(({ cut }) => cut)?.parsedTo ?? -1
       const readInterruptedOutput = () => ({
         interruptedParses: interrupter.interruptedParses(),
         parsedInsideGrid:
@@ -292,6 +292,70 @@ describe('block previews during interrupted parsing', () => {
       }
     },
   )
+
+  it('moves a retained table from its handle while parsing is interrupted', async () => {
+    const source = `Before paragraph.\n\n${tableSource}\n\nAfter paragraph.`
+    const interrupter = parseInterrupter(1)
+    const { body, content } = mountMarkdownEditor(
+      source,
+      [interrupter.extension],
+      undefined,
+      { initialSelection: { anchor: 0 }, showMoveHandles: true },
+    )
+    const view = content ? EditorView.findFromDOM(content) : null
+    if (!view || !content) throw new Error('The Markdown editor did not mount')
+
+    try {
+      await vi.waitUntil(() => content.querySelector('table') !== null)
+      const initialTableWidget = content
+        .querySelector('table')
+        ?.closest('.cm-markdown-block-widget')
+
+      act(() => {
+        view.dispatch({ changes: { from: 0, insert: 'x' } })
+      })
+
+      const table = content.querySelector('table')
+      const tableWidget = table?.closest('.cm-markdown-block-widget')
+      const tableHandle = tableWidget?.querySelector<HTMLButtonElement>(
+        '.cm-block-drag-handle',
+      )
+      const parseAvailableBeforeMove = syntaxTreeAvailable(view.state)
+      await act(async () => {
+        tableHandle?.click()
+        await Promise.resolve()
+      })
+      const menuItems = [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      ]
+      const moveUp = menuItems.find((item) => item.textContent === 'Move up')
+      await act(async () => {
+        moveUp?.click()
+        await Promise.resolve()
+      })
+
+      const readOutput = () => ({
+        body: body.toJSON(),
+        interruptedParses: interrupter.interruptedParses(),
+        parseAvailableBeforeMove,
+        tableHandleMounted: tableHandle !== null && tableHandle !== undefined,
+        tableWidgetReused: tableWidget === initialTableWidget,
+        menuItems: menuItems.map((item) => item.textContent),
+        moveUpActionMounted: moveUp !== undefined,
+      })
+      expect(readOutput()).toEqual({
+        body: `${tableSource}\n\nxBefore paragraph.\n\nAfter paragraph.`,
+        interruptedParses: [false],
+        parseAvailableBeforeMove: false,
+        tableHandleMounted: true,
+        tableWidgetReused: true,
+        menuItems: ['Move up', 'Move down'],
+        moveUpActionMounted: true,
+      })
+    } finally {
+      interrupter.now.mockRestore()
+    }
+  })
 
   it('keeps an image preview below its source while parsing is interrupted', () => {
     const source = `intro\n\n${imageSource}\n\nend`

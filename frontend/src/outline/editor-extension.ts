@@ -115,9 +115,7 @@ function attachWidgetHandle(
 ): (() => void) | undefined {
   if (!getVisibleBlockStarts(view).includes(sourceFrom)) return undefined
   const currentSourceFrom = () =>
-    view.dom.contains(element)
-      ? getBlockWidgetDOMRange(view, element).from + sourceFromOffset
-      : sourceFrom
+    getBlockWidgetDOMRange(view, element).from + sourceFromOffset
 
   const host = document.createElement('span')
   host.className = 'cm-markdown-block-widget-handle'

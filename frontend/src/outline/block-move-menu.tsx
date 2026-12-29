@@ -23,7 +23,7 @@ export function mountBlockMoveMenu({
   history: MoveHistory
   host: HTMLElement
   positionDOM: HTMLElement
-  sourceFrom?: number | (() => number)
+  sourceFrom?: () => number
   view: EditorView
 }): () => void {
   const anchor: RefObject<HTMLButtonElement | null> = { current: button }
@@ -32,8 +32,7 @@ export function mountBlockMoveMenu({
   const currentFrom = () => {
     if (!view.dom.contains(positionDOM)) return undefined
     const starts = blockStarts(view.state)
-    const sourcePosition =
-      typeof sourceFrom === 'function' ? sourceFrom() : sourceFrom
+    const sourcePosition = sourceFrom?.()
     if (sourcePosition !== undefined)
       return starts.includes(sourcePosition) ? sourcePosition : undefined
 
