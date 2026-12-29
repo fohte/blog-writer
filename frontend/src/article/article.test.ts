@@ -104,6 +104,107 @@ describe('article model', () => {
     })
   })
 
+  it('preserves legacy memo metadata when moving and undoing a heading section', () => {
+    const doc = new Y.Doc()
+    const markdown = `# Alpha
+
+Alpha text
+
+## Nested
+
+Nested text
+
+# Beta
+
+Beta text
+`
+    setBody(doc, markdown)
+    addMemo(doc, { id: 'memo-a', text: 'nested note', order: 0 })
+    const memo = doc.getMap<Y.Map<unknown>>('memos').get('memo-a')
+    if (!memo) throw new Error('The memo was not added')
+    const legacyAdoptedTo = { legacy: 'nested heading position' }
+    const legacyAdoptedAt = '2026-01-02T03:04:05.000Z'
+    memo.set('adoptedTo', legacyAdoptedTo)
+    memo.set('adoptedAt', legacyAdoptedAt)
+    const legacyMemoMetadataIsPreserved = () =>
+      JSON.stringify(memo.get('adoptedTo')) ===
+        JSON.stringify(legacyAdoptedTo) &&
+      memo.get('adoptedAt') === legacyAdoptedAt
+
+    let transactionCount = 0
+    let transactionOrigin: unknown
+    doc.on('afterTransaction', (transaction) => {
+      transactionCount += 1
+      transactionOrigin = transaction.origin
+    })
+    const move = moveBlock(doc, {
+      from: 0,
+      destination: markdown.length,
+    })._unsafeUnwrap()
+    const movedBody = readBody(doc)
+    const movedMemos = listMemos(doc)
+    const metadataAfterMove = legacyMemoMetadataIsPreserved()
+    const moveTransactionCount = transactionCount
+    const moveTransactionOrigin = transactionOrigin
+    const editorTransaction = EditorState.create({ doc: markdown }).update({
+      changes: { from: 0, to: markdown.length, insert: movedBody },
+      annotations: move.annotations,
+    })
+    const undo = reverseBlockMove(doc, move)._unsafeUnwrap()
+    const metadataAfterUndo = legacyMemoMetadataIsPreserved()
+
+    const readOutput = () => ({
+      body: movedBody,
+      restoredBody: readBody(doc),
+      undoEvent: undo.annotations[1].value,
+      memo: movedMemos,
+      metadataAfterMove,
+      metadataAfterUndo,
+      transactionCount: moveTransactionCount,
+      annotation: move.annotations[0].value,
+      editorAnnotation: editorTransaction.annotation(blockMoved),
+      editorUserEvent: editorTransaction.annotation(Transaction.userEvent),
+      originAnnotations: Array.isArray(moveTransactionOrigin)
+        ? moveTransactionOrigin.map(
+            (annotation: { value: unknown }) => annotation.value,
+          )
+        : null,
+      annotationType: move.annotations[0].type === blockMoved,
+    })
+    expect(readOutput()).toEqual({
+      body: `# Beta
+
+Beta text
+
+# Alpha
+
+Alpha text
+
+## Nested
+
+Nested text
+`,
+      restoredBody: markdown,
+      undoEvent: 'undo',
+      memo: [
+        {
+          id: 'memo-a',
+          text: 'nested note',
+          order: 0,
+          state: { kind: 'unorganized' },
+        },
+      ],
+      metadataAfterMove: true,
+      metadataAfterUndo: true,
+      transactionCount: 1,
+      annotation: { from: 19, to: 63, seam: 0 },
+      editorAnnotation: { from: 19, to: 63, seam: 0 },
+      editorUserEvent: 'move',
+      originAnnotations: [{ from: 19, to: 63, seam: 0 }, 'move'],
+      annotationType: true,
+    })
+  })
+
   it('moves a single Markdown block', () => {
     const doc = new Y.Doc()
     const markdown = `# Heading
