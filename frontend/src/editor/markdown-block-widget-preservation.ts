@@ -7,7 +7,6 @@ import {
   isBlockWidgetExcluded,
 } from '#editor/markdown-block-widget-exclusions'
 import { selectionTouches } from '#editor/markdown-block-widget-utils'
-import { rangesOverlap } from '#editor/suggestion-layer-range'
 
 export type BlockSourceRange = { from: number; to: number }
 
@@ -21,6 +20,18 @@ export type BlockWidgetSet = {
   decorations: DecorationSet
   ranges: BlockSourceRange[]
   sourceWidgets: SourcePreviewWidget[]
+}
+
+function rangesOverlap(first: BlockSourceRange, second: BlockSourceRange) {
+  if (first.from === first.to) {
+    return second.from === second.to
+      ? first.from === second.from
+      : first.from >= second.from && first.from < second.to
+  }
+  if (second.from === second.to) {
+    return second.from >= first.from && second.from < first.to
+  }
+  return first.from < second.to && second.from < first.to
 }
 
 type MappedReplacementWidget = {
