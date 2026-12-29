@@ -37,10 +37,6 @@ impl HostOriginPolicy {
 
         origin_allowed(request, &self.allowed_origins)
     }
-
-    pub(crate) fn allowed_origins(&self) -> &[String] {
-        &self.allowed_origins
-    }
 }
 
 fn request_host(headers: &HeaderMap, uri: &axum::http::Uri) -> Option<String> {
@@ -159,7 +155,6 @@ mod tests {
     use rstest::{fixture, rstest};
     use serde_json::{Value, json};
     use tower::ServiceExt;
-    use tracing::instrument::WithSubscriber;
 
     use super::{HostOriginPolicy, enforce_host_origin};
 
@@ -217,8 +212,8 @@ mod tests {
             .layer(middleware::from_fn_with_state(policy, enforce_host_origin))
     }
 
-    #[tokio::test]
-    async fn rejected_request_logs_request_metadata_without_query_string() {
+    #[test]
+    fn rejected_request_logs_request_metadata_without_query_string() {
         let logs = LogBuffer::default();
         let subscriber = tracing_subscriber::fmt()
             .with_writer(logs.clone())
@@ -227,7 +222,6 @@ mod tests {
             .with_level(false)
             .with_target(false)
             .finish();
-        let dispatch = tracing::Dispatch::new(subscriber);
 
         let request = Request::builder()
             .method("GET")
@@ -237,13 +231,24 @@ mod tests {
             .header("sec-fetch-site", "cross-site")
             .header("sec-fetch-mode", "navigate")
             .header("sec-fetch-dest", "empty");
-        response(test_router(), request.body(Body::empty()).unwrap())
-            .with_subscriber(dispatch)
-            .await;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let response = tracing::subscriber::with_default(subscriber, || {
+            runtime.block_on(response(
+                test_router(),
+                request.body(Body::empty()).unwrap(),
+            ))
+        });
 
         assert_eq!(
-            logs.contents(),
-            "rejected request with untrusted host or origin host=Some(\"localhost:3000\") origin=None method=GET path=\"/articles/example\" sec_fetch_site=[\"same-origin\", \"cross-site\"] sec_fetch_mode=[\"navigate\"] sec_fetch_dest=[\"empty\"]\n"
+            (response.0, response.1, logs.contents()),
+            (
+                403,
+                json!({"error": "Forbidden"}),
+                "rejected request with untrusted host or origin host=Some(\"localhost:3000\") origin=None method=GET path=\"/articles/example\" sec_fetch_site=[\"same-origin\", \"cross-site\"] sec_fetch_mode=[\"navigate\"] sec_fetch_dest=[\"empty\"]\n".to_owned(),
+            )
         );
     }
 

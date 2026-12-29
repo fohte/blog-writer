@@ -25,7 +25,6 @@ use yrs::{
 
 use crate::{
     app::AppState,
-    config::LlmConfig,
     host_origin::HostOriginPolicy,
     local_file_sync::sha256_hex,
     safe_fetch::{FetchResponse, SafeFetchError, SafeFetchFuture, SafeFetchService},
@@ -241,17 +240,20 @@ async fn mcp_http_reads_article_details_and_active_memos() -> TestResult {
                 "memos": [
                     {
                         "id": "fixture-adopted-memo",
-                        "text": "採用する",
+                        "title": "採用する",
+                        "content": "",
                         "order": 1.0
                     },
                     {
                         "id": "fixture-unorganized-memo",
-                        "text": "確認する",
+                        "title": "確認する",
+                        "content": "",
                         "order": 3.0
                     },
                     {
                         "id": "fixture-stale-anchor-memo",
-                        "text": "更新後の見出しを確認する",
+                        "title": "更新後の見出しを確認する",
+                        "content": "",
                         "order": 4.0
                     }
                 ],
@@ -325,9 +327,9 @@ async fn mcp_http_proposes_body_edits_without_changing_the_body() -> TestResult 
     let body = call_tool(&app, 16, "get_body", json!({"id": ARTICLE_ID})).await?;
     let mut expected = fixture_article_detail(Vec::new());
     expected["memos"] = json!([
-        {"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0},
-        {"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0},
-        {"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}
+        {"id": "fixture-adopted-memo", "title": "採用する", "content": "", "order": 1.0},
+        {"id": "fixture-unorganized-memo", "title": "確認する", "content": "", "order": 3.0},
+        {"id": "fixture-stale-anchor-memo", "title": "更新後の見出しを確認する", "content": "", "order": 4.0}
     ]);
     expected["proposals"] = json!([
         {"id": proposal_ids[0], "original": "本文です。", "replacement": "本文を簡潔にします。", "note": "Use a more direct sentence.", "status": "pending"},
@@ -516,9 +518,9 @@ async fn mcp_http_propose_edits_returns_existing_ids_without_restoring_proposals
     let body = call_tool(&app, 22, "get_body", json!({"id": ARTICLE_ID})).await?;
 
     let mut expected_article = fixture_article_detail(vec![
-        json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
-        json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
-        json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
+        memo_json("fixture-adopted-memo", "採用する", 1.0),
+        memo_json("fixture-unorganized-memo", "確認する", 3.0),
+        memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
     ]);
     expected_article["proposals"] = json!([{
         "id": proposal_id,
@@ -1059,11 +1061,10 @@ async fn mcp_http_persists_article_and_memos_across_sync_service_restart() -> Te
     )
     .await?;
 
-    let restarted_state = AppState::new(None, LlmConfig::default(), Some(pool))?;
+    let restarted_state = AppState::new(None, Some(pool), None)?;
     let allowed_hosts = vec!["127.0.0.1:3000".to_owned()];
     let restarted_app = crate::app_for_config(
         restarted_state,
-        false,
         true,
         allowed_hosts.clone(),
         HostOriginPolicy::new(allowed_hosts, vec![]),
@@ -1091,8 +1092,8 @@ async fn mcp_http_persists_article_and_memos_across_sync_service_restart() -> Te
                     "premise": {"audience": null, "purpose": null, "claim": null},
                     "headings": [],
                     "memos": [
-                        {"id": memo_ids[0], "text": "永続化するメモ 😀", "order": 0.0},
-                        {"id": memo_ids[1], "text": "もう一つのメモ", "order": 1.0}
+                        {"id": memo_ids[0], "title": "永続化するメモ 😀", "content": "", "order": 0.0},
+                        {"id": memo_ids[1], "title": "もう一つのメモ", "content": "", "order": 1.0}
                     ],
                     "sources": [],
                     "findings": [],
@@ -1140,11 +1141,11 @@ async fn mcp_http_add_memos_serializes_concurrent_requests() -> TestResult {
             expected_tool_call_response(
                 49,
                 fixture_article_detail(vec![
-                    json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
-                    json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
-                    json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
-                    json!({"id": memo_ids[0], "text": "日本語のメモ 😀", "order": 5.0}),
-                    json!({"id": memo_ids[1], "text": "絵文字 ☕️", "order": 6.0})
+                    memo_json("fixture-adopted-memo", "採用する", 1.0),
+                    memo_json("fixture-unorganized-memo", "確認する", 3.0),
+                    memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
+                    memo_json(&memo_ids[0], "日本語のメモ 😀", 5.0),
+                    memo_json(&memo_ids[1], "絵文字 ☕️", 6.0)
                 ]),
             ),
         )
@@ -1394,7 +1395,7 @@ async fn mcp_http_retries_preserve_edited_and_deleted_memos() -> TestResult {
         ARTICLE_ID,
         "memos",
         &memo_ids[0],
-        "text",
+        "title",
         "ユーザーが更新したメモ 😀",
         OffsetKind::Utf16,
     )
@@ -1424,10 +1425,10 @@ async fn mcp_http_retries_preserve_edited_and_deleted_memos() -> TestResult {
             expected_tool_call_response(
                 53,
                 fixture_article_detail(vec![
-                    json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
-                    json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
-                    json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
-                    json!({"id": memo_ids[0], "text": "ユーザーが更新したメモ 😀", "order": 5.0})
+                    memo_json("fixture-adopted-memo", "採用する", 1.0),
+                    memo_json("fixture-unorganized-memo", "確認する", 3.0),
+                    memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
+                    memo_json(&memo_ids[0], "ユーザーが更新したメモ 😀", 5.0)
                 ]),
             ),
         )
@@ -1510,9 +1511,9 @@ async fn mcp_http_add_source_saves_verified_findings_and_preserves_retries() -> 
 
     let article = call_tool(&app, 83, "get_article", json!({"id": ARTICLE_ID})).await?;
     let mut expected_article = fixture_article_detail(vec![
-        json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
-        json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
-        json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
+        memo_json("fixture-adopted-memo", "採用する", 1.0),
+        memo_json("fixture-unorganized-memo", "確認する", 3.0),
+        memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
     ]);
     expected_article["sources"]
         .as_array_mut()
@@ -1663,9 +1664,9 @@ async fn mcp_http_add_source_saves_verified_findings_and_preserves_retries() -> 
         (
             expected_tool_call_response(86, output),
             fixture_article_detail(vec![
-                json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
-                json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
-                json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
+                memo_json("fixture-adopted-memo", "採用する", 1.0),
+                memo_json("fixture-unorganized-memo", "確認する", 3.0),
+                memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
             ])["sources"]
                 .clone(),
             None,
@@ -1835,9 +1836,9 @@ async fn mcp_http_records_login_required_sources_without_key_points() -> TestRes
     .fetch_optional(&pool)
     .await?;
     let mut expected_article = fixture_article_detail(vec![
-        json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
-        json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
-        json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0}),
+        memo_json("fixture-adopted-memo", "採用する", 1.0),
+        memo_json("fixture-unorganized-memo", "確認する", 3.0),
+        memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0),
     ]);
     expected_article["sources"]
         .as_array_mut()
@@ -2121,9 +2122,9 @@ async fn mcp_http_rejects_invalid_add_source_inputs_without_writing(
             expected_tool_call_response(
                 96,
                 fixture_article_detail(vec![
-                    json!({"id": "fixture-adopted-memo", "text": "採用する", "order": 1.0}),
-                    json!({"id": "fixture-unorganized-memo", "text": "確認する", "order": 3.0}),
-                    json!({"id": "fixture-stale-anchor-memo", "text": "更新後の見出しを確認する", "order": 4.0})
+                    memo_json("fixture-adopted-memo", "採用する", 1.0),
+                    memo_json("fixture-unorganized-memo", "確認する", 3.0),
+                    memo_json("fixture-stale-anchor-memo", "更新後の見出しを確認する", 4.0)
                 ])
             ),
         )
@@ -2363,7 +2364,6 @@ async fn mcp_endpoint_is_disabled_by_default() -> TestResult {
     let app = crate::app_for_config(
         AppState::default(),
         false,
-        false,
         allowed_hosts.clone(),
         HostOriginPolicy::new(allowed_hosts, vec![]),
     );
@@ -2377,28 +2377,6 @@ async fn mcp_endpoint_is_disabled_by_default() -> TestResult {
         )
         .await?;
     assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
-    Ok(())
-}
-
-#[tokio::test]
-async fn mcp_endpoint_is_unavailable_in_llm_api_only_mode() -> TestResult {
-    let allowed_hosts = vec!["127.0.0.1:3000".to_owned()];
-    let app = crate::app_for_config(
-        AppState::default(),
-        true,
-        true,
-        allowed_hosts.clone(),
-        HostOriginPolicy::new(allowed_hosts, vec![]),
-    );
-    let response = app
-        .oneshot(
-            Request::builder()
-                .uri("/mcp")
-                .header("host", "127.0.0.1:3000")
-                .body(Body::empty())?,
-        )
-        .await?;
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
     Ok(())
 }
 
@@ -2429,7 +2407,7 @@ async fn make_mcp_app_with_sync_and_pool(
     allowed_hosts: Vec<String>,
 ) -> TestResult<(axum::Router, SyncService, sqlx::AnyPool)> {
     let pool = crate::db::initialize(Some("sqlite::memory:")).await?;
-    let state = AppState::new(None, LlmConfig::default(), Some(pool.clone()))?;
+    let state = AppState::new(None, Some(pool.clone()), None)?;
     let sync = state
         .sync
         .as_ref()
@@ -2441,7 +2419,6 @@ async fn make_mcp_app_with_sync_and_pool(
     Ok((
         crate::app_for_config(
             state,
-            false,
             true,
             allowed_hosts.clone(),
             HostOriginPolicy::new(allowed_hosts, vec![]),
@@ -2457,7 +2434,7 @@ async fn make_mcp_app_with_fetcher(
     fetcher: Arc<dyn SafeFetchService>,
 ) -> TestResult<(axum::Router, SyncService, sqlx::AnyPool)> {
     let pool = crate::db::initialize(Some("sqlite::memory:")).await?;
-    let mut state = AppState::new(None, LlmConfig::default(), Some(pool.clone()))?;
+    let mut state = AppState::new(None, Some(pool.clone()), None)?;
     state.safe_fetch = fetcher;
     let sync = state
         .sync
@@ -2470,7 +2447,6 @@ async fn make_mcp_app_with_fetcher(
     Ok((
         crate::app_for_config(
             state,
-            false,
             true,
             allowed_hosts.clone(),
             HostOriginPolicy::new(allowed_hosts, vec![]),
@@ -2602,8 +2578,8 @@ fn read_memos_for_test(doc: &Doc) -> TestResult<Vec<(String, String, f64)>> {
         .iter(&transaction)
         .filter_map(|(id, value)| {
             let memo = MapRef::try_from(value).ok()?;
-            let text = match memo.get(&transaction, "text")? {
-                Out::Any(Any::String(text)) => text.to_string(),
+            let title = match memo.get(&transaction, "title")? {
+                Out::Any(Any::String(title)) => title.to_string(),
                 _ => return None,
             };
             let order = match memo.get(&transaction, "order")? {
@@ -2611,7 +2587,7 @@ fn read_memos_for_test(doc: &Doc) -> TestResult<Vec<(String, String, f64)>> {
                 Out::Any(Any::Number(Number::Float(order))) => order,
                 _ => return None,
             };
-            Some((id.to_owned(), text, order))
+            Some((id.to_owned(), title, order))
         })
         .collect::<Vec<_>>();
     memos.sort_by(|left, right| {
@@ -2754,6 +2730,15 @@ fn fixture_article_detail(memos: Vec<Value>) -> Value {
     })
 }
 
+fn memo_json(id: &str, title: &str, order: f64) -> Value {
+    json!({
+        "id": id,
+        "title": title,
+        "content": "",
+        "order": order
+    })
+}
+
 async fn send_mcp(app: &axum::Router, method: &str, payload: Value) -> TestResult<Value> {
     let response = mcp_http_response(app, method, payload, "127.0.0.1:3000").await?;
     let bytes = to_bytes(response.into_body(), usize::MAX).await?;
@@ -2882,14 +2867,14 @@ fn expected_tool_list() -> Value {
             "tools": [
                 {
                     "name": "add_memos",
-                    "description": "Append one or more memos to an article. Reusing request_id returns the same memo IDs without restoring or overwriting memos.",
+                    "description": "Append one or more memos to an article. A nonblank first line of at most 60 characters becomes the title; leading blank lines after it are skipped. If the first line is blank or longer than 60 characters, the full text becomes the Markdown body with an empty title. Reusing request_id returns the same memo IDs without restoring or overwriting memos.",
                     "inputSchema": {
                         "$schema": "https://json-schema.org/draft/2020-12/schema",
                         "required": ["id", "texts", "request_id"],
                         "type": "object",
                         "properties": {
                             "id": {"description": "Article ID.", "type": "string"},
-                            "texts": {"description": "One or more memo texts to append.", "type": "array", "items": {"type": "string"}},
+                            "texts": {"description": "Memo texts to append. A nonblank first line of at most 60 characters becomes the title; leading blank lines after it are skipped. If the first line is blank or longer than 60 characters, the full text becomes the Markdown body with an empty title.", "type": "array", "items": {"type": "string"}},
                             "request_id": {"description": "Stable request ID used to make retries idempotent.", "type": "string"}
                         }
                     },

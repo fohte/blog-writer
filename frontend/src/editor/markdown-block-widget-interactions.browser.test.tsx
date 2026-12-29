@@ -522,6 +522,11 @@ describe('Markdown block widget interactions', () => {
       await act(async () => {
         view.focus()
         await userEvent.type(view.contentDOM, ' updated')
+        await vi.waitUntil(
+          () =>
+            body.toJSON() === source.replace('top', 'top updated') &&
+            syntaxTreeAvailable(view.state),
+        )
       })
 
       const readOutput = () => ({

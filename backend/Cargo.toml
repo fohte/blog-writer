@@ -6,19 +6,18 @@ edition = "2024"
 [dependencies]
 base64 = "=0.22.1"
 axum = { version = "=0.8.9", features = ["multipart", "ws"] }
-reqwest = { version = "=0.13.5", features = ["json", "stream"] }
+reqwest = { version = "=0.13.5", features = ["json"] }
 rusty-s3 = { version = "=0.11.0", default-features = false, features = ["rustcrypto"] }
 scraper = "=0.24.0"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 rust-embed = { version = "=8.13.0", features = ["mime-guess"] }
 thiserror = "=2.0.21"
-tokio = { version = "=1.55.0", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "=1.55.0", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tracing = "=0.1.45"
 tracing-subscriber = { version = "=0.3.24", features = ["env-filter"] }
 utoipa = "=6.0.0"
 utoipa-axum = "=0.3.0"
-futures-util = "=0.3.34"
 schemars = "=1.2.3"
 sha2 = "=0.11.3"
 tempfile = "=3.27.0"
@@ -30,12 +29,11 @@ dom_smoothie = "=0.19.0"
 pdf_oxide = { version = "=0.3.78", default-features = false }
 pulldown-cmark = { version = "=0.13.6", default-features = false }
 sqlx = { version = "=0.9.1", default-features = false, features = ["any", "macros", "migrate", "postgres", "runtime-tokio", "sqlite-bundled", "sqlx-toml", "tls-rustls"] }
-tower-http = { version = "=0.6.11", features = ["cors"] }
 yrs = { version = "=0.28.2", features = ["sync"] }
 rmcp = { version = "=3.1.4", features = ["macros", "schemars", "server", "transport-streamable-http-server"] }
 
 [dev-dependencies]
-tokio = { version = "=1.55.0", features = ["test-util"] }
+futures-util = "=0.3.34"
 rstest = "=0.28.0"
 indoc = "=2.0.9"
 tower = { version = "=0.5.3", features = ["util"] }

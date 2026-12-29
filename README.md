@@ -5,15 +5,10 @@
 ## Backend configuration
 
 - `BACKEND_BIND_ADDR` sets the listening address. It defaults to `127.0.0.1:3000`; the container image defaults to `0.0.0.0:3000`.
-- `DATABASE_URL` is required to start the backend unless `LLM_API_ONLY` is set. `postgres://` and `postgresql://` URLs connect to PostgreSQL; `sqlite://` URLs use a SQLite file, which is created when it does not exist. Migrations run automatically at startup.
-- `LLM_API_ONLY=true` starts the backend without a database, embedded frontend, or non-LLM API routes. `true` and `1` enable the mode; `false` and `0` disable it. It must listen on `127.0.0.1`; `BACKEND_BIND_ADDR` can set its port.
-- `BACKEND_MCP_ENABLED=true` enables the Streamable HTTP MCP endpoint at `/mcp`, which can read articles, create articles, append memos, add URL sources, and propose title and body edits for review in the editor. It saves readable source page content with each URL source. It defaults to `false` and is unavailable in `LLM_API_ONLY` mode. `1` and `true` enable it; `0` and `false` disable it.
+- `DATABASE_URL` is required to start the backend. `postgres://` and `postgresql://` URLs connect to PostgreSQL; `sqlite://` URLs use a SQLite file, which is created when it does not exist. Migrations run automatically at startup.
+- `BACKEND_MCP_ENABLED=true` enables the Streamable HTTP MCP endpoint at `/mcp`, which can read articles, create articles, append memos, add URL sources, and propose title and body edits for review in the editor. It saves readable source page content with each URL source. It defaults to `false`. `1` and `true` enable it; `0` and `false` disable it.
 - `BACKEND_ALLOWED_HOSTS` sets comma-separated Host values, including ports when needed.
 - `BACKEND_ALLOWED_ORIGINS` sets comma-separated origins in `scheme://host[:port]` form.
-- `LLM_PROVIDER` selects the LLM provider. Supported values are `claude_code` (the default) and `openai_compatible`.
-- `LLM_BASE_URL`, `LLM_API_KEY`, and `LLM_MODEL` configure the base URL, optional API key, and model for the OpenAI-compatible provider. Set `LLM_BASE_URL` without a `/v1` suffix; the provider appends `/v1/chat/completions` to it. `LLM_BASE_URL` and `LLM_MODEL` are required at startup when `LLM_PROVIDER` is `openai_compatible`, and empty values are treated as unset.
-- `LLM_PROVIDER_LOCKED` locks the configured provider when set. The backend exits at startup if settings for another provider are also set.
-- If `ANTHROPIC_API_KEY` is set while `claude_code` is selected, the backend logs a warning because Claude Code prefers API key authentication.
 - `BLOG_EXPORT_DESTINATIONS` enables article export when set to a non-empty JSON array. Each destination has a unique `id`, `repository` (`owner/repo`), `base_branch`, `path_template` with one `{slug}`, `format` (`markdown` or `mdx`), and `frontmatter_template`. The backend returns the `frontmatter_template` to the client as-is. An optional `ogp_json_path` sets a repository-relative JSON file where publishing adds metadata for missing `CardLink` hrefs. An empty or invalid value makes the server fail at startup.
 - `BLOG_EXPORT_OCTO_STS_URL`, `BLOG_EXPORT_OCTO_STS_IDENTITY`, and `BLOG_EXPORT_OCTO_STS_SA_TOKEN_PATH` configure the per-request GitHub App token exchange. All three are required when destinations are configured.
 - `BLOG_EXPORT_IMAGE_ENDPOINT`, `BLOG_EXPORT_IMAGE_BUCKET`, `BLOG_EXPORT_IMAGE_ACCESS_KEY_ID`, `BLOG_EXPORT_IMAGE_SECRET_ACCESS_KEY`, and `BLOG_EXPORT_IMAGE_PUBLIC_URL` configure the S3-compatible bucket, signed for the region `auto` as Cloudflare R2 requires, that receives an article's images when it is published. Objects are written to `images/<name>` and linked as `<public URL>/images/<name>`. Set all five or none; a partial configuration makes the server fail at startup. Without them, publishing an article that contains stored images returns `503 Service Unavailable`.
@@ -28,12 +23,6 @@ export BLOG_SYNC_DIRECTORY=/path/to/notes
 ```
 
 When `BLOG_EXPORT_DESTINATIONS` is unset, export is disabled and its endpoints return `503 Service Unavailable`.
-
-Run the LLM API-only backend with `mise run llm:api-only`. Set `BACKEND_ALLOWED_ORIGINS` to the frontend origin before starting; the task listens on `127.0.0.1:4312` by default and accepts a different port through `LLM_API_ONLY_PORT`. The allowed origins are also used for CORS preflight requests.
-
-```sh
-BACKEND_ALLOWED_ORIGINS=https://writer.example mise run llm:api-only
-```
 
 The Vite development proxy preserves the browser's `Host` and `Origin` headers. Add the dev server's host to `BACKEND_ALLOWED_HOSTS` and its origin to `BACKEND_ALLOWED_ORIGINS` to allow proxied HTTP and WebSocket requests. This example uses fictional backend and dev-server hosts:
 

@@ -202,7 +202,15 @@ export function ArticleEditorView({
 
   const renderPanel = (target: ArticleEditorPanel) => {
     if (target === 'memo')
-      return doc ? <MemoPanel doc={doc} isMobile={isMobile} /> : null
+      return doc ? (
+        <MemoPanel
+          doc={doc}
+          isMobile={isMobile}
+          onClose={() => {
+            setPanel('body')
+          }}
+        />
+      ) : null
     if (target === 'outline') {
       if (!context || !view) return null
       const onHeadingSelected = () => {

@@ -1334,6 +1334,108 @@ First paragraph.
     })
   })
 
+  it('keeps desktop memo controls fixed while the memo body scrolls', async () => {
+    await page.viewport(1280, 800)
+    const article = createArticle('article-memo-body-scroll')
+    const articleDoc = new Y.Doc()
+    doc = articleDoc
+    setBody(articleDoc, '# Section\n\nArticle body.\n')
+    const body = Array.from(
+      { length: 50 },
+      (_, index) =>
+        `Memo paragraph ${String(index + 1)} with supporting detail.`,
+    ).join('\n\n')
+    addMemo(articleDoc, {
+      id: 'memo-scroll',
+      text: `A research note\n\n${body}`,
+      order: 0,
+    })._unsafeUnwrap()
+    renderWorkspace(article, articleDoc)
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: article.title }))
+      await userEvent.click(page.getByRole('tab', { name: 'メモ' }))
+      await userEvent.click(
+        page.getByRole('button', { name: 'メモを開く: A research note' }),
+      )
+    })
+
+    const detail = host?.querySelector<HTMLElement>('[aria-label="メモの詳細"]')
+    const detailHeader = detail?.querySelector('header')
+    const bodyScroller = detail?.querySelector<HTMLElement>('.cm-scroller')
+    const sideColumn = detail?.closest<HTMLElement>('aside')
+    const tabs = sideColumn?.querySelector<HTMLElement>('[role="tablist"]')
+    if (!detail || !detailHeader || !bodyScroller || !sideColumn || !tabs)
+      throw new Error('The desktop memo detail layout is missing')
+    const before = {
+      detailHeaderTop: Math.round(detailHeader.getBoundingClientRect().top),
+      tabsTop: Math.round(tabs.getBoundingClientRect().top),
+    }
+    bodyScroller.scrollTop = bodyScroller.scrollHeight
+
+    const readDesktopMemoScrollOutput = () => ({
+      bodyScrolls: bodyScroller.scrollHeight > bodyScroller.clientHeight,
+      bodyWasScrolled: bodyScroller.scrollTop > 0,
+      detailHeaderStayedVisible:
+        Math.round(detailHeader.getBoundingClientRect().top) ===
+        before.detailHeaderTop,
+      tabsStayedVisible:
+        Math.round(tabs.getBoundingClientRect().top) === before.tabsTop,
+      sideColumnScrollTop: sideColumn.scrollTop,
+    })
+    expect(readDesktopMemoScrollOutput()).toEqual({
+      bodyScrolls: true,
+      bodyWasScrolled: true,
+      detailHeaderStayedVisible: true,
+      tabsStayedVisible: true,
+      sideColumnScrollTop: 0,
+    })
+  })
+
+  it('keeps the memo list in the stacked page flow below 1024 pixels', async () => {
+    await page.viewport(900, 800)
+    const article = createArticle('article-stacked-memo-list')
+    const articleDoc = new Y.Doc()
+    doc = articleDoc
+    setBody(articleDoc, '# Section\n\nArticle body.\n')
+    Array.from({ length: 30 }, (_, index) => {
+      addMemo(articleDoc, {
+        id: `memo-${String(index + 1)}`,
+        text: `A short note ${String(index + 1)}`,
+        order: index,
+      })._unsafeUnwrap()
+    })
+    renderWorkspace(article, articleDoc)
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: article.title }))
+    })
+
+    const main = host?.querySelector<HTMLElement>('main')
+    const sideColumn = host?.querySelector<HTMLElement>('aside')
+    const rows = host?.querySelectorAll(
+      '[aria-label="メモ一覧"] [data-memo-open]',
+    )
+    const scrollRoot = document.scrollingElement
+    if (!main || !sideColumn || !rows || !scrollRoot)
+      throw new Error('The stacked memo layout is missing')
+    scrollRoot.scrollTop = scrollRoot.scrollHeight
+    const lastRow = rows.item(rows.length - 1)
+    const readStackedMemoListOutput = () => ({
+      bodyAboveSideColumn:
+        Math.round(main.getBoundingClientRect().bottom) <=
+        Math.round(sideColumn.getBoundingClientRect().top),
+      rowCount: rows.length,
+      pageScrolls: scrollRoot.scrollHeight > scrollRoot.clientHeight,
+      lastRowVisible:
+        lastRow.getBoundingClientRect().bottom <= window.innerHeight,
+    })
+    expect(readStackedMemoListOutput()).toEqual({
+      bodyAboveSideColumn: true,
+      rowCount: 30,
+      pageScrolls: true,
+      lastRowVisible: true,
+    })
+  })
+
   it('counts the sources on the sources tab as they are added', async () => {
     await page.viewport(1280, 800)
     const article: Article = {

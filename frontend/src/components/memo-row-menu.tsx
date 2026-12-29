@@ -24,6 +24,7 @@ export function MemoRowMenu({
     {
       label: '上へ',
       disabled: !canMoveUp,
+      closeOnSelect: false,
       onSelect: () => {
         onMove('up')
       },
@@ -31,18 +32,24 @@ export function MemoRowMenu({
     {
       label: '下へ',
       disabled: !canMoveDown,
+      closeOnSelect: false,
       onSelect: () => {
         onMove('down')
       },
     },
-    { label: '削除', disabled: false, onSelect: onDelete },
+    {
+      label: '削除',
+      disabled: false,
+      closeOnSelect: true,
+      onSelect: onDelete,
+    },
   ]
 
   return (
     <Popover onOpenChange={setOpen} open={open}>
       <PopoverTrigger
         aria-label={`メモ「${text}」の操作`}
-        className="flex h-6 w-6 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent pointer-coarse:h-11 pointer-coarse:w-11"
+        className="flex h-6 w-6 shrink-0 items-center justify-center text-muted-foreground-strong hover:bg-accent pointer-coarse:h-11 pointer-coarse:w-11"
         type="button"
       >
         ⋯
@@ -52,13 +59,13 @@ export function MemoRowMenu({
         className="flex w-30 flex-col gap-0.5 p-1 pointer-coarse:w-40"
         role="menu"
       >
-        {items.map(({ disabled, label, onSelect }) => (
+        {items.map(({ closeOnSelect, disabled, label, onSelect }) => (
           <Button
             className="h-9 w-full justify-start px-2.5 text-sm pointer-coarse:h-11"
             disabled={disabled}
             key={label}
             onClick={() => {
-              setOpen(false)
+              if (closeOnSelect) setOpen(false)
               onSelect()
             }}
             role="menuitem"

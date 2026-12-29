@@ -53,8 +53,16 @@ export function ArticleEditorSidePanel({
             ))}
           </TabsList>
         )}
-        <TabsPanel keepMounted value="memo">
-          <div className="flex flex-1 flex-col">{memoContent}</div>
+        <TabsPanel
+          render={
+            isMobile ? undefined : (
+              <div className="flex min-h-0 flex-1 flex-col" />
+            )
+          }
+          keepMounted
+          value="memo"
+        >
+          <div className="flex min-h-0 flex-1 flex-col">{memoContent}</div>
         </TabsPanel>
         <TabsPanel value="premise">
           <div className={isMobile ? 'p-4' : 'p-3.5'}>{premiseContent}</div>

@@ -85,7 +85,6 @@ mod tests {
 
     use crate::{
         app::AppState,
-        llm::LlmState,
         ogp::{FetchOgpRequest, router},
         safe_fetch::{FetchResponse, SafeFetchError, SafeFetchFuture, SafeFetchService},
     };
@@ -103,7 +102,6 @@ mod tests {
         AppState {
             export: None,
             image_publisher: None,
-            llm: LlmState::default(),
             database: None,
             sync: None,
             file_sync: None,

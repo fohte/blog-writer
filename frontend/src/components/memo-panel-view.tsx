@@ -7,6 +7,9 @@ import type { Memo } from '#article/index'
 import { MemoRowMenu } from '#components/memo-row-menu'
 import { writeMemoKeyLabel } from '#lib/key-labels'
 
+const memoExcerptMaxLength = 160
+const memoAccessibleLabelMaxLength = 32
+
 type MemoPanelViewProps = {
   memos: Memo[]
   draft: string
@@ -15,10 +18,68 @@ type MemoPanelViewProps = {
   deletedExpanded: boolean
   onDraftChange: (value: string) => void
   onAddMemo: () => void
+  onOpenMemo: (id: string) => void
   onMoveMemo: (id: string, direction: 'up' | 'down') => void
   onDeleteMemo: (id: string) => void
   onRestoreMemo: (id: string) => void
   onDeletedExpandedChange: (expanded: boolean) => void
+}
+
+function truncateText(text: string, maxLength: number): string {
+  let result = ''
+  let length = 0
+  for (const character of text) {
+    if (length === maxLength) return `${result}…`
+    result += character
+    length += 1
+  }
+  return result
+}
+
+function memoExcerpt(memo: Memo): string {
+  return truncateText(memo.contentText, memoExcerptMaxLength)
+}
+
+function isTwoLineMemoRow(memo: Memo, excerpt: string): boolean {
+  return memo.title.length > 0 && excerpt.length > 0
+}
+
+function memoRowHeightClass(isMobile: boolean, isTwoLineRow: boolean): string {
+  if (!isMobile) return ''
+  return isTwoLineRow ? 'min-h-16' : 'min-h-13'
+}
+
+function MemoRowText({ memo, isMobile }: { memo: Memo; isMobile: boolean }) {
+  const excerpt = memoExcerpt(memo)
+  const textClass =
+    'block min-w-0 max-w-full overflow-hidden text-ellipsis whitespace-nowrap'
+
+  if (memo.title.length === 0)
+    return (
+      <span
+        className={`${textClass} text-muted-foreground-strong`}
+        data-memo-excerpt
+      >
+        {excerpt}
+      </span>
+    )
+
+  return (
+    <>
+      <span className={`${textClass} self-stretch font-bold`} data-memo-title>
+        {memo.title}
+      </span>
+      {excerpt.length === 0 ? null : (
+        <span
+          className={`${textClass} self-stretch text-muted-foreground-strong`}
+          style={{ fontSize: isMobile ? '13px' : '12px' }}
+          data-memo-excerpt
+        >
+          {excerpt}
+        </span>
+      )}
+    </>
+  )
 }
 
 export function MemoPanelView({
@@ -29,6 +90,7 @@ export function MemoPanelView({
   deletedExpanded,
   onDraftChange,
   onAddMemo,
+  onOpenMemo,
   onMoveMemo,
   onDeleteMemo,
   onRestoreMemo,
@@ -37,6 +99,10 @@ export function MemoPanelView({
   const activeMemos = memos.filter((memo) => memo.state.kind === 'unorganized')
   const deletedMemos = memos.filter((memo) => memo.state.kind === 'dismissed')
   const horizontalInset = isMobile ? 'px-4.5' : 'px-3.5'
+  const rowTextStyle = {
+    fontSize: isMobile ? '15px' : '14px',
+    lineHeight: 1.6,
+  }
 
   return (
     <section aria-label="メモ" className="flex flex-1 flex-col">
@@ -50,7 +116,9 @@ export function MemoPanelView({
         }}
       >
         <label
-          className={isMobile ? 'sr-only' : 'text-xs text-muted-foreground'}
+          className={
+            isMobile ? 'sr-only' : 'text-xs text-muted-foreground-strong'
+          }
           htmlFor="new-memo"
         >
           メモを足す <Kbd className="max-md:hidden">{writeMemoKeyLabel}</Kbd>
@@ -76,45 +144,70 @@ export function MemoPanelView({
       <div className="flex flex-col">
         {activeMemos.length === 0 ? (
           <p
-            className={`pt-2 pb-1 text-sm text-muted-foreground ${horizontalInset}`}
+            className={`pt-2 pb-4 text-sm text-muted-foreground-strong lg:pb-1 ${horizontalInset}`}
             data-empty-memos
           >
             メモはありません。
           </p>
         ) : (
-          <div className={isMobile ? '' : 'px-1.5'}>
+          <div className={isMobile ? '' : 'px-1.5'} style={rowTextStyle}>
             <List aria-label="メモ一覧">
-              {activeMemos.map((memo, index) => (
-                <div
-                  className={`flex border-b border-border ${
-                    isMobile
-                      ? 'min-h-13 items-center gap-2.5 pl-4.5 pr-2'
-                      : 'items-start gap-2 px-2 py-2'
-                  }`}
-                  data-memo-id={memo.id}
-                  key={memo.id}
-                  role="listitem"
-                >
-                  <p
-                    className={`min-w-0 flex-1 whitespace-pre-wrap ${
-                      isMobile ? 'memo-phone-row-text py-1.5' : 'memo-row-text'
+              {activeMemos.map((memo, index) => {
+                const excerpt = memoExcerpt(memo)
+                const isTwoLineRow = isTwoLineMemoRow(memo, excerpt)
+                const menuLabel = truncateText(
+                  memo.title || excerpt,
+                  memoAccessibleLabelMaxLength,
+                )
+
+                return (
+                  <div
+                    className={`flex ${memoRowHeightClass(isMobile, isTwoLineRow)} items-center border-b border-border ${
+                      isMobile ? 'gap-2.5 pl-4.5 pr-2' : 'gap-2 px-2 py-2'
                     }`}
+                    data-memo-id={memo.id}
+                    key={memo.id}
+                    role="listitem"
                   >
-                    {memo.text}
-                  </p>
-                  <MemoRowMenu
-                    canMoveDown={index < activeMemos.length - 1}
-                    canMoveUp={index > 0}
-                    onDelete={() => {
-                      onDeleteMemo(memo.id)
-                    }}
-                    onMove={(direction) => {
-                      onMoveMemo(memo.id, direction)
-                    }}
-                    text={memo.text}
-                  />
-                </div>
-              ))}
+                    <button
+                      aria-label={
+                        menuLabel.length > 0
+                          ? `メモを開く: ${menuLabel}`
+                          : 'メモを開く'
+                      }
+                      className={`flex min-w-0 flex-1 flex-col justify-center overflow-hidden text-left ${
+                        isMobile ? 'min-h-13' : ''
+                      }`}
+                      data-memo-open
+                      onClick={() => {
+                        onOpenMemo(memo.id)
+                      }}
+                      type="button"
+                    >
+                      <MemoRowText isMobile={isMobile} memo={memo} />
+                    </button>
+                    {memo.content === undefined ? null : (
+                      <div
+                        className={
+                          !isMobile && isTwoLineRow ? 'self-start' : ''
+                        }
+                      >
+                        <MemoRowMenu
+                          canMoveDown={index < activeMemos.length - 1}
+                          canMoveUp={index > 0}
+                          onDelete={() => {
+                            onDeleteMemo(memo.id)
+                          }}
+                          onMove={(direction) => {
+                            onMoveMemo(memo.id, direction)
+                          }}
+                          text={menuLabel}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
             </List>
           </div>
         )}
@@ -123,7 +216,7 @@ export function MemoPanelView({
           <div>
             <Button
               aria-expanded={deletedExpanded}
-              className={`justify-start gap-2 border-0 text-muted-foreground ${
+              className={`justify-start gap-2 border-0 font-sans text-muted-foreground-strong aria-expanded:bg-transparent aria-expanded:text-muted-foreground-strong ${
                 isMobile
                   ? 'h-12 px-4.5 memo-phone-deleted-toggle'
                   : 'h-10 px-3.5 text-xs'
@@ -143,36 +236,42 @@ export function MemoPanelView({
             {deletedExpanded ? (
               <div className={isMobile ? '' : 'px-1.5'}>
                 <List aria-label="削除したメモ一覧">
-                  {deletedMemos.map((memo) => (
-                    <div
-                      className={`flex items-center border-t border-border ${
-                        isMobile
-                          ? 'gap-2.5 py-1.5 pl-4.5 pr-2'
-                          : 'gap-2 px-2 py-2'
-                      }`}
-                      data-memo-id={memo.id}
-                      key={memo.id}
-                      role="listitem"
-                    >
-                      <p
-                        className={`min-w-0 flex-1 text-muted-foreground whitespace-pre-wrap ${
-                          isMobile ? 'memo-phone-row-text' : 'memo-row-text'
+                  {deletedMemos.map((memo) => {
+                    const excerpt = memoExcerpt(memo)
+                    const isTwoLineRow = isTwoLineMemoRow(memo, excerpt)
+
+                    return (
+                      <div
+                        className={`flex ${memoRowHeightClass(isMobile, isTwoLineRow)} items-center border-t border-border text-muted-foreground-strong ${
+                          isMobile ? 'gap-2.5 pl-4.5 pr-2' : 'gap-2 px-2 py-2'
                         }`}
+                        style={rowTextStyle}
+                        data-memo-id={memo.id}
+                        key={memo.id}
+                        role="listitem"
                       >
-                        {memo.text}
-                      </p>
-                      <Button
-                        onClick={() => {
-                          onRestoreMemo(memo.id)
-                        }}
-                        size="sm"
-                        type="button"
-                        variant="outline"
-                      >
-                        戻す
-                      </Button>
-                    </div>
-                  ))}
+                        <span
+                          className="flex min-w-0 flex-1 flex-col overflow-hidden"
+                          data-memo-row-label
+                        >
+                          <MemoRowText isMobile={isMobile} memo={memo} />
+                        </span>
+                        <Button
+                          className={`${
+                            isMobile ? 'h-11' : 'h-auto'
+                          } rounded-none border-border px-2.5 py-0.5 font-sans font-normal text-foreground`}
+                          onClick={() => {
+                            onRestoreMemo(memo.id)
+                          }}
+                          style={{ fontSize: '12px' }}
+                          type="button"
+                          variant="outline"
+                        >
+                          戻す
+                        </Button>
+                      </div>
+                    )
+                  })}
                 </List>
               </div>
             ) : null}

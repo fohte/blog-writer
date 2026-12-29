@@ -7,12 +7,7 @@ import {
   StateEffect,
   StateField,
 } from '@codemirror/state'
-import {
-  Decoration,
-  type DecorationSet,
-  EditorView,
-  keymap,
-} from '@codemirror/view'
+import { Decoration, EditorView, keymap } from '@codemirror/view'
 
 import { createMarkdownImagePreview } from '#components/markdown-image-preview'
 import {
@@ -29,6 +24,14 @@ import {
   isBlockWidgetExcluded,
   refreshBlockWidgetExclusions,
 } from '#editor/markdown-block-widget-exclusions'
+import {
+  type BlockSourceRange,
+  type BlockWidgetSet,
+  carryUnparsedBlockWidgets,
+  mapBlockWidgetRanges,
+  mapPreviousBlockWidgets,
+  type SourcePreviewWidget,
+} from '#editor/markdown-block-widget-preservation'
 import {
   childNodes,
   imageData,
@@ -50,23 +53,9 @@ export const blockWidgetOgpFetcher = Facet.define<
   combine: (fetchers) => fetchers[fetchers.length - 1],
 })
 
-type BlockWidgetState = {
+type BlockWidgetState = BlockWidgetSet & {
   composing: boolean
-  decorations: DecorationSet
   exclusions: BlockWidgetExclusionRange[]
-  ranges: BlockSourceRange[]
-}
-
-type BlockSourceRange = { from: number; to: number }
-
-function mapRanges(
-  ranges: readonly BlockSourceRange[],
-  changes: Parameters<DecorationSet['map']>[0],
-): BlockSourceRange[] {
-  return ranges.map(({ from, to }) => ({
-    from: changes.mapPos(from, 1),
-    to: changes.mapPos(to, -1),
-  }))
 }
 
 function enterAdjacentBlock(direction: 'up' | 'down') {
@@ -140,17 +129,13 @@ function markdownTable(state: EditorState, node: MarkdownSyntaxNode) {
 
 let nextMermaidWidgetId = 0
 
-type BuiltBlockWidgets = {
-  decorations: DecorationSet
-  ranges: BlockSourceRange[]
-}
-
 function buildBlockWidgetDecorations(
   state: EditorState,
   exclusions: readonly BlockWidgetExclusionRange[],
-): BuiltBlockWidgets {
+): BlockWidgetSet {
   const decorations = []
   const ranges: BlockSourceRange[] = []
+  const sourceWidgets: SourcePreviewWidget[] = []
   const mdxWidgets = buildMdxBlockWidgetDecorations(
     state,
     exclusions,
@@ -215,18 +200,21 @@ function buildBlockWidgetDecorations(
           {
             attachDecorators: !sourceVisible,
             sourceFrom: image.nodeFrom,
+            sourceFromOffset: image.nodeFrom - image.from,
             sourceRange: range,
             state,
           },
         )
         if (sourceVisible) {
+          const position = image.lineTo
           decorations.push(
             Decoration.widget({
               widget,
               block: true,
               side: 1,
-            }).range(image.lineTo),
+            }).range(position),
           )
+          sourceWidgets.push({ position, range, widget })
         } else {
           decorations.push(
             Decoration.replace({
@@ -282,13 +270,15 @@ function buildBlockWidgetDecorations(
           },
         )
         if (sourceVisible) {
+          const position = cursor.to
           decorations.push(
             Decoration.widget({
               widget,
               block: true,
               side: 1,
-            }).range(cursor.to),
+            }).range(position),
           )
+          sourceWidgets.push({ position, range, widget })
         } else {
           decorations.push(
             Decoration.replace({
@@ -302,7 +292,11 @@ function buildBlockWidgetDecorations(
     }
   }
 
-  return { decorations: Decoration.set(decorations, true), ranges }
+  return {
+    decorations: Decoration.set(decorations, true),
+    ranges,
+    sourceWidgets,
+  }
 }
 
 const blockWidgetStateField = StateField.define<BlockWidgetState>({
@@ -321,33 +315,42 @@ const blockWidgetStateField = StateField.define<BlockWidgetState>({
         effect.is(refreshBlockWidgetExclusions),
     )
     if (composition?.is(compositionChanged) === true) {
-      if (composition.value)
+      if (composition.value) {
+        const mapped = transaction.docChanged
+          ? mapPreviousBlockWidgets(
+              value,
+              transaction.changes,
+              transaction.startState.doc.length,
+            )
+          : value
         return {
           composing: true,
-          decorations: transaction.docChanged
-            ? value.decorations.map(transaction.changes)
-            : value.decorations,
+          decorations: mapped.decorations,
           exclusions: transaction.docChanged
-            ? mapRanges(value.exclusions, transaction.changes)
+            ? mapBlockWidgetRanges(value.exclusions, transaction.changes)
             : value.exclusions,
-          ranges: transaction.docChanged
-            ? mapRanges(value.ranges, transaction.changes)
-            : value.ranges,
+          ranges: mapped.ranges,
+          sourceWidgets: mapped.sourceWidgets,
         }
+      }
       return { ...value, composing: false }
     }
     if (value.composing) {
+      const mapped = transaction.docChanged
+        ? mapPreviousBlockWidgets(
+            value,
+            transaction.changes,
+            transaction.startState.doc.length,
+          )
+        : value
       return {
         composing: true,
-        decorations: transaction.docChanged
-          ? value.decorations.map(transaction.changes)
-          : value.decorations,
+        decorations: mapped.decorations,
         exclusions: transaction.docChanged
-          ? mapRanges(value.exclusions, transaction.changes)
+          ? mapBlockWidgetRanges(value.exclusions, transaction.changes)
           : value.exclusions,
-        ranges: transaction.docChanged
-          ? mapRanges(value.ranges, transaction.changes)
-          : value.ranges,
+        ranges: mapped.ranges,
+        sourceWidgets: mapped.sourceWidgets,
       }
     }
     const selectionChanged = !transaction.startState.selection.eq(
@@ -372,7 +375,13 @@ const blockWidgetStateField = StateField.define<BlockWidgetState>({
     const built = buildBlockWidgetDecorations(transaction.state, exclusions)
     return {
       composing: false,
-      ...built,
+      ...carryUnparsedBlockWidgets(
+        value,
+        built,
+        transaction,
+        exclusions,
+        syntaxTree(transaction.state).length,
+      ),
       exclusions,
     }
   },
