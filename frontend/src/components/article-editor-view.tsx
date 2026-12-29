@@ -26,7 +26,10 @@ import type { MarkdownEditorHandle } from '#components/markdown-editor'
 import { MarkdownEditor } from '#components/markdown-editor'
 import { OutlineModeIntro } from '#components/outline-mode-intro'
 import { ReauthenticationPrompt } from '#components/reauthentication-prompt'
-import { ResizableSideColumn as ResizableColumn } from '#components/resizable-side-column'
+import {
+  OUTLINE_COLUMN_WIDTH,
+  ResizableSideColumn as ResizableColumn,
+} from '#components/resizable-side-column'
 import {
   moveConflictExtension,
   suggestionActionsPresentation,
@@ -401,7 +404,12 @@ export function ArticleEditorView({
                   ? ''
                   : writingOutline
                     ? 'min-w-0 border-b border-border lg:flex-1 lg:overflow-y-auto lg:border-b-0'
-                    : 'border-b border-border lg:w-66 lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-b-0'
+                    : 'border-b border-border lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-b-0'
+              }
+              style={
+                isMobile || writingOutline
+                  ? undefined
+                  : { width: OUTLINE_COLUMN_WIDTH }
               }
             >
               <TabsPanel {...desktopPanelProps} keepMounted value="outline">
@@ -440,7 +448,7 @@ export function ArticleEditorView({
                   isMobile
                     ? 'w-full'
                     : // TabsPanel takes no className; stretching it holds the latest memo adoption at the bottom edge.
-                      'flex w-full flex-col border-t border-border lg:overflow-y-auto lg:border-t-0 lg:border-l [&>[role=tabpanel]]:flex [&>[role=tabpanel]]:flex-1 [&>[role=tabpanel]]:flex-col'
+                      'flex w-full flex-1 flex-col border-t border-border lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l [&>[role=tabpanel]]:flex [&>[role=tabpanel]]:flex-1 [&>[role=tabpanel]]:flex-col'
                 }
               >
                 {isMobile ? null : renderTabs(sidePanels)}

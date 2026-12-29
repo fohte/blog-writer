@@ -8,10 +8,15 @@ import {
   useSyncExternalStore,
 } from 'react'
 
+import {
+  ColumnResizeHandle,
+  type ResizeHandleState,
+} from '#components/column-resize-handle'
+
 const defaultWidth = 480
 const minWidth = 340
 const minContentWidth = 480
-const outlineWidth = 264
+export const OUTLINE_COLUMN_WIDTH = 264
 const storageKey = 'blog-writer.article-editor.side-column-width'
 
 const ignore = () => undefined
@@ -49,101 +54,6 @@ function rememberWidth(width: number) {
   })().match(ignore, ignore)
 }
 
-type ResizeHandleState = 'idle' | 'hovered' | 'focused' | 'dragging'
-
-type ResizeHandleProps = {
-  state: ResizeHandleState
-  value: number
-  max: number
-  onBlur: () => void
-  onDoubleClick: () => void
-  onFocus: () => void
-  onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void
-  onPointerCancel: (event: ReactPointerEvent<HTMLDivElement>) => void
-  onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void
-  onPointerEnter: () => void
-  onPointerLeave: () => void
-  onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void
-  onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => void
-}
-
-export function ColumnResizeHandle({
-  state,
-  value,
-  max,
-  onBlur,
-  onDoubleClick,
-  onFocus,
-  onKeyDown,
-  onPointerCancel,
-  onPointerDown,
-  onPointerEnter,
-  onPointerLeave,
-  onPointerMove,
-  onPointerUp,
-}: ResizeHandleProps) {
-  const highlighted = state !== 'idle'
-
-  return (
-    <div
-      aria-label="列の幅"
-      aria-orientation="vertical"
-      aria-valuemax={max}
-      aria-valuemin={minWidth}
-      aria-valuenow={value}
-      className="absolute inset-y-0 left-0 z-10 flex -translate-x-1/2 touch-none cursor-col-resize select-none items-center justify-center outline-none"
-      onBlur={onBlur}
-      onDoubleClick={onDoubleClick}
-      onFocus={onFocus}
-      onKeyDown={onKeyDown}
-      onPointerCancel={onPointerCancel}
-      onPointerDown={onPointerDown}
-      onPointerEnter={onPointerEnter}
-      onPointerLeave={onPointerLeave}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      role="separator"
-      style={{ width: 26 }}
-      tabIndex={0}
-    >
-      <span
-        aria-hidden="true"
-        className="absolute inset-y-0 left-1/2 -translate-x-1/2"
-        style={{
-          backgroundColor: highlighted ? '#fafafa' : 'transparent',
-          width: 3,
-        }}
-      />
-      {state === 'dragging' ? (
-        <svg
-          aria-hidden="true"
-          className="relative"
-          fill="none"
-          height="26"
-          style={{ height: 26, width: 26 }}
-          viewBox="0 0 26 26"
-          width="26"
-        >
-          <path
-            d="M7 13h12m-12 0 4-4m-4 4 4 4m8-4-4-4m4 4-4 4"
-            stroke="#111111"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="5"
-          />
-          <path
-            d="M7 13h12m-12 0 4-4m-4 4 4 4m8-4-4-4m4 4-4 4"
-            stroke="#fafafa"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="2"
-          />
-        </svg>
-      ) : null}
-    </div>
-  )
-}
-
 type ResizableSideColumnProps = {
   children: ReactNode
   disabled?: boolean
@@ -162,7 +72,7 @@ export function ResizableSideColumn({
   )
   const maxWidth = Math.max(
     minWidth,
-    viewportWidth - (outlineMode ? 0 : outlineWidth) - minContentWidth,
+    viewportWidth - (outlineMode ? 0 : OUTLINE_COLUMN_WIDTH) - minContentWidth,
   )
   const [preferredWidth, setPreferredWidth] = useState(readSavedWidth)
   const width = Math.min(preferredWidth, maxWidth)
@@ -174,13 +84,15 @@ export function ResizableSideColumn({
     pointerId: number
     startX: number
     startWidth: number
+    lastWidth: number | null
   } | null>(null)
 
+  const getBoundedWidth = (nextWidth: number) =>
+    Math.min(maxWidth, Math.max(minWidth, Math.round(nextWidth)))
+
   const saveWidth = (nextWidth: number) => {
-    const boundedWidth = Math.min(
-      maxWidth,
-      Math.max(minWidth, Math.round(nextWidth)),
-    )
+    const boundedWidth = getBoundedWidth(nextWidth)
+    if (boundedWidth === width) return
     setPreferredWidth(boundedWidth)
     rememberWidth(boundedWidth)
   }
@@ -199,6 +111,7 @@ export function ResizableSideColumn({
       pointerId: event.pointerId,
       startX: event.clientX,
       startWidth: width,
+      lastWidth: null,
     }
     Result.fromThrowable(() => {
       event.currentTarget.setPointerCapture(event.pointerId)
@@ -208,12 +121,19 @@ export function ResizableSideColumn({
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const currentDrag = drag.current
     if (!currentDrag || currentDrag.pointerId !== event.pointerId) return
-    saveWidth(currentDrag.startWidth + currentDrag.startX - event.clientX)
+    const nextWidth = getBoundedWidth(
+      currentDrag.startWidth + currentDrag.startX - event.clientX,
+    )
+    if (nextWidth === width) return
+    drag.current = { ...currentDrag, lastWidth: nextWidth }
+    setPreferredWidth(nextWidth)
   }
   const stopDragging = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (drag.current?.pointerId !== event.pointerId) return
+    const currentDrag = drag.current
+    if (currentDrag?.pointerId !== event.pointerId) return
     drag.current = null
     setDragging(false)
+    if (currentDrag.lastWidth !== null) rememberWidth(currentDrag.lastWidth)
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId)
   }
@@ -231,12 +151,13 @@ export function ResizableSideColumn({
 
   return (
     <div
-      className="relative min-w-0"
+      className="relative flex min-w-0 flex-col lg:min-h-0"
       style={isDesktop ? { width, flexShrink: 0 } : undefined}
     >
       {children}
       {isDesktop ? (
         <ColumnResizeHandle
+          min={minWidth}
           max={maxWidth}
           onBlur={() => {
             setFocused(false)

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { ComponentProps } from 'react'
 
-import { ColumnResizeHandle } from '#components/resizable-side-column'
+import { ColumnResizeHandle } from '#components/column-resize-handle'
 
 const noop = () => undefined
 const renderHandle = (args: ComponentProps<typeof ColumnResizeHandle>) => (
@@ -18,6 +18,7 @@ const meta = {
   component: ColumnResizeHandle,
   args: {
     max: 696,
+    min: 340,
     onBlur: noop,
     onDoubleClick: noop,
     onFocus: noop,
