@@ -1,4 +1,4 @@
-export class ArticleError extends Error {
+class ArticleError extends Error {
   constructor(message: string) {
     super(message)
     this.name = new.target.name

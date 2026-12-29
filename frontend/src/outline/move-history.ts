@@ -18,7 +18,6 @@ import {
   captureDeletedMemoAdoptions,
   mapMoveBlockPosition,
   moveBlock,
-  type MoveBlockResult,
   recordMoveConflictRestoration,
   resolveMoveBlockStart,
   restoreMemoAdoptionHistory,
@@ -26,6 +25,7 @@ import {
   reverseBlockMove,
 } from '#article/index'
 import type { MemoTextRange } from '#article/memos'
+import type { MoveBlockResult } from '#article/move-block'
 import { mapMemoAdoptions } from '#outline/move-history-mapping'
 import { mapRemoteHistoryEntries } from '#outline/move-history-remote'
 import { moveEntryForReverseStep } from '#outline/move-history-transitions'

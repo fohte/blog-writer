@@ -15,7 +15,7 @@ import type {
   SourceStatus,
 } from '#article/types'
 
-export type AddSourceInput = Omit<
+type AddSourceInput = Omit<
   Source,
   'publishedAt' | 'status' | 'summary' | 'addedAt'
 > & {
@@ -114,12 +114,10 @@ export function countSources(doc: Y.Doc): number {
   return getSourcesMap(doc).size
 }
 
-export function listFindings(doc: Y.Doc, sourceId?: string): Finding[] {
-  return [...getFindingsMap(doc).entries()]
-    .map(([id, finding]) => readFinding(id, finding))
-    .filter(
-      (finding) => sourceId === undefined || finding.sourceId === sourceId,
-    )
+export function listFindings(doc: Y.Doc): Finding[] {
+  return [...getFindingsMap(doc).entries()].map(([id, finding]) =>
+    readFinding(id, finding),
+  )
 }
 
 export function addSource(

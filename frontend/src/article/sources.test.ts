@@ -72,7 +72,7 @@ function readStoredSourceOutput(
     findingsMapValueIsYMap:
       doc.getMap('findings').get('finding-a') instanceof Y.Map,
     listedSources: listSources(doc),
-    listedFindings: listFindings(doc, 'source-a'),
+    listedFindings: listFindings(doc),
   }
 }
 
@@ -148,7 +148,7 @@ describe('article sources', () => {
         quote: '利用者数は 12% 増加しました。',
       },
     ])
-    const findings = listFindings(doc, 'source-a')
+    const findings = listFindings(doc)
 
     expect(
       readStoredSourceOutput(doc, source._unsafeUnwrap(), findings),

@@ -42,7 +42,7 @@ import {
   getMoveRecords,
 } from '#article/move-conflict-records'
 
-export type BlockMoved = {
+type BlockMoved = {
   from: number
   to: number
   seam: number
