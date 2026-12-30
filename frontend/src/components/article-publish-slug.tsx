@@ -20,8 +20,7 @@ const slugErrorMessages = {
 } as const
 
 function isCompositionKey(event: KeyboardEvent<HTMLInputElement>) {
-  // Safari can report a composition-ending key with isComposing false; keyCode 229 still identifies it.
-  // eslint-disable-next-line @typescript-eslint/no-deprecated -- Safari reports keyCode 229 for some composition-ending keys.
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- Safari can report a composition-ending key with isComposing false; only keyCode 229 identifies it.
   return event.nativeEvent.isComposing || event.keyCode === 229
 }
 
@@ -62,12 +61,14 @@ export function ArticlePublishSlug({
   }, [editing])
 
   useEffect(() => {
-    if (slug === '' && previousSlug.current !== '' && !editing) {
+    const slugChanged = previousSlug.current !== slug
+    if (slugChanged && draft === previousSlug.current) setDraft(slug)
+    if (slugChanged && slug === '' && !editing) {
       setEditing(true)
       onEditingChange?.(true)
     }
     previousSlug.current = slug
-  }, [editing, onEditingChange, slug])
+  }, [draft, editing, onEditingChange, slug])
 
   const close = () => {
     setFocused(false)

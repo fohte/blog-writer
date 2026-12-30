@@ -959,6 +959,48 @@ describe('ArticlePublishContainer', () => {
     })
   })
 
+  it('syncs a remote slug update into an untouched open editor', async () => {
+    const rerender = renderPublish()
+    await openSlugEditor()
+    rerender({ ...article, exportSlug: 'remote-post' })
+    await act(async () => {
+      await page.getByRole('textbox', { name: 'frontmatter' }).click()
+    })
+
+    expect(readSlugState()).toEqual({
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: 'remote-post',
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: '→ posts/remote-post.md',
+      showDiffDisabled: false,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
+  it('opens an empty editor when a remote update unsets the slug', () => {
+    const rerender = renderPublish()
+    rerender({ ...article, exportSlug: '' })
+
+    expect(readSlugState()).toEqual({
+      input: '',
+      inputFocused: false,
+      inputBorderColor: 'rgb(42, 42, 42)',
+      displayValue: null,
+      slugError: '! slug が未設定です。決めると PR を作れます。',
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: null,
+      showDiffDisabled: true,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
   it('uses the visible date-prefixed path for diff and publish requests', async () => {
     const datedDestination: ExportDestination = {
       ...destination,
