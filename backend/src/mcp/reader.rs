@@ -66,12 +66,14 @@ pub(super) struct BodyContent {
 pub(super) struct ArticleDetail {
     pub id: String,
     pub title: String,
+    pub slug: Option<String>,
     pub headings: Vec<Heading>,
     pub memos: Vec<MemoSummary>,
     pub sources: Vec<Source>,
     pub findings: Vec<Finding>,
     pub proposals: Vec<Proposal>,
     pub title_proposals: Vec<Proposal>,
+    pub slug_proposals: Vec<Proposal>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -171,7 +173,8 @@ pub(super) async fn get_article(
     article_id: &str,
 ) -> Result<ArticleDetail, McpReadError> {
     let article_id = validate_article_id(article_id)?;
-    let summary = read_article_index_entry(sync, article_id).await?;
+    let index_entry = read_article_index_entry(sync, article_id).await?;
+    let summary = index_entry.summary;
     let document = sync
         .open_document(article_id.to_owned())
         .await
@@ -185,6 +188,7 @@ pub(super) async fn get_article(
     Ok(ArticleDetail {
         id: summary.id,
         title: summary.title,
+        slug: index_entry.export_slug,
         memos: read_memos(&transaction)
             .into_iter()
             .map(|memo| MemoSummary {
@@ -197,6 +201,7 @@ pub(super) async fn get_article(
         findings: read_findings(&transaction),
         proposals: read_proposals(&transaction, "proposals"),
         title_proposals: read_proposals(&transaction, "titleProposals"),
+        slug_proposals: read_proposals(&transaction, "slugProposals"),
         headings,
     })
 }
@@ -230,6 +235,19 @@ pub(super) async fn get_memo(
 }
 
 async fn read_index(sync: &SyncService) -> Result<Vec<ArticleSummary>, McpReadError> {
+    Ok(read_index_entries(sync)
+        .await?
+        .into_iter()
+        .map(|entry| entry.summary)
+        .collect())
+}
+
+struct ArticleIndexEntry {
+    summary: ArticleSummary,
+    export_slug: Option<String>,
+}
+
+async fn read_index_entries(sync: &SyncService) -> Result<Vec<ArticleIndexEntry>, McpReadError> {
     let document = sync
         .open_document(ARTICLE_INDEX_ID.to_owned())
         .await
@@ -247,12 +265,15 @@ async fn read_index(sync: &SyncService) -> Result<Vec<ArticleSummary>, McpReadEr
             if entry.get(&transaction, "trashedAt").is_some() {
                 return None;
             }
-            Some(ArticleSummary {
-                id: id.to_string(),
-                title: map_string(&entry, &transaction, "title")
-                    .unwrap_or_else(|| DEFAULT_ARTICLE_TITLE.to_owned()),
-                created_at: map_number(&entry, &transaction, "createdAt").unwrap_or_default(),
-                updated_at: map_number(&entry, &transaction, "updatedAt"),
+            Some(ArticleIndexEntry {
+                summary: ArticleSummary {
+                    id: id.to_string(),
+                    title: map_string(&entry, &transaction, "title")
+                        .unwrap_or_else(|| DEFAULT_ARTICLE_TITLE.to_owned()),
+                    created_at: map_number(&entry, &transaction, "createdAt").unwrap_or_default(),
+                    updated_at: map_number(&entry, &transaction, "updatedAt"),
+                },
+                export_slug: map_string(&entry, &transaction, "exportSlug"),
             })
         })
         .collect())
@@ -261,11 +282,11 @@ async fn read_index(sync: &SyncService) -> Result<Vec<ArticleSummary>, McpReadEr
 async fn read_article_index_entry(
     sync: &SyncService,
     article_id: &str,
-) -> Result<ArticleSummary, McpReadError> {
-    read_index(sync)
+) -> Result<ArticleIndexEntry, McpReadError> {
+    read_index_entries(sync)
         .await?
         .into_iter()
-        .find(|article| article.id == article_id)
+        .find(|article| article.summary.id == article_id)
         .ok_or(McpReadError::NotFound)
 }
 

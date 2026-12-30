@@ -1,8 +1,10 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use yrs::{Any, Assoc, GetString, IndexedSequence, Map, MapRef, OffsetKind, Out, Transact};
+use yrs::{
+    Any, Assoc, GetString, IndexedSequence, Map, MapRef, OffsetKind, Out, ReadTxn, Transact,
+};
 
-use crate::sync::SyncService;
+use crate::{export::valid_slug, sync::SyncService};
 
 use super::super::{ARTICLE_INDEX_ID, DEFAULT_ARTICLE_TITLE};
 use super::{
@@ -189,40 +191,60 @@ pub async fn propose_edits(
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
-pub struct ProposeTitleParams {
+pub struct ProposeArticleMetadataParams {
     #[schemars(description = "Article ID.")]
     id: String,
-    #[schemars(description = "Proposed title, as a single line.")]
-    title: String,
-    #[schemars(description = "Reason for the proposed title.")]
+    #[schemars(
+        description = "Proposed title, as a single line. Optional when proposing only a slug."
+    )]
+    title: Option<String>,
+    #[schemars(
+        description = "Proposed slug using ASCII letters, digits, dots, underscores, or hyphens, starting with a letter or digit. Do not include a publication date. Optional when proposing only a title."
+    )]
+    slug: Option<String>,
+    #[schemars(description = "Reason for the proposed title and/or slug.")]
     note: String,
     #[schemars(description = "Stable request ID used to make retries idempotent.")]
     request_id: String,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct ProposeTitleOutput {
+pub struct ProposeArticleMetadataOutput {
     pub id: String,
 }
 
-pub async fn propose_title(
+pub async fn propose_article_metadata(
     sync: &SyncService,
-    params: ProposeTitleParams,
-) -> Result<ProposeTitleOutput, McpWriteError> {
+    params: ProposeArticleMetadataParams,
+) -> Result<ProposeArticleMetadataOutput, McpWriteError> {
     if params.id.trim().is_empty() {
         return Err(McpWriteError::InvalidInput("article id must not be empty"));
     }
     validate_request_id(&params.request_id)?;
-    if params.title.trim().is_empty() || params.title.contains(['\n', '\r']) {
+    if params.title.is_none() && params.slug.is_none() {
+        return Err(McpWriteError::InvalidInput(
+            "title or slug must be provided",
+        ));
+    }
+    if params
+        .title
+        .as_ref()
+        .is_some_and(|title| title.trim().is_empty() || title.contains(['\n', '\r']))
+    {
         return Err(McpWriteError::InvalidInput(
             "title must be a non-empty single line",
+        ));
+    }
+    if params.slug.as_ref().is_some_and(|slug| !valid_slug(slug)) {
+        return Err(McpWriteError::InvalidInput(
+            "slug must start with a letter or digit and contain only ASCII letters, digits, dots, underscores, or hyphens",
         ));
     }
     if params.note.trim().is_empty() {
         return Err(McpWriteError::InvalidInput("note must not be empty"));
     }
 
-    let request_key = request_key("propose-title", &params.request_id);
+    let request_key = request_key("propose-article-metadata", &params.request_id);
     let article_id = params.id;
     let log_article_id = article_id.clone();
 
@@ -236,12 +258,16 @@ pub async fn propose_title(
             let article_doc = find_document(documents, &article_id)?;
             let article_entry = require_live_article(index, &article_id)?;
 
-            let request_records = article_doc.get_or_insert_map("mcpProposalRequests");
             let existing = {
                 let transaction = article_doc.transact();
-                existing_request_ids(&request_records, &transaction, &request_key)?
+                match transaction.get_map("mcpProposalRequests") {
+                    Some(request_records) => {
+                        existing_request_ids(&request_records, &transaction, &request_key)?
+                    }
+                    None => None,
+                }
             };
-            // Must precede the current-title check: a retry after acceptance matches the title.
+            // Must precede current-value checks so retries remain idempotent after acceptance.
             if let Some(ids) = existing {
                 return ids
                     .into_iter()
@@ -249,27 +275,49 @@ pub async fn propose_title(
                     .ok_or(McpWriteError::InvalidRequestRecord);
             }
 
-            // Same fallback as the reader and the editor, so a missing title is not seen as rewritten.
             let current_title = match article_entry.get(&index.transact(), "title") {
                 Some(Out::Any(Any::String(title))) => title.to_string(),
                 _ => DEFAULT_ARTICLE_TITLE.to_owned(),
             };
-            if params.title == current_title {
+            if params.title.as_deref() == Some(current_title.as_str()) {
                 return Err(McpWriteError::InvalidInput(
                     "title must differ from the current title",
                 ));
             }
+            let current_slug = match article_entry.get(&index.transact(), "exportSlug") {
+                Some(Out::Any(Any::String(slug))) => slug.to_string(),
+                _ => String::new(),
+            };
+            if params.slug.as_deref() == Some(current_slug.as_str()) {
+                return Err(McpWriteError::InvalidInput(
+                    "slug must differ from the current slug",
+                ));
+            }
 
-            let proposal_id = format!("mcp-title-proposal-{request_key}");
-            let proposals = article_doc.get_or_insert_map("titleProposals");
-            insert_proposal(
-                article_doc,
-                &proposals,
-                &proposal_id,
-                &current_title,
-                &params.title,
-                &params.note,
-            );
+            let proposal_id = format!("mcp-metadata-proposal-{request_key}");
+            if let Some(title) = params.title.as_deref() {
+                let proposals = article_doc.get_or_insert_map("titleProposals");
+                insert_proposal(
+                    article_doc,
+                    &proposals,
+                    &proposal_id,
+                    &current_title,
+                    title,
+                    &params.note,
+                );
+            }
+            if let Some(slug) = params.slug.as_deref() {
+                let proposals = article_doc.get_or_insert_map("slugProposals");
+                insert_proposal(
+                    article_doc,
+                    &proposals,
+                    &proposal_id,
+                    &current_slug,
+                    slug,
+                    &params.note,
+                );
+            }
+            let request_records = article_doc.get_or_insert_map("mcpProposalRequests");
             request_records.insert(
                 &mut article_doc.transact_mut(),
                 request_key.as_str(),
@@ -281,9 +329,9 @@ pub async fn propose_title(
         },
     )
     .await
-    .map(|id| ProposeTitleOutput { id })
+    .map(|id| ProposeArticleMetadataOutput { id })
     .map_err(map_mutation_error)
-    .map_err(|error| log_write_error("propose_title", &log_article_id, error))
+    .map_err(|error| log_write_error("propose_article_metadata", &log_article_id, error))
 }
 
 /// Writes the fields that body and title proposals share.

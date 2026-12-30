@@ -439,6 +439,8 @@ mod tests {
 
     #[rstest]
     #[case::invalid_slug("../escape", 400, "Invalid article ID or slug")]
+    #[case::leading_underscore_slug("_escape", 400, "Invalid article ID or slug")]
+    #[case::leading_hyphen_slug("-escape", 400, "Invalid article ID or slug")]
     #[case::valid_slug("article", 503, "Image publishing is not configured")]
     #[test_attr(tokio::test)]
     async fn checks_the_publish_target_before_handling_images(

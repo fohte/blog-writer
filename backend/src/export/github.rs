@@ -470,8 +470,9 @@ fn valid_article_id(article_id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
-fn valid_slug(slug: &str) -> bool {
+pub(crate) fn valid_slug(slug: &str) -> bool {
     !slug.is_empty()
+        && slug.as_bytes()[0].is_ascii_alphanumeric()
         && !slug.starts_with('.')
         && slug
             .bytes()
@@ -2045,6 +2046,8 @@ mod tests {
 
     #[rstest]
     #[case::path_traversal("../secret")]
+    #[case::leading_underscore("_secret")]
+    #[case::leading_hyphen("-secret")]
     #[case::newline("bad\nslug")]
     #[case::dot_github(".github")]
     #[case::percent_encoded_slash("bad%2Fslug")]
