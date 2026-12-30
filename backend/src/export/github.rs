@@ -34,6 +34,7 @@ pub struct RemoteFile {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArticleContent {
+    pub date: Option<String>,
     pub slug: String,
     pub content: String,
     pub sha: Option<String>,
@@ -156,9 +157,10 @@ impl ExportService {
         &self,
         destination: &ExportDestination,
         article_id: &str,
+        date: Option<&str>,
         slug: &str,
     ) -> Result<Option<RemoteFile>, ExportError> {
-        validate_article_target(article_id, slug)?;
+        validate_article_target(destination, article_id, date, slug)?;
         let (owner, repo) = destination
             .repository_parts()
             .ok_or(ExportError::InvalidConfiguration)?;
@@ -170,8 +172,13 @@ impl ExportService {
             destination.base_branch.as_str(),
             branch.as_str(),
         );
-        self.get_contents_file(destination, &destination.file_path(slug), reference, &token)
-            .await
+        self.get_contents_file(
+            destination,
+            &destination.file_path(date, slug),
+            reference,
+            &token,
+        )
+        .await
     }
 
     pub(crate) async fn publish_article(
@@ -181,7 +188,12 @@ impl ExportService {
         request: &ArticleContent,
         safe_fetch: Arc<dyn SafeFetchService>,
     ) -> Result<String, ExportError> {
-        validate_article_target(article_id, &request.slug)?;
+        validate_article_target(
+            destination,
+            article_id,
+            request.date.as_deref(),
+            &request.slug,
+        )?;
         let (owner, repo) = destination
             .repository_parts()
             .ok_or(ExportError::InvalidConfiguration)?;
@@ -211,7 +223,7 @@ impl ExportService {
                 .await?;
         }
 
-        let path = destination.file_path(&request.slug);
+        let path = destination.file_path(request.date.as_deref(), &request.slug);
         self.put_contents(destination, &path, &branch, request, &token)
             .await?;
 
@@ -297,7 +309,7 @@ impl ExportService {
 
         self.validate_article_file(
             destination,
-            &destination.file_path(&request.slug),
+            &destination.file_path(request.date.as_deref(), &request.slug),
             reference,
             request.sha.as_deref(),
             token,
@@ -455,12 +467,33 @@ fn article_reference<'a>(
     if pull.is_some() { branch } else { base_branch }
 }
 
-pub(super) fn validate_article_target(article_id: &str, slug: &str) -> Result<(), ExportError> {
-    if valid_article_id(article_id) && valid_slug(slug) {
+pub(super) fn validate_article_target(
+    destination: &ExportDestination,
+    article_id: &str,
+    date: Option<&str>,
+    slug: &str,
+) -> Result<(), ExportError> {
+    let date_is_valid = date.is_none_or(valid_export_date);
+    let date_is_required = destination.path_template.contains("{date}");
+    if valid_article_id(article_id)
+        && valid_slug(slug)
+        && date_is_valid
+        && (!date_is_required || date.is_some())
+    {
         Ok(())
     } else {
         Err(ExportError::InvalidInput)
     }
+}
+
+fn valid_export_date(date: &str) -> bool {
+    let bytes = date.as_bytes();
+    bytes.len() == 10
+        && bytes[..4].iter().all(u8::is_ascii_digit)
+        && bytes[4] == b'-'
+        && bytes[5..7].iter().all(u8::is_ascii_digit)
+        && bytes[7] == b'-'
+        && bytes[8..10].iter().all(u8::is_ascii_digit)
 }
 
 fn valid_article_id(article_id: &str) -> bool {
@@ -658,6 +691,7 @@ mod tests {
 
     fn publish_request(sha: Option<&str>) -> ArticleContent {
         ArticleContent {
+            date: None,
             slug: SLUG.to_owned(),
             content: BODY.to_owned(),
             sha: sha.map(str::to_owned),
@@ -922,7 +956,7 @@ mod tests {
 
         let result = fixture
             .service
-            .get_article_file(&destination(), ARTICLE_ID, SLUG)
+            .get_article_file(&destination(), ARTICLE_ID, None, SLUG)
             .await;
         let user_agents = fixture
             .github
@@ -1090,6 +1124,7 @@ mod tests {
                 &destination_with_ogp_json(),
                 ARTICLE_ID,
                 &ArticleContent {
+                    date: None,
                     slug: SLUG.to_owned(),
                     content: article.to_owned(),
                     sha: Some("file-sha".to_owned()),
@@ -1133,6 +1168,7 @@ mod tests {
                 &destination_with_ogp_json(),
                 ARTICLE_ID,
                 &ArticleContent {
+                    date: None,
                     slug: SLUG.to_owned(),
                     content: article.to_owned(),
                     sha: Some("file-sha".to_owned()),
@@ -1176,6 +1212,7 @@ mod tests {
                 &destination_with_ogp_json(),
                 ARTICLE_ID,
                 &ArticleContent {
+                    date: None,
                     slug: SLUG.to_owned(),
                     content: article.to_owned(),
                     sha: Some("file-sha".to_owned()),
@@ -1228,6 +1265,7 @@ mod tests {
                 &destination_with_ogp_json(),
                 ARTICLE_ID,
                 &ArticleContent {
+                    date: None,
                     slug: SLUG.to_owned(),
                     content: article,
                     sha: Some("file-sha".to_owned()),
@@ -1317,6 +1355,7 @@ mod tests {
                 &destination_with_ogp_json(),
                 ARTICLE_ID,
                 &ArticleContent {
+                    date: None,
                     slug: SLUG.to_owned(),
                     content: article,
                     sha: Some("file-sha".to_owned()),
@@ -1368,6 +1407,7 @@ mod tests {
                 &destination_with_ogp_json(),
                 ARTICLE_ID,
                 &ArticleContent {
+                    date: None,
                     slug: SLUG.to_owned(),
                     content: article,
                     sha: Some("file-sha".to_owned()),
@@ -1474,6 +1514,7 @@ mod tests {
                 &destination(),
                 ARTICLE_ID,
                 &ArticleContent {
+                    date: None,
                     slug: SLUG.to_owned(),
                     content: article.to_owned(),
                     sha: Some("file-sha".to_owned()),
@@ -1517,6 +1558,7 @@ mod tests {
                 &destination_with_ogp_json(),
                 ARTICLE_ID,
                 &ArticleContent {
+                    date: None,
                     slug: SLUG.to_owned(),
                     content: article.to_owned(),
                     sha: Some("stale-sha".to_owned()),
@@ -1557,6 +1599,7 @@ mod tests {
                 &destination_with_ogp_json(),
                 ARTICLE_ID,
                 &ArticleContent {
+                    date: None,
                     slug: SLUG.to_owned(),
                     content: article.to_owned(),
                     sha: Some("file-sha".to_owned()),
@@ -1590,6 +1633,7 @@ mod tests {
                 &destination_with_ogp_json(),
                 ARTICLE_ID,
                 &ArticleContent {
+                    date: None,
                     slug: SLUG.to_owned(),
                     content: article.to_owned(),
                     sha: None,
@@ -2031,7 +2075,7 @@ mod tests {
 
         let actual = fixture
             .service
-            .get_article_file(&destination(), ARTICLE_ID, SLUG)
+            .get_article_file(&destination(), ARTICLE_ID, None, SLUG)
             .await;
 
         assert_eq!(
@@ -2057,10 +2101,11 @@ mod tests {
         let fixture = fixture().await;
         let read_result = fixture
             .service
-            .get_article_file(&destination(), ARTICLE_ID, slug)
+            .get_article_file(&destination(), ARTICLE_ID, None, slug)
             .await
             .map(|_| ());
         let request = ArticleContent {
+            date: None,
             slug: slug.to_owned(),
             content: BODY.to_owned(),
             sha: None,
@@ -2189,7 +2234,7 @@ mod tests {
         let fixture = fixture().await;
         let result = fixture
             .service
-            .get_article_file(&destination(), "bad/id", SLUG)
+            .get_article_file(&destination(), "bad/id", None, SLUG)
             .await
             .map(|_| ());
         let actual = (

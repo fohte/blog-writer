@@ -146,8 +146,12 @@ export function getExportArticleFile(
   destinationId: string,
   articleId: string,
   slug: string,
+  date?: string,
 ) {
-  const query = new URLSearchParams({ slug })
+  const query = new URLSearchParams({
+    slug,
+    ...(date === undefined ? {} : { date }),
+  })
   return request(
     fetcher,
     `/api/export/${encodeURIComponent(destinationId)}/articles/${encodeURIComponent(articleId)}?${query}`,
@@ -161,7 +165,12 @@ export function publishArticle(
   fetcher: typeof fetch,
   destinationId: string,
   articleId: string,
-  payload: { slug: string; content: string; sha: string | null },
+  payload: {
+    date?: string
+    slug: string
+    content: string
+    sha: string | null
+  },
 ) {
   return request(
     fetcher,

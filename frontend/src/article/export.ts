@@ -9,6 +9,42 @@ export function isValidArticleSlug(slug: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(slug)
 }
 
+export type ArticleExportTarget = {
+  date?: string
+  slug: string
+  path: string
+}
+
+function getFrontmatterDate(frontmatter: string): string | undefined {
+  return /^date:\s*["']?(\d{4}-\d{2}-\d{2})(?=["'\sTt]|$)/m.exec(
+    frontmatter,
+  )?.[1]
+}
+
+export function resolveArticleExportTarget(
+  pathTemplate: string,
+  slug: string,
+  frontmatter: string,
+): ArticleExportTarget | undefined {
+  const usesDate = pathTemplate.includes('{date}')
+  const slugDate = usesDate ? /^(\d{4}-\d{2}-\d{2})-(.*)$/.exec(slug) : null
+  const date = usesDate
+    ? (slugDate?.[1] ?? getFrontmatterDate(frontmatter))
+    : undefined
+  const resolvedSlug = slugDate?.[2] ?? slug
+  if ((usesDate && date === undefined) || !isValidArticleSlug(resolvedSlug)) {
+    return undefined
+  }
+
+  return {
+    ...(date === undefined ? {} : { date }),
+    slug: resolvedSlug,
+    path: pathTemplate
+      .replace('{date}', date ?? '')
+      .replace('{slug}', resolvedSlug),
+  }
+}
+
 export function prependArticleFrontmatter(
   frontmatter: string,
   body: string,

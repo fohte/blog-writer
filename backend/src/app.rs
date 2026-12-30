@@ -415,13 +415,17 @@ mod tests {
     }
 
     fn state_with_export() -> AppState {
+        state_with_export_path("posts/{slug}.mdx")
+    }
+
+    fn state_with_export_path(path_template: &str) -> AppState {
         AppState::new(
             Some(ExportConfig {
                 destinations: vec![ExportDestination {
                     id: "site-one".to_owned(),
                     repository: "writer/notes".to_owned(),
                     base_branch: "main".to_owned(),
-                    path_template: "posts/{slug}.mdx".to_owned(),
+                    path_template: path_template.to_owned(),
                     format: ExportFormat::Mdx,
                     frontmatter_template: "title: {{ title }}".to_owned(),
                     ogp_json_path: None,
@@ -438,9 +442,9 @@ mod tests {
     }
 
     #[rstest]
-    #[case::invalid_slug("../escape", 400, "Invalid article ID or slug")]
-    #[case::leading_underscore_slug("_escape", 400, "Invalid article ID or slug")]
-    #[case::leading_hyphen_slug("-escape", 400, "Invalid article ID or slug")]
+    #[case::invalid_slug("../escape", 400, "Invalid article ID, slug, or date")]
+    #[case::leading_underscore_slug("_escape", 400, "Invalid article ID, slug, or date")]
+    #[case::leading_hyphen_slug("-escape", 400, "Invalid article ID, slug, or date")]
     #[case::valid_slug("article", 503, "Image publishing is not configured")]
     #[test_attr(tokio::test)]
     async fn checks_the_publish_target_before_handling_images(
@@ -472,6 +476,94 @@ mod tests {
         assert_eq!(
             (actual_status, actual_body),
             (status, json!({ "error": error }))
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_a_missing_required_date_before_handling_images() {
+        let content = format!("![a](/api/images/{}.webp)", "a".repeat(64));
+        let response = router(state_with_export_path("posts/{date}-{slug}.mdx"), policy())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/export/site-one/articles/article-one")
+                    .header("host", "localhost:3000")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({ "slug": "article", "content": content, "sha": null }).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let actual_status = response.status().as_u16();
+        let actual_body: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+
+        assert_eq!(
+            (actual_status, actual_body),
+            (400, json!({ "error": "Invalid article ID, slug, or date" }))
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_an_invalid_post_date_before_handling_images() {
+        let content = format!("![a](/api/images/{}.webp)", "a".repeat(64));
+        let response = router(state_with_export_path("posts/{date}-{slug}.mdx"), policy())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/export/site-one/articles/article-one")
+                    .header("host", "localhost:3000")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "slug": "article",
+                            "date": "2031-4-7",
+                            "content": content,
+                            "sha": null,
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let actual_status = response.status().as_u16();
+        let actual_body: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+
+        assert_eq!(
+            (actual_status, actual_body),
+            (400, json!({ "error": "Invalid article ID, slug, or date" }))
+        );
+    }
+
+    #[rstest]
+    #[case::missing_date("/api/export/site-one/articles/article-one?slug=article")]
+    #[case::invalid_date("/api/export/site-one/articles/article-one?slug=article&date=2031-4-7")]
+    #[tokio::test]
+    async fn rejects_invalid_get_dates_before_external_requests(#[case] uri: &str) {
+        let response = router(state_with_export_path("posts/{date}-{slug}.mdx"), policy())
+            .oneshot(
+                Request::builder()
+                    .uri(uri)
+                    .header("host", "localhost:3000")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let actual_status = response.status().as_u16();
+        let actual_body: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+
+        assert_eq!(
+            (actual_status, actual_body),
+            (400, json!({ "error": "Invalid article ID, slug, or date" }))
         );
     }
 

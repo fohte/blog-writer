@@ -280,7 +280,7 @@ export interface components {
       format: components['schemas']['ExportFormat']
       frontmatter_template: string
       id: string
-      /** @description Path inside the repository, where `{slug}` stands for the article slug. */
+      /** @description Path inside the repository, where `{slug}` stands for the article slug and optional `{date}` stands for the publication date. */
       path_template: string
       repository: string
     }
@@ -335,6 +335,8 @@ export interface components {
     }
     PublishArticleRequest: {
       content: string
+      /** @description Publication date in YYYY-MM-DD format, required when the path template contains `{date}`. */
+      date?: string | null
       sha?: string | null
       /** @description Slug that starts with an ASCII letter or digit and contains only ASCII letters, digits, dots, underscores, or hyphens. */
       slug: string
@@ -929,6 +931,8 @@ export interface operations {
       query: {
         /** @description Slug that starts with an ASCII letter or digit and contains only ASCII letters, digits, dots, underscores, or hyphens. */
         slug: string
+        /** @description Publication date in YYYY-MM-DD format, required when the path template contains `{date}`. */
+        date?: string
       }
       header?: never
       path: {
@@ -950,7 +954,7 @@ export interface operations {
           'application/json': components['schemas']['ArticleFileResponse']
         }
       }
-      /** @description Invalid article ID or slug */
+      /** @description Invalid article ID, slug, or date */
       400: {
         headers: {
           [name: string]: unknown
@@ -1006,7 +1010,7 @@ export interface operations {
           'application/json': components['schemas']['PublishArticleResponse']
         }
       }
-      /** @description Invalid article ID or slug, or more than 50 unregistered HTTP(S) CardLink hrefs */
+      /** @description Invalid article ID, slug, or date, or more than 50 unregistered HTTP(S) CardLink hrefs */
       400: {
         headers: {
           [name: string]: unknown

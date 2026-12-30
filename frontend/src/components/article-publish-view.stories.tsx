@@ -88,6 +88,20 @@ export const NewFile: Story = {
   },
 }
 
+export const DateBasedPath: Story = {
+  name: 'the path uses the publication date from frontmatter',
+  args: {
+    destinations: [
+      {
+        ...destinations[0],
+        path_template: 'posts/{date}-{slug}.md',
+      },
+    ],
+    slug: 'sample-post',
+    frontmatter: 'title: "Sample article"\ndate: 2031-04-07',
+  },
+}
+
 export const OpenPullRequest: Story = {
   name: 'the reviewed diff will be added to the open pull request',
   args: {

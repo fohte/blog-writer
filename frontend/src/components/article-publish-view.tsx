@@ -9,7 +9,7 @@ import {
 } from '@fohte/ui/select'
 import { Textarea } from '@fohte/ui/textarea'
 
-import { isValidArticleSlug } from '#article/export'
+import { resolveArticleExportTarget } from '#article/export'
 import { formatLocalTime } from '#article/format-local-date'
 import { TextDiffView } from '#components/text-diff-view'
 import type { ArticlePull, ExportDestination } from '#lib/article-export-api'
@@ -78,9 +78,13 @@ export function ArticlePublishView({
           ['形式', formatLabels[selectedDestination.format]],
         ]
   const resolvedPath =
-    selectedDestination !== undefined && isValidArticleSlug(slug)
-      ? selectedDestination.path_template.replace('{slug}', slug)
-      : undefined
+    selectedDestination === undefined
+      ? undefined
+      : resolveArticleExportTarget(
+          selectedDestination.path_template,
+          slug,
+          frontmatter,
+        )?.path
   const openPullLabel =
     openPull === undefined ? undefined : `PR #${String(openPull.number)}`
 
@@ -235,7 +239,7 @@ export function ArticlePublishView({
         </span>
         <Button
           disabled={
-            busy || selectedDestinationId == null || !isValidArticleSlug(slug)
+            busy || selectedDestinationId == null || resolvedPath === undefined
           }
           onClick={onShowDiff}
           type="button"
