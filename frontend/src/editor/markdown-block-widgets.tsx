@@ -409,7 +409,8 @@ const compositionEndPlugin = ViewPlugin.define(
         view.dispatch({ effects: refreshBlockWidgets.of(null) })
       })
     }
-    // Android Chrome attaches its EditContext after the view plugin is created.
+    // With EditContext, compositionend fires on it instead of the DOM.
+    // CodeMirror attaches it after creating view plugins.
     const updateEditContext = () => {
       const nextEditContext = view.contentDOM.editContext ?? null
       if (nextEditContext === editContext) return

@@ -60,9 +60,7 @@ export default mergeConfig(
             name: 'browser-unit',
             include: ['src/**/*.browser.test.tsx'],
             exclude: [
-              'src/**/*.ime.browser.test.tsx',
-              'src/editor/markdown-editor.ime-ios.browser.test.tsx',
-              'src/editor/markdown-editor.ime-android.browser.test.tsx',
+              'src/**/*.ime*.browser.test.tsx',
               'src/outline/outline-touch-interactions.browser.test.tsx',
               'src/editor/markdown-block-widget-cdp-drop.browser.test.tsx',
             ],
@@ -82,9 +80,7 @@ export default mergeConfig(
             name: 'browser-unit-webkit',
             include: ['src/**/*.browser.test.tsx'],
             exclude: [
-              'src/**/*.ime.browser.test.tsx',
-              'src/editor/markdown-editor.ime-ios.browser.test.tsx',
-              'src/editor/markdown-editor.ime-android.browser.test.tsx',
+              'src/**/*.ime*.browser.test.tsx',
               'src/outline/outline-touch-interactions.browser.test.tsx',
               'src/editor/markdown-block-widget-cdp-drop.browser.test.tsx',
             ],
