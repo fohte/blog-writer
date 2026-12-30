@@ -1,4 +1,4 @@
-import { errAsync, ok, okAsync } from 'neverthrow'
+import { err, errAsync, ok, okAsync } from 'neverthrow'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,6 +10,7 @@ import { exportArticleBody } from '#article/export'
 import { ArticlePublishContainer } from '#components/article-publish-container'
 import type { ArticlePull, ExportDestination } from '#lib/article-export-api'
 import type { Article, SyncClientApi } from '#lib/sync-client'
+import { SyncClientError } from '#lib/sync-client-errors'
 
 vi.mock('#article/export', { spy: true })
 
@@ -39,6 +40,7 @@ let getResponses: Array<{ status: number; payload: unknown }> = []
 let postResponses: Array<{ status: number; payload: unknown }> = []
 let settingsUpdates: Array<{ id: string; settings: ArticleExportSettings }> = []
 let pendingGetResponse: Promise<Response> | undefined
+let settingsUpdateError: SyncClientError | undefined
 
 const article: Article = {
   id: 'article-one',
@@ -69,6 +71,12 @@ const destinationFacts = [
   '形式Markdown',
 ]
 
+function articleWithoutFrontmatter(overrides: Partial<Article> = {}): Article {
+  const nextArticle = { ...article, ...overrides }
+  delete nextArticle.exportFrontmatter
+  return nextArticle
+}
+
 function renderPublish(
   settings: Partial<Article> = {},
   options: {
@@ -83,6 +91,8 @@ function renderPublish(
   root = createRoot(host)
   doc = new Y.Doc()
   const currentDoc = doc
+  const currentDestinations = options.destinations ?? destinations
+  const currentArticle = options.article ?? { ...article, ...settings }
   setBody(currentDoc, options.body ?? '# Sample body')
   const client: SyncClientApi = {
     start: () => okAsync(undefined),
@@ -95,7 +105,9 @@ function renderPublish(
     updateArticleTitle: () => ok(undefined),
     updateArticleExportSettings: (id, nextSettings) => {
       settingsUpdates.push({ id, settings: nextSettings })
-      return ok(undefined)
+      return settingsUpdateError === undefined
+        ? ok(undefined)
+        : err(settingsUpdateError)
     },
     listArticles: () => [article],
     getArticleSummary: () => undefined,
@@ -109,14 +121,27 @@ function renderPublish(
   act(() => {
     root?.render(
       <ArticlePublishContainer
-        article={options.article ?? { ...article, ...settings }}
+        article={currentArticle}
         articlePulls={{ read: () => options.pull, reload: reloadPulls }}
         client={client}
-        destinations={options.destinations ?? destinations}
+        destinations={currentDestinations}
         doc={currentDoc}
       />,
     )
   })
+  return (nextArticle: Article) => {
+    act(() => {
+      root?.render(
+        <ArticlePublishContainer
+          article={nextArticle}
+          articlePulls={{ read: () => options.pull, reload: reloadPulls }}
+          client={client}
+          destinations={currentDestinations}
+          doc={currentDoc}
+        />,
+      )
+    })
+  }
 }
 
 function isButtonDisabled(label: string) {
@@ -151,6 +176,35 @@ async function clickAndWait(label: string, waitForState: () => Promise<void>) {
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
   })
   await waitForState()
+}
+
+async function selectDestination(name: string) {
+  await act(async () => {
+    await page.getByRole('combobox', { name: '公開先' }).click()
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
+  })
+  await vi.waitFor(() => {
+    if (
+      document
+        .querySelector('[aria-label="公開先"]')
+        ?.getAttribute('aria-expanded') !== 'true' ||
+      !document.querySelector('[role="listbox"]') ||
+      ![...document.querySelectorAll('[role="option"]')].some(
+        (option) => option.textContent.trim() === name,
+      )
+    )
+      throw new Error('Waiting for the publishing destination options')
+  })
+  await act(async () => {
+    await page.getByRole('option', { name }).click()
+  })
+}
+
+async function waitForFrontmatter(expected: string, errorMessage: string) {
+  await vi.waitFor(() => {
+    if (readDestinationState().frontmatter !== expected)
+      throw new Error(errorMessage)
+  })
 }
 
 async function fillTextbox(label: string, value: string) {
@@ -191,7 +245,28 @@ function readPublishedState(
   diffContents: string[],
   publishedHref: string | null | undefined,
 ) {
-  return { diffContents, publishedHref, requests }
+  return { diffContents, publishedHref, settingsUpdates, requests }
+}
+
+function readPublishSaveFailureState() {
+  return {
+    error: document.querySelector('[role="alert"]')?.textContent,
+    settingsUpdates,
+    requests,
+  }
+}
+
+function readPreparedTitleChangeState() {
+  return {
+    frontmatter: readDestinationState().frontmatter,
+    diffContents: readDiffContents(),
+    publishButtonDisabled: isButtonDisabled('PR を作成') ?? null,
+    requests,
+  }
+}
+
+function readReopenedFrontmatter(firstOpen: string | null) {
+  return [firstOpen, readDestinationState().frontmatter]
 }
 
 function readConflictState(publishButtonAfterConflict: boolean) {
@@ -311,12 +386,14 @@ function readMdxConversionFailureState() {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 0, 15, 9, 5) })
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   requests = []
   getResponses = []
   postResponses = []
   settingsUpdates = []
   pendingGetResponse = undefined
+  settingsUpdateError = undefined
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>((input, init) => {
@@ -463,8 +540,13 @@ describe('ArticlePublishContainer', () => {
     })
   })
 
-  it('posts the exact content and sha shown in the diff', async () => {
-    renderPublish()
+  it('saves and posts the exact content shown in the diff', async () => {
+    renderPublish(
+      {},
+      {
+        article: articleWithoutFrontmatter({ title: 'Current title' }),
+      },
+    )
     await clickAndWait('差分を見る', waitForDiff)
     const diffContents = readDiffContents()
     await clickAndWait('PR を作成', waitForPublishedLink)
@@ -473,9 +555,17 @@ describe('ArticlePublishContainer', () => {
     expect(readPublishedState(diffContents, publishedHref)).toEqual({
       diffContents: [
         'Old body',
-        '---\ntitle: "Sample article"\ndate: "2026-01-15"\n---\n\n# Sample body',
+        '---\ntitle: "Current title"\ndate: "2026-01-15"\n---\n\n# Sample body',
       ],
       publishedHref: 'https://github.com/example/site/pull/12',
+      settingsUpdates: [
+        {
+          id: 'article-one',
+          settings: {
+            exportFrontmatter: 'title: "Current title"\ndate: "2026-01-15"',
+          },
+        },
+      ],
       requests: [
         {
           method: 'GET',
@@ -488,7 +578,71 @@ describe('ArticlePublishContainer', () => {
           body: {
             slug: 'sample-post',
             content:
-              '---\ntitle: "Sample article"\ndate: "2026-01-15"\n---\n\n# Sample body',
+              '---\ntitle: "Current title"\ndate: "2026-01-15"\n---\n\n# Sample body',
+            sha: 'base-sha',
+          },
+        },
+      ],
+    })
+  })
+
+  it('keeps published frontmatter after the title, date, and destination change', async () => {
+    const otherDestination: ExportDestination = {
+      id: 'another-site',
+      repository: 'example/another-site',
+      base_branch: 'main',
+      path_template: 'posts/{slug}.md',
+      format: 'markdown',
+      frontmatter_template: 'title: {{ title }}',
+    }
+    const rerender = renderPublish(
+      {},
+      {
+        article: articleWithoutFrontmatter({ title: 'Current title' }),
+        destinations: [...destinations, otherDestination],
+      },
+    )
+    await clickAndWait('差分を見る', waitForDiff)
+    await clickAndWait('PR を作成', waitForPublishedLink)
+    vi.setSystemTime(new Date(2026, 0, 16, 9, 5))
+    rerender({
+      ...article,
+      title: 'Later title',
+      exportFrontmatter: 'title: "Current title"\ndate: "2026-01-15"',
+    })
+    await selectDestination('another-site')
+
+    expect(readDestinationState()).toEqual({
+      selectedDestination: 'another-site',
+      frontmatter: 'title: "Current title"\ndate: "2026-01-15"',
+      unavailableMessage: null,
+      showDiffDisabled: false,
+      canCreatePullRequest: false,
+      settingsUpdates: [
+        {
+          id: 'article-one',
+          settings: {
+            exportFrontmatter: 'title: "Current title"\ndate: "2026-01-15"',
+          },
+        },
+        {
+          id: 'article-one',
+          settings: { exportDestinationId: 'another-site' },
+        },
+      ],
+      requests: [
+        {
+          method: 'GET',
+          url: '/api/export/sample-site/articles/article-one?slug=sample-post',
+          body: null,
+        },
+        {
+          method: 'POST',
+          url: '/api/export/sample-site/articles/article-one',
+          body: {
+            slug: 'sample-post',
+            content:
+              '---\ntitle: "Current title"\ndate: "2026-01-15"\n---\n\n# Sample body',
             sha: 'base-sha',
           },
         },
@@ -513,6 +667,14 @@ describe('ArticlePublishContainer', () => {
         '---\ntitle: "Sample article"\ndate: "2026-01-15"\n---\n\n# Sample body',
       ],
       publishedHref: 'https://github.com/example/site/pull/12',
+      settingsUpdates: [
+        {
+          id: 'article-one',
+          settings: {
+            exportFrontmatter: 'title: "Sample article"\ndate: "2026-01-15"',
+          },
+        },
+      ],
       requests: [
         {
           method: 'GET',
@@ -628,7 +790,48 @@ describe('ArticlePublishContainer', () => {
     })
   })
 
-  it('auto-selects one destination and persists the template and edited settings', async () => {
+  it('regenerates unsaved frontmatter when the publishing destination changes', async () => {
+    const otherDestination: ExportDestination = {
+      id: 'another-site',
+      repository: 'example/another-site',
+      base_branch: 'main',
+      path_template: 'posts/{slug}.md',
+      format: 'markdown',
+      frontmatter_template: 'title: {{ title }}',
+    }
+    renderPublish(
+      {},
+      {
+        article: articleWithoutFrontmatter(),
+        destinations: [...destinations, otherDestination],
+      },
+    )
+    await clickAndWait('差分を見る', waitForDiff)
+    await selectDestination('another-site')
+
+    expect(readDestinationState()).toEqual({
+      selectedDestination: 'another-site',
+      frontmatter: 'title: "Sample article"',
+      unavailableMessage: null,
+      showDiffDisabled: false,
+      canCreatePullRequest: false,
+      settingsUpdates: [
+        {
+          id: 'article-one',
+          settings: { exportDestinationId: 'another-site' },
+        },
+      ],
+      requests: [
+        {
+          method: 'GET',
+          url: '/api/export/sample-site/articles/article-one?slug=sample-post',
+          body: null,
+        },
+      ],
+    })
+  })
+
+  it('auto-selects one destination without saving generated frontmatter', async () => {
     renderPublish(
       {},
       {
@@ -657,10 +860,7 @@ describe('ArticlePublishContainer', () => {
       settingsUpdates: [
         {
           id: 'article-one',
-          settings: {
-            exportDestinationId: 'sample-site',
-            exportFrontmatter: 'title: "Sample article"\ndate: "2026-01-15"',
-          },
+          settings: { exportDestinationId: 'sample-site' },
         },
         { id: 'article-one', settings: { exportSlug: 'revised-post' } },
         {
@@ -669,6 +869,208 @@ describe('ArticlePublishContainer', () => {
         },
       ],
       requests: [],
+    })
+  })
+
+  it('uses the local date and current title until frontmatter is saved', async () => {
+    const rerender = renderPublish(
+      {},
+      {
+        article: articleWithoutFrontmatter(),
+      },
+    )
+    vi.setSystemTime(new Date(2026, 1, 16, 9, 5))
+    rerender(articleWithoutFrontmatter({ title: 'Updated article' }))
+    await waitForFrontmatter(
+      'title: "Updated article"\ndate: "2026-02-16"',
+      'Waiting for the generated frontmatter to update',
+    )
+
+    expect(readDestinationState()).toEqual({
+      selectedDestination: 'sample-site',
+      frontmatter: 'title: "Updated article"\ndate: "2026-02-16"',
+      unavailableMessage: null,
+      showDiffDisabled: false,
+      canCreatePullRequest: false,
+      settingsUpdates: [],
+      requests: [],
+    })
+  })
+
+  it('generates a fresh date when the publish screen is reopened', () => {
+    renderPublish(
+      {},
+      {
+        article: articleWithoutFrontmatter(),
+      },
+    )
+    const firstOpenFrontmatter = readDestinationState().frontmatter
+
+    act(() => root?.unmount())
+    root = undefined
+    doc?.destroy()
+    doc = undefined
+    vi.setSystemTime(new Date(2026, 0, 16, 9, 5))
+    renderPublish(
+      {},
+      {
+        article: articleWithoutFrontmatter(),
+      },
+    )
+
+    expect(readReopenedFrontmatter(firstOpenFrontmatter)).toEqual([
+      'title: "Sample article"\ndate: "2026-01-15"',
+      'title: "Sample article"\ndate: "2026-01-16"',
+    ])
+  })
+
+  it('keeps manually edited frontmatter when the article title changes', async () => {
+    const rerender = renderPublish(
+      {},
+      {
+        article: articleWithoutFrontmatter(),
+      },
+    )
+    await fillTextbox('frontmatter', 'title: "Edited article"')
+    rerender(articleWithoutFrontmatter({ title: 'Updated article' }))
+
+    expect(readDestinationState()).toEqual({
+      selectedDestination: 'sample-site',
+      frontmatter: 'title: "Edited article"',
+      unavailableMessage: null,
+      showDiffDisabled: false,
+      canCreatePullRequest: false,
+      settingsUpdates: [
+        {
+          id: 'article-one',
+          settings: { exportFrontmatter: 'title: "Edited article"' },
+        },
+      ],
+      requests: [],
+    })
+  })
+
+  it('adopts frontmatter received from sync after opening the publish screen', async () => {
+    const rerender = renderPublish(
+      {},
+      {
+        article: articleWithoutFrontmatter(),
+      },
+    )
+    rerender({
+      ...article,
+      exportFrontmatter: 'title: "Synced title"\ndate: "2026-01-14"',
+    })
+    await waitForFrontmatter(
+      'title: "Synced title"\ndate: "2026-01-14"',
+      'Waiting for synced frontmatter',
+    )
+
+    expect(readDestinationState()).toEqual({
+      selectedDestination: 'sample-site',
+      frontmatter: 'title: "Synced title"\ndate: "2026-01-14"',
+      unavailableMessage: null,
+      showDiffDisabled: false,
+      canCreatePullRequest: false,
+      settingsUpdates: [],
+      requests: [],
+    })
+  })
+
+  it('does not post when saving frontmatter fails', async () => {
+    renderPublish(
+      {},
+      {
+        article: articleWithoutFrontmatter(),
+      },
+    )
+    await clickAndWait('差分を見る', waitForDiff)
+    settingsUpdateError = new SyncClientError(
+      '設定を保存できませんでした。',
+      undefined,
+    )
+    await clickAndWait('PR を作成', async () => {
+      await vi.waitFor(() => {
+        if (
+          document.querySelector('[role="alert"]')?.textContent !==
+          '設定を保存できませんでした。'
+        )
+          throw new Error('Waiting for the frontmatter save error')
+      })
+    })
+
+    expect(readPublishSaveFailureState()).toEqual({
+      error: '設定を保存できませんでした。',
+      settingsUpdates: [
+        {
+          id: 'article-one',
+          settings: {
+            exportFrontmatter: 'title: "Sample article"\ndate: "2026-01-15"',
+          },
+        },
+      ],
+      requests: [
+        {
+          method: 'GET',
+          url: '/api/export/sample-site/articles/article-one?slug=sample-post',
+          body: null,
+        },
+      ],
+    })
+  })
+
+  it('keeps saved frontmatter after the day and title change before reopening', () => {
+    vi.setSystemTime(new Date(2026, 0, 16, 9, 5))
+    renderPublish(
+      {},
+      {
+        article: {
+          ...article,
+          title: 'Updated title',
+          exportFrontmatter: 'title: "Saved title"\ndate: "2026-01-13"',
+        },
+      },
+    )
+
+    expect(readDestinationState()).toEqual({
+      selectedDestination: 'sample-site',
+      frontmatter: 'title: "Saved title"\ndate: "2026-01-13"',
+      unavailableMessage: null,
+      showDiffDisabled: false,
+      canCreatePullRequest: false,
+      settingsUpdates: [],
+      requests: [],
+    })
+  })
+
+  it('requires a new diff after the article title changes', async () => {
+    const rerender = renderPublish(
+      {},
+      {
+        article: articleWithoutFrontmatter(),
+      },
+    )
+    await clickAndWait('差分を見る', waitForDiff)
+    rerender(articleWithoutFrontmatter({ title: 'Updated title' }))
+    await waitForFrontmatter(
+      'title: "Updated title"\ndate: "2026-01-15"',
+      'Waiting for the updated title in frontmatter',
+    )
+
+    expect(readPreparedTitleChangeState()).toEqual({
+      frontmatter: 'title: "Updated title"\ndate: "2026-01-15"',
+      diffContents: [
+        'Old body',
+        '---\ntitle: "Sample article"\ndate: "2026-01-15"\n---\n\n# Sample body',
+      ],
+      publishButtonDisabled: true,
+      requests: [
+        {
+          method: 'GET',
+          url: '/api/export/sample-site/articles/article-one?slug=sample-post',
+          body: null,
+        },
+      ],
     })
   })
 

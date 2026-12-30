@@ -19,9 +19,9 @@ export function prependArticleFrontmatter(
 export function createArticleFrontmatter(
   template: string,
   title: string,
-  createdAt: number,
+  publishedAt: number,
 ): string {
-  const date = formatLocalDate(createdAt)
+  const date = formatLocalDate(publishedAt)
   return template
     .replaceAll('{{ title }}', () => JSON.stringify(title))
     .replaceAll('{{ date }}', () => JSON.stringify(date))
