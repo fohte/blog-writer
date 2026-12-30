@@ -188,7 +188,7 @@ pub(super) async fn get_article(
     Ok(ArticleDetail {
         id: summary.id,
         title: summary.title,
-        slug: index_entry.export_slug,
+        slug: index_entry.export_slug.filter(|slug| !slug.is_empty()),
         memos: read_memos(&transaction)
             .into_iter()
             .map(|memo| MemoSummary {

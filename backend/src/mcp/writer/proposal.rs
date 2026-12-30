@@ -275,6 +275,7 @@ pub async fn propose_article_metadata(
                     .ok_or(McpWriteError::InvalidRequestRecord);
             }
 
+            // Same fallback as the reader and the editor, so a missing title is not seen as rewritten.
             let current_title = match article_entry.get(&index.transact(), "title") {
                 Some(Out::Any(Any::String(title))) => title.to_string(),
                 _ => DEFAULT_ARTICLE_TITLE.to_owned(),

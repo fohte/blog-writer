@@ -61,18 +61,22 @@ async fn set_article_slug(sync: &SyncService, slug: &str) -> TestResult {
 }
 
 #[rstest]
-#[case::title_only(Some("新しい題名"), None, None)]
-#[case::slug_only(None, Some("new-slug"), None)]
-#[case::both(Some("新しい題名"), Some("new-slug"), Some("old-slug"))]
-#[case::slug_with_existing_value(None, Some("new-slug"), Some("old-slug"))]
+#[case::title_only("設計メモ 😀", Some("新しい題名"), None, Some("existing-slug"))]
+#[case::slug_only("設計メモ 😀", None, Some("new-slug"), None)]
+#[case::both("設計メモ 😀", Some("新しい題名"), Some("new-slug"), Some("old-slug"))]
+#[case::slug_with_existing_value("設計メモ 😀", None, Some("new-slug"), Some("old-slug"))]
+#[case::empty_title("", Some("新しい題名"), None, Some("existing-slug"))]
+#[case::empty_slug("設計メモ 😀", Some("新しい題名"), None, Some(""))]
 #[tokio::test]
 async fn mcp_http_proposes_article_metadata_without_changing_it(
     #[future] metadata_app_with_sync: TestResult<(Router, SyncService)>,
+    #[case] current_title: &str,
     #[case] title: Option<&str>,
     #[case] slug: Option<&str>,
     #[case] current_slug: Option<&str>,
 ) -> TestResult {
     let (app, sync) = metadata_app_with_sync.await?;
+    set_article_title(&sync, current_title).await?;
     if let Some(current_slug) = current_slug {
         set_article_slug(&sync, current_slug).await?;
     }
@@ -98,11 +102,12 @@ async fn mcp_http_proposes_article_metadata_without_changing_it(
         json!({"id": "fixture-unorganized-memo", "title": "確認する", "character_count": 0}),
         json!({"id": "fixture-stale-anchor-memo", "title": "更新後の見出しを確認する", "character_count": 0}),
     ]);
-    expected_article["slug"] = json!(current_slug);
+    expected_article["title"] = json!(current_title);
+    expected_article["slug"] = json!(current_slug.filter(|slug| !slug.is_empty()));
     expected_article["title_proposals"] = if let Some(title) = title {
         json!([{
             "id": proposal_id,
-            "original": "設計メモ 😀",
+            "original": current_title,
             "replacement": title,
             "note": "Use a clear title and stable URL.",
             "status": "pending"
@@ -124,7 +129,7 @@ async fn mcp_http_proposes_article_metadata_without_changing_it(
     let expected_title_proposals = if let Some(title) = title {
         json!({
             proposal_id.clone(): {
-                "original": "設計メモ 😀",
+                "original": current_title,
                 "replacement": title,
                 "note": "Use a clear title and stable URL.",
                 "status": "pending",
@@ -167,7 +172,7 @@ async fn mcp_http_proposes_article_metadata_without_changing_it(
                 3,
                 json!({
                     "articles": [
-                        {"id": ARTICLE_ID, "title": "設計メモ 😀", "created_at": 10, "updated_at": "newer"},
+                        {"id": ARTICLE_ID, "title": current_title, "created_at": 10, "updated_at": "newer"},
                         {"id": SECOND_ARTICLE_ID, "title": "MCP Planning", "created_at": 30, "updated_at": null}
                     ]
                 })
@@ -263,71 +268,107 @@ async fn mcp_http_retries_a_closed_metadata_proposal_without_restoring_it(
 }
 
 #[rstest]
-#[case::missing_fields(None, None, None, "title or slug must be provided")]
-#[case::empty_title(Some(""), None, None, "title must be a non-empty single line")]
-#[case::blank_title(Some(" 　"), None, None, "title must be a non-empty single line")]
-#[case::line_feed(Some("one\ntwo"), None, None, "title must be a non-empty single line")]
-#[case::carriage_return(Some("one\rtwo"), None, None, "title must be a non-empty single line")]
+#[case::missing_fields(None, None, None, "reason", "title or slug must be provided")]
+#[case::empty_title(
+    Some(""),
+    None,
+    None,
+    "reason",
+    "title must be a non-empty single line"
+)]
+#[case::blank_title(
+    Some(" 　"),
+    None,
+    None,
+    "reason",
+    "title must be a non-empty single line"
+)]
+#[case::line_feed(
+    Some("one\ntwo"),
+    None,
+    None,
+    "reason",
+    "title must be a non-empty single line"
+)]
+#[case::carriage_return(
+    Some("one\rtwo"),
+    None,
+    None,
+    "reason",
+    "title must be a non-empty single line"
+)]
 #[case::current_title(
     Some("設計メモ 😀"),
     None,
     None,
+    "reason",
     "title must differ from the current title"
 )]
 #[case::empty_slug(
     None,
     Some(""),
     None,
+    "reason",
     "slug must start with a letter or digit and contain only ASCII letters, digits, dots, underscores, or hyphens"
 )]
 #[case::leading_underscore(
     None,
     Some("_slug"),
     None,
+    "reason",
     "slug must start with a letter or digit and contain only ASCII letters, digits, dots, underscores, or hyphens"
 )]
 #[case::leading_hyphen(
     None,
     Some("-slug"),
     None,
+    "reason",
     "slug must start with a letter or digit and contain only ASCII letters, digits, dots, underscores, or hyphens"
 )]
 #[case::leading_dot(
     None,
     Some(".slug"),
     None,
+    "reason",
     "slug must start with a letter or digit and contain only ASCII letters, digits, dots, underscores, or hyphens"
 )]
 #[case::invalid_character(
     None,
     Some("bad/slug"),
     None,
+    "reason",
     "slug must start with a letter or digit and contain only ASCII letters, digits, dots, underscores, or hyphens"
 )]
 #[case::current_slug(
     None,
     Some("existing-slug"),
     Some("existing-slug"),
+    "reason",
     "slug must differ from the current slug"
 )]
 #[case::same_title_rejects_slug(
     Some("設計メモ 😀"),
     Some("new-slug"),
     None,
+    "reason",
     "title must differ from the current title"
 )]
 #[case::same_slug_rejects_title(
     Some("新しい題名"),
     Some("existing-slug"),
     Some("existing-slug"),
+    "reason",
     "slug must differ from the current slug"
 )]
+#[case::empty_note(Some("新しい題名"), None, None, "", "note must not be empty")]
+#[case::blank_note(Some("新しい題名"), None, None, " ", "note must not be empty")]
 #[tokio::test]
 async fn mcp_http_rejects_invalid_metadata_proposals_without_writing(
     #[future] metadata_app_with_sync: TestResult<(Router, SyncService)>,
     #[case] title: Option<&str>,
     #[case] slug: Option<&str>,
     #[case] current_slug: Option<&str>,
+    #[case] note: &str,
     #[case] message: &str,
 ) -> TestResult {
     let (app, sync) = metadata_app_with_sync.await?;
@@ -336,7 +377,7 @@ async fn mcp_http_rejects_invalid_metadata_proposals_without_writing(
     }
     let mut arguments = json!({
         "id": ARTICLE_ID,
-        "note": "reason",
+        "note": note,
         "request_id": "request-invalid-metadata"
     });
     if let Some(title) = title {
