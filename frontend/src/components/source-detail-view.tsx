@@ -108,7 +108,7 @@ export function SourceDetailView({
       <header
         className={
           isMobile
-            ? 'flex h-13 shrink-0 items-center gap-2 border-b border-border px-2'
+            ? `flex h-13 shrink-0 items-center ${source.url === null ? 'gap-2 ' : 'gap-0 '}border-b border-border px-2`
             : 'flex h-10 shrink-0 items-center border-b border-accent px-3.5 text-xs'
         }
       >
@@ -129,7 +129,7 @@ export function SourceDetailView({
           <a
             className={
               isMobile
-                ? 'mr-auto min-w-0 truncate text-xs text-primary'
+                ? 'flex h-11 shrink-0 items-center whitespace-nowrap px-2.5 text-sm text-primary'
                 : 'ml-auto text-primary'
             }
             href={source.url}
