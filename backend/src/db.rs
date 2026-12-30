@@ -14,8 +14,8 @@ enum DatabaseKind {
 pub enum DatabaseError {
     #[error("DATABASE_URL is required for database initialization")]
     MissingUrl,
-    #[error("unsupported DATABASE_URL scheme: {0}")]
-    UnsupportedScheme(String),
+    #[error("unsupported DATABASE_URL scheme")]
+    UnsupportedScheme,
     #[error(transparent)]
     Connect(#[from] sqlx::Error),
     #[error(transparent)]
@@ -28,7 +28,7 @@ impl DatabaseKind {
         match scheme {
             "postgres" | "postgresql" => Ok(Self::Postgres),
             "sqlite" => Ok(Self::Sqlite),
-            _ => Err(DatabaseError::UnsupportedScheme(scheme.to_owned())),
+            _ => Err(DatabaseError::UnsupportedScheme),
         }
     }
 
@@ -96,7 +96,7 @@ mod tests {
 
     #[rstest]
     #[test_attr(tokio::test)]
-    #[case::unsupported_scheme(Some("mysql://localhost/sample"), Err("mysql".to_owned()))]
+    #[case::unsupported_scheme(Some("mysql://localhost/sample"), Err("unsupported".to_owned()))]
     #[case::missing_url(None, Err("missing".to_owned()))]
     async fn rejects_invalid_database_urls(
         #[case] url: Option<&str>,
@@ -106,7 +106,7 @@ mod tests {
             .await
             .map(|_| ())
             .map_err(|error| match error {
-                DatabaseError::UnsupportedScheme(scheme) => scheme,
+                DatabaseError::UnsupportedScheme => "unsupported".to_owned(),
                 DatabaseError::MissingUrl => "missing".to_owned(),
                 _ => "other".to_owned(),
             });

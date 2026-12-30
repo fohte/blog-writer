@@ -17,6 +17,7 @@ subpackages:
     db_migrate: cargo run -q -- --migrate-only
     name: backend
     type: rust
+    web_app: true
 type: base
 use_coverage: false
 use_release_please: false
