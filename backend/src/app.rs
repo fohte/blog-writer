@@ -479,8 +479,11 @@ mod tests {
         );
     }
 
+    #[rstest]
+    #[case::missing_date(None)]
+    #[case::invalid_date(Some("2031-4-7"))]
     #[tokio::test]
-    async fn rejects_a_missing_required_date_before_handling_images() {
+    async fn rejects_invalid_post_dates_before_handling_images(#[case] date: Option<&str>) {
         let content = format!("![a](/api/images/{}.webp)", "a".repeat(64));
         let response = router(state_with_export_path("posts/{date}-{slug}.mdx"), policy())
             .oneshot(
@@ -490,41 +493,8 @@ mod tests {
                     .header("host", "localhost:3000")
                     .header("content-type", "application/json")
                     .body(Body::from(
-                        json!({ "slug": "article", "content": content, "sha": null }).to_string(),
-                    ))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let actual_status = response.status().as_u16();
-        let actual_body: Value =
-            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
-                .unwrap();
-
-        assert_eq!(
-            (actual_status, actual_body),
-            (400, json!({ "error": "Invalid article ID, slug, or date" }))
-        );
-    }
-
-    #[tokio::test]
-    async fn rejects_an_invalid_post_date_before_handling_images() {
-        let content = format!("![a](/api/images/{}.webp)", "a".repeat(64));
-        let response = router(state_with_export_path("posts/{date}-{slug}.mdx"), policy())
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/api/export/site-one/articles/article-one")
-                    .header("host", "localhost:3000")
-                    .header("content-type", "application/json")
-                    .body(Body::from(
-                        json!({
-                            "slug": "article",
-                            "date": "2031-4-7",
-                            "content": content,
-                            "sha": null,
-                        })
-                        .to_string(),
+                        json!({ "slug": "article", "date": date, "content": content, "sha": null })
+                            .to_string(),
                     ))
                     .unwrap(),
             )

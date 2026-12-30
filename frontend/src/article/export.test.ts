@@ -236,7 +236,7 @@ describe('resolveArticleExportTarget', () => {
   })
 
   it.each([
-    ['missing date', '', undefined],
+    ['missing date', 'article', undefined],
     ['empty slug after date', '2031-04-07-', 'date: 2030-12-31'],
     ['invalid slug after date', '2031-04-07-_article', 'date: 2030-12-31'],
   ])('rejects %s for a dated path', (_label, slug, frontmatter) => {

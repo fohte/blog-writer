@@ -570,6 +570,8 @@ mod tests {
         Body
     "};
     const FILE_PATH: &str = "posts/sample-entry.mdx";
+    const EXPORT_DATE: &str = "2031-04-07";
+    const DATED_FILE_PATH: &str = "posts/2031-04-07-sample-entry.mdx";
     const OGP_JSON_PATH: &str = "data/link-cards.json";
 
     static NEXT_TOKEN_FILE: AtomicUsize = AtomicUsize::new(0);
@@ -685,6 +687,13 @@ mod tests {
     fn destination_with_ogp_json() -> ExportDestination {
         ExportDestination {
             ogp_json_path: Some(OGP_JSON_PATH.to_owned()),
+            ..destination()
+        }
+    }
+
+    fn dated_destination() -> ExportDestination {
+        ExportDestination {
+            path_template: "posts/{date}-{slug}.mdx".to_owned(),
             ..destination()
         }
     }
@@ -2084,6 +2093,81 @@ mod tests {
                 content: "foo".to_owned(),
                 sha: expected_sha.to_owned(),
             }))
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn reads_existing_file_from_the_resolved_date_path() {
+        let destination = dated_destination();
+        let fixture = fixture_with_destination(destination.clone()).await;
+        mock_token_exchange(&fixture).await;
+        mock_pulls(&fixture, json!([])).await;
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/repos/writer/notes/contents/{DATED_FILE_PATH}"
+            )))
+            .and(query_param("ref", "main"))
+            .and(github_auth())
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "content": "Zm9v\n",
+                "sha": "dated-file-sha",
+                "encoding": "base64"
+            })))
+            .expect(1)
+            .mount(&fixture.github)
+            .await;
+
+        let actual = fixture
+            .service
+            .get_article_file(&destination, ARTICLE_ID, Some(EXPORT_DATE), SLUG)
+            .await;
+
+        assert_eq!(
+            actual,
+            Ok(Some(super::RemoteFile {
+                content: "foo".to_owned(),
+                sha: "dated-file-sha".to_owned(),
+            }))
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn publishes_to_the_resolved_date_path_on_an_open_pull_request() {
+        let destination = dated_destination();
+        let fixture = fixture_with_destination(destination.clone()).await;
+        mock_open_pull(&fixture).await;
+        mock_file_commit(
+            &fixture,
+            DATED_FILE_PATH,
+            BODY,
+            &format!("Publish {DATED_FILE_PATH}"),
+            Some("dated-file-sha"),
+            200,
+        )
+        .await;
+
+        let actual = fixture
+            .service
+            .publish_article(
+                &destination,
+                ARTICLE_ID,
+                &ArticleContent {
+                    date: Some(EXPORT_DATE.to_owned()),
+                    slug: SLUG.to_owned(),
+                    content: BODY.to_owned(),
+                    sha: Some("dated-file-sha".to_owned()),
+                },
+                TestFetcher::unavailable(),
+            )
+            .await;
+
+        assert_eq!(
+            actual,
+            Ok("https://github.example/writer/notes/pull/12".to_owned())
         );
         fixture.github.verify().await;
         fixture.octo_sts.verify().await;
