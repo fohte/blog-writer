@@ -1,7 +1,9 @@
+import type { Transaction } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { expect, it } from 'vitest'
 
 import { mountMarkdownEditor } from '#editor/__tests__/markdown-editor-setup.test'
+import { nextFrame } from '#test-support/browser.test-support.test'
 
 const initial = '前の段落。\n\n明日は\n\n次の段落。\n'
 const insertionPoint = initial.indexOf('\n\n次')
@@ -14,14 +16,6 @@ type IosIme = {
     text: string,
     options?: { reportSelectionChange?: boolean },
   ) => Promise<void>
-}
-
-function nextFrame() {
-  return new Promise<void>((resolve) => {
-    requestAnimationFrame(() => {
-      resolve()
-    })
-  })
 }
 
 async function settle() {
@@ -127,15 +121,24 @@ function createIme(view: EditorView): IosIme {
 }
 
 function createEditor() {
-  const { body, content } = mountMarkdownEditor(initial, [], undefined, {
-    initialSelection: { anchor: insertionPoint },
-    showMoveHandles: true,
+  const transactions: Transaction[] = []
+  const updateListener = EditorView.updateListener.of((update) => {
+    transactions.push(...update.transactions)
   })
+  const { body, content } = mountMarkdownEditor(
+    initial,
+    [updateListener],
+    undefined,
+    {
+      initialSelection: { anchor: insertionPoint },
+      showMoveHandles: true,
+    },
+  )
   if (content === null) throw new Error('Markdown editor content is missing')
   const view = EditorView.findFromDOM(content)
   if (view === null) throw new Error('Markdown editor view is missing')
   view.focus()
-  return { body, content, view, ime: createIme(view) }
+  return { body, content, view, ime: createIme(view), transactions }
 }
 
 function readOutput(
@@ -186,18 +189,44 @@ it('commits the selected iOS candidate and resumes block widget updates', async 
 })
 
 it('keeps the committed text when the next iOS composition starts immediately', async () => {
-  const { body, content, view, ime } = createEditor()
+  const { body, content, view, ime, transactions } = createEditor()
   await markCandidate(ime)
   await ime.confirm('天気')
+  const transactionCountBeforeNextComposition = transactions.length
   await ime.mark('を')
+  await nextFrame()
+  const duringNextComposition = {
+    ...readOutput(body, content, view),
+    compositionStarted: view.compositionStarted,
+  }
+  const compositionResetDispatchCount = transactions
+    .slice(transactionCountBeforeNextComposition)
+    .filter((transaction) => !transaction.isUserEvent('input.type.compose'))
+    .flatMap((transaction) => transaction.effects)
+    .filter((effect) => effect.value === false).length
   await ime.confirm('を')
   await settle()
 
-  expect(readOutput(body, content, view)).toEqual({
-    body: '前の段落。\n\n明日は天気を\n\n次の段落。\n',
-    visible: '明日は天気を',
-    previewCount: 0,
-    selection: { anchor: 3, head: 3, text: '' },
+  const readScenario = () => ({
+    duringNextComposition,
+    compositionResetDispatchCount,
+    committed: readOutput(body, content, view),
+  })
+  expect(readScenario()).toEqual({
+    duringNextComposition: {
+      body: '前の段落。\n\n明日は天気を\n\n次の段落。\n',
+      visible: '明日は天気を',
+      previewCount: 0,
+      selection: { anchor: 3, head: 3, text: '' },
+      compositionStarted: true,
+    },
+    compositionResetDispatchCount: 0,
+    committed: {
+      body: '前の段落。\n\n明日は天気を\n\n次の段落。\n',
+      visible: '明日は天気を',
+      previewCount: 0,
+      selection: { anchor: 3, head: 3, text: '' },
+    },
   })
 })
 

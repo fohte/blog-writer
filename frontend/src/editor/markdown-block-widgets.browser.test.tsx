@@ -255,7 +255,10 @@ describe('Markdown block previews', () => {
       content?.dispatchEvent(
         new CompositionEvent('compositionstart', { bubbles: true }),
       )
-      view?.dispatch({ changes: { from: 0, insert: 'changed ' } })
+      view?.dispatch({
+        changes: { from: 0, insert: 'changed ' },
+        userEvent: 'input.type.compose',
+      })
     })
 
     const readOutput = () => ({
