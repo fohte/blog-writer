@@ -1697,79 +1697,82 @@ describe('SourcePanel', () => {
   })
 
   it('fits the mobile source URL header at a 320px viewport', async () => {
-    await page.viewport(320, 812)
     const doc = new Y.Doc()
-    addReadySource(doc, 'source-a', '資料ページ')
-    mountSourcePanel(doc, { isMobile: true })
-    clickSource('資料ページ')
-    await waitForLoadedBody()
-
-    const readHeaderLayout = () => {
-      const header = host?.querySelector<HTMLElement>(
-        '[aria-label="資料の詳細"] header',
-      )
-      const back = header?.querySelector<HTMLButtonElement>('button')
-      const link = header?.querySelector<HTMLAnchorElement>('a')
-      const close = [...(header?.querySelectorAll('button') ?? [])].find(
-        (button) => button.textContent === '閉じる',
-      )
-      const backBounds = back?.getBoundingClientRect()
-      const linkBounds = link?.getBoundingClientRect()
-      const closeBounds = close?.getBoundingClientRect()
-      const headerBounds = header?.getBoundingClientRect()
-      const linkStyle = link === undefined ? undefined : getComputedStyle(link)
-      return {
-        backHeight: backBounds === undefined ? undefined : backBounds.height,
-        closeHeight: closeBounds === undefined ? undefined : closeBounds.height,
-        headerGap:
-          header === undefined ? undefined : getComputedStyle(header).gap,
-        horizontalOverflow:
-          header === undefined ||
-          backBounds === undefined ||
-          closeBounds === undefined ||
-          headerBounds === undefined
-            ? undefined
-            : header.scrollWidth > header.clientWidth ||
-              backBounds.left < headerBounds.left ||
-              closeBounds.right > headerBounds.right,
-        linkFontSize: linkStyle?.fontSize,
-        linkHeight: linkBounds === undefined ? undefined : linkBounds.height,
-        linkPaddingLeft: linkStyle?.paddingLeft,
-        linkPaddingRight: linkStyle?.paddingRight,
-        linkVerticalCenterAligned:
-          linkBounds === undefined || headerBounds === undefined
-            ? undefined
-            : Math.abs(
-                linkBounds.top +
-                  linkBounds.height / 2 -
-                  (headerBounds.top + headerBounds.height / 2),
-              ) <= 0.5,
-        linkToCloseGap:
-          linkBounds === undefined || closeBounds === undefined
-            ? undefined
-            : closeBounds.left - linkBounds.right,
-        spaceAfterBack:
-          backBounds === undefined || linkBounds === undefined
-            ? undefined
-            : linkBounds.left > backBounds.right,
-        linkWhiteSpace: linkStyle?.whiteSpace,
-      }
-    }
-    const expectedHeaderLayout = {
-      backHeight: 44,
-      closeHeight: 44,
-      headerGap: '0px',
-      horizontalOverflow: false,
-      linkFontSize: '14px',
-      linkHeight: 44,
-      linkPaddingLeft: '10px',
-      linkPaddingRight: '10px',
-      linkVerticalCenterAligned: true,
-      linkToCloseGap: 0,
-      spaceAfterBack: true,
-      linkWhiteSpace: 'nowrap',
-    }
     try {
+      await page.viewport(320, 812)
+      addReadySource(doc, 'source-a', '資料ページ')
+      mountSourcePanel(doc, { isMobile: true })
+      clickSource('資料ページ')
+      await waitForLoadedBody()
+
+      const readHeaderLayout = () => {
+        const header = host?.querySelector<HTMLElement>(
+          '[aria-label="資料の詳細"] header',
+        )
+        const back = header?.querySelector<HTMLButtonElement>('button')
+        const link = header?.querySelector<HTMLAnchorElement>('a')
+        const close = [...(header?.querySelectorAll('button') ?? [])].find(
+          (button) => button.textContent === '閉じる',
+        )
+        const backBounds = back?.getBoundingClientRect()
+        const linkBounds = link?.getBoundingClientRect()
+        const closeBounds = close?.getBoundingClientRect()
+        const headerBounds = header?.getBoundingClientRect()
+        const linkStyle =
+          link === undefined ? undefined : getComputedStyle(link)
+        return {
+          backHeight: backBounds === undefined ? undefined : backBounds.height,
+          closeHeight:
+            closeBounds === undefined ? undefined : closeBounds.height,
+          headerGap:
+            header === undefined ? undefined : getComputedStyle(header).gap,
+          horizontalOverflow:
+            header === undefined ||
+            backBounds === undefined ||
+            closeBounds === undefined ||
+            headerBounds === undefined
+              ? undefined
+              : header.scrollWidth > header.clientWidth ||
+                backBounds.left < headerBounds.left ||
+                closeBounds.right > headerBounds.right,
+          linkFontSize: linkStyle?.fontSize,
+          linkHeight: linkBounds === undefined ? undefined : linkBounds.height,
+          linkPaddingLeft: linkStyle?.paddingLeft,
+          linkPaddingRight: linkStyle?.paddingRight,
+          linkVerticalCenterAligned:
+            linkBounds === undefined || headerBounds === undefined
+              ? undefined
+              : Math.abs(
+                  linkBounds.top +
+                    linkBounds.height / 2 -
+                    (headerBounds.top + headerBounds.height / 2),
+                ) <= 0.5,
+          linkToCloseGap:
+            linkBounds === undefined || closeBounds === undefined
+              ? undefined
+              : closeBounds.left - linkBounds.right,
+          spaceAfterBack:
+            backBounds === undefined || linkBounds === undefined
+              ? undefined
+              : linkBounds.left > backBounds.right,
+          linkWhiteSpace: linkStyle?.whiteSpace,
+        }
+      }
+
+      const expectedHeaderLayout = {
+        backHeight: 44,
+        closeHeight: 44,
+        headerGap: '0px',
+        horizontalOverflow: false,
+        linkFontSize: '14px',
+        linkHeight: 44,
+        linkPaddingLeft: '10px',
+        linkPaddingRight: '10px',
+        linkVerticalCenterAligned: true,
+        linkToCloseGap: 0,
+        spaceAfterBack: true,
+        linkWhiteSpace: 'nowrap',
+      }
       expect(readHeaderLayout()).toEqual(expectedHeaderLayout)
     } finally {
       doc.destroy()
@@ -1778,24 +1781,24 @@ describe('SourcePanel', () => {
   })
 
   it('keeps the mobile header gap when a source has no URL', async () => {
-    await page.viewport(320, 812)
     const doc = new Y.Doc()
-    addReadySource(doc, 'source-a', '資料ページ', null)
-    mountSourcePanel(doc, { isMobile: true })
-    clickSource('資料ページ')
-    await waitForLoadedBody()
-
-    const readHeaderLayout = () => {
-      const header = host?.querySelector<HTMLElement>(
-        '[aria-label="資料の詳細"] header',
-      )
-      return {
-        gap: header === undefined ? undefined : getComputedStyle(header).gap,
-        linkCount: header?.querySelectorAll('a').length,
-      }
-    }
-    const expectedHeaderLayout = { gap: '8px', linkCount: 0 }
     try {
+      await page.viewport(320, 812)
+      addReadySource(doc, 'source-a', '資料ページ', null)
+      mountSourcePanel(doc, { isMobile: true })
+      clickSource('資料ページ')
+      await waitForLoadedBody()
+
+      const readHeaderLayout = () => {
+        const header = host?.querySelector<HTMLElement>(
+          '[aria-label="資料の詳細"] header',
+        )
+        return {
+          gap: header === undefined ? undefined : getComputedStyle(header).gap,
+          linkCount: header?.querySelectorAll('a').length,
+        }
+      }
+      const expectedHeaderLayout = { gap: '8px', linkCount: 0 }
       expect(readHeaderLayout()).toEqual(expectedHeaderLayout)
     } finally {
       doc.destroy()
