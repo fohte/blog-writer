@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Default)]
-pub(crate) struct LogBuffer(Arc<Mutex<Vec<u8>>>);
+struct LogBuffer(Arc<Mutex<Vec<u8>>>);
 
 impl std::io::Write for LogBuffer {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
@@ -26,7 +26,7 @@ impl<'writer> tracing_subscriber::fmt::MakeWriter<'writer> for LogBuffer {
 }
 
 impl LogBuffer {
-    pub(crate) fn contents(&self) -> String {
+    fn contents(&self) -> String {
         String::from_utf8(
             self.0
                 .lock()
@@ -35,4 +35,20 @@ impl LogBuffer {
         )
         .unwrap()
     }
+}
+
+pub(crate) fn capture_logs<T>(capture: impl FnOnce() -> T) -> (T, String) {
+    // Keep a second dispatcher alive so tracing-core does not reuse a callsite's cached interest.
+    let _second_dispatcher = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    let logs = LogBuffer::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(logs.clone())
+        .without_time()
+        .with_ansi(false)
+        .with_level(false)
+        .with_target(false)
+        .finish();
+    let result = tracing::subscriber::with_default(subscriber, capture);
+
+    (result, logs.contents())
 }

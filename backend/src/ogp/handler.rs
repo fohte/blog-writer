@@ -95,6 +95,7 @@ mod tests {
 
     use axum::{Router, body::Body, http::Request};
     use encoding_rs::Encoding;
+    use indoc::indoc;
     use rstest::rstest;
     use serde_json::{Value, json};
     use tower::ServiceExt;
@@ -103,7 +104,7 @@ mod tests {
         app::AppState,
         ogp::{FetchOgpRequest, OgpResponse, router},
         safe_fetch::{FetchResponse, SafeFetchError, SafeFetchFuture, SafeFetchService},
-        test_support::LogBuffer,
+        test_support::capture_logs,
     };
 
     use super::response_for_fetch;
@@ -319,7 +320,9 @@ mod tests {
             description: None,
             image: None,
         },
-        "OGP page is unavailable host=resolved.invalid reason=\"not_html\"\n"
+        indoc! {r#"
+            OGP page is unavailable host=resolved.invalid reason="not_html"
+        "#}
     )]
     #[case::bot_challenge(
         "https://amazon.zz/items/fake?token=hidden",
@@ -334,7 +337,9 @@ mod tests {
             description: None,
             image: None,
         },
-        "OGP page is unavailable host=www.amazon.zz reason=\"bot_challenge\"\n"
+        indoc! {r#"
+            OGP page is unavailable host=www.amazon.zz reason="bot_challenge"
+        "#}
     )]
     #[case::image_missing(
         "https://site.invalid/posts/fake?token=hidden",
@@ -349,7 +354,9 @@ mod tests {
             description: None,
             image: None,
         },
-        "OGP image is unavailable host=site.invalid reason=\"image_missing\"\n"
+        indoc! {r#"
+            OGP image is unavailable host=site.invalid reason="image_missing"
+        "#}
     )]
     #[case::fetch_error(
         "https://fetch.invalid/private/fake?token=hidden",
@@ -364,7 +371,9 @@ mod tests {
             description: None,
             image: None,
         },
-        "OGP page is unavailable host=fetch.invalid reason=\"disallowed_address\"\n"
+        indoc! {r#"
+            OGP page is unavailable host=fetch.invalid reason="disallowed_address"
+        "#}
     )]
     fn logs_unavailable_reasons_without_url_path_or_query(
         #[case] request_url: &str,
@@ -375,16 +384,6 @@ mod tests {
         #[case] expected_response: OgpResponse,
         #[case] expected_log: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let _second_dispatcher =
-            tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
-        let logs = LogBuffer::default();
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(logs.clone())
-            .without_time()
-            .with_ansi(false)
-            .with_level(false)
-            .with_target(false)
-            .finish();
         let result = if fetch_error {
             Err(SafeFetchError::DisallowedAddress)
         } else {
@@ -395,14 +394,9 @@ mod tests {
             })
         };
 
-        let actual = tracing::subscriber::with_default(subscriber, || {
-            response_for_fetch(result, request_url)
-        });
+        let (actual, logs) = capture_logs(|| response_for_fetch(result, request_url));
 
-        assert_eq!(
-            (actual, logs.contents()),
-            (expected_response, expected_log.to_owned())
-        );
+        assert_eq!((actual, logs), (expected_response, expected_log.to_owned()));
         Ok(())
     }
 }

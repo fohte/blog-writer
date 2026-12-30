@@ -571,7 +571,7 @@ mod tests {
             image: Some("https://images.invalid/fake-cover.png".to_owned()),
         }
     )]
-    #[case::amazon_book_description_matching_title_is_suppressed(
+    #[case::amazon_product_page_ignores_meta_description_without_other_description(
         "https://www.amazon.co.zz/items/fake-book",
         indoc! {r#"
             <html><head>

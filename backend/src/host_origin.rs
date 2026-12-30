@@ -154,7 +154,7 @@ mod tests {
     use serde_json::{Value, json};
     use tower::ServiceExt;
 
-    use crate::test_support::LogBuffer;
+    use crate::test_support::capture_logs;
 
     use super::{HostOriginPolicy, enforce_host_origin};
 
@@ -177,18 +177,6 @@ mod tests {
 
     #[test]
     fn rejected_request_logs_request_metadata_without_query_string() {
-        // A second live dispatcher keeps tracing-core from caching this callsite's interest from the current thread alone.
-        let _second_dispatcher =
-            tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
-        let logs = LogBuffer::default();
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(logs.clone())
-            .without_time()
-            .with_ansi(false)
-            .with_level(false)
-            .with_target(false)
-            .finish();
-
         let request = Request::builder()
             .method("GET")
             .uri("/articles/example?token=secret")
@@ -201,7 +189,7 @@ mod tests {
             .enable_all()
             .build()
             .unwrap();
-        let response = tracing::subscriber::with_default(subscriber, || {
+        let (response, logs) = capture_logs(|| {
             runtime.block_on(response(
                 test_router(),
                 request.body(Body::empty()).unwrap(),
@@ -209,7 +197,7 @@ mod tests {
         });
 
         assert_eq!(
-            (response.0, response.1, logs.contents()),
+            (response.0, response.1, logs),
             (
                 403,
                 json!({"error": "Forbidden"}),
