@@ -1,6 +1,13 @@
 import { Input } from '@fohte/ui/input'
 import { Kbd } from '@fohte/ui/kbd'
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
+import {
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react'
 
 import { getArticleExportTargetState } from '#article/export'
 
@@ -40,6 +47,10 @@ export function ArticlePublishSlug({
   const focusAfterOpen = useRef(false)
   const previousSlug = useRef(slug)
   const draftAtStart = useRef(slug)
+  const syncDraftToSlug = useCallback((nextSlug: string) => {
+    setDraft(nextSlug)
+    draftAtStart.current = nextSlug
+  }, [])
   const savedIssue = getArticleExportTargetState(
     pathTemplate,
     slug,
@@ -65,52 +76,50 @@ export function ArticlePublishSlug({
     const slugChanged = previousSlug.current !== slug
     const draftUntouched = draft === previousSlug.current
     if (slugChanged && (!editing || draftUntouched)) {
-      setDraft(slug)
-    }
-    if (slugChanged && slug === '' && (!editing || draftUntouched)) {
-      draftAtStart.current = ''
+      syncDraftToSlug(slug)
     }
     if (slugChanged && slug === '' && !editing) {
       onEditingChange(true)
     }
     if (slugChanged && slug !== '' && editing && !focused && draftUntouched) {
+      setFocused(false)
       onEditingChange(false)
     }
     previousSlug.current = slug
-  }, [draft, editing, focused, onEditingChange, slug])
+  }, [draft, editing, focused, onEditingChange, slug, syncDraftToSlug])
 
-  const close = () => {
-    setDraft(slug)
-    if (slug !== '') setFocused(false)
+  const close = (nextSlug: string = slug) => {
+    syncDraftToSlug(nextSlug)
+    setFocused(false)
     onEditingChange(false)
   }
 
   const save = () => {
     if (invalid) return
     if (draft === draftAtStart.current && draft !== slug) {
-      close()
+      syncDraftToSlug(slug)
+      if (slug !== '') close(slug)
       return
     }
     if (draft === '') {
       if (slug !== '') {
         if (!onSlugChange(undefined)) return
-        draftAtStart.current = ''
+        syncDraftToSlug('')
       }
       return
     }
     if (draft === slug) {
-      close()
+      close(slug)
       return
     }
     if (!onSlugChange(draft)) return
-    close()
+    close(draft)
   }
 
   const startEditing = () => {
     if (disabled) return
     focusAfterOpen.current = true
-    draftAtStart.current = slug
-    setDraft(slug)
+    syncDraftToSlug(slug)
     onEditingChange(true)
   }
 
@@ -120,10 +129,9 @@ export function ArticlePublishSlug({
       if (isCompositionKey(event)) return
       event.preventDefault()
       if (slug === '') {
-        setDraft('')
+        syncDraftToSlug('')
       } else {
-        setDraft(slug)
-        close()
+        close(slug)
       }
       return
     }
@@ -150,7 +158,7 @@ export function ArticlePublishSlug({
             autoCapitalize="none"
             autoComplete="off"
             autoCorrect="off"
-            className="publish-slug-input h-9 w-full min-w-0 border bg-card px-2.5 font-mono text-foreground focus-visible:ring-0"
+            className="md:publish-slug-input h-9 w-full min-w-0 border bg-card px-2.5 font-mono text-foreground focus-visible:ring-0"
             disabled={disabled}
             id={inputId}
             onBlur={() => {
@@ -197,10 +205,8 @@ export function ArticlePublishSlug({
       ) : (
         <>
           <div className="flex min-h-9 items-center gap-4 font-mono text-sm">
-            <span
-              className={`min-w-0 wrap-anywhere ${slug === '' ? 'text-muted-foreground-strong' : 'text-foreground'}`}
-            >
-              {slug === '' ? '未設定' : slug}
+            <span className="min-w-0 wrap-anywhere text-foreground">
+              {slug}
             </span>
             <button
               aria-label="slug を変更"

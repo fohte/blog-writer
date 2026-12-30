@@ -1235,20 +1235,122 @@ describe('ArticlePublishContainer', () => {
     rerender({ ...article, exportSlug: '' })
     await fillTextbox('slug', 'sample-post')
     await pressKey('{Enter}')
+    const afterDiscard = readSlugState()
+    await fillTextbox('slug', 'sample-post')
+    await pressKey('{Enter}')
+    await vi.waitFor(() => {
+      if (readSlugState().displayValue !== 'sample-post')
+        throw new Error('Waiting for the slug to be saved again')
+    })
+
+    expect(readSlugStateSequence(afterDiscard, readSlugState())).toEqual([
+      {
+        input: '',
+        inputFocused: true,
+        inputBorderColor: 'rgb(250, 250, 250)',
+        displayValue: null,
+        slugError: '! slug が未設定です。決めると PR を作れます。',
+        dateError: null,
+        dateInputInvalid: 'false',
+        path: null,
+        showDiffDisabled: true,
+        publishDisabled: null,
+        settingsUpdates: [],
+      },
+      {
+        input: null,
+        inputFocused: false,
+        inputBorderColor: null,
+        displayValue: 'sample-post',
+        slugError: null,
+        dateError: null,
+        dateInputInvalid: 'false',
+        path: '→ posts/sample-post.md',
+        showDiffDisabled: false,
+        publishDisabled: null,
+        settingsUpdates: [
+          { id: 'article-one', settings: { exportSlug: 'sample-post' } },
+        ],
+      },
+    ])
+  })
+
+  it('saves the previous slug after syncing an untouched editor', async () => {
+    const rerender = renderPublish()
+    await openSlugEditor()
+    rerender({ ...article, exportSlug: 'remote-post' })
+    await fillTextbox('slug', 'sample-post')
+    await pressKey('{Enter}')
+    await vi.waitFor(() => {
+      if (readSlugState().displayValue !== 'sample-post')
+        throw new Error('Waiting for the previous slug to be saved')
+    })
 
     expect(readSlugState()).toEqual({
-      input: '',
-      inputFocused: true,
-      inputBorderColor: 'rgb(250, 250, 250)',
-      displayValue: null,
-      slugError: '! slug が未設定です。決めると PR を作れます。',
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: 'sample-post',
+      slugError: null,
       dateError: null,
       dateInputInvalid: 'false',
-      path: null,
-      showDiffDisabled: true,
+      path: '→ posts/sample-post.md',
+      showDiffDisabled: false,
       publishDisabled: null,
-      settingsUpdates: [],
+      settingsUpdates: [
+        { id: 'article-one', settings: { exportSlug: 'sample-post' } },
+      ],
     })
+  })
+
+  it('closes a freshly saved slug editor without stale focus after remote updates', async () => {
+    const rerender = renderPublish({ exportSlug: '' })
+    await fillTextbox('slug', 'sample-post')
+    await pressKey('{Enter}')
+    await vi.waitFor(() => {
+      if (readSlugState().displayValue !== 'sample-post')
+        throw new Error('Waiting for the new slug to be saved')
+    })
+    rerender({ ...article, exportSlug: '' })
+    const afterRemoteClear = readSlugState()
+    rerender({ ...article, exportSlug: 'remote-post' })
+    await vi.waitFor(() => {
+      if (readSlugState().displayValue !== 'remote-post')
+        throw new Error('Waiting for the remote slug to appear')
+    })
+
+    expect(readSlugStateSequence(afterRemoteClear, readSlugState())).toEqual([
+      {
+        input: '',
+        inputFocused: false,
+        inputBorderColor: 'rgb(42, 42, 42)',
+        displayValue: null,
+        slugError: '! slug が未設定です。決めると PR を作れます。',
+        dateError: null,
+        dateInputInvalid: 'false',
+        path: null,
+        showDiffDisabled: true,
+        publishDisabled: null,
+        settingsUpdates: [
+          { id: 'article-one', settings: { exportSlug: 'sample-post' } },
+        ],
+      },
+      {
+        input: null,
+        inputFocused: false,
+        inputBorderColor: null,
+        displayValue: 'remote-post',
+        slugError: null,
+        dateError: null,
+        dateInputInvalid: 'false',
+        path: '→ posts/remote-post.md',
+        showDiffDisabled: false,
+        publishDisabled: null,
+        settingsUpdates: [
+          { id: 'article-one', settings: { exportSlug: 'sample-post' } },
+        ],
+      },
+    ])
   })
 
   it('uses the visible date-prefixed path for diff and publish requests', async () => {

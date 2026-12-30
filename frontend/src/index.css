@@ -18,10 +18,7 @@
 }
 
 @utility publish-slug-input {
-  font-size: 16px;
-  @media (width >= 48rem) {
-    font-size: 13px;
-  }
+  font-size: 13px;
 }
 
 @utility editor-slug-hint-text {

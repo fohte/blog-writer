@@ -166,7 +166,7 @@ export function ArticlePublishView({
             aria-describedby={
               dateUnavailable ? frontmatterDateErrorId : undefined
             }
-            className="font-mono text-xs leading-relaxed font-normal text-foreground aria-invalid:ring-0 dark:aria-invalid:ring-0"
+            className="font-mono text-xs leading-relaxed font-normal text-foreground not-focus-visible:aria-invalid:ring-0"
             disabled={busy}
             id={frontmatterInputId}
             onChange={(event) => {
