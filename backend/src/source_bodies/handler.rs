@@ -199,8 +199,9 @@ pub(super) async fn store_body(
         .map_err(storage_error)
 }
 
-pub(super) fn storage_error(error: sqlx::Error) -> AppError {
-    tracing::error!(error = %error, "source body storage failed");
+pub(super) fn storage_error(_error: sqlx::Error) -> AppError {
+    // SQLx errors can include the full connection URL.
+    tracing::error!("source body storage failed");
     AppError::Internal("Source body storage failed".to_owned())
 }
 

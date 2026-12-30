@@ -6,6 +6,7 @@
 
 - `BACKEND_BIND_ADDR` sets the listening address. It defaults to `127.0.0.1:3000`; the container image defaults to `0.0.0.0:3000`.
 - `DATABASE_URL` is required to start the backend. `postgres://` and `postgresql://` URLs connect to PostgreSQL; `sqlite://` URLs use a SQLite file, which is created when it does not exist. Migrations run automatically at startup.
+- `SENTRY_DSN` enables Sentry error reporting when non-empty. `SENTRY_ENVIRONMENT` is required when a DSN is set, and `SENTRY_RELEASE` is optional. Without a DSN, Sentry is disabled. Panic events are captured; `ERROR`-level `tracing` and `log` events are sent subject to the `RUST_LOG` filter.
 - `BACKEND_MCP_ENABLED=true` enables the Streamable HTTP MCP endpoint at `/mcp`, which can read articles, create articles, create and update memos, read full memo content, add URL sources, and propose title and body edits for review in the editor. It also stores slug proposals, which are not shown in the editor yet. It saves readable source page content with each URL source. It defaults to `false`. `1` and `true` enable it; `0` and `false` disable it.
 - `BACKEND_ALLOWED_HOSTS` sets comma-separated Host values, including ports when needed.
 - `BACKEND_ALLOWED_ORIGINS` sets comma-separated origins in `scheme://host[:port]` form.

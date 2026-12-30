@@ -9,6 +9,7 @@ use std::{
 
 use flate2::read::GzDecoder;
 use futures_util::{SinkExt, StreamExt};
+use rstest::rstest;
 use serde_json::Value;
 use tokio_tungstenite::{connect_async, tungstenite::Message as ClientMessage};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers::method};
@@ -34,43 +35,59 @@ struct ObservedRun {
     sentry_events: Vec<SentryEvent>,
 }
 
-#[tokio::test]
-async fn sends_startup_failure_to_sentry() -> Result<(), Box<dyn Error + Send + Sync>> {
+#[rstest]
+#[test_attr(tokio::test)]
+#[case::startup(
+    &[],
+    "malformed-database-url-secret",
+    Some("invalid-address"),
+    "backend stopped with an error: BACKEND_BIND_ADDR must be a valid socket address",
+)]
+#[case::malformed_database_url(
+    &["--migrate-only"],
+    "malformed-database-url-secret",
+    None,
+    "backend stopped with an error: unsupported DATABASE_URL scheme",
+)]
+async fn sends_command_failure_to_sentry(
+    #[case] args: &[&str],
+    #[case] database_url: &str,
+    #[case] bind_addr: Option<&str>,
+    #[case] expected_message: &str,
+) -> Result<(), Box<dyn Error + Send + Sync>> {
     let sentry_server = start_sentry_server().await;
-    let database_url = "malformed-database-url-secret";
-    let output = backend_command(&sentry_server)
-        .env("DATABASE_URL", database_url)
-        .env("BACKEND_BIND_ADDR", "invalid-address")
-        .output()?;
+    let mut command = backend_command(&sentry_server);
+    command.args(args).env("DATABASE_URL", database_url);
+    if let Some(bind_addr) = bind_addr {
+        command.env("BACKEND_BIND_ADDR", bind_addr);
+    }
+    let output = command.output()?;
 
     assert_eq!(
         observe_run(output, None, database_url, &sentry_server).await?,
-        expected_failure(
-            Some(1),
-            None,
-            "backend stopped with an error: BACKEND_BIND_ADDR must be a valid socket address",
-        ),
+        expected_failure(Some(1), None, expected_message),
     );
 
     Ok(())
 }
 
 #[tokio::test]
-async fn sends_migration_failure_to_sentry_without_logging_database_url()
+async fn sends_migration_connection_failure_to_sentry_without_database_url()
 -> Result<(), Box<dyn Error + Send + Sync>> {
     let sentry_server = start_sentry_server().await;
-    let database_url = "malformed-database-url-secret";
+    let database_directory = tempfile::tempdir()?;
+    let database_url = format!("sqlite://{}", database_directory.path().display());
     let output = backend_command(&sentry_server)
         .arg("--migrate-only")
-        .env("DATABASE_URL", database_url)
+        .env("DATABASE_URL", &database_url)
         .output()?;
 
     assert_eq!(
-        observe_run(output, None, database_url, &sentry_server).await?,
+        observe_run(output, None, &database_url, &sentry_server).await?,
         expected_failure(
             Some(1),
             None,
-            "backend stopped with an error: unsupported DATABASE_URL scheme",
+            "backend stopped with an error: database connection failed",
         ),
     );
 
@@ -140,7 +157,7 @@ async fn sends_processing_error_to_sentry() -> Result<(), Box<dyn Error + Send +
         expected_failure(
             Some(0),
             Some(101),
-            "failed to persist synchronization update: error returned from database: (code: 1) no such table: sync_updates",
+            "failed to persist synchronization update: synchronization database operation failed",
         ),
     );
 
@@ -163,12 +180,11 @@ fn backend_command(sentry_server: &MockServer) -> Command {
     );
     let mut command = Command::new(env!("CARGO_BIN_EXE_backend"));
     command
+        .env_clear()
+        .env("NO_COLOR", "1")
         .env("SENTRY_DSN", sentry_dsn)
         .env("SENTRY_ENVIRONMENT", "test")
-        .env("RUST_LOG", "info")
-        .env_remove("SENTRY_RELEASE")
-        .env_remove("BACKEND_BIND_ADDR")
-        .env_remove("DATABASE_URL");
+        .env("RUST_LOG", "info");
     command
 }
 

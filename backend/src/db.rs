@@ -16,8 +16,10 @@ pub enum DatabaseError {
     MissingUrl,
     #[error("unsupported DATABASE_URL scheme")]
     UnsupportedScheme,
+    // SQLx connection errors can include the full connection URL.
     #[error("database connection failed")]
     Connect(#[from] sqlx::Error),
+    // Migration errors can wrap SQLx errors that contain connection details.
     #[error("database migration failed")]
     Migrate(#[from] sqlx::migrate::MigrateError),
 }

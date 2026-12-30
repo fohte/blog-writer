@@ -150,8 +150,9 @@ fn database(state: &AppState) -> Result<&sqlx::AnyPool, AppError> {
     })
 }
 
-pub(super) fn database_error(error: sqlx::Error) -> AppError {
-    tracing::error!(error = %error, "image storage query failed");
+pub(super) fn database_error(_error: sqlx::Error) -> AppError {
+    // SQLx errors can include the full connection URL.
+    tracing::error!("image storage query failed");
     AppError::Internal("Image storage failed".to_owned())
 }
 
