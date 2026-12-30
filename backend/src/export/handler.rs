@@ -25,7 +25,7 @@ pub struct DestinationResponse {
     pub id: String,
     pub repository: String,
     pub base_branch: String,
-    /// Path inside the repository, where `{slug}` stands for the article slug.
+    /// Path inside the repository, where `{slug}` stands for the article slug and optional `{date}` stands for the publication date.
     pub path_template: String,
     pub format: ExportFormat,
     pub frontmatter_template: String,
@@ -42,6 +42,9 @@ pub struct SlugQuery {
     /// Slug that starts with an ASCII letter or digit and contains only ASCII letters, digits, dots, underscores, or hyphens.
     #[param(pattern = "^[A-Za-z0-9][A-Za-z0-9._-]*$")]
     pub slug: String,
+    /// Publication date in YYYY-MM-DD format, required when the path template contains `{date}`.
+    #[param(pattern = "^\\d{4}-\\d{2}-\\d{2}$")]
+    pub date: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -57,6 +60,9 @@ pub struct PublishArticleRequest {
     /// Slug that starts with an ASCII letter or digit and contains only ASCII letters, digits, dots, underscores, or hyphens.
     #[schema(pattern = "^[A-Za-z0-9][A-Za-z0-9._-]*$")]
     pub slug: String,
+    /// Publication date in YYYY-MM-DD format, required when the path template contains `{date}`.
+    #[schema(pattern = "^\\d{4}-\\d{2}-\\d{2}$")]
+    pub date: Option<String>,
     pub content: String,
     pub sha: Option<String>,
 }
@@ -123,7 +129,7 @@ pub async fn list_article_pulls(
     ),
     responses(
         (status = 200, description = "Current file contents, or null when the file does not exist", body = ArticleFileResponse),
-        (status = 400, description = "Invalid article ID or slug", body = ErrorResponse),
+        (status = 400, description = "Invalid article ID, slug, or date", body = ErrorResponse),
         (status = 404, description = "Destination not found", body = ErrorResponse),
         (status = 503, description = "Export publishing is not configured", body = ErrorResponse)
     )
@@ -136,7 +142,7 @@ pub async fn get_article_file(
     let export = state.export.as_ref().ok_or(AppError::ExportUnavailable)?;
     let destination = find_destination(export.destinations(), &destination_id)?;
     let file = export
-        .get_article_file(destination, &article_id, &query.slug)
+        .get_article_file(destination, &article_id, query.date.as_deref(), &query.slug)
         .await
         .map_err(map_export_error)?;
 
@@ -162,7 +168,7 @@ pub async fn get_article_file(
     request_body = PublishArticleRequest,
     responses(
         (status = 200, description = "Pull request URL", body = PublishArticleResponse),
-        (status = 400, description = "Invalid article ID or slug, or more than 50 unregistered HTTP(S) CardLink hrefs", body = ErrorResponse),
+        (status = 400, description = "Invalid article ID, slug, or date, or more than 50 unregistered HTTP(S) CardLink hrefs", body = ErrorResponse),
         (status = 404, description = "Destination not found", body = ErrorResponse),
         (status = 409, description = "Remote file changed; fetch its current version before retrying", body = ErrorResponse),
         (status = 422, description = "The article links to an image that is not stored", body = ErrorResponse),
@@ -178,8 +184,15 @@ pub async fn publish_article(
     let export = state.export.as_ref().ok_or(AppError::ExportUnavailable)?;
     let destination = find_destination(export.destinations(), &destination_id)?;
     // Rejected input must not make the draft's images public.
-    validate_article_target(&article_id, &request.slug).map_err(map_export_error)?;
+    validate_article_target(
+        destination,
+        &article_id,
+        request.date.as_deref(),
+        &request.slug,
+    )
+    .map_err(map_export_error)?;
     let article = ArticleContent {
+        date: request.date,
         slug: request.slug,
         content: images::publish_draft_images(&state, request.content).await?,
         sha: request.sha,
@@ -222,7 +235,7 @@ fn map_export_error(error: ExportError) -> AppError {
     match error {
         ExportError::InvalidInput => AppError::Client {
             status: axum::http::StatusCode::BAD_REQUEST,
-            message: "Invalid article ID or slug".to_owned(),
+            message: "Invalid article ID, slug, or date".to_owned(),
         },
         ExportError::TooManyOgpHrefs => AppError::Client {
             status: axum::http::StatusCode::BAD_REQUEST,

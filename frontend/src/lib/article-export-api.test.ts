@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { getArticlePulls, getExportDestinations } from '#lib/article-export-api'
+import {
+  getArticlePulls,
+  getExportArticleFile,
+  getExportDestinations,
+  publishArticle,
+} from '#lib/article-export-api'
 
 const destination = {
   id: 'sample-site',
@@ -92,4 +97,60 @@ describe('getExportDestinations', () => {
       })
     },
   )
+})
+
+describe('article export requests', () => {
+  it('uses the resolved date and slug for diff requests', async () => {
+    const fetcher = vi.fn<typeof fetch>(() =>
+      Promise.resolve(Response.json({ content: null, sha: null })),
+    )
+    await getExportArticleFile(
+      fetcher,
+      'sample-site',
+      'sample-article',
+      'article',
+      '2031-04-07',
+    ).match(
+      () => undefined,
+      () => undefined,
+    )
+
+    expect(fetcher.mock.calls).toEqual([
+      [
+        '/api/export/sample-site/articles/sample-article?slug=article&date=2031-04-07',
+        {},
+      ],
+    ])
+  })
+
+  it('publishes the same resolved date and slug used for diff requests', async () => {
+    const fetcher = vi.fn<typeof fetch>(() =>
+      Promise.resolve(Response.json({ url: 'https://github.example/pull/1' })),
+    )
+    await publishArticle(fetcher, 'sample-site', 'sample-article', {
+      date: '2031-04-07',
+      slug: 'article',
+      content: 'content',
+      sha: null,
+    }).match(
+      () => undefined,
+      () => undefined,
+    )
+
+    expect(fetcher.mock.calls).toEqual([
+      [
+        '/api/export/sample-site/articles/sample-article',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            date: '2031-04-07',
+            slug: 'article',
+            content: 'content',
+            sha: null,
+          }),
+        },
+      ],
+    ])
+  })
 })

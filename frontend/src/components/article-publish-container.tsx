@@ -5,8 +5,8 @@ import { readBody } from '#article/body'
 import {
   createArticleFrontmatter,
   exportArticleBody,
-  isValidArticleSlug,
   prependArticleFrontmatter,
+  resolveArticleExportTarget,
 } from '#article/export'
 import { ArticlePublishView } from '#components/article-publish-view'
 import type { ArticlePulls } from '#hooks/use-article-pulls'
@@ -30,6 +30,7 @@ type ArticlePublishContainerProps = {
 type PreparedPublish = {
   destinationId: string
   slug: string
+  target: { date?: string; slug: string }
   frontmatter: string
   body: string
   content: string
@@ -203,10 +204,18 @@ export function ArticlePublishContainer({
   async function loadDiff(preserveError: boolean): Promise<number | undefined> {
     const destination = selectedDestination
     const destinationId = selectedDestinationId
+    const target =
+      destination === undefined
+        ? undefined
+        : resolveArticleExportTarget(
+            destination.path_template,
+            slug,
+            frontmatter,
+          )
     if (
       destination === undefined ||
       destinationId === undefined ||
-      !isValidArticleSlug(slug)
+      target === undefined
     ) {
       return undefined
     }
@@ -233,7 +242,8 @@ export function ArticlePublishContainer({
       fetch,
       destinationId,
       article.id,
-      slug,
+      target.slug,
+      target.date,
     ).match(
       (value) => ({ file: value }) as const,
       (requestError) => ({ error: requestError.message }) as const,
@@ -248,6 +258,7 @@ export function ArticlePublishContainer({
     setPrepared({
       destinationId,
       slug,
+      target,
       frontmatter,
       body,
       content,
@@ -284,7 +295,10 @@ export function ArticlePublishContainer({
       prepared.destinationId,
       article.id,
       {
-        slug: prepared.slug,
+        ...(prepared.target.date === undefined
+          ? {}
+          : { date: prepared.target.date }),
+        slug: prepared.target.slug,
         content: prepared.content,
         sha: prepared.sha,
       },
