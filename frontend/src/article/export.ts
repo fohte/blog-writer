@@ -15,10 +15,51 @@ export type ArticleExportTarget = {
   path: string
 }
 
+export type ArticleExportTargetState = {
+  target: ArticleExportTarget | undefined
+  slugIssue: 'unset' | 'invalid' | undefined
+  dateIssue: 'missing' | undefined
+}
+
 function getFrontmatterDate(frontmatter: string): string | undefined {
   return /^date:\s*["']?(\d{4}-\d{2}-\d{2})(?=["'\sTt]|$)/m.exec(
     frontmatter,
   )?.[1]
+}
+
+export function getArticleExportTargetState(
+  pathTemplate: string,
+  slug: string,
+  frontmatter: string,
+): ArticleExportTargetState {
+  const usesDate = pathTemplate.includes('{date}')
+  const slugDate = usesDate ? /^(\d{4}-\d{2}-\d{2})-(.*)$/.exec(slug) : null
+  const date = usesDate
+    ? (slugDate?.[1] ?? getFrontmatterDate(frontmatter))
+    : undefined
+  const resolvedSlug = slugDate?.[2] ?? slug
+  const slugIssue =
+    resolvedSlug === ''
+      ? 'unset'
+      : isValidArticleSlug(resolvedSlug)
+        ? undefined
+        : 'invalid'
+  const dateIssue = usesDate && date === undefined ? 'missing' : undefined
+  if (slugIssue !== undefined || dateIssue !== undefined) {
+    return { target: undefined, slugIssue, dateIssue }
+  }
+
+  return {
+    target: {
+      ...(date === undefined ? {} : { date }),
+      slug: resolvedSlug,
+      path: pathTemplate
+        .replace('{date}', date ?? '')
+        .replace('{slug}', resolvedSlug),
+    },
+    slugIssue: undefined,
+    dateIssue: undefined,
+  }
 }
 
 export function resolveArticleExportTarget(
@@ -26,23 +67,7 @@ export function resolveArticleExportTarget(
   slug: string,
   frontmatter: string,
 ): ArticleExportTarget | undefined {
-  const usesDate = pathTemplate.includes('{date}')
-  const slugDate = usesDate ? /^(\d{4}-\d{2}-\d{2})-(.*)$/.exec(slug) : null
-  const date = usesDate
-    ? (slugDate?.[1] ?? getFrontmatterDate(frontmatter))
-    : undefined
-  const resolvedSlug = slugDate?.[2] ?? slug
-  if ((usesDate && date === undefined) || !isValidArticleSlug(resolvedSlug)) {
-    return undefined
-  }
-
-  return {
-    ...(date === undefined ? {} : { date }),
-    slug: resolvedSlug,
-    path: pathTemplate
-      .replace('{date}', date ?? '')
-      .replace('{slug}', resolvedSlug),
-  }
+  return getArticleExportTargetState(pathTemplate, slug, frontmatter).target
 }
 
 export function prependArticleFrontmatter(

@@ -32,7 +32,7 @@ const meta = {
     slug: 'sample-post',
     frontmatter: 'title: "Sample article"\ndate: "2026-01-15"',
     onDestinationChange: () => {},
-    onSlugChange: () => {},
+    onSlugChange: () => true,
     onFrontmatterChange: () => {},
     onShowDiff: () => {},
     onPublish: () => {},
@@ -99,6 +99,47 @@ export const DateBasedPath: Story = {
     ],
     slug: 'sample-post',
     frontmatter: 'title: "Sample article"\ndate: 2031-04-07',
+  },
+}
+
+export const UnsetSlug: Story = {
+  name: 'the unset slug stays open for its first value',
+  args: {
+    slug: '',
+  },
+}
+
+export const InvalidSlug: Story = {
+  name: 'the saved slug explains which characters are allowed',
+  args: {
+    slug: 'sample post',
+  },
+}
+
+export const MissingDate: Story = {
+  name: 'the frontmatter explains when its date cannot be read',
+  args: {
+    destinations: [
+      {
+        ...destinations[0],
+        path_template: 'posts/{date}-{slug}.md',
+      },
+    ],
+    frontmatter: 'title: "Sample article"',
+  },
+}
+
+export const SlugDateWithoutFrontmatterDate: Story = {
+  name: 'a date-prefixed slug supplies the path date',
+  args: {
+    destinations: [
+      {
+        ...destinations[0],
+        path_template: 'posts/{date}-{slug}.md',
+      },
+    ],
+    frontmatter: 'title: "Sample article"',
+    slug: '2031-04-07-sample-post',
   },
 }
 

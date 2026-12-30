@@ -5,6 +5,7 @@ import {
   createArticleFrontmatter,
   exportArticleBody,
   getArticleExportFilename,
+  getArticleExportTargetState,
   prependArticleFrontmatter,
   resolveArticleExportTarget,
 } from '#article/export'
@@ -248,6 +249,80 @@ describe('resolveArticleExportTarget', () => {
       ),
     ).toEqual(undefined)
   })
+})
+
+describe('getArticleExportTargetState', () => {
+  it.each([
+    [
+      'an unset slug and missing date',
+      'posts/{date}-{slug}.md',
+      '',
+      '',
+      {
+        target: undefined,
+        slugIssue: 'unset',
+        dateIssue: 'missing',
+      },
+    ],
+    [
+      'an invalid slug',
+      'posts/{slug}.md',
+      'sample post',
+      '',
+      {
+        target: undefined,
+        slugIssue: 'invalid',
+        dateIssue: undefined,
+      },
+    ],
+    [
+      'a missing frontmatter date',
+      'posts/{date}-{slug}.md',
+      'sample-post',
+      '',
+      {
+        target: undefined,
+        slugIssue: undefined,
+        dateIssue: 'missing',
+      },
+    ],
+    [
+      'a date-prefixed slug with no frontmatter date',
+      'posts/{date}-{slug}.md',
+      '2031-04-07-sample-post',
+      '',
+      {
+        target: {
+          date: '2031-04-07',
+          slug: 'sample-post',
+          path: 'posts/2031-04-07-sample-post.md',
+        },
+        slugIssue: undefined,
+        dateIssue: undefined,
+      },
+    ],
+    [
+      'a date-free path with no frontmatter date',
+      'posts/{slug}.md',
+      'sample-post',
+      '',
+      {
+        target: {
+          slug: 'sample-post',
+          path: 'posts/sample-post.md',
+        },
+        slugIssue: undefined,
+        dateIssue: undefined,
+      },
+    ],
+  ] as const)(
+    'reports the target and issues for %s',
+    (_label, pathTemplate, slug, frontmatter, expected) => {
+      expect(
+        getArticleExportTargetState(pathTemplate, slug, frontmatter),
+      ).toEqual(expected)
+    },
+  )
 })
 
 describe('getArticleExportFilename', () => {

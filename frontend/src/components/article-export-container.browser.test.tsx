@@ -186,7 +186,7 @@ describe('ArticleExportContainer', () => {
         },
       ],
       heading: '公開先へ PR',
-      alert: null,
+      alert: '! slug が未設定です。決めると PR を作れます。',
       backCount: 0,
     })
   })
@@ -218,7 +218,7 @@ describe('ArticleExportContainer', () => {
         },
       ],
       heading: '公開先へ PR',
-      alert: null,
+      alert: '! slug が未設定です。決めると PR を作れます。',
       backCount: 0,
       reloads: 1,
     })
