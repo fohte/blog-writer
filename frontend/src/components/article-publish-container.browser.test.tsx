@@ -244,6 +244,16 @@ function readPublishedState(
 function readPublishSaveFailureState() {
   return {
     error: document.querySelector('[role="alert"]')?.textContent,
+    settingsUpdates,
+    requests,
+  }
+}
+
+function readPreparedTitleChangeState() {
+  return {
+    frontmatter: readDestinationState().frontmatter,
+    diffContents: readDiffContents(),
+    publishButtonDisabled: isButtonDisabled('PR を作成') ?? null,
     requests,
   }
 }
@@ -990,6 +1000,72 @@ describe('ArticlePublishContainer', () => {
 
     expect(readPublishSaveFailureState()).toEqual({
       error: '設定を保存できませんでした。',
+      settingsUpdates: [
+        {
+          id: 'article-one',
+          settings: {
+            exportFrontmatter: 'title: "Sample article"\ndate: "2026-01-15"',
+          },
+        },
+      ],
+      requests: [
+        {
+          method: 'GET',
+          url: '/api/export/sample-site/articles/article-one?slug=sample-post',
+          body: null,
+        },
+      ],
+    })
+  })
+
+  it('keeps saved frontmatter after the day and title change before reopening', () => {
+    vi.setSystemTime(new Date(2026, 0, 16, 9, 5))
+    renderPublish(
+      {},
+      {
+        article: {
+          ...article,
+          title: 'Updated title',
+          exportFrontmatter: 'title: "Saved title"\ndate: "2026-01-13"',
+        },
+      },
+    )
+
+    expect(readDestinationState()).toEqual({
+      selectedDestination: 'sample-site',
+      frontmatter: 'title: "Saved title"\ndate: "2026-01-13"',
+      unavailableMessage: null,
+      showDiffDisabled: false,
+      canCreatePullRequest: false,
+      settingsUpdates: [],
+      requests: [],
+    })
+  })
+
+  it('requires a new diff after the article title changes', async () => {
+    const rerender = renderPublish(
+      {},
+      {
+        article: articleWithoutFrontmatter(),
+      },
+    )
+    await clickAndWait('差分を見る', waitForDiff)
+    rerender(articleWithoutFrontmatter({ title: 'Updated title' }))
+    await vi.waitFor(() => {
+      if (
+        readDestinationState().frontmatter !==
+        'title: "Updated title"\ndate: "2026-01-15"'
+      )
+        throw new Error('Waiting for the updated title in frontmatter')
+    })
+
+    expect(readPreparedTitleChangeState()).toEqual({
+      frontmatter: 'title: "Updated title"\ndate: "2026-01-15"',
+      diffContents: [
+        'Old body',
+        '---\ntitle: "Sample article"\ndate: "2026-01-15"\n---\n\n# Sample body',
+      ],
+      publishButtonDisabled: true,
       requests: [
         {
           method: 'GET',
