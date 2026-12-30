@@ -13,12 +13,13 @@ let setExternalSlug: (slug: string | undefined) => void
 let changes: Array<string | undefined>
 let saveSucceeds: boolean
 
-function renderSlug(initialSlug: string | undefined) {
+function renderSlug(initialSlug: string | undefined, mobile = false) {
   function Harness() {
     const [slug, setSlug] = useState(initialSlug)
     setExternalSlug = setSlug
     return (
       <ArticleSlug
+        mobile={mobile}
         onSlugChange={(nextSlug) => {
           changes.push(nextSlug)
           if (saveSucceeds) setSlug(nextSlug)
@@ -67,6 +68,57 @@ function readFailedSaveOutput(failedState: ReturnType<typeof readState>) {
   return { failedState, afterRetry: readState() }
 }
 
+function readKeyboardOutput(bubbledKeys: string[]) {
+  return { bubbledKeys, state: readState() }
+}
+
+function readMobileInputOptions() {
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="slug"]')
+  return {
+    autoCapitalize: input?.getAttribute('autocapitalize'),
+    autoCorrect: input?.getAttribute('autocorrect'),
+    spellCheck: input?.spellcheck,
+  }
+}
+
+function readInputAppearance() {
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="slug"]')
+  if (input === null) return undefined
+  const style = getComputedStyle(input)
+  return {
+    ariaInvalid: input.getAttribute('aria-invalid'),
+    fontSize: style.fontSize,
+    borderColor: style.borderColor,
+    boxShadow: style.boxShadow,
+  }
+}
+
+async function waitForInputBorderColor(color: string) {
+  await vi.waitFor(() => {
+    const input = host.querySelector<HTMLInputElement>(
+      'input[aria-label="slug"]',
+    )
+    if (input === null || getComputedStyle(input).borderColor !== color)
+      throw new Error(`Waiting for border color ${color}`)
+  })
+}
+
+function readInputAppearanceStates(
+  valid: ReturnType<typeof readInputAppearance>,
+  invalid: ReturnType<typeof readInputAppearance>,
+) {
+  return { valid, invalid }
+}
+
+function readInvalidInputFeedback() {
+  const reason = host.querySelector<HTMLElement>('[role="alert"]')
+  return {
+    keyboardHint: host.querySelector('.editor-slug-hint-text')?.textContent,
+    reasonPaddingLeft:
+      reason === null ? undefined : getComputedStyle(reason).paddingLeft,
+  }
+}
+
 async function openEditor() {
   await act(async () => {
     await userEvent.click(page.getByRole('button', { name: 'slug を変更' }))
@@ -104,6 +156,64 @@ afterEach(() => {
 })
 
 describe('article slug field', () => {
+  it('shows an empty saved slug as unset', () => {
+    renderSlug('')
+
+    expect(readState()).toEqual({
+      button: '未設定',
+      input: undefined,
+      error: undefined,
+      changes: [],
+    })
+  })
+
+  it('prevents phone keyboards from rewriting the slug', async () => {
+    renderSlug('field-notes', true)
+    await openEditor()
+
+    expect(readMobileInputOptions()).toEqual({
+      autoCapitalize: 'none',
+      autoCorrect: 'off',
+      spellCheck: false,
+    })
+  })
+
+  it('matches the desktop input size and border colors', async () => {
+    renderSlug('field-notes')
+    await openEditor()
+    await waitForInputBorderColor('rgb(250, 250, 250)')
+    const valid = readInputAppearance()
+    await fillSlug('field notes')
+    await waitForInputBorderColor('rgb(239, 68, 68)')
+    const invalid = readInputAppearance()
+
+    expect(readInputAppearanceStates(valid, invalid)).toEqual({
+      valid: {
+        ariaInvalid: 'false',
+        fontSize: '13px',
+        borderColor: 'rgb(250, 250, 250)',
+        boxShadow: 'none',
+      },
+      invalid: {
+        ariaInvalid: 'true',
+        fontSize: '13px',
+        borderColor: 'rgb(239, 68, 68)',
+        boxShadow: 'none',
+      },
+    })
+  })
+
+  it('aligns desktop validation feedback with the input', async () => {
+    renderSlug('field-notes')
+    await openEditor()
+    await fillSlug('field notes')
+
+    expect(readInvalidInputFeedback()).toEqual({
+      keyboardHint: undefined,
+      reasonPaddingLeft: '44px',
+    })
+  })
+
   it('saves a valid slug when the field loses focus', async () => {
     renderSlug(undefined)
     await openEditor()
@@ -268,6 +378,42 @@ describe('article slug field', () => {
     })
   })
 
+  it('only stops Escape from reaching the surrounding editor', async () => {
+    renderSlug('field-notes')
+    await openEditor()
+    const bubbledKeys: string[] = []
+    const onKeyDown = (event: KeyboardEvent) => {
+      bubbledKeys.push(event.key)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    const input = host.querySelector<HTMLInputElement>(
+      'input[aria-label="slug"]',
+    )
+    act(() => {
+      input?.dispatchEvent(
+        new KeyboardEvent('keydown', { bubbles: true, key: 'm' }),
+      )
+      input?.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          bubbles: true,
+          isComposing: true,
+          key: 'Escape',
+        }),
+      )
+    })
+    window.removeEventListener('keydown', onKeyDown)
+
+    expect(readKeyboardOutput(bubbledKeys)).toEqual({
+      bubbledKeys: ['m'],
+      state: {
+        button: undefined,
+        input: 'field-notes',
+        error: undefined,
+        changes: [],
+      },
+    })
+  })
+
   it('shows remote changes when closed and preserves the draft while editing', async () => {
     renderSlug('field-notes')
     act(() => {
@@ -307,6 +453,26 @@ describe('article slug field', () => {
   it('keeps a remote value when the unchanged draft loses focus', async () => {
     renderSlug(undefined)
     await openEditor()
+    act(() => {
+      setExternalSlug('remote-notes')
+    })
+    act(() => {
+      host.querySelector<HTMLInputElement>('input[aria-label="slug"]')?.blur()
+    })
+
+    expect(readState()).toEqual({
+      button: 'remote-notes',
+      input: undefined,
+      error: undefined,
+      changes: [],
+    })
+  })
+
+  it('keeps a remote value when the draft returns to its starting value', async () => {
+    renderSlug('starting-notes')
+    await openEditor()
+    await fillSlug('temporary-notes')
+    await fillSlug('starting-notes')
     act(() => {
       setExternalSlug('remote-notes')
     })

@@ -21,6 +21,19 @@
   font-size: 11px;
 }
 
+@utility editor-slug-input-text {
+  font-size: 13px !important;
+}
+
+.editor-slug-input {
+  border-color: #fafafa !important;
+  box-shadow: none !important;
+}
+
+.editor-slug-input-invalid {
+  border-color: #ef4444 !important;
+}
+
 @utility source-detail-text {
   font-size: 13px;
   line-height: 1.7;

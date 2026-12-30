@@ -127,6 +127,21 @@ function readCanceledSlugProposalState() {
   }
 }
 
+function slugRowAlignsWithTitle() {
+  const titleLeft = titleInput()?.getBoundingClientRect().left
+  const slugRowLeft = host
+    .querySelector('button[aria-label="slug を変更"]')
+    ?.parentElement?.getBoundingClientRect().left
+  return titleLeft !== undefined && slugRowLeft === titleLeft
+}
+
+function readMobileProposalSlugMargin() {
+  const slugRow = host.querySelector('button[aria-label="slug を変更"]')
+  return slugRow?.parentElement
+    ? getComputedStyle(slugRow.parentElement).marginTop
+    : undefined
+}
+
 /** What the writer can see about the suggestions, so one assertion covers the whole screen. */
 function screen() {
   return {
@@ -247,6 +262,12 @@ afterEach(() => {
 })
 
 describe('title suggestions in the article editor', () => {
+  it('aligns the slug row with the title field', () => {
+    render({ slug: 'field-notes' })
+
+    expect(slugRowAlignsWithTitle()).toBe(true)
+  })
+
   it('keeps the slug row below the title while a title suggestion is open', async () => {
     writeTitleProposal('suggestion')
     render({ slug: 'field-notes' })
@@ -271,6 +292,14 @@ describe('title suggestions in the article editor', () => {
       slugRow: 'field-notes',
       slugInputVisible: false,
     })
+  })
+
+  it('leaves 28 pixels between the phone title diff and the slug row', async () => {
+    writeTitleProposal('suggestion')
+    render({ layout: 'mobile', slug: 'field-notes' })
+    await openFromInput()
+
+    expect(readMobileProposalSlugMargin()).toBe('28px')
   })
 
   it('accepts the newest suggestion with Tab and rejects the rest', async () => {

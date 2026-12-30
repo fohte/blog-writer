@@ -120,7 +120,11 @@ export function ArticleTitle({
             <SuggestionDiff original={title} replacement={replacement} />
           </div>
         </div>
-        {belowTitle}
+        {belowTitle !== undefined && belowTitle !== null ? (
+          <div className={presentation === 'sheet' ? 'mt-7' : undefined}>
+            {belowTitle}
+          </div>
+        ) : null}
         <SuggestionActionBar
           navigation={navigation}
           note={note}
