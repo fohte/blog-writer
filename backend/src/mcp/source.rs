@@ -67,7 +67,7 @@ pub(super) async fn add_source(
                 | McpWriteError::SourceExtractionFailed(_)
         )
     {
-        tracing::error!(article_id, error = %error, "MCP source write failed");
+        tracing::error!(article_id, error = ?error, "MCP source write failed");
     }
     result
 }
@@ -91,12 +91,10 @@ async fn add_source_inner(
         Err(SourceBodyFetchError::ExtractionTask(error)) => {
             tracing::error!(error = %error, "MCP source content extraction task failed");
             if let Some(pool) = pool
-                && source_bodies::remove_body(pool, &source_id, &params.id)
-                    .await
-                    .is_err()
+                && let Err(storage_error) =
+                    source_bodies::remove_body(pool, &source_id, &params.id).await
             {
-                // SQLx errors can include the full connection URL.
-                tracing::error!("failed to remove orphaned MCP source body");
+                tracing::error!(error = %storage_error, "failed to remove orphaned MCP source body");
             }
             return Err(McpWriteError::SourceExtractionFailed(error));
         }
@@ -197,12 +195,10 @@ async fn add_source_inner(
         Ok(output) => Ok(output),
         Err(error) => {
             if body_written
-                && source_bodies::remove_body(pool, &source_id, &params.id)
-                    .await
-                    .is_err()
+                && let Err(storage_error) =
+                    source_bodies::remove_body(pool, &source_id, &params.id).await
             {
-                // SQLx errors can include the full connection URL.
-                tracing::error!("failed to roll back uncommitted MCP source body");
+                tracing::error!(error = %storage_error, "failed to roll back uncommitted MCP source body");
             }
             Err(error)
         }

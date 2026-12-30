@@ -17,8 +17,7 @@ pub(super) enum DatabaseKind {
 pub(super) enum DatabaseError {
     #[error("unsupported sync database: {0}")]
     Unsupported(String),
-    // SQLx errors can include the full connection URL.
-    #[error("synchronization database operation failed")]
+    #[error(transparent)]
     Sqlx(#[from] sqlx::Error),
 }
 

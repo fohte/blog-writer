@@ -49,6 +49,12 @@ struct ObservedRun {
     None,
     "backend stopped with an error: unsupported DATABASE_URL scheme",
 )]
+#[case::postgres_url_with_invalid_port(
+    &["--migrate-only"],
+    "postgres://db-user:fake-password@127.0.0.1:not-a-port/sentry-test",
+    None,
+    "backend stopped with an error: error with configuration: invalid port number",
+)]
 async fn sends_command_failure_to_sentry(
     #[case] args: &[&str],
     #[case] database_url: &str,
@@ -87,7 +93,7 @@ async fn sends_migration_connection_failure_to_sentry_without_database_url()
         expected_failure(
             Some(1),
             None,
-            "backend stopped with an error: database connection failed",
+            "backend stopped with an error: error returned from database: (code: 14) unable to open database file",
         ),
     );
 
@@ -157,7 +163,7 @@ async fn sends_processing_error_to_sentry() -> Result<(), Box<dyn Error + Send +
         expected_failure(
             Some(0),
             Some(101),
-            "failed to persist synchronization update: synchronization database operation failed",
+            "failed to persist synchronization update: error returned from database: (code: 1) no such table: sync_updates",
         ),
     );
 
