@@ -1228,6 +1228,29 @@ describe('ArticlePublishContainer', () => {
     })
   })
 
+  it('keeps a remote unset slug when an edited draft returns to its starting value', async () => {
+    const rerender = renderPublish()
+    await openSlugEditor()
+    await fillTextbox('slug', 'typed-post')
+    rerender({ ...article, exportSlug: '' })
+    await fillTextbox('slug', 'sample-post')
+    await pressKey('{Enter}')
+
+    expect(readSlugState()).toEqual({
+      input: '',
+      inputFocused: true,
+      inputBorderColor: 'rgb(250, 250, 250)',
+      displayValue: null,
+      slugError: '! slug が未設定です。決めると PR を作れます。',
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: null,
+      showDiffDisabled: true,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
   it('uses the visible date-prefixed path for diff and publish requests', async () => {
     const datedDestination: ExportDestination = {
       ...destination,

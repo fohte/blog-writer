@@ -80,7 +80,8 @@ export function ArticlePublishSlug({
   }, [draft, editing, focused, onEditingChange, slug])
 
   const close = () => {
-    setFocused(false)
+    setDraft(slug)
+    if (slug !== '') setFocused(false)
     onEditingChange(false)
   }
 
