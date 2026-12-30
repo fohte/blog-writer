@@ -131,8 +131,8 @@ export function ArticlePublishView({
       <div className="grid gap-5 md:grid-cols-2">
         <div className="flex flex-col gap-1.5">
           <ArticlePublishSlug
-            defaultEditing={slugEditing}
             disabled={busy}
+            editing={slugEditing}
             frontmatter={frontmatter}
             onEditingChange={setSlugEditing}
             onSlugChange={onSlugChange}

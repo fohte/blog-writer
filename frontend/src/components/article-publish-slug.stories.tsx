@@ -5,6 +5,7 @@ import { ArticlePublishSlug } from '#components/article-publish-slug'
 const meta = {
   component: ArticlePublishSlug,
   args: {
+    editing: false,
     frontmatter: 'title: "Sample article"\ndate: "2031-04-07"',
     onEditingChange: () => {},
     onSlugChange: () => true,
@@ -22,12 +23,12 @@ export const Confirmed: Story = {
 
 export const Editing: Story = {
   name: 'the saved slug is being edited',
-  args: { defaultEditing: true },
+  args: { editing: true },
 }
 
 export const Unset: Story = {
   name: 'the empty slug stays ready for its first value',
-  args: { defaultEditing: true, slug: '' },
+  args: { editing: true, slug: '' },
 }
 
 export const InvalidSavedSlug: Story = {
@@ -37,5 +38,5 @@ export const InvalidSavedSlug: Story = {
 
 export const InvalidDraft: Story = {
   name: 'the edited slug contains unsupported characters',
-  args: { defaultEditing: true, slug: 'sample post' },
+  args: { editing: true, slug: 'sample post' },
 }

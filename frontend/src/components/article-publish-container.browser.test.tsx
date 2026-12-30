@@ -1001,6 +1001,49 @@ describe('ArticlePublishContainer', () => {
     })
   })
 
+  it('clears a cancelled draft when a remote update unsets the slug', async () => {
+    const rerender = renderPublish()
+    await openSlugEditor()
+    await fillTextbox('slug', 'discarded-post')
+    await pressKey('{Escape}')
+    rerender({ ...article, exportSlug: '' })
+
+    expect(readSlugState()).toEqual({
+      input: '',
+      inputFocused: false,
+      inputBorderColor: 'rgb(42, 42, 42)',
+      displayValue: null,
+      slugError: '! slug が未設定です。決めると PR を作れます。',
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: null,
+      showDiffDisabled: true,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
+  it('keeps an edited draft when a remote slug update arrives', async () => {
+    const rerender = renderPublish()
+    await openSlugEditor()
+    await fillTextbox('slug', 'typed-post')
+    rerender({ ...article, exportSlug: 'remote-post' })
+
+    expect(readSlugState()).toEqual({
+      input: 'typed-post',
+      inputFocused: true,
+      inputBorderColor: 'rgb(250, 250, 250)',
+      displayValue: null,
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: null,
+      showDiffDisabled: true,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
   it('uses the visible date-prefixed path for diff and publish requests', async () => {
     const datedDestination: ExportDestination = {
       ...destination,

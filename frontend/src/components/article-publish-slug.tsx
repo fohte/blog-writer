@@ -8,9 +8,9 @@ export type ArticlePublishSlugProps = {
   slug: string
   pathTemplate: string
   frontmatter: string
-  defaultEditing?: boolean | undefined
+  editing: boolean
   disabled?: boolean | undefined
-  onEditingChange?: ((editing: boolean) => void) | undefined
+  onEditingChange: (editing: boolean) => void
   onSlugChange: (slug: string) => boolean
 }
 
@@ -28,12 +28,11 @@ export function ArticlePublishSlug({
   slug,
   pathTemplate,
   frontmatter,
-  defaultEditing = false,
+  editing,
   disabled = false,
   onEditingChange,
   onSlugChange,
 }: ArticlePublishSlugProps) {
-  const [editing, setEditing] = useState(defaultEditing)
   const [draft, setDraft] = useState(slug)
   const [focused, setFocused] = useState(false)
   const inputId = useId()
@@ -62,18 +61,18 @@ export function ArticlePublishSlug({
 
   useEffect(() => {
     const slugChanged = previousSlug.current !== slug
-    if (slugChanged && draft === previousSlug.current) setDraft(slug)
+    if (slugChanged && (!editing || draft === previousSlug.current)) {
+      setDraft(slug)
+    }
     if (slugChanged && slug === '' && !editing) {
-      setEditing(true)
-      onEditingChange?.(true)
+      onEditingChange(true)
     }
     previousSlug.current = slug
   }, [draft, editing, onEditingChange, slug])
 
   const close = () => {
     setFocused(false)
-    setEditing(false)
-    onEditingChange?.(false)
+    onEditingChange(false)
   }
 
   const save = () => {
@@ -90,8 +89,7 @@ export function ArticlePublishSlug({
     if (disabled) return
     focusAfterOpen.current = true
     setDraft(slug)
-    setEditing(true)
-    onEditingChange?.(true)
+    onEditingChange(true)
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
