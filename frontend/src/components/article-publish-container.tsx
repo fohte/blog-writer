@@ -53,7 +53,7 @@ function defaultFrontmatter(destination: ExportDestination, article: Article) {
   return createArticleFrontmatter(
     destination.frontmatter_template,
     article.title,
-    article.createdAt,
+    Date.now(),
   )
 }
 
@@ -85,17 +85,11 @@ export function ArticlePublishContainer({
   )
   const [slug, setSlug] = useState(article.exportSlug ?? '')
   const [frontmatter, setFrontmatter] = useState(initialFrontmatter)
-  const frontmatterPersisted = useRef(
-    article.exportFrontmatter !== undefined || initialDestination !== undefined,
-  )
+  const frontmatterPersisted = useRef(article.exportFrontmatter !== undefined)
   const initialSettings = {
     ...(autoSelectDestination === undefined
       ? {}
       : { exportDestinationId: autoSelectDestination.id }),
-    ...(article.exportFrontmatter !== undefined ||
-    initialDestination === undefined
-      ? {}
-      : { exportFrontmatter: initialFrontmatter }),
   }
   const initialSettingsToPersist = useRef(
     Object.keys(initialSettings).length === 0 ? undefined : initialSettings,
@@ -139,6 +133,12 @@ export function ArticlePublishContainer({
       articleBody.unobserve(updateBody)
     }
   }, [doc])
+
+  useEffect(() => {
+    if (frontmatterPersisted.current || selectedDestination === undefined)
+      return
+    setFrontmatter(defaultFrontmatter(selectedDestination, article))
+  }, [article.title, selectedDestination])
 
   useEffect(() => {
     const settings = initialSettingsToPersist.current
@@ -201,8 +201,7 @@ export function ArticlePublishContainer({
     } else {
       const nextFrontmatter = defaultFrontmatter(nextDestination, article)
       setFrontmatter(nextFrontmatter)
-      frontmatterPersisted.current = true
-      updateSettings({ destinationId: nextId, frontmatter: nextFrontmatter })
+      updateSettings({ destinationId: nextId })
     }
   }
 
@@ -276,6 +275,15 @@ export function ArticlePublishContainer({
     requestId.current = currentRequestId
     setBusyAction('publish')
     setError(undefined)
+    const frontmatterResult = client.updateArticleExportSettings(article.id, {
+      exportFrontmatter: prepared.frontmatter,
+    })
+    if (frontmatterResult.isErr()) {
+      setError(frontmatterResult.error.message)
+      setBusyAction(undefined)
+      return
+    }
+    frontmatterPersisted.current = true
     const result = await publishArticle(
       fetch,
       prepared.destinationId,
