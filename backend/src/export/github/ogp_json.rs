@@ -1,7 +1,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use pulldown_cmark::{Event, Parser, Tag};
+use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag};
 use reqwest::Url;
 use tokio::task::JoinSet;
 
@@ -205,7 +205,11 @@ pub(super) fn card_links(content: &str) -> Vec<CardLink> {
     let code_ranges = Parser::new(content)
         .into_offset_iter()
         .filter_map(|(event, range)| {
-            matches!(event, Event::Code(_) | Event::Start(Tag::CodeBlock(_))).then_some(range)
+            matches!(
+                event,
+                Event::Code(_) | Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_)))
+            )
+            .then_some(range)
         })
         .collect::<Vec<_>>();
     let mut links = Vec::new();
@@ -404,16 +408,29 @@ fn quoted_attribute(attributes: &str, expected_name: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
+    use base64::{Engine, engine::general_purpose::STANDARD};
     use indoc::indoc;
+    use reqwest::Url;
     use rstest::rstest;
     use serde_json::{Map, json};
+    use wiremock::{
+        Mock, MockServer, ResponseTemplate,
+        matchers::{body_json, method, path},
+    };
+
+    use crate::{
+        config::{ExportConfig, ExportDestination, ExportFormat},
+        safe_fetch::{FetchResponse, SafeFetchError, SafeFetchFuture, SafeFetchService},
+    };
 
     use super::{
-        CardLink, CardLinkOverrides, OgpEntriesPlan, apply_card_link_overrides, card_links,
-        prepare_ogp_entries,
+        CardLink, CardLinkOverrides, OgpEntriesPlan, PreparedOgpJson, apply_card_link_overrides,
+        card_links, prepare_ogp_entries,
     };
+
+    use super::super::{ExportError, ExportService};
 
     fn card_link(
         href: &str,
@@ -428,6 +445,21 @@ mod tests {
                 description: description.map(str::to_owned),
                 image: image.map(str::to_owned),
             },
+        }
+    }
+
+    struct AvailableFetcher;
+
+    impl SafeFetchService for AvailableFetcher {
+        fn fetch<'a>(&'a self, url: &'a str) -> SafeFetchFuture<'a> {
+            let response = Url::parse(url)
+                .map(|final_url| FetchResponse {
+                    final_url,
+                    body: br#"<meta property="og:title" content="Card title"><meta property="og:description" content="Card description"><meta property="og:image" content="https://example.test/card.png">"#.to_vec(),
+                    content_type: Some("text/html".to_owned()),
+                })
+                .map_err(|_| SafeFetchError::InvalidUrl);
+            Box::pin(async move { response })
         }
     }
 
@@ -502,6 +534,21 @@ mod tests {
             None,
         )]
     )]
+    #[case::indented_card_link_inside_jsx_is_included(
+        indoc! {r#"
+            <Tabs>
+
+                <CardLink href="https://example.test/indented" title="Visible" />
+
+            </Tabs>
+        "#},
+        vec![card_link(
+            "https://example.test/indented",
+            Some("Visible"),
+            None,
+            None,
+        )]
+    )]
     #[case::duplicate_hrefs_choose_first_non_empty_value_per_field(
         "<CardLink href=\"https://example.test/guide\" title=\"\" description=\"First description\" image=\"/relative.png\" /><CardLink href=\"https://example.test/guide\" title=\"First title\" description=\"Second description\" image=\"https://example.test/first.png\" /><CardLink href=\"https://example.test/guide\" title=\"Later title\" image=\"https://example.test/later.png\" />",
         vec![card_link(
@@ -537,6 +584,7 @@ mod tests {
             "image": "https://example.test/automatic.png",
             "provider": "Example publisher",
         }),
+        true,
     )]
     #[case::unavailable_metadata_still_gets_explicit_values(
         json!({ "title": "", "description": "", "image": "" }),
@@ -550,11 +598,23 @@ mod tests {
             "description": "Written description",
             "image": "https://example.test/written.png",
         }),
+        true,
+    )]
+    #[case::matching_value_does_not_report_change(
+        json!({ "title": "Written title", "provider": "Example publisher" }),
+        CardLinkOverrides {
+            title: Some("Written title".to_owned()),
+            description: None,
+            image: None,
+        },
+        json!({ "title": "Written title", "provider": "Example publisher" }),
+        false,
     )]
     fn applies_only_explicit_fields_to_an_entry(
         #[case] entry: serde_json::Value,
         #[case] fields: CardLinkOverrides,
         #[case] expected_entry: serde_json::Value,
+        #[case] expected_changed: bool,
     ) {
         let href = "https://example.test/guide".to_owned();
         let mut entries = Map::from_iter([(href.clone(), entry)]);
@@ -562,26 +622,7 @@ mod tests {
         let changed = apply_card_link_overrides(&mut entries, &overrides);
         let expected = Map::from_iter([(href, expected_entry)]);
 
-        assert_eq!((entries, changed), (expected, true));
-    }
-
-    #[test]
-    fn reports_no_change_when_an_override_matches_the_existing_value() {
-        let href = "https://example.test/guide".to_owned();
-        let entry = json!({ "title": "Written title", "provider": "Example publisher" });
-        let mut entries = Map::from_iter([(href.clone(), entry.clone())]);
-        let overrides = HashMap::from([(
-            href.clone(),
-            CardLinkOverrides {
-                title: Some("Written title".to_owned()),
-                description: None,
-                image: None,
-            },
-        )]);
-
-        let changed = apply_card_link_overrides(&mut entries, &overrides);
-
-        assert_eq!((entries, changed), (Map::from_iter([(href, entry)]), false));
+        assert_eq!((entries, changed), (expected, expected_changed));
     }
 
     #[rstest]
@@ -643,5 +684,83 @@ mod tests {
         };
 
         assert_eq!(actual, (true, expected));
+    }
+
+    #[tokio::test]
+    async fn commits_explicit_fields_after_fetching_metadata_for_a_new_href()
+    -> Result<(), ExportError> {
+        let github = MockServer::start().await;
+        let destination = ExportDestination {
+            id: "example-site".to_owned(),
+            repository: "example-owner/example-repo".to_owned(),
+            base_branch: "main".to_owned(),
+            path_template: "posts/{slug}.mdx".to_owned(),
+            format: ExportFormat::Mdx,
+            frontmatter_template: String::new(),
+            ogp_json_path: Some("data/card-links.json".to_owned()),
+        };
+        let service = ExportService::with_github_api_url(
+            ExportConfig {
+                destinations: vec![destination.clone()],
+                octo_sts_url: "https://sts.example.test".to_owned(),
+                octo_sts_identity: "example-identity".to_owned(),
+                octo_sts_sa_token_path: PathBuf::new(),
+                images: None,
+            },
+            github.uri(),
+        )?;
+        let href = "https://example.test/guide";
+        let Some(plan) = prepare_ogp_entries(
+            Map::new(),
+            card_links("<CardLink href=\"https://example.test/guide\" title=\"Written title\" />"),
+        )?
+        else {
+            return Err(ExportError::InvalidResponse);
+        };
+        let prepared = PreparedOgpJson {
+            path: "data/card-links.json".to_owned(),
+            sha: Some("ogp-sha".to_owned()),
+            entries: plan.entries,
+            missing_hrefs: plan.missing_hrefs,
+            overrides: plan.overrides,
+        };
+        let branch = "blog-writer/example-article";
+        let mut expected_content = serde_json::to_string_pretty(&json!({
+            href: {
+                "title": "Written title",
+                "description": "Card description",
+                "image": "https://example.test/card.png",
+            }
+        }))
+        .map_err(|_| ExportError::InvalidResponse)?;
+        expected_content.push('\n');
+        Mock::given(method("PUT"))
+            .and(path(
+                "/repos/example-owner/example-repo/contents/data/card-links.json",
+            ))
+            .and(body_json(json!({
+                "message": "Update data/card-links.json",
+                "content": STANDARD.encode(expected_content.as_bytes()),
+                "branch": branch,
+                "sha": "ogp-sha",
+            })))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(1)
+            .mount(&github)
+            .await;
+
+        let actual = service
+            .commit_ogp_json(
+                &destination,
+                branch,
+                "example-token",
+                prepared,
+                Arc::new(AvailableFetcher),
+            )
+            .await;
+
+        assert_eq!(actual, Ok(()));
+        github.verify().await;
+        Ok(())
     }
 }
