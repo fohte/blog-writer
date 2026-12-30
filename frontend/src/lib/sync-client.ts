@@ -9,6 +9,7 @@ import {
   clearProposals,
   listPendingProposalSuggestions,
 } from '#article/proposals'
+import { clearSlugProposals } from '#article/slug-proposals'
 import { clearResearch } from '#article/sources'
 import {
   clearTitleProposals,
@@ -223,6 +224,7 @@ class SyncClient implements SyncClientApi {
       clearResearch(copy)
       clearProposals(copy)
       clearTitleProposals(copy)
+      clearSlugProposals(copy)
     })
   }
 

@@ -334,7 +334,7 @@ pub async fn propose_article_metadata(
     .map_err(|error| log_write_error("propose_article_metadata", &log_article_id, error))
 }
 
-/// Writes the fields that body and title proposals share.
+/// Writes the fields shared by all proposal types.
 fn insert_proposal(
     article_doc: &yrs::Doc,
     proposals: &MapRef,

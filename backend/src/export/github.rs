@@ -471,9 +471,10 @@ fn valid_article_id(article_id: &str) -> bool {
 }
 
 pub(crate) fn valid_slug(slug: &str) -> bool {
-    !slug.is_empty()
-        && slug.as_bytes()[0].is_ascii_alphanumeric()
-        && !slug.starts_with('.')
+    let Some(first) = slug.bytes().next() else {
+        return false;
+    };
+    first.is_ascii_alphanumeric()
         && slug
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
