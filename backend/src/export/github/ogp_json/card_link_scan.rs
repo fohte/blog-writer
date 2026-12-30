@@ -1,11 +1,28 @@
 use std::collections::HashMap;
 
-use super::{
-    CardLink, CardLinkOverrides, card_link_overrides, is_http_url, merge_first_value,
-    quoted_attribute,
-};
+mod attributes;
 
-#[derive(Clone)]
+use attributes::{card_link_overrides, is_http_url, merge_first_value, quoted_attribute};
+
+#[derive(Debug, Default, Eq, PartialEq)]
+pub(in crate::export::github) struct CardLinkOverrides {
+    pub(super) title: Option<String>,
+    pub(super) description: Option<String>,
+    pub(super) image: Option<String>,
+}
+
+impl CardLinkOverrides {
+    pub(super) fn is_empty(&self) -> bool {
+        self.title.is_none() && self.description.is_none() && self.image.is_none()
+    }
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(in crate::export::github) struct CardLink {
+    pub(super) href: String,
+    pub(super) overrides: CardLinkOverrides,
+}
+
 struct CodeFence {
     marker: u8,
     length: usize,
@@ -19,9 +36,11 @@ struct FencePrefix {
     quote_depth: usize,
     list_markers: Vec<u8>,
     list_indent: usize,
+    list_marker_indent: usize,
     indent_after_quotes: usize,
 }
 
+// Scanned by hand because articles are MDX: a CommonMark parser treats JSX blocks as raw HTML and misses the code inside them.
 pub(in crate::export::github) fn card_links(content: &str) -> Vec<CardLink> {
     let bytes = content.as_bytes();
     let mut links = Vec::new();
@@ -44,7 +63,12 @@ pub(in crate::export::github) fn card_links(content: &str) -> Vec<CardLink> {
         if let Some(active_fence) = fence.as_ref() {
             if is_line_start(bytes, cursor) {
                 let (line_end, next_line) = line_bounds(bytes, cursor);
-                if fence_delimiter(&bytes[cursor..line_end], Some(active_fence)).is_some() {
+                let line = &bytes[cursor..line_end];
+                if fence_container_ended(line, active_fence) {
+                    fence = None;
+                    continue;
+                }
+                if closes_fence(line, active_fence) {
                     fence = None;
                 }
                 cursor = next_line;
@@ -56,7 +80,7 @@ pub(in crate::export::github) fn card_links(content: &str) -> Vec<CardLink> {
 
         if is_line_start(bytes, cursor) {
             let (line_end, next_line) = line_bounds(bytes, cursor);
-            if let Some(opening_fence) = fence_delimiter(&bytes[cursor..line_end], None) {
+            if let Some(opening_fence) = opening_fence(&bytes[cursor..line_end]) {
                 fence = Some(opening_fence);
                 cursor = next_line;
                 continue;
@@ -86,9 +110,13 @@ pub(in crate::export::github) fn card_links(content: &str) -> Vec<CardLink> {
 
         if bytes[cursor] == b'`' && !is_escaped(bytes, cursor) {
             let delimiter_length = backtick_run_length(bytes, cursor);
-            if let Some(code_end) =
-                inline_code_end(bytes, cursor + delimiter_length, delimiter_length)
-            {
+            let quote_depth = current_quote_depth(bytes, cursor);
+            if let Some(code_end) = inline_code_end(
+                bytes,
+                cursor + delimiter_length,
+                delimiter_length,
+                quote_depth,
+            ) {
                 cursor = code_end;
             } else {
                 cursor += delimiter_length;
@@ -113,7 +141,7 @@ fn line_bounds(bytes: &[u8], start: usize) -> (usize, usize) {
     (end, end + usize::from(end < bytes.len()))
 }
 
-fn fence_delimiter(line: &[u8], active: Option<&CodeFence>) -> Option<CodeFence> {
+fn opening_fence(line: &[u8]) -> Option<CodeFence> {
     let line = line.strip_suffix(b"\r").unwrap_or(line);
     let prefix = fence_prefix(line);
     let cursor = prefix.cursor;
@@ -129,25 +157,56 @@ fn fence_delimiter(line: &[u8], active: Option<&CodeFence>) -> Option<CodeFence>
         return None;
     }
     let rest = &line[cursor + length..];
+    if marker == b'`' && rest.contains(&b'`') {
+        return None;
+    }
 
-    match active {
-        Some(active)
-            if marker == active.marker
-                && length >= active.length
-                && rest.iter().all(is_horizontal_space)
-                && fence_context_matches(active, &prefix) =>
-        {
-            Some(active.clone())
-        }
-        Some(_) => None,
-        None if marker == b'`' && rest.contains(&b'`') => None,
-        None => Some(CodeFence {
-            marker,
-            length,
-            quote_depth: prefix.quote_depth,
-            list_markers: prefix.list_markers,
-            list_indent: prefix.list_indent,
-        }),
+    Some(CodeFence {
+        marker,
+        length,
+        quote_depth: prefix.quote_depth,
+        list_markers: prefix.list_markers,
+        list_indent: prefix.list_indent,
+    })
+}
+
+fn closes_fence(line: &[u8], active: &CodeFence) -> bool {
+    let line = line.strip_suffix(b"\r").unwrap_or(line);
+    let prefix = fence_prefix(line);
+    let Some(marker) = line.get(prefix.cursor) else {
+        return false;
+    };
+    if *marker != active.marker {
+        return false;
+    }
+    let length = line[prefix.cursor..]
+        .iter()
+        .take_while(|byte| **byte == *marker)
+        .count();
+    length >= active.length
+        && line[prefix.cursor + length..]
+            .iter()
+            .all(is_horizontal_space)
+        && fence_context_matches(active, &prefix)
+}
+
+fn fence_container_ended(line: &[u8], active: &CodeFence) -> bool {
+    let prefix = fence_prefix(line);
+    if prefix.quote_depth < active.quote_depth {
+        return true;
+    }
+    if active.list_markers.is_empty() || prefix.quote_depth != active.quote_depth {
+        return false;
+    }
+
+    let content = line.strip_suffix(b"\r").unwrap_or(line);
+    if content.iter().all(is_horizontal_space) {
+        return false;
+    }
+    if prefix.list_markers.is_empty() {
+        prefix.indent_after_quotes < active.list_indent
+    } else {
+        prefix.list_marker_indent < active.list_indent
     }
 }
 
@@ -157,6 +216,7 @@ fn fence_prefix(line: &[u8]) -> FencePrefix {
     let mut quote_prefix_end = 0;
     let mut list_markers = Vec::new();
     let mut list_indent = 0;
+    let mut list_marker_indent = 0;
     loop {
         while line.get(cursor).is_some_and(is_horizontal_space) {
             cursor += 1;
@@ -171,6 +231,7 @@ fn fence_prefix(line: &[u8]) -> FencePrefix {
             continue;
         }
         if let Some(after_list_marker) = list_marker_end(line, cursor) {
+            list_marker_indent = cursor.saturating_sub(quote_prefix_end);
             let marker = if line[cursor].is_ascii_digit() {
                 line[after_list_marker - 1]
             } else {
@@ -191,6 +252,7 @@ fn fence_prefix(line: &[u8]) -> FencePrefix {
         quote_depth,
         list_markers,
         list_indent,
+        list_marker_indent,
         indent_after_quotes: cursor.saturating_sub(quote_prefix_end),
     }
 }
@@ -231,14 +293,31 @@ fn list_marker_end(line: &[u8], cursor: usize) -> Option<usize> {
     }
 }
 
-fn inline_code_end(bytes: &[u8], mut cursor: usize, delimiter_length: usize) -> Option<usize> {
+fn current_quote_depth(bytes: &[u8], cursor: usize) -> usize {
+    let line_start = bytes[..cursor]
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |index| index + 1);
+    let (line_end, _) = line_bounds(bytes, line_start);
+    fence_prefix(&bytes[line_start..line_end]).quote_depth
+}
+
+fn inline_code_end(
+    bytes: &[u8],
+    mut cursor: usize,
+    delimiter_length: usize,
+    quote_depth: usize,
+) -> Option<usize> {
     while cursor < bytes.len() {
         if bytes[cursor] == b'\n' {
-            let (line_end, _) = line_bounds(bytes, cursor + 1);
-            let next_line = bytes[cursor + 1..line_end]
+            let line_start = cursor + 1;
+            let (line_end, _) = line_bounds(bytes, line_start);
+            let next_line = bytes[line_start..line_end]
                 .strip_suffix(b"\r")
-                .unwrap_or(&bytes[cursor + 1..line_end]);
-            if next_line.iter().all(is_horizontal_space) {
+                .unwrap_or(&bytes[line_start..line_end]);
+            if next_line.iter().all(is_horizontal_space)
+                || inline_code_block_boundary(next_line, quote_depth)
+            {
                 return None;
             }
             cursor += 1;
@@ -256,6 +335,36 @@ fn inline_code_end(bytes: &[u8], mut cursor: usize, delimiter_length: usize) -> 
         cursor += 1;
     }
     None
+}
+
+fn inline_code_block_boundary(line: &[u8], quote_depth: usize) -> bool {
+    let prefix = fence_prefix(line);
+    if prefix.quote_depth != quote_depth
+        || !prefix.list_markers.is_empty()
+        || opening_fence(line).is_some()
+    {
+        return true;
+    }
+    let content = &line[prefix.cursor..];
+    let heading_length = content.iter().take_while(|byte| **byte == b'#').count();
+    (1..=6).contains(&heading_length) && content.get(heading_length).is_none_or(is_horizontal_space)
+        || content.starts_with(b"<")
+        || content.starts_with(b"{/*")
+        || thematic_break(content)
+}
+
+fn thematic_break(content: &[u8]) -> bool {
+    for marker in [b'-', b'*', b'_'] {
+        let count = content.iter().filter(|byte| **byte == marker).count();
+        if count >= 3
+            && content
+                .iter()
+                .all(|byte| *byte == marker || is_horizontal_space(byte))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn backtick_run_length(bytes: &[u8], start: usize) -> usize {

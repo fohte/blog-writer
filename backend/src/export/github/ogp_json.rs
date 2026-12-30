@@ -1,7 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use reqwest::Url;
 use tokio::task::JoinSet;
 
 use crate::{
@@ -13,29 +12,10 @@ use crate::{
 use super::{ExportError, ExportService, PutContentsRequest};
 
 mod card_link_scan;
-pub(super) use card_link_scan::card_links;
+pub(super) use card_link_scan::{CardLink, CardLinkOverrides, card_links};
 
 const MAX_CONCURRENT_OGP_FETCHES: usize = 4;
 const MAX_OGP_HREFS_PER_ARTICLE: usize = 50;
-
-#[derive(Debug, Default, Eq, PartialEq)]
-struct CardLinkOverrides {
-    title: Option<String>,
-    description: Option<String>,
-    image: Option<String>,
-}
-
-impl CardLinkOverrides {
-    fn is_empty(&self) -> bool {
-        self.title.is_none() && self.description.is_none() && self.image.is_none()
-    }
-}
-
-#[derive(Debug, Eq, PartialEq)]
-pub(super) struct CardLink {
-    href: String,
-    overrides: CardLinkOverrides,
-}
 
 #[derive(Debug, Eq, PartialEq)]
 struct OgpEntriesPlan {
@@ -203,43 +183,6 @@ fn spawn_ogp_fetch(
     });
 }
 
-fn card_link_overrides(attributes: &str) -> CardLinkOverrides {
-    CardLinkOverrides {
-        title: decoded_non_empty_attribute(attributes, "title"),
-        description: decoded_non_empty_attribute(attributes, "description"),
-        image: decoded_non_empty_attribute(attributes, "image").and_then(|image| {
-            if is_http_url(&image) {
-                Some(image)
-            } else {
-                tracing::warn!(image = %image, "CardLink image is not an absolute HTTP URL");
-                None
-            }
-        }),
-    }
-}
-
-fn decoded_non_empty_attribute(attributes: &str, name: &str) -> Option<String> {
-    quoted_attribute(attributes, name)
-        .map(|value| decode_attribute_entities(&value))
-        .filter(|value| !value.is_empty())
-}
-
-fn decode_attribute_entities(value: &str) -> String {
-    value
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-        .replace("&#39;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
-}
-
-fn merge_first_value(target: &mut Option<String>, value: Option<String>) {
-    if target.is_none() {
-        *target = value;
-    }
-}
-
 fn apply_card_link_overrides(
     entries: &mut serde_json::Map<String, serde_json::Value>,
     overrides: &HashMap<String, CardLinkOverrides>,
@@ -266,57 +209,6 @@ fn apply_card_link_overrides(
         }
     }
     *entries != before
-}
-
-fn is_http_url(href: &str) -> bool {
-    Url::parse(href).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
-}
-
-fn quoted_attribute(attributes: &str, expected_name: &str) -> Option<String> {
-    let bytes = attributes.as_bytes();
-    let mut cursor = 0;
-    while cursor < bytes.len() {
-        while cursor < bytes.len() && (bytes[cursor].is_ascii_whitespace() || bytes[cursor] == b'/')
-        {
-            cursor += 1;
-        }
-        let name_start = cursor;
-        while cursor < bytes.len()
-            && !bytes[cursor].is_ascii_whitespace()
-            && !matches!(bytes[cursor], b'=' | b'/' | b'>')
-        {
-            cursor += 1;
-        }
-        if name_start == cursor {
-            cursor += 1;
-            continue;
-        }
-        let name = &attributes[name_start..cursor];
-        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
-            cursor += 1;
-        }
-        if cursor >= bytes.len() || bytes[cursor] != b'=' {
-            continue;
-        }
-        cursor += 1;
-        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
-            cursor += 1;
-        }
-        if cursor >= bytes.len() || !matches!(bytes[cursor], b'\'' | b'"') {
-            continue;
-        }
-        let quote = bytes[cursor];
-        cursor += 1;
-        let value_start = cursor;
-        while cursor < bytes.len() && bytes[cursor] != quote {
-            cursor += 1;
-        }
-        if name == expected_name {
-            return Some(attributes[value_start..cursor].to_owned());
-        }
-        cursor += usize::from(cursor < bytes.len());
-    }
-    None
 }
 
 #[cfg(test)]
@@ -664,6 +556,10 @@ mod tests {
             card_link("https://example.test/visible", Some("Visible"), None, None),
         ]
     )]
+    #[case::greater_than_inside_jsx_expression_does_not_close_tag(
+        "<CardLink onClick={() => open()} href=\"https://example.test/guide\" />",
+        vec![card_link("https://example.test/guide", None, None, None)]
+    )]
     #[case::escaped_backtick_does_not_start_code(
         r#"\`<CardLink href="https://example.test/visible" title="Visible" />"#,
         vec![card_link(
@@ -687,7 +583,10 @@ mod tests {
         )]
     )]
     #[case::backslash_before_inline_closer_is_code_content(
-        "`<CardLink href=\"https://example.test/hidden\" />\\`\n<CardLink href=\"https://example.test/visible\" title=\"Visible\" />",
+        indoc! {r#"
+            `<CardLink href="https://example.test/hidden" />\`
+            <CardLink href="https://example.test/visible" title="Visible" />
+        "#},
         vec![card_link(
             "https://example.test/visible",
             Some("Visible"),
@@ -717,6 +616,75 @@ mod tests {
             None,
         )]
     )]
+    #[case::inline_code_does_not_cross_list_items(
+        indoc! {r#"
+            - a ` mark
+            - <CardLink href="https://example.test/visible" title="Visible" />
+            - another ` mark
+        "#},
+        vec![card_link(
+            "https://example.test/visible",
+            Some("Visible"),
+            None,
+            None,
+        )]
+    )]
+    #[case::inline_code_does_not_cross_a_heading(
+        indoc! {r#"
+            a ` mark
+            # Heading
+            <CardLink href="https://example.test/visible" title="Visible" />
+            another ` mark
+        "#},
+        vec![card_link(
+            "https://example.test/visible",
+            Some("Visible"),
+            None,
+            None,
+        )]
+    )]
+    #[case::inline_code_does_not_cross_a_fence_start(
+        indoc! {r#"
+            a ` mark
+            ```sh
+            echo `date`
+            ```
+
+            <CardLink href="https://example.test/visible" title="Visible" />
+        "#},
+        vec![card_link(
+            "https://example.test/visible",
+            Some("Visible"),
+            None,
+            None,
+        )]
+    )]
+    #[case::unclosed_quote_fence_ends_at_quote_boundary(
+        indoc! {r#"
+            > ```
+            > <CardLink href="https://example.test/hidden" />
+            <CardLink href="https://example.test/visible" title="Visible" />
+        "#},
+        vec![card_link(
+            "https://example.test/visible",
+            Some("Visible"),
+            None,
+            None,
+        )]
+    )]
+    #[case::unclosed_list_fence_ends_at_list_boundary(
+        indoc! {r#"
+            - ```
+              <CardLink href="https://example.test/hidden" />
+            <CardLink href="https://example.test/visible" title="Visible" />
+        "#},
+        vec![card_link(
+            "https://example.test/visible",
+            Some("Visible"),
+            None,
+            None,
+        )]
+    )]
     #[case::duplicate_hrefs_choose_first_non_empty_value_per_field(
         "<CardLink href=\"https://example.test/guide\" title=\"\" description=\"First description\" image=\"/relative.png\" /><CardLink href=\"https://example.test/guide\" title=\"First title\" description=\"Second description\" image=\"https://example.test/first.png\" /><CardLink href=\"https://example.test/guide\" title=\"Later title\" image=\"https://example.test/later.png\" />",
         vec![card_link(
@@ -731,6 +699,30 @@ mod tests {
         #[case] expected: Vec<CardLink>,
     ) {
         assert_eq!(card_links(content), expected);
+    }
+
+    #[test]
+    fn handles_crlf_fences_and_inline_code_boundaries() {
+        let content = indoc! {r#"
+            ```mdx
+            <CardLink href="https://example.test/fenced" />
+            ```
+            `unclosed span
+
+            <CardLink href="https://example.test/visible" title="Visible" />
+            `
+        "#}
+        .replace('\n', "\r\n");
+
+        assert_eq!(
+            card_links(&content),
+            vec![card_link(
+                "https://example.test/visible",
+                Some("Visible"),
+                None,
+                None,
+            )]
+        );
     }
 
     #[test]
@@ -760,7 +752,10 @@ mod tests {
                     None,
                     None
                 )],
-                "CardLink image is not an absolute HTTP URL image=/relative.png\n".to_owned(),
+                indoc! {"
+                    CardLink image is not an absolute HTTP URL image=/relative.png
+                "}
+                .to_owned(),
             )
         );
     }
