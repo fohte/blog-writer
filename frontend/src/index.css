@@ -76,6 +76,16 @@
   color: var(--muted-foreground) !important;
 }
 
+.card-link-editor-field:focus {
+  border-color: var(--foreground) !important;
+  box-shadow: none !important;
+}
+
+.card-link-editor-field[aria-invalid='true'] {
+  border-color: var(--destructive) !important;
+  box-shadow: none !important;
+}
+
 @media (min-width: 40rem) {
   .card-link-editor-field {
     background-color: var(--background) !important;

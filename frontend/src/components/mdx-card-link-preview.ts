@@ -135,8 +135,10 @@ export function createMdxCardLinkPreview({
 
   if (showRetrievalNotice) {
     const notice = document.createElement('div')
-    notice.className =
-      'mb-4 flex min-h-9 items-center gap-3 border border-t-0 border-border bg-muted py-0 pr-1 pl-3 text-xs text-muted-foreground-strong sm:px-3 sm:py-1.5 sm:gap-3'
+    notice.className = [
+      ...(!editorLayout ? ['mb-4'] : []),
+      'flex min-h-9 items-center gap-3 border border-t-0 border-border bg-muted py-0 pr-1 pl-3 text-xs text-muted-foreground-strong sm:px-3 sm:py-1.5 sm:gap-3',
+    ].join(' ')
     notice.setAttribute('role', 'status')
     const message = document.createElement('span')
     message.className = 'flex-1'

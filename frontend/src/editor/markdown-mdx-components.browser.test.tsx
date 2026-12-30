@@ -298,6 +298,78 @@ describe('Markdown MDX component previews', () => {
   })
 
   it.each([
+    { label: 'PC', viewportWidth: 1280 },
+    { label: 'iPhone', viewportWidth: 390 },
+  ])(
+    'keeps CardLink editing focused after clicking the $label preview',
+    async ({ viewportWidth }) => {
+      await page.viewport(viewportWidth, 800)
+      const { body, content, title, view } =
+        await openCardLinkEditor(cardSource)
+      const preview = await vi.waitUntil(() =>
+        [
+          ...(content?.querySelectorAll<HTMLAnchorElement>(
+            '[data-mdx-card-link]',
+          ) ?? []),
+        ].find((card) => card.getBoundingClientRect().width > 0),
+      )
+      const preventPreviewNavigation = (event: Event) => {
+        const target = event.target
+        if (target instanceof Element && target.closest('[data-mdx-card-link]'))
+          event.preventDefault()
+      }
+      document.addEventListener('click', preventPreviewNavigation, true)
+      try {
+        await userEvent.click(preview)
+        const focusedAfterPreviewClick = document.activeElement === title
+        await userEvent.keyboard('z')
+        await userEvent.keyboard('{Escape}')
+        await vi.waitUntil(() =>
+          content?.querySelector('#card-link-title') === null
+            ? true
+            : undefined,
+        )
+
+        const readOutput = () => ({
+          body: body.toJSON(),
+          editorFocused: document.activeElement === view.contentDOM,
+          focusedAfterPreviewClick,
+          openEditorCount: content?.querySelectorAll('#card-link-title').length,
+        })
+        expect(readOutput()).toEqual({
+          body: '<CardLink href="https://docs.example.test/guide" title="z" />',
+          editorFocused: true,
+          focusedAfterPreviewClick: true,
+          openEditorCount: 0,
+        })
+      } finally {
+        document.removeEventListener('click', preventPreviewNavigation, true)
+      }
+    },
+  )
+
+  it.each([
+    { label: 'PC', viewportWidth: 1280 },
+    { label: 'iPhone', viewportWidth: 390 },
+  ])(
+    'keeps the editor retrieval notice close to its preview at $label width',
+    async ({ viewportWidth }) => {
+      await page.viewport(viewportWidth, 800)
+      const { content } = await openCardLinkEditor(cardSource)
+      const notice = await vi.waitUntil(() =>
+        [
+          ...(content?.querySelectorAll<HTMLElement>('[role="status"]') ?? []),
+        ].find((candidate) => candidate.getBoundingClientRect().width > 0),
+      )
+
+      const readOutput = () => ({
+        marginBottom: getComputedStyle(notice).marginBottom,
+      })
+      expect(readOutput()).toEqual({ marginBottom: '0px' })
+    },
+  )
+
+  it.each([
     {
       background: 'rgb(20, 20, 20)',
       fontSize: '16px',
