@@ -1,7 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag};
 use reqwest::Url;
 use tokio::task::JoinSet;
 
@@ -12,6 +11,9 @@ use crate::{
 };
 
 use super::{ExportError, ExportService, PutContentsRequest};
+
+mod card_link_scan;
+pub(super) use card_link_scan::card_links;
 
 const MAX_CONCURRENT_OGP_FETCHES: usize = 4;
 const MAX_OGP_HREFS_PER_ARTICLE: usize = 50;
@@ -201,95 +203,6 @@ fn spawn_ogp_fetch(
     });
 }
 
-pub(super) fn card_links(content: &str) -> Vec<CardLink> {
-    let code_ranges = Parser::new(content)
-        .into_offset_iter()
-        .filter_map(|(event, range)| {
-            matches!(
-                event,
-                Event::Code(_) | Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_)))
-            )
-            .then_some(range)
-        })
-        .collect::<Vec<_>>();
-    let mut links = Vec::new();
-    let mut seen = HashMap::new();
-    let mut segment_start = 0;
-    for range in code_ranges {
-        if segment_start < range.start {
-            scan_card_link_tags(&content[segment_start..range.start], &mut links, &mut seen);
-        }
-        segment_start = range.end;
-    }
-    if segment_start < content.len() {
-        scan_card_link_tags(&content[segment_start..], &mut links, &mut seen);
-    }
-    links
-}
-
-fn scan_card_link_tags(
-    content: &str,
-    links: &mut Vec<CardLink>,
-    seen: &mut HashMap<String, usize>,
-) {
-    let mut search_from = 0;
-    while let Some(relative_start) = content[search_from..].find("<CardLink") {
-        let tag_start = search_from + relative_start;
-        let attributes_start = tag_start + "<CardLink".len();
-        let bytes = content.as_bytes();
-        if bytes
-            .get(attributes_start)
-            .is_some_and(|byte| !byte.is_ascii_whitespace() && !matches!(byte, b'/' | b'>'))
-        {
-            search_from = attributes_start;
-            continue;
-        }
-
-        let mut quote = None;
-        let mut tag_end = None;
-        for (offset, byte) in bytes.iter().enumerate().skip(attributes_start) {
-            match (quote, byte) {
-                (Some(active), current) if *current == active => quote = None,
-                (None, b'\'' | b'"') => quote = Some(*byte),
-                (None, b'>') => {
-                    tag_end = Some(offset);
-                    break;
-                }
-                _ => {}
-            }
-        }
-        let Some(tag_end) = tag_end else {
-            tracing::warn!("CardLink tag is not closed");
-            break;
-        };
-        let attributes = &content[attributes_start..tag_end];
-        match quoted_attribute(attributes, "href") {
-            Some(href) if !href.is_empty() && is_http_url(&href) => {
-                let index = *seen.entry(href.clone()).or_insert_with(|| {
-                    links.push(CardLink {
-                        href: href.clone(),
-                        overrides: CardLinkOverrides::default(),
-                    });
-                    links.len() - 1
-                });
-                let overrides = card_link_overrides(attributes);
-                merge_first_value(&mut links[index].overrides.title, overrides.title);
-                merge_first_value(
-                    &mut links[index].overrides.description,
-                    overrides.description,
-                );
-                merge_first_value(&mut links[index].overrides.image, overrides.image);
-            }
-            Some(href) if href.is_empty() => {
-                tracing::warn!("CardLink href is empty");
-            }
-            None => tracing::warn!("CardLink href is missing or not quoted"),
-            Some(_) => {}
-        }
-        search_from = tag_end + 1;
-    }
-}
-
 fn card_link_overrides(attributes: &str) -> CardLinkOverrides {
     CardLinkOverrides {
         title: decoded_non_empty_attribute(attributes, "title"),
@@ -408,7 +321,7 @@ fn quoted_attribute(attributes: &str, expected_name: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, path::PathBuf, sync::Arc};
+    use std::{collections::HashMap, path::PathBuf, sync::Arc, sync::Mutex};
 
     use base64::{Engine, engine::general_purpose::STANDARD};
     use indoc::indoc;
@@ -417,7 +330,7 @@ mod tests {
     use serde_json::{Map, json};
     use wiremock::{
         Mock, MockServer, ResponseTemplate,
-        matchers::{body_json, method, path},
+        matchers::{body_json, method, path, query_param},
     };
 
     use crate::{
@@ -426,8 +339,8 @@ mod tests {
     };
 
     use super::{
-        CardLink, CardLinkOverrides, OgpEntriesPlan, PreparedOgpJson, apply_card_link_overrides,
-        card_links, prepare_ogp_entries,
+        CardLink, CardLinkOverrides, OgpEntriesPlan, apply_card_link_overrides, card_links,
+        prepare_ogp_entries,
     };
 
     use super::super::{ExportError, ExportService};
@@ -448,17 +361,60 @@ mod tests {
         }
     }
 
-    struct AvailableFetcher;
+    #[derive(Clone, Default)]
+    struct LogBuffer(Arc<Mutex<Vec<u8>>>);
 
-    impl SafeFetchService for AvailableFetcher {
+    impl std::io::Write for LogBuffer {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl<'writer> tracing_subscriber::fmt::MakeWriter<'writer> for LogBuffer {
+        type Writer = Self;
+
+        fn make_writer(&'writer self) -> Self::Writer {
+            self.clone()
+        }
+    }
+
+    impl LogBuffer {
+        fn contents(&self) -> String {
+            String::from_utf8(
+                self.0
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone(),
+            )
+            .unwrap()
+        }
+    }
+
+    struct SelectiveFetcher {
+        unavailable_href: String,
+    }
+
+    impl SafeFetchService for SelectiveFetcher {
         fn fetch<'a>(&'a self, url: &'a str) -> SafeFetchFuture<'a> {
-            let response = Url::parse(url)
-                .map(|final_url| FetchResponse {
-                    final_url,
-                    body: br#"<meta property="og:title" content="Card title"><meta property="og:description" content="Card description"><meta property="og:image" content="https://example.test/card.png">"#.to_vec(),
-                    content_type: Some("text/html".to_owned()),
-                })
-                .map_err(|_| SafeFetchError::InvalidUrl);
+            let response = if url == self.unavailable_href {
+                Err(SafeFetchError::DisallowedAddress)
+            } else {
+                Url::parse(url)
+                    .map(|final_url| FetchResponse {
+                        final_url,
+                        body: br#"<meta property="og:title" content="Fetched title"><meta property="og:description" content="Fetched description"><meta property="og:image" content="https://example.test/fetched.png">"#.to_vec(),
+                        content_type: Some("text/html".to_owned()),
+                    })
+                    .map_err(|_| SafeFetchError::InvalidUrl)
+            };
             Box::pin(async move { response })
         }
     }
@@ -517,14 +473,40 @@ mod tests {
             None,
         )]
     )]
-    #[case::code_blocks_and_inline_code_are_ignored(
+    #[case::fence_after_tag_only_line_is_ignored(
         indoc! {r#"
+            <CardLink href="https://example.test/before" title="Visible" />
             ```mdx
             <CardLink href="https://example.test/fenced" title="Hidden" />
             ```
-
+            <CardLink href="https://example.test/after" title="After" />
+        "#},
+        vec![
+            card_link("https://example.test/before", Some("Visible"), None, None),
+            card_link("https://example.test/after", Some("After"), None, None),
+        ]
+    )]
+    #[case::inline_code_on_next_line_is_ignored(
+        indoc! {r#"
+            <CardLink href="https://example.test/before" title="Before" />
             `<CardLink href="https://example.test/inline" title="Hidden" />`
-
+            <CardLink href="https://example.test/after" title="After" />
+        "#},
+        vec![
+            card_link("https://example.test/before", Some("Before"), None, None),
+            card_link("https://example.test/after", Some("After"), None, None),
+        ]
+    )]
+    #[case::code_inside_note_and_details_is_ignored(
+        indoc! {r#"
+            <Note>
+            ```mdx
+            <CardLink href="https://example.test/note-fenced" title="Hidden" />
+            ```
+            </Note>
+            <details>
+            `<CardLink href="https://example.test/details-inline" title="Hidden" />`
+            </details>
             <CardLink href="https://example.test/visible" title="Visible" />
         "#},
         vec![card_link(
@@ -534,16 +516,202 @@ mod tests {
             None,
         )]
     )]
-    #[case::indented_card_link_inside_jsx_is_included(
+    #[case::indented_fence_inside_jsx_is_ignored(
         indoc! {r#"
-            <Tabs>
-
-                <CardLink href="https://example.test/indented" title="Visible" />
-
-            </Tabs>
+            <Note>
+                ~~~mdx
+                <CardLink href="https://example.test/fenced" title="Hidden" />
+                ~~~
+            </Note>
+            <CardLink href="https://example.test/visible" title="Visible" />
         "#},
         vec![card_link(
-            "https://example.test/indented",
+            "https://example.test/visible",
+            Some("Visible"),
+            None,
+            None,
+        )]
+    )]
+    #[case::quoted_and_list_fences_are_ignored(
+        indoc! {r#"
+            > ```mdx
+            > <CardLink href="https://example.test/quoted" title="Hidden" />
+            > ```
+            - ```mdx
+              <CardLink href="https://example.test/list" title="Hidden" />
+              ```
+            1. ~~~mdx
+               <CardLink href="https://example.test/ordered-list" title="Hidden" />
+               ~~~
+            <CardLink href="https://example.test/visible" title="Visible" />
+        "#},
+        vec![card_link(
+            "https://example.test/visible",
+            Some("Visible"),
+            None,
+            None,
+        )]
+    )]
+    #[case::shorter_fence_does_not_close_tilde_fence(
+        indoc! {r#"
+            ~~~mdx
+            <CardLink href="https://example.test/first-hidden" />
+            ~~
+            <CardLink href="https://example.test/second-hidden" />
+            ~~~~
+            <CardLink href="https://example.test/visible" title="Visible" />
+        "#},
+        vec![card_link(
+            "https://example.test/visible",
+            Some("Visible"),
+            None,
+            None,
+        )]
+    )]
+    #[case::different_fence_marker_does_not_close_block(
+        indoc! {r#"
+            ```mdx
+            <CardLink href="https://example.test/first-hidden" />
+            ~~~
+            <CardLink href="https://example.test/second-hidden" />
+            ```
+            <CardLink href="https://example.test/visible" title="Visible" />
+        "#},
+        vec![card_link(
+            "https://example.test/visible",
+            Some("Visible"),
+            None,
+            None,
+        )]
+    )]
+    #[case::fence_in_another_quote_or_list_does_not_close_block(
+        indoc! {r#"
+            ```mdx
+            <CardLink href="https://example.test/first-hidden" />
+            > ```
+            <CardLink href="https://example.test/second-hidden" />
+            - ```
+            <CardLink href="https://example.test/third-hidden" />
+            ```
+            <CardLink href="https://example.test/visible" title="Visible" />
+        "#},
+        vec![card_link(
+            "https://example.test/visible",
+            Some("Visible"),
+            None,
+            None,
+        )]
+    )]
+    #[case::text_after_fence_run_does_not_close_block(
+        indoc! {r#"
+            ~~~mdx
+            <CardLink href="https://example.test/first-hidden" />
+            ~~~not-a-closer
+            <CardLink href="https://example.test/second-hidden" />
+            ~~~
+            <CardLink href="https://example.test/visible" title="Visible" />
+        "#},
+        vec![card_link(
+            "https://example.test/visible",
+            Some("Visible"),
+            None,
+            None,
+        )]
+    )]
+    #[case::backtick_in_fence_info_does_not_open_block(
+        indoc! {r#"
+            ```md`x
+            <CardLink href="https://example.test/visible" title="Visible" />
+        "#},
+        vec![card_link(
+            "https://example.test/visible",
+            Some("Visible"),
+            None,
+            None,
+        )]
+    )]
+    #[case::unclosed_fence_hides_rest_of_article(
+        indoc! {r#"
+            <CardLink href="https://example.test/visible" title="Visible" />
+            ```mdx
+            <CardLink href="https://example.test/hidden" title="Hidden" />
+        "#},
+        vec![card_link(
+            "https://example.test/visible",
+            Some("Visible"),
+            None,
+            None,
+        )]
+    )]
+    #[case::mdx_comments_are_ignored(
+        indoc! {r#"
+            {/*
+            <CardLink href="https://example.test/commented" title="Hidden" />
+            */}
+            <CardLink href="https://example.test/visible" title="Visible" />
+        "#},
+        vec![card_link(
+            "https://example.test/visible",
+            Some("Visible"),
+            None,
+            None,
+        )]
+    )]
+    #[case::backticks_in_card_link_attribute_do_not_start_code(
+        "<CardLink href=\"https://example.test/expression\" title={`x`} /><CardLink href=\"https://example.test/visible\" title=\"Visible\" />",
+        vec![
+            card_link("https://example.test/expression", None, None, None),
+            card_link("https://example.test/visible", Some("Visible"), None, None),
+        ]
+    )]
+    #[case::escaped_backtick_does_not_start_code(
+        r#"\`<CardLink href="https://example.test/visible" title="Visible" />"#,
+        vec![card_link(
+            "https://example.test/visible",
+            Some("Visible"),
+            None,
+            None,
+        )]
+    )]
+    #[case::multiline_code_span_requires_exact_delimiter_length(
+        indoc! {r#"
+            ``<CardLink href="https://example.test/hidden" title="Hidden" />
+            `<CardLink href="https://example.test/also-hidden" />` ``
+            <CardLink href="https://example.test/visible" title="Visible" />
+        "#},
+        vec![card_link(
+            "https://example.test/visible",
+            Some("Visible"),
+            None,
+            None,
+        )]
+    )]
+    #[case::backslash_before_inline_closer_is_code_content(
+        "`<CardLink href=\"https://example.test/hidden\" />\\`\n<CardLink href=\"https://example.test/visible\" title=\"Visible\" />",
+        vec![card_link(
+            "https://example.test/visible",
+            Some("Visible"),
+            None,
+            None,
+        )]
+    )]
+    #[case::unclosed_inline_code_is_not_ignored(
+        "`<CardLink href=\"https://example.test/visible\" title=\"Visible\" />",
+        vec![card_link(
+            "https://example.test/visible",
+            Some("Visible"),
+            None,
+            None,
+        )]
+    )]
+    #[case::inline_code_does_not_cross_a_blank_line(
+        indoc! {r#"
+            `an unclosed span
+
+            <CardLink href="https://example.test/visible" title="Visible" />
+        "#},
+        vec![card_link(
+            "https://example.test/visible",
             Some("Visible"),
             None,
             None,
@@ -563,6 +731,38 @@ mod tests {
         #[case] expected: Vec<CardLink>,
     ) {
         assert_eq!(card_links(content), expected);
+    }
+
+    #[test]
+    fn ignores_invalid_image_overrides_and_logs_a_warning() {
+        let _second_dispatcher =
+            tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+        let logs = LogBuffer::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(logs.clone())
+            .without_time()
+            .with_ansi(false)
+            .with_level(false)
+            .with_target(false)
+            .finish();
+        let links = tracing::subscriber::with_default(subscriber, || {
+            card_links(
+                "<CardLink href=\"https://example.test/guide\" title=\"Visible\" image=\"/relative.png\" />",
+            )
+        });
+
+        assert_eq!(
+            (links, logs.contents()),
+            (
+                vec![card_link(
+                    "https://example.test/guide",
+                    Some("Visible"),
+                    None,
+                    None
+                )],
+                "CardLink image is not an absolute HTTP URL image=/relative.png\n".to_owned(),
+            )
+        );
     }
 
     #[rstest]
@@ -656,6 +856,14 @@ mod tests {
             )]),
         }),
     )]
+    #[case::matching_override_does_not_require_a_commit(
+        Map::from_iter([(
+            "https://example.test/guide".to_owned(),
+            json!({ "title": "Written title", "provider": "Example publisher" }),
+        )]),
+        vec![card_link("https://example.test/guide", Some("Written title"), None, None)],
+        None,
+    )]
     #[case::new_entry_is_scheduled_for_fetch(
         Map::new(),
         vec![card_link("https://example.test/guide", Some("Written title"), None, None)],
@@ -686,9 +894,37 @@ mod tests {
         assert_eq!(actual, (true, expected));
     }
 
+    #[test]
+    fn fetch_limit_counts_only_unregistered_hrefs() {
+        let existing_hrefs = (0..51)
+            .map(|index| format!("https://example.test/cached-{index}"))
+            .collect::<Vec<_>>();
+        let missing_hrefs = (0..50)
+            .map(|index| format!("https://example.test/new-{index}"))
+            .collect::<Vec<_>>();
+        let entries = Map::from_iter(
+            existing_hrefs
+                .iter()
+                .map(|href| (href.clone(), json!({ "title": "Cached title" }))),
+        );
+        let links = existing_hrefs
+            .iter()
+            .chain(&missing_hrefs)
+            .map(|href| card_link(href, None, None, None))
+            .collect();
+
+        let actual = prepare_ogp_entries(entries.clone(), links).unwrap();
+        let expected = Some(OgpEntriesPlan {
+            entries,
+            missing_hrefs,
+            overrides: HashMap::new(),
+        });
+
+        assert_eq!(actual, expected);
+    }
+
     #[tokio::test]
-    async fn commits_explicit_fields_after_fetching_metadata_for_a_new_href()
-    -> Result<(), ExportError> {
+    async fn commits_attribute_overrides_after_fetching_new_hrefs() -> Result<(), ExportError> {
         let github = MockServer::start().await;
         let destination = ExportDestination {
             id: "example-site".to_owned(),
@@ -709,27 +945,41 @@ mod tests {
             },
             github.uri(),
         )?;
-        let href = "https://example.test/guide";
-        let Some(plan) = prepare_ogp_entries(
-            Map::new(),
-            card_links("<CardLink href=\"https://example.test/guide\" title=\"Written title\" />"),
-        )?
-        else {
-            return Err(ExportError::InvalidResponse);
-        };
-        let prepared = PreparedOgpJson {
-            path: "data/card-links.json".to_owned(),
-            sha: Some("ogp-sha".to_owned()),
-            entries: plan.entries,
-            missing_hrefs: plan.missing_hrefs,
-            overrides: plan.overrides,
-        };
+        let available_href = "https://example.test/available";
+        let unavailable_href = "https://example.test/unavailable";
+        let article = format!(
+            "<CardLink href=\"{available_href}\" title=\"Written title\" /><CardLink href=\"{unavailable_href}\" title=\"Fallback title\" description=\"Fallback description\" image=\"https://example.test/fallback.png\" />"
+        );
         let branch = "blog-writer/example-article";
+        Mock::given(method("GET"))
+            .and(path(
+                "/repos/example-owner/example-repo/contents/data/card-links.json",
+            ))
+            .and(query_param("ref", "main"))
+            .respond_with(ResponseTemplate::new(404))
+            .expect(1)
+            .mount(&github)
+            .await;
+        let prepared = service
+            .prepare_ogp_json(
+                &destination,
+                "data/card-links.json",
+                "main",
+                card_links(&article),
+                "example-token",
+            )
+            .await?
+            .ok_or(ExportError::InvalidResponse)?;
         let mut expected_content = serde_json::to_string_pretty(&json!({
-            href: {
+            (available_href): {
                 "title": "Written title",
-                "description": "Card description",
-                "image": "https://example.test/card.png",
+                "description": "Fetched description",
+                "image": "https://example.test/fetched.png",
+            },
+            (unavailable_href): {
+                "title": "Fallback title",
+                "description": "Fallback description",
+                "image": "https://example.test/fallback.png",
             }
         }))
         .map_err(|_| ExportError::InvalidResponse)?;
@@ -742,7 +992,6 @@ mod tests {
                 "message": "Update data/card-links.json",
                 "content": STANDARD.encode(expected_content.as_bytes()),
                 "branch": branch,
-                "sha": "ogp-sha",
             })))
             .respond_with(ResponseTemplate::new(200))
             .expect(1)
@@ -755,7 +1004,9 @@ mod tests {
                 branch,
                 "example-token",
                 prepared,
-                Arc::new(AvailableFetcher),
+                Arc::new(SelectiveFetcher {
+                    unavailable_href: unavailable_href.to_owned(),
+                }),
             )
             .await;
 
