@@ -290,8 +290,8 @@ impl ExportService {
         request: &ArticleContent,
         token: &str,
     ) -> Result<Option<ogp_json::PreparedOgpJson>, ExportError> {
-        let hrefs = ogp_json::card_link_hrefs(&request.content);
-        if hrefs.is_empty() {
+        let card_links = ogp_json::card_links(&request.content);
+        if card_links.is_empty() {
             return Ok(None);
         }
 
@@ -304,7 +304,7 @@ impl ExportService {
         )
         .await?;
 
-        self.prepare_ogp_json(destination, json_path, reference, hrefs, token)
+        self.prepare_ogp_json(destination, json_path, reference, card_links, token)
             .await
     }
 
