@@ -427,7 +427,7 @@ describe('createSyncClient', () => {
     client.destroy()
   })
 
-  it('duplicates an article without its research or publishing targets', async () => {
+  it('duplicates an article without its research, proposals, or publishing targets', async () => {
     const { client, providers, setArticleId, setNow } = createFixture()
     const sourceId = '018f0000-0000-7000-8000-000000000002'
     const copyId = '018f0000-0000-7000-8000-000000000003'
@@ -463,6 +463,7 @@ describe('createSyncClient', () => {
     proposal.set('createdAt', '2026-12-01T00:00:00.000Z')
     sourceDoc.getMap<Y.Map<unknown>>('proposals').set('proposal-a', proposal)
     sourceDoc.getMap('titleProposals').set('title-proposal-a', new Y.Map())
+    sourceDoc.getMap('slugProposals').set('slug-proposal-a', new Y.Map())
     sourceDoc.getMap('premise').set('audience', 'Gardeners')
     addSource(sourceDoc, {
       id: 'source-a',
@@ -508,6 +509,7 @@ describe('createSyncClient', () => {
     const copiedEvidenceIds = [...copyDoc.getMap('evidence').keys()]
     const copiedProposalIds = [...copyDoc.getMap('proposals').keys()]
     const copiedTitleProposalIds = [...copyDoc.getMap('titleProposals').keys()]
+    const copiedSlugProposalIds = [...copyDoc.getMap('slugProposals').keys()]
     setBody(copyDoc, 'An edited copy.\n')
 
     const readOutput = () => ({
@@ -520,6 +522,7 @@ describe('createSyncClient', () => {
       copiedEvidenceIds,
       copiedProposalIds,
       copiedTitleProposalIds,
+      copiedSlugProposalIds,
       sourceBodyAfterEditingCopy: readBody(sourceDoc),
     })
     expect(readOutput()).toEqual({
@@ -549,6 +552,7 @@ describe('createSyncClient', () => {
       copiedEvidenceIds: [],
       copiedProposalIds: [],
       copiedTitleProposalIds: [],
+      copiedSlugProposalIds: [],
       sourceBodyAfterEditingCopy: 'A paragraph.\n',
     })
     client.destroy()

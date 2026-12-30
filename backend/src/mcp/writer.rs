@@ -18,8 +18,8 @@ pub(super) use memos::{
     update_memo,
 };
 pub(super) use proposal::{
-    ProposeEditsOutput, ProposeEditsParams, ProposeTitleOutput, ProposeTitleParams, propose_edits,
-    propose_title,
+    ProposeArticleMetadataOutput, ProposeArticleMetadataParams, ProposeEditsOutput,
+    ProposeEditsParams, propose_article_metadata, propose_edits,
 };
 #[derive(Debug, Error)]
 pub(super) enum McpWriteError {

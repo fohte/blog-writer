@@ -29,8 +29,8 @@ use reader::{ArticleDetail, ArticleSummary, BodyContent, McpReadError, MemoConte
 use source::{AddSourceOutput, AddSourceParams};
 use writer::{
     CreateArticleOutput, CreateArticleParams, CreateMemoOutput, CreateMemoParams, McpWriteError,
-    ProposeEditsOutput, ProposeEditsParams, ProposeTitleOutput, ProposeTitleParams,
-    UpdateMemoOutput, UpdateMemoParams,
+    ProposeArticleMetadataOutput, ProposeArticleMetadataParams, ProposeEditsOutput,
+    ProposeEditsParams, UpdateMemoOutput, UpdateMemoParams,
 };
 
 // Omit output schemas so connected clients can keep using evolving tool responses.
@@ -191,8 +191,8 @@ impl ArticleMcpServer {
     }
 
     #[tool(
-        name = "propose_title",
-        description = "Propose a new title for an article for review in the editor. The article title remains unchanged until the proposal is accepted.",
+        name = "propose_article_metadata",
+        description = "Propose an article title, slug, or both. Title proposals can be reviewed in the editor; slug proposals are stored but not shown in the editor yet. The article remains unchanged until a proposal is accepted. Slugs must not include a publication date.",
         annotations(
             read_only_hint = false,
             idempotent_hint = true,
@@ -200,11 +200,11 @@ impl ArticleMcpServer {
             open_world_hint = false
         )
     )]
-    async fn propose_title(
+    async fn propose_article_metadata(
         &self,
-        Parameters(params): Parameters<ProposeTitleParams>,
-    ) -> Result<McpOutput<ProposeTitleOutput>, rmcp::ErrorData> {
-        writer::propose_title(&self.sync, params)
+        Parameters(params): Parameters<ProposeArticleMetadataParams>,
+    ) -> Result<McpOutput<ProposeArticleMetadataOutput>, rmcp::ErrorData> {
+        writer::propose_article_metadata(&self.sync, params)
             .await
             .map(Json)
             .map_err(to_mcp_write_error)
@@ -227,7 +227,7 @@ impl ArticleMcpServer {
 
     #[tool(
         name = "get_article",
-        description = "Read an article's title, headings, memo IDs, titles and Unicode character counts, sources, findings, and body and title change proposals with their statuses. Use get_memo to read a memo's full content.",
+        description = "Read an article's title, slug, headings, memo IDs, titles and Unicode character counts, sources, findings, and body, title, and slug change proposals with their statuses. Use get_memo to read a memo's full content.",
         annotations(read_only_hint = true)
     )]
     async fn get_article(

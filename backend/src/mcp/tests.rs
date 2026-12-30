@@ -31,8 +31,8 @@ use crate::{
     sync::{SyncService, test_support},
 };
 
+mod article_metadata_proposal;
 mod memo_tools;
-mod title_proposal;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
@@ -258,7 +258,9 @@ async fn mcp_http_reads_article_details_and_active_memos() -> TestResult {
                     "quote": "短い引用"
                 }],
                 "proposals": [],
-                "title_proposals": []
+                "title_proposals": [],
+                "slug": null,
+                "slug_proposals": []
             }),
         )
     );
@@ -957,7 +959,9 @@ async fn mcp_http_creates_articles_idempotently_under_concurrent_requests() -> T
                     "sources": [],
                     "findings": [],
                     "proposals": [],
-                    "title_proposals": []
+                    "title_proposals": [],
+                    "slug": null,
+                    "slug_proposals": []
                 }),
             ),
         )
@@ -998,7 +1002,9 @@ async fn mcp_http_creates_articles_with_the_default_title_when_title_is_blank() 
                     "sources": [],
                     "findings": [],
                     "proposals": [],
-                    "title_proposals": []
+                    "title_proposals": [],
+                    "slug": null,
+                    "slug_proposals": []
                 }),
             ),
         )
@@ -1083,7 +1089,9 @@ async fn mcp_http_persists_article_and_memos_across_sync_service_restart() -> Te
                     "sources": [],
                     "findings": [],
                     "proposals": [],
-                    "title_proposals": []
+                    "title_proposals": [],
+                    "slug": null,
+                    "slug_proposals": []
                 }),
             ),
             expected_tool_call_response(
@@ -2754,7 +2762,9 @@ fn fixture_article_detail(memos: Vec<Value>) -> Value {
             "quote": "短い引用"
         }],
         "proposals": [],
-        "title_proposals": []
+        "title_proposals": [],
+        "slug": null,
+        "slug_proposals": []
     })
 }
 
@@ -2945,7 +2955,7 @@ fn expected_tool_list() -> Value {
                 },
                 {
                     "name": "get_article",
-                    "description": "Read an article's title, headings, memo IDs, titles and Unicode character counts, sources, findings, and body and title change proposals with their statuses. Use get_memo to read a memo's full content.",
+                    "description": "Read an article's title, slug, headings, memo IDs, titles and Unicode character counts, sources, findings, and body, title, and slug change proposals with their statuses. Use get_memo to read a memo's full content.",
                     "inputSchema": {
                         "$schema": "https://json-schema.org/draft/2020-12/schema",
                         "required": ["id"],
@@ -3015,16 +3025,17 @@ fn expected_tool_list() -> Value {
                     "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
                 },
                 {
-                    "name": "propose_title",
-                    "description": "Propose a new title for an article for review in the editor. The article title remains unchanged until the proposal is accepted.",
+                    "name": "propose_article_metadata",
+                    "description": "Propose an article title, slug, or both. Title proposals can be reviewed in the editor; slug proposals are stored but not shown in the editor yet. The article remains unchanged until a proposal is accepted. Slugs must not include a publication date.",
                     "inputSchema": {
                         "$schema": "https://json-schema.org/draft/2020-12/schema",
-                        "required": ["id", "title", "note", "request_id"],
+                        "required": ["id", "note", "request_id"],
                         "type": "object",
                         "properties": {
                             "id": {"description": "Article ID.", "type": "string"},
-                            "title": {"description": "Proposed title, as a single line.", "type": "string"},
-                            "note": {"description": "Reason for the proposed title.", "type": "string"},
+                            "title": {"description": "Proposed title, as a single line. Optional when proposing only a slug.", "type": ["string", "null"]},
+                            "slug": {"description": "Proposed slug using ASCII letters, digits, dots, underscores, or hyphens, starting with a letter or digit. Do not include a publication date. Optional when proposing only a title.", "type": ["string", "null"]},
+                            "note": {"description": "Reason for the proposed title and/or slug.", "type": "string"},
                             "request_id": {"description": "Stable request ID used to make retries idempotent.", "type": "string"}
                         }
                     },
