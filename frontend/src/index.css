@@ -21,17 +21,8 @@
   font-size: 11px;
 }
 
-@utility editor-slug-input-text {
-  font-size: 13px !important;
-}
-
-.editor-slug-input {
-  border-color: #fafafa !important;
-  box-shadow: none !important;
-}
-
-.editor-slug-input-invalid {
-  border-color: #ef4444 !important;
+@utility editor-slug-edit-grid {
+  grid-template-columns: max-content max-content minmax(0, 1fr);
 }
 
 @utility source-detail-text {

@@ -1,6 +1,6 @@
 import { Input } from '@fohte/ui/input'
 import { Kbd } from '@fohte/ui/kbd'
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
 
 import { isValidArticleSlug } from '#article/export'
 
@@ -13,6 +13,12 @@ export type ArticleSlugProps = {
 
 const slugError = '英数字と . _ - だけを使えます。先頭は英数字にしてください。'
 
+function isCompositionKey(event: KeyboardEvent<HTMLInputElement>) {
+  // Safari can report a composition-ending key with isComposing false; keyCode 229 still identifies it.
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- Safari reports keyCode 229 for some composition-ending keys.
+  return event.nativeEvent.isComposing || event.keyCode === 229
+}
+
 export function ArticleSlug({
   slug,
   mobile = false,
@@ -21,6 +27,7 @@ export function ArticleSlug({
 }: ArticleSlugProps) {
   const [editing, setEditing] = useState(defaultEditing)
   const [draft, setDraft] = useState(slug ?? '')
+  const inputId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const closeAfterSave = useRef(false)
   const draftAtStart = useRef(slug ?? '')
@@ -57,13 +64,12 @@ export function ArticleSlug({
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Escape') {
       event.stopPropagation()
-      if (event.nativeEvent.isComposing) return
+      if (isCompositionKey(event)) return
       event.preventDefault()
       close()
       return
     }
-    // eslint-disable-next-line @typescript-eslint/no-deprecated -- Safari can report the composition-ending Enter with isComposing false; keyCode 229 identifies it.
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (isCompositionKey(event)) return
     if (event.key === 'Enter') {
       event.preventDefault()
       save()
@@ -76,41 +82,35 @@ export function ArticleSlug({
         className={
           mobile
             ? 'flex flex-col gap-1.5 py-3.5 font-mono text-xs text-muted-foreground-strong'
-            : 'editor-slug-text mt-2 font-mono text-muted-foreground-strong'
+            : 'editor-slug-edit-grid editor-slug-text mt-2 grid min-h-7 gap-x-2.5 font-mono text-muted-foreground-strong'
         }
       >
-        <label
-          className={
-            mobile
-              ? 'flex flex-col gap-1.5'
-              : 'flex min-h-7 items-center gap-2.5'
-          }
-        >
-          <span>slug</span>
-          <Input
-            aria-invalid={invalid}
-            aria-label="slug"
-            autoCapitalize="none"
-            autoCorrect="off"
-            className={`editor-slug-input ${invalid ? 'editor-slug-input-invalid' : ''} bg-card text-foreground ${mobile ? 'h-11 w-full border px-3 text-base' : 'editor-slug-input-text h-7 w-auto min-w-65 border px-2'}`}
-            onBlur={save}
-            onChange={(event) => {
-              setDraft(event.currentTarget.value)
-            }}
-            onKeyDown={handleKeyDown}
-            ref={inputRef}
-            spellCheck={false}
-            value={draft}
-          />
-          {!mobile && !invalid ? (
-            <span className="editor-slug-hint-text flex items-center gap-1.5 text-muted-foreground-strong">
-              <Kbd>⏎</Kbd> 決定 <Kbd>Esc</Kbd> 取り消し
-            </span>
-          ) : null}
-        </label>
+        <label htmlFor={inputId}>slug</label>
+        <Input
+          aria-invalid={invalid}
+          aria-label="slug"
+          autoCapitalize="none"
+          autoCorrect="off"
+          className={`border-foreground bg-card text-foreground focus-visible:border-foreground focus-visible:ring-0 aria-invalid:border-destructive aria-invalid:ring-0 dark:aria-invalid:border-destructive dark:aria-invalid:ring-0 ${mobile ? 'h-11 w-full border px-3 text-base' : 'h-7 w-auto min-w-65 border px-2'}`}
+          id={inputId}
+          onBlur={save}
+          onChange={(event) => {
+            setDraft(event.currentTarget.value)
+          }}
+          onKeyDown={handleKeyDown}
+          ref={inputRef}
+          spellCheck={false}
+          style={{ boxShadow: 'none', fontSize: mobile ? undefined : 13 }}
+          value={draft}
+        />
+        {!mobile && !invalid ? (
+          <span className="editor-slug-hint-text flex items-center gap-1.5 text-muted-foreground-strong">
+            <Kbd>⏎</Kbd> 決定 <Kbd>Esc</Kbd> 取り消し
+          </span>
+        ) : null}
         {invalid ? (
           <p
-            className={`pt-1 text-xs leading-relaxed text-foreground ${mobile ? '' : 'pl-11'}`}
+            className={`pt-1 text-xs leading-relaxed text-foreground ${mobile ? '' : 'col-start-2 col-end-4'}`}
             role="alert"
           >
             <span className="font-mono text-destructive">!</span> {slugError}

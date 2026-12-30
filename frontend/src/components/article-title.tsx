@@ -182,7 +182,9 @@ export function ArticleTitle({
           value={title}
         />
       </div>
-      {belowTitle}
+      {belowTitle !== undefined && belowTitle !== null ? (
+        <div>{belowTitle}</div>
+      ) : null}
     </div>
   )
 }

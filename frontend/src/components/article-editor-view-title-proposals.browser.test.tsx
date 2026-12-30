@@ -127,6 +127,22 @@ function readCanceledSlugProposalState() {
   }
 }
 
+function readSlugDraftWithTitleProposal() {
+  return {
+    titleProposalVisible:
+      host.querySelector('[aria-label="タイトルの提案"]') !== null,
+    slugInput: host.querySelector<HTMLInputElement>('input[aria-label="slug"]')
+      ?.value,
+    slugError: host.querySelector('[role="alert"]')?.textContent,
+  }
+}
+
+function readSlugDraftStates(
+  openState: ReturnType<typeof readSlugDraftWithTitleProposal>,
+) {
+  return { openState, closedState: readSlugDraftWithTitleProposal() }
+}
+
 function slugRowAlignsWithTitle() {
   const titleLeft = titleInput()?.getBoundingClientRect().left
   const slugRowLeft = host
@@ -135,10 +151,14 @@ function slugRowAlignsWithTitle() {
   return titleLeft !== undefined && slugRowLeft === titleLeft
 }
 
-function readMobileProposalSlugMargin() {
+function readMobileProposalSlugGap() {
   const slugRow = host.querySelector('button[aria-label="slug を変更"]')
-  return slugRow?.parentElement
-    ? getComputedStyle(slugRow.parentElement).marginTop
+  const titleDiff = host.querySelector<HTMLElement>(
+    '[aria-label="タイトルの提案"]',
+  )
+  return slugRow && titleDiff
+    ? slugRow.getBoundingClientRect().top -
+        titleDiff.getBoundingClientRect().bottom
     : undefined
 }
 
@@ -179,6 +199,12 @@ async function press(keys: string) {
 async function click(name: string) {
   await act(async () => {
     await userEvent.click(page.getByRole('button', { name, exact: true }))
+  })
+}
+
+async function fillSlug(value: string) {
+  await act(async () => {
+    await userEvent.fill(page.getByRole('textbox', { name: 'slug' }), value)
   })
 }
 
@@ -294,12 +320,37 @@ describe('title suggestions in the article editor', () => {
     })
   })
 
+  it('keeps an invalid slug draft when a title suggestion opens and closes', async () => {
+    writeTitleProposal('suggestion')
+    render({ slug: 'field-notes' })
+    await click('slug を変更')
+    await fillSlug('field notes')
+    await openFromInput()
+    const openState = readSlugDraftWithTitleProposal()
+    await press('{Escape}')
+
+    expect(readSlugDraftStates(openState)).toEqual({
+      openState: {
+        titleProposalVisible: true,
+        slugInput: 'field notes',
+        slugError:
+          '! 英数字と . _ - だけを使えます。先頭は英数字にしてください。',
+      },
+      closedState: {
+        titleProposalVisible: false,
+        slugInput: 'field notes',
+        slugError:
+          '! 英数字と . _ - だけを使えます。先頭は英数字にしてください。',
+      },
+    })
+  })
+
   it('leaves 28 pixels between the phone title diff and the slug row', async () => {
     writeTitleProposal('suggestion')
     render({ layout: 'mobile', slug: 'field-notes' })
     await openFromInput()
 
-    expect(readMobileProposalSlugMargin()).toBe('28px')
+    expect(readMobileProposalSlugGap()).toBe(28)
   })
 
   it('accepts the newest suggestion with Tab and rejects the rest', async () => {

@@ -111,11 +111,15 @@ function readInputAppearanceStates(
 }
 
 function readInvalidInputFeedback() {
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="slug"]')
   const reason = host.querySelector<HTMLElement>('[role="alert"]')
   return {
     keyboardHint: host.querySelector('.editor-slug-hint-text')?.textContent,
-    reasonPaddingLeft:
-      reason === null ? undefined : getComputedStyle(reason).paddingLeft,
+    reasonStartsAtInput:
+      input !== null &&
+      reason !== null &&
+      reason.getBoundingClientRect().left ===
+        input.getBoundingClientRect().left,
   }
 }
 
@@ -179,6 +183,7 @@ describe('article slug field', () => {
   })
 
   it('matches the desktop input size and border colors', async () => {
+    host.classList.add('dark')
     renderSlug('field-notes')
     await openEditor()
     await waitForInputBorderColor('rgb(250, 250, 250)')
@@ -203,14 +208,14 @@ describe('article slug field', () => {
     })
   })
 
-  it('aligns desktop validation feedback with the input', async () => {
+  it('aligns desktop validation feedback with the input and hides keyboard hints', async () => {
     renderSlug('field-notes')
     await openEditor()
     await fillSlug('field notes')
 
     expect(readInvalidInputFeedback()).toEqual({
       keyboardHint: undefined,
-      reasonPaddingLeft: '44px',
+      reasonStartsAtInput: true,
     })
   })
 
@@ -389,6 +394,11 @@ describe('article slug field', () => {
     const input = host.querySelector<HTMLInputElement>(
       'input[aria-label="slug"]',
     )
+    const safariEscape = new KeyboardEvent('keydown', {
+      bubbles: true,
+      key: 'Escape',
+    })
+    Object.defineProperty(safariEscape, 'keyCode', { value: 229 })
     act(() => {
       input?.dispatchEvent(
         new KeyboardEvent('keydown', { bubbles: true, key: 'm' }),
@@ -400,6 +410,7 @@ describe('article slug field', () => {
           key: 'Escape',
         }),
       )
+      input?.dispatchEvent(safariEscape)
     })
     window.removeEventListener('keydown', onKeyDown)
 
