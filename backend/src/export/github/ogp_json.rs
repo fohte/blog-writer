@@ -1,7 +1,6 @@
-use std::{collections::HashSet, sync::Arc};
+use std::{collections::HashMap, sync::Arc};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use reqwest::Url;
 use tokio::task::JoinSet;
 
 use crate::{
@@ -12,14 +11,25 @@ use crate::{
 
 use super::{ExportError, ExportService, PutContentsRequest};
 
+mod card_link_scan;
+pub(super) use card_link_scan::{CardLink, CardLinkOverrides, card_links};
+
 const MAX_CONCURRENT_OGP_FETCHES: usize = 4;
 const MAX_OGP_HREFS_PER_ARTICLE: usize = 50;
+
+#[derive(Debug, Eq, PartialEq)]
+struct OgpEntriesPlan {
+    entries: serde_json::Map<String, serde_json::Value>,
+    missing_hrefs: Vec<String>,
+    overrides: HashMap<String, CardLinkOverrides>,
+}
 
 pub(super) struct PreparedOgpJson {
     path: String,
     sha: Option<String>,
     entries: serde_json::Map<String, serde_json::Value>,
     missing_hrefs: Vec<String>,
+    overrides: HashMap<String, CardLinkOverrides>,
 }
 
 impl ExportService {
@@ -28,7 +38,7 @@ impl ExportService {
         destination: &ExportDestination,
         json_path: &str,
         reference: &str,
-        hrefs: Vec<String>,
+        card_links: Vec<CardLink>,
         token: &str,
     ) -> Result<Option<PreparedOgpJson>, ExportError> {
         let remote_file = self
@@ -42,22 +52,16 @@ impl ExportService {
             None => serde_json::Map::new(),
         };
 
-        let missing_hrefs: Vec<_> = hrefs
-            .into_iter()
-            .filter(|href| !entries.contains_key(href))
-            .collect();
-        if missing_hrefs.len() > MAX_OGP_HREFS_PER_ARTICLE {
-            return Err(ExportError::TooManyOgpHrefs);
-        }
-        if missing_hrefs.is_empty() {
+        let Some(plan) = prepare_ogp_entries(entries, card_links)? else {
             return Ok(None);
-        }
+        };
 
         Ok(Some(PreparedOgpJson {
             path: json_path.to_owned(),
             sha: remote_file.map(|file| file.sha),
-            entries,
-            missing_hrefs,
+            entries: plan.entries,
+            missing_hrefs: plan.missing_hrefs,
+            overrides: plan.overrides,
         }))
     }
 
@@ -72,6 +76,7 @@ impl ExportService {
         for (href, value) in fetch_ogp_entries(&prepared.missing_hrefs, safe_fetch).await? {
             prepared.entries.insert(href, value);
         }
+        apply_card_link_overrides(&mut prepared.entries, &prepared.overrides);
 
         let mut content = serde_json::to_string_pretty(&prepared.entries)
             .map_err(|_| ExportError::InvalidResponse)?;
@@ -89,6 +94,39 @@ impl ExportService {
         )
         .await
     }
+}
+
+fn prepare_ogp_entries(
+    mut entries: serde_json::Map<String, serde_json::Value>,
+    card_links: Vec<CardLink>,
+) -> Result<Option<OgpEntriesPlan>, ExportError> {
+    let mut hrefs = Vec::with_capacity(card_links.len());
+    let mut overrides = HashMap::new();
+    for card_link in card_links {
+        hrefs.push(card_link.href.clone());
+        if !card_link.overrides.is_empty() {
+            overrides.insert(card_link.href, card_link.overrides);
+        }
+    }
+
+    let missing_hrefs: Vec<_> = hrefs
+        .into_iter()
+        .filter(|href| !entries.contains_key(href))
+        .collect();
+    if missing_hrefs.len() > MAX_OGP_HREFS_PER_ARTICLE {
+        return Err(ExportError::TooManyOgpHrefs);
+    }
+
+    let overrides_changed_entries = apply_card_link_overrides(&mut entries, &overrides);
+    if missing_hrefs.is_empty() && !overrides_changed_entries {
+        return Ok(None);
+    }
+
+    Ok(Some(OgpEntriesPlan {
+        entries,
+        missing_hrefs,
+        overrides,
+    }))
 }
 
 async fn fetch_ogp_entries(
@@ -145,156 +183,328 @@ fn spawn_ogp_fetch(
     });
 }
 
-pub(super) fn card_link_hrefs(content: &str) -> Vec<String> {
-    let mut hrefs = Vec::new();
-    let mut seen = HashSet::new();
-    let mut search_from = 0;
-    while let Some(relative_start) = content[search_from..].find("<CardLink") {
-        let tag_start = search_from + relative_start;
-        let attributes_start = tag_start + "<CardLink".len();
-        let bytes = content.as_bytes();
-        if bytes
-            .get(attributes_start)
-            .is_some_and(|byte| !byte.is_ascii_whitespace() && !matches!(byte, b'/' | b'>'))
-        {
-            search_from = attributes_start;
+fn apply_card_link_overrides(
+    entries: &mut serde_json::Map<String, serde_json::Value>,
+    overrides: &HashMap<String, CardLinkOverrides>,
+) -> bool {
+    let before = entries.clone();
+    for (href, fields) in overrides {
+        let Some(entry) = entries.get_mut(href) else {
             continue;
-        }
-
-        let mut quote = None;
-        let mut tag_end = None;
-        for (offset, byte) in bytes.iter().enumerate().skip(attributes_start) {
-            match (quote, byte) {
-                (Some(active), current) if *current == active => quote = None,
-                (None, b'\'' | b'"') => quote = Some(*byte),
-                (None, b'>') => {
-                    tag_end = Some(offset);
-                    break;
-                }
-                _ => {}
-            }
-        }
-        let Some(tag_end) = tag_end else {
-            tracing::warn!("CardLink tag is not closed");
-            break;
         };
-        let attributes = &content[attributes_start..tag_end];
-        match quoted_attribute(attributes, "href") {
-            Some(href) if !href.is_empty() && is_http_url(&href) => {
-                if seen.insert(href.clone()) {
-                    hrefs.push(href);
-                }
+        if !entry.is_object() {
+            *entry = serde_json::json!({});
+        }
+        let Some(object) = entry.as_object_mut() else {
+            continue;
+        };
+        for (field, value) in [
+            ("title", fields.title.as_ref()),
+            ("description", fields.description.as_ref()),
+            ("image", fields.image.as_ref()),
+        ] {
+            if let Some(value) = value {
+                object.insert(field.to_owned(), serde_json::Value::String(value.clone()));
             }
-            Some(href) if href.is_empty() => {
-                tracing::warn!("CardLink href is empty");
-            }
-            None => tracing::warn!("CardLink href is missing or not quoted"),
-            Some(_) => {}
         }
-        search_from = tag_end + 1;
     }
-    hrefs
-}
-
-fn is_http_url(href: &str) -> bool {
-    Url::parse(href).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
-}
-
-fn quoted_attribute(attributes: &str, expected_name: &str) -> Option<String> {
-    let bytes = attributes.as_bytes();
-    let mut cursor = 0;
-    while cursor < bytes.len() {
-        while cursor < bytes.len() && (bytes[cursor].is_ascii_whitespace() || bytes[cursor] == b'/')
-        {
-            cursor += 1;
-        }
-        let name_start = cursor;
-        while cursor < bytes.len()
-            && !bytes[cursor].is_ascii_whitespace()
-            && !matches!(bytes[cursor], b'=' | b'/' | b'>')
-        {
-            cursor += 1;
-        }
-        if name_start == cursor {
-            cursor += 1;
-            continue;
-        }
-        let name = &attributes[name_start..cursor];
-        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
-            cursor += 1;
-        }
-        if cursor >= bytes.len() || bytes[cursor] != b'=' {
-            continue;
-        }
-        cursor += 1;
-        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
-            cursor += 1;
-        }
-        if cursor >= bytes.len() || !matches!(bytes[cursor], b'\'' | b'"') {
-            continue;
-        }
-        let quote = bytes[cursor];
-        cursor += 1;
-        let value_start = cursor;
-        while cursor < bytes.len() && bytes[cursor] != quote {
-            cursor += 1;
-        }
-        if name == expected_name {
-            return Some(attributes[value_start..cursor].to_owned());
-        }
-        cursor += usize::from(cursor < bytes.len());
-    }
-    None
+    *entries != before
 }
 
 #[cfg(test)]
 mod tests {
-    use indoc::indoc;
-    use rstest::rstest;
+    use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
-    use super::card_link_hrefs;
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use reqwest::Url;
+    use rstest::rstest;
+    use serde_json::{Map, json};
+    use wiremock::{
+        Mock, MockServer, ResponseTemplate,
+        matchers::{body_json, method, path, query_param},
+    };
+
+    use crate::{
+        config::{ExportConfig, ExportDestination, ExportFormat},
+        safe_fetch::{FetchResponse, SafeFetchError, SafeFetchFuture, SafeFetchService},
+    };
+
+    use super::card_link_scan::test_support::card_link;
+    use super::{
+        CardLink, CardLinkOverrides, OgpEntriesPlan, apply_card_link_overrides, card_links,
+        prepare_ogp_entries,
+    };
+
+    use super::super::{ExportError, ExportService};
+
+    struct SelectiveFetcher {
+        unavailable_href: String,
+    }
+
+    impl SafeFetchService for SelectiveFetcher {
+        fn fetch<'a>(&'a self, url: &'a str) -> SafeFetchFuture<'a> {
+            let response = if url == self.unavailable_href {
+                Err(SafeFetchError::DisallowedAddress)
+            } else {
+                Url::parse(url)
+                    .map(|final_url| FetchResponse {
+                        final_url,
+                        body: br#"<meta property="og:title" content="Fetched title"><meta property="og:description" content="Fetched description"><meta property="og:image" content="https://example.test/fetched.png">"#.to_vec(),
+                        content_type: Some("text/html".to_owned()),
+                    })
+                    .map_err(|_| SafeFetchError::InvalidUrl)
+            };
+            Box::pin(async move { response })
+        }
+    }
 
     #[rstest]
-    #[case::double_quoted(
-        "<CardLink href=\"https://example.test/guide\" />",
-        vec!["https://example.test/guide"]
+    #[case::existing_metadata_keeps_unoverridden_and_unknown_fields(
+        json!({
+            "title": "Automatic title",
+            "description": "Automatic description",
+            "image": "https://example.test/automatic.png",
+            "provider": "Example publisher",
+        }),
+        CardLinkOverrides {
+            title: Some("Written title".to_owned()),
+            description: None,
+            image: None,
+        },
+        json!({
+            "title": "Written title",
+            "description": "Automatic description",
+            "image": "https://example.test/automatic.png",
+            "provider": "Example publisher",
+        }),
+        true,
     )]
-    #[case::single_quoted(
-        "<CardLink href='https://example.test/guide' />",
-        vec!["https://example.test/guide"]
+    #[case::unavailable_metadata_still_gets_explicit_values(
+        json!({ "title": "", "description": "", "image": "" }),
+        CardLinkOverrides {
+            title: Some("Written title".to_owned()),
+            description: Some("Written description".to_owned()),
+            image: Some("https://example.test/written.png".to_owned()),
+        },
+        json!({
+            "title": "Written title",
+            "description": "Written description",
+            "image": "https://example.test/written.png",
+        }),
+        true,
     )]
-    #[case::attribute_order(
-        "<CardLink title=\"Guide\" href=\"https://example.test/guide\" />",
-        vec!["https://example.test/guide"]
+    #[case::matching_value_does_not_report_change(
+        json!({ "title": "Written title", "provider": "Example publisher" }),
+        CardLinkOverrides {
+            title: Some("Written title".to_owned()),
+            description: None,
+            image: None,
+        },
+        json!({ "title": "Written title", "provider": "Example publisher" }),
+        false,
     )]
-    #[case::multiline_tag(
-        indoc! {r#"
-            <CardLink
-                title="Guide"
-                href="https://example.test/guide"
-            />
-        "#},
-        vec!["https://example.test/guide"]
+    fn applies_only_explicit_fields_to_an_entry(
+        #[case] entry: serde_json::Value,
+        #[case] fields: CardLinkOverrides,
+        #[case] expected_entry: serde_json::Value,
+        #[case] expected_changed: bool,
+    ) {
+        let href = "https://example.test/guide".to_owned();
+        let mut entries = Map::from_iter([(href.clone(), entry)]);
+        let overrides = HashMap::from([(href.clone(), fields)]);
+        let changed = apply_card_link_overrides(&mut entries, &overrides);
+        let expected = Map::from_iter([(href, expected_entry)]);
+
+        assert_eq!((entries, changed), (expected, expected_changed));
+    }
+
+    #[rstest]
+    #[case::existing_entry_without_overrides(
+        Map::from_iter([(
+            "https://example.test/guide".to_owned(),
+            json!({ "title": "Automatic title", "provider": "Example publisher" }),
+        )]),
+        vec![card_link("https://example.test/guide", None, None, None)],
+        None,
     )]
-    #[case::duplicate_hrefs(
-        "<CardLink href=\"https://example.test/guide\" /><CardLink href='https://example.test/guide' />",
-        vec!["https://example.test/guide"]
+    #[case::existing_entry_with_changed_override(
+        Map::from_iter([(
+            "https://example.test/guide".to_owned(),
+            json!({ "title": "Automatic title", "provider": "Example publisher" }),
+        )]),
+        vec![card_link("https://example.test/guide", Some("Written title"), None, None)],
+        Some(OgpEntriesPlan {
+            entries: Map::from_iter([(
+                "https://example.test/guide".to_owned(),
+                json!({ "title": "Written title", "provider": "Example publisher" }),
+            )]),
+            missing_hrefs: vec![],
+            overrides: HashMap::from([(
+                "https://example.test/guide".to_owned(),
+                CardLinkOverrides {
+                    title: Some("Written title".to_owned()),
+                    description: None,
+                    image: None,
+                },
+            )]),
+        }),
     )]
-    #[case::card_link_prefix_is_not_a_tag(
-        "<CardLinkFoo href=\"https://example.test/guide\" />",
-        vec![]
+    #[case::matching_override_does_not_require_a_commit(
+        Map::from_iter([(
+            "https://example.test/guide".to_owned(),
+            json!({ "title": "Written title", "provider": "Example publisher" }),
+        )]),
+        vec![card_link("https://example.test/guide", Some("Written title"), None, None)],
+        None,
     )]
-    #[case::jsx_expression_is_not_quoted(
-        "<CardLink href={\"https://example.test/guide\"} />",
-        vec![]
+    #[case::new_entry_is_scheduled_for_fetch(
+        Map::new(),
+        vec![card_link("https://example.test/guide", Some("Written title"), None, None)],
+        Some(OgpEntriesPlan {
+            entries: Map::new(),
+            missing_hrefs: vec!["https://example.test/guide".to_owned()],
+            overrides: HashMap::from([(
+                "https://example.test/guide".to_owned(),
+                CardLinkOverrides {
+                    title: Some("Written title".to_owned()),
+                    description: None,
+                    image: None,
+                },
+            )]),
+        }),
     )]
-    #[case::relative_href_is_ignored("<CardLink href=\"/guide\" />", vec![])]
-    #[case::mailto_href_is_ignored("<CardLink href=\"mailto:reader@example.test\" />", vec![])]
-    fn extracts_distinct_http_card_link_hrefs(#[case] content: &str, #[case] expected: Vec<&str>) {
-        let actual = card_link_hrefs(content);
-        assert_eq!(
-            actual.iter().map(String::as_str).collect::<Vec<_>>(),
-            expected
+    fn plans_only_missing_fetches_and_changed_overrides(
+        #[case] entries: Map<String, serde_json::Value>,
+        #[case] links: Vec<CardLink>,
+        #[case] expected: Option<OgpEntriesPlan>,
+    ) {
+        let result = prepare_ogp_entries(entries, links);
+        let actual = match result {
+            Ok(plan) => (true, plan),
+            Err(_) => (false, None),
+        };
+
+        assert_eq!(actual, (true, expected));
+    }
+
+    #[test]
+    fn fetch_limit_counts_only_unregistered_hrefs() {
+        let existing_hrefs = (0..51)
+            .map(|index| format!("https://example.test/cached-{index}"))
+            .collect::<Vec<_>>();
+        let missing_hrefs = (0..50)
+            .map(|index| format!("https://example.test/new-{index}"))
+            .collect::<Vec<_>>();
+        let entries = Map::from_iter(
+            existing_hrefs
+                .iter()
+                .map(|href| (href.clone(), json!({ "title": "Cached title" }))),
         );
+        let links = existing_hrefs
+            .iter()
+            .chain(&missing_hrefs)
+            .map(|href| card_link(href, None, None, None))
+            .collect();
+
+        let actual = prepare_ogp_entries(entries.clone(), links).unwrap();
+        let expected = Some(OgpEntriesPlan {
+            entries,
+            missing_hrefs,
+            overrides: HashMap::new(),
+        });
+
+        assert_eq!(actual, expected);
+    }
+
+    #[tokio::test]
+    async fn commits_attribute_overrides_after_fetching_new_hrefs() -> Result<(), ExportError> {
+        let github = MockServer::start().await;
+        let destination = ExportDestination {
+            id: "example-site".to_owned(),
+            repository: "example-owner/example-repo".to_owned(),
+            base_branch: "main".to_owned(),
+            path_template: "posts/{slug}.mdx".to_owned(),
+            format: ExportFormat::Mdx,
+            frontmatter_template: String::new(),
+            ogp_json_path: Some("data/card-links.json".to_owned()),
+        };
+        let service = ExportService::with_github_api_url(
+            ExportConfig {
+                destinations: vec![destination.clone()],
+                octo_sts_url: "https://sts.example.test".to_owned(),
+                octo_sts_identity: "example-identity".to_owned(),
+                octo_sts_sa_token_path: PathBuf::new(),
+                images: None,
+            },
+            github.uri(),
+        )?;
+        let available_href = "https://example.test/available";
+        let unavailable_href = "https://example.test/unavailable";
+        let article = format!(
+            "<CardLink href=\"{available_href}\" title=\"Written title\" /><CardLink href=\"{unavailable_href}\" title=\"Fallback title\" description=\"Fallback description\" image=\"https://example.test/fallback.png\" />"
+        );
+        let branch = "blog-writer/example-article";
+        Mock::given(method("GET"))
+            .and(path(
+                "/repos/example-owner/example-repo/contents/data/card-links.json",
+            ))
+            .and(query_param("ref", "main"))
+            .respond_with(ResponseTemplate::new(404))
+            .expect(1)
+            .mount(&github)
+            .await;
+        let prepared = service
+            .prepare_ogp_json(
+                &destination,
+                "data/card-links.json",
+                "main",
+                card_links(&article),
+                "example-token",
+            )
+            .await?
+            .ok_or(ExportError::InvalidResponse)?;
+        let mut expected_content = serde_json::to_string_pretty(&json!({
+            (available_href): {
+                "title": "Written title",
+                "description": "Fetched description",
+                "image": "https://example.test/fetched.png",
+            },
+            (unavailable_href): {
+                "title": "Fallback title",
+                "description": "Fallback description",
+                "image": "https://example.test/fallback.png",
+            }
+        }))
+        .map_err(|_| ExportError::InvalidResponse)?;
+        expected_content.push('\n');
+        Mock::given(method("PUT"))
+            .and(path(
+                "/repos/example-owner/example-repo/contents/data/card-links.json",
+            ))
+            .and(body_json(json!({
+                "message": "Update data/card-links.json",
+                "content": STANDARD.encode(expected_content.as_bytes()),
+                "branch": branch,
+            })))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(1)
+            .mount(&github)
+            .await;
+
+        let actual = service
+            .commit_ogp_json(
+                &destination,
+                branch,
+                "example-token",
+                prepared,
+                Arc::new(SelectiveFetcher {
+                    unavailable_href: unavailable_href.to_owned(),
+                }),
+            )
+            .await;
+
+        assert_eq!(actual, Ok(()));
+        github.verify().await;
+        Ok(())
     }
 }
