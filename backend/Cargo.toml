@@ -33,7 +33,7 @@ yrs = { version = "=0.28.2", features = ["sync"] }
 rmcp = { version = "=3.1.4", features = ["macros", "schemars", "server", "transport-streamable-http-server"] }
 
 [dev-dependencies]
-flate2 = "=1.1.10"
+flate2 = "=1.1.11"
 futures-util = "=0.3.34"
 rstest = "=0.28.0"
 indoc = "=2.0.9"
