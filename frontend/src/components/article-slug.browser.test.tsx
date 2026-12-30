@@ -123,6 +123,45 @@ function readInvalidInputFeedback() {
   }
 }
 
+function readSlugLabelCenter() {
+  const label = host.querySelector<HTMLElement>(
+    '.editor-slug-text > :first-child',
+  )
+  if (label === null) return undefined
+  const { top, height } = label.getBoundingClientRect()
+  return top + height / 2
+}
+
+function readInputCenter() {
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="slug"]')
+  if (input === null) return undefined
+  const { top, height } = input.getBoundingClientRect()
+  return top + height / 2
+}
+
+function readLabelAlignment(displayLabelCenter: number | undefined) {
+  const editingLabelCenter = readSlugLabelCenter()
+  const inputCenter = readInputCenter()
+  if (
+    displayLabelCenter === undefined ||
+    editingLabelCenter === undefined ||
+    inputCenter === undefined
+  )
+    return undefined
+  return {
+    labelStayedCentered: Math.abs(editingLabelCenter - displayLabelCenter) < 1,
+    labelCenteredOnInput: Math.abs(editingLabelCenter - inputCenter) < 1,
+  }
+}
+
+function readPhoneValidationGap() {
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="slug"]')
+  const reason = host.querySelector<HTMLElement>('[role="alert"]')
+  return input === null || reason === null
+    ? undefined
+    : reason.getBoundingClientRect().top - input.getBoundingClientRect().bottom
+}
+
 async function openEditor() {
   await act(async () => {
     await userEvent.click(page.getByRole('button', { name: 'slug を変更' }))
@@ -217,6 +256,24 @@ describe('article slug field', () => {
       keyboardHint: undefined,
       reasonStartsAtInput: true,
     })
+  })
+
+  it('keeps the desktop slug label centered when editing starts', async () => {
+    renderSlug('field-notes')
+    const displayLabelCenter = readSlugLabelCenter()
+    await openEditor()
+
+    expect(readLabelAlignment(displayLabelCenter)).toEqual({
+      labelStayedCentered: true,
+      labelCenteredOnInput: true,
+    })
+  })
+
+  it('keeps six pixels between the phone input and validation reason', async () => {
+    renderSlug('field notes', true)
+    await openEditor()
+
+    expect(readPhoneValidationGap()).toBe(6)
   })
 
   it('saves a valid slug when the field loses focus', async () => {

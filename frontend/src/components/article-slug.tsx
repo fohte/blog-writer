@@ -85,7 +85,9 @@ export function ArticleSlug({
             : 'editor-slug-edit-grid editor-slug-text mt-2 grid min-h-7 gap-x-2.5 font-mono text-muted-foreground-strong'
         }
       >
-        <label htmlFor={inputId}>slug</label>
+        <label className={mobile ? undefined : 'self-center'} htmlFor={inputId}>
+          slug
+        </label>
         <Input
           aria-invalid={invalid}
           aria-label="slug"
@@ -110,7 +112,7 @@ export function ArticleSlug({
         ) : null}
         {invalid ? (
           <p
-            className={`pt-1 text-xs leading-relaxed text-foreground ${mobile ? '' : 'col-start-2 col-end-4'}`}
+            className={`text-xs leading-relaxed text-foreground ${mobile ? '' : 'col-start-2 col-end-4 pt-1'}`}
             role="alert"
           >
             <span className="font-mono text-destructive">!</span> {slugError}
