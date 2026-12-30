@@ -3,7 +3,7 @@ import '#index.css'
 import { EditorView } from '@codemirror/view'
 import { errAsync, okAsync, ResultAsync } from 'neverthrow'
 import { act } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
 import { createMdxCardLinkPreview } from '#components/mdx-card-link-preview'
@@ -62,6 +62,11 @@ async function openCardLinkEditor(
 }
 
 describe('Markdown MDX component previews', () => {
+  afterEach(async () => {
+    await page.viewport(390, 660)
+    document.documentElement.classList.remove('dark')
+  })
+
   it('edits attributes on a multiline CardLink without changing its other source', async () => {
     const source = [
       'before',
@@ -308,6 +313,7 @@ describe('Markdown MDX component previews', () => {
   ])(
     'matches the $label input colors and focus border',
     async ({ background, fontSize, viewportWidth }) => {
+      document.documentElement.classList.add('dark')
       await page.viewport(viewportWidth, 800)
       const { content, title } = await openCardLinkEditor(cardSource)
       const image = content?.querySelector<HTMLInputElement>('#card-link-image')
@@ -666,7 +672,10 @@ describe('Markdown MDX component previews', () => {
     })
   })
 
-  it.each([{ image: '/images/guide.webp' }])(
+  it.each([
+    { image: '/images/guide.webp' },
+    { image: 'ftp://assets.example.test/guide.webp' },
+  ])(
     'keeps invalid image URL $image while the preview uses its automatic image',
     async ({ image: invalidImage }) => {
       const source =

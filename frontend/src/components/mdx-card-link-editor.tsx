@@ -56,10 +56,10 @@ function updateFieldBorder(
   invalid = false,
 ) {
   const border = invalid
-    ? '#ef4444'
+    ? 'var(--destructive)'
     : document.activeElement === element
-      ? '#fafafa'
-      : '#2a2a2a'
+      ? 'var(--foreground)'
+      : 'var(--border)'
   element.style.setProperty('border-color', border, 'important')
   element.style.setProperty('box-shadow', 'none', 'important')
 }
