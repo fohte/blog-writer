@@ -837,11 +837,19 @@ mod tests {
         status: u16,
     ) {
         mock_open_pull_article_commit(fixture, article_content, sha, status).await;
-        mock_article_contents_read(fixture, ARTICLE_BRANCH, Some(article_content), sha).await;
+        mock_article_contents_read(
+            fixture,
+            FILE_PATH,
+            ARTICLE_BRANCH,
+            Some(article_content),
+            sha,
+        )
+        .await;
     }
 
     async fn mock_article_contents_read(
         fixture: &Fixture,
+        file_path: &str,
         reference: &str,
         content: Option<&str>,
         sha: Option<&str>,
@@ -856,7 +864,7 @@ mod tests {
             _ => unreachable!(),
         };
         Mock::given(method("GET"))
-            .and(path(format!("/repos/writer/notes/contents/{FILE_PATH}")))
+            .and(path(format!("/repos/writer/notes/contents/{file_path}")))
             .and(query_param("ref", reference))
             .and(github_auth())
             .respond_with(response)
@@ -1349,6 +1357,7 @@ mod tests {
         mock_open_pull(&fixture).await;
         mock_article_contents_read(
             &fixture,
+            FILE_PATH,
             ARTICLE_BRANCH,
             Some(article.as_str()),
             Some("file-sha"),
@@ -1456,8 +1465,14 @@ mod tests {
             }]),
         )
         .await;
-        mock_article_contents_read(&fixture, ARTICLE_BRANCH, Some(&article), Some("file-sha"))
-            .await;
+        mock_article_contents_read(
+            &fixture,
+            FILE_PATH,
+            ARTICLE_BRANCH,
+            Some(&article),
+            Some("file-sha"),
+        )
+        .await;
         mock_ogp_json_read(&fixture, Some("{}")).await;
         mock_no_github_writes(&fixture).await;
 
@@ -1549,8 +1564,14 @@ mod tests {
         let fetcher = TestFetcher::available();
         let article = "<CardLink href=\"https://conflict.example/page\" />";
         mock_open_pull(&fixture).await;
-        mock_article_contents_read(&fixture, ARTICLE_BRANCH, Some(article), Some("current-sha"))
-            .await;
+        mock_article_contents_read(
+            &fixture,
+            FILE_PATH,
+            ARTICLE_BRANCH,
+            Some(article),
+            Some("current-sha"),
+        )
+        .await;
         Mock::given(method("GET"))
             .and(path(format!(
                 "/repos/writer/notes/contents/{OGP_JSON_PATH}"
@@ -1632,7 +1653,7 @@ mod tests {
         let article = "<CardLink href=\"https://card.example/page\" />";
         mock_token_exchange(&fixture).await;
         mock_pulls(&fixture, json!([])).await;
-        mock_article_contents_read(&fixture, "main", None, None).await;
+        mock_article_contents_read(&fixture, FILE_PATH, "main", None, None).await;
         mock_ogp_json_read_for_reference(&fixture, "main", Some(existing)).await;
         mock_no_github_writes(&fixture).await;
 
@@ -2023,6 +2044,7 @@ mod tests {
         mock_open_pull(&fixture).await;
         mock_article_contents_read(
             &fixture,
+            FILE_PATH,
             ARTICLE_BRANCH,
             Some(&format!("![a]({public_path})")),
             Some("file-sha"),
@@ -2168,6 +2190,69 @@ mod tests {
         assert_eq!(
             actual,
             Ok("https://github.example/writer/notes/pull/12".to_owned())
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn validates_the_resolved_date_path_before_ogp_update() {
+        let destination = ExportDestination {
+            ogp_json_path: Some(OGP_JSON_PATH.to_owned()),
+            ..dated_destination()
+        };
+        let fixture = fixture_with_destination(destination.clone()).await;
+        let article = "<CardLink href=\"https://card.example.test/page\" />";
+        let expected_content = expected_ogp_content(json!({
+            "https://card.example.test/page": {
+                "title": "Card title",
+                "description": "Card description",
+                "image": "https://card.example.test/card.png"
+            }
+        }));
+        mock_open_pull(&fixture).await;
+        mock_article_contents_read(
+            &fixture,
+            DATED_FILE_PATH,
+            ARTICLE_BRANCH,
+            Some(article),
+            Some("dated-file-sha"),
+        )
+        .await;
+        mock_ogp_json_read(&fixture, None).await;
+        mock_ogp_json_commit(&fixture, &expected_content, None, 201).await;
+        mock_file_commit(
+            &fixture,
+            DATED_FILE_PATH,
+            article,
+            &format!("Publish {DATED_FILE_PATH}"),
+            Some("dated-file-sha"),
+            200,
+        )
+        .await;
+
+        let fetcher = TestFetcher::available();
+        let actual = fixture
+            .service
+            .publish_article(
+                &destination,
+                ARTICLE_ID,
+                &ArticleContent {
+                    date: Some(EXPORT_DATE.to_owned()),
+                    slug: SLUG.to_owned(),
+                    content: article.to_owned(),
+                    sha: Some("dated-file-sha".to_owned()),
+                },
+                fetcher.clone(),
+            )
+            .await;
+
+        assert_eq!(
+            (actual, fetcher.calls.lock().unwrap().clone()),
+            (
+                Ok("https://github.example/writer/notes/pull/12".to_owned()),
+                vec!["https://card.example.test/page".to_owned()]
+            )
         );
         fixture.github.verify().await;
         fixture.octo_sts.verify().await;
