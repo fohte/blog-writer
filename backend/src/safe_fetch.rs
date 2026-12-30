@@ -506,16 +506,11 @@ mod tests {
     }
 
     fn raw_http_response(headers: &[&str], body: &[u8]) -> Vec<u8> {
+        let content_length = format!("Content-Length: {}", body.len());
+        let mut all_headers = headers.to_vec();
+        all_headers.extend([content_length.as_str(), "Connection: close"]);
         let mut response = Vec::from(&b"HTTP/1.1 200 OK\r\n"[..]);
-        for header in headers {
-            response.extend_from_slice(header.as_bytes());
-            response.extend_from_slice(b"\r\n");
-        }
-        response.extend_from_slice(b"Content-Length: ");
-        response.extend_from_slice(body.len().to_string().as_bytes());
-        response.extend_from_slice(&[13, 10]);
-        response.extend_from_slice(b"Connection: close");
-        response.extend_from_slice(&[13, 10, 13, 10]);
+        append_http_headers(&mut response, &all_headers);
         response.extend_from_slice(body);
         response
     }
@@ -645,7 +640,7 @@ mod tests {
     #[case::identity(&["Content-Encoding: identity"])]
     #[case::trailing_empty(&["Content-Encoding: identity,"])]
     #[test_attr(tokio::test)]
-    async fn accepts_empty_content_encoding_elements(
+    async fn accepts_identity_and_empty_content_encodings(
         #[case] encoding_headers: &[&str],
     ) -> Result<(), Box<dyn std::error::Error>> {
         let body = b"<title>Sample</title>";
