@@ -9,7 +9,9 @@ const meta = {
     findings: [],
     evidence: [],
     pending: [],
-    expandedSourceId: null,
+    selectedSourceId: null,
+    bodyState: { kind: 'loading' },
+    isMobile: false,
     pasteTargetId: null,
     pastedBody: '',
     onAddUrl: () => true,
@@ -17,7 +19,10 @@ const meta = {
     onDrop: () => {},
     onDragOver: () => {},
     onPaste: () => {},
-    onToggleSource: () => {},
+    onSelectSource: () => {},
+    onBackToSources: () => {},
+    onClosePanel: () => {},
+    onRetryBody: () => {},
     onDeleteSource: () => {},
     onPasteTarget: () => {},
     onPastedBodyChange: () => {},
@@ -74,6 +79,21 @@ export const Unavailable: Story = {
   },
 }
 
+export const MobileUnavailable: Story = {
+  name: 'iPhone で取得できない資料に本文貼り付けを案内する',
+  tags: ['mobile-only'],
+  args: {
+    isMobile: true,
+    sources: [
+      {
+        ...readySource,
+        status: 'unavailable',
+        summary: '',
+      },
+    ],
+  },
+}
+
 export const LoginRequired: Story = {
   name: 'ログインが必要で取得できない資料に要ログインと表示する',
   args: {
@@ -88,7 +108,7 @@ export const LoginRequired: Story = {
 }
 
 export const PreviouslyFailedAnalysis: Story = {
-  name: '以前に要約に失敗した資料を取得日と保存済みの要点で示す',
+  name: '以前の要約に失敗した資料を一覧に表示する',
   args: {
     sources: [
       {
@@ -105,7 +125,6 @@ export const PreviouslyFailedAnalysis: Story = {
         quote: '前回取得時に保存された要点です。',
       },
     ],
-    expandedSourceId: readySource.id,
   },
 }
 
@@ -117,7 +136,8 @@ export const Ready: Story = {
 }
 
 export const NewlyAdded: Story = {
-  name: '資料タブを最後に見たあとに足された資料にだけ「新規」を付ける',
+  name: 'デスクトップでは新規表示を資料のタイトル行に置く',
+  tags: ['desktop-only'],
   args: {
     seenAt: '2026-02-01T00:00:00.000Z',
     sources: [
@@ -137,12 +157,24 @@ export const NewlyAdded: Story = {
   },
 }
 
-export const Expanded: Story = {
-  name: '資料を開くと要約と要点を表示する',
+export const MobileList: Story = {
+  name: 'iPhone では新規表示をメタデータ行の末尾に置く',
+  tags: ['mobile-only'],
   args: {
-    sources: [readySource],
-    findings: [firstFinding],
-    expandedSourceId: readySource.id,
+    isMobile: true,
+    seenAt: '2026-02-01T00:00:00.000Z',
+    sources: [
+      {
+        ...readySource,
+        title: 'これは幅が狭いモバイル表示で省略されるほど長い資料タイトルです',
+        url: 'https://research.example.invalid/a/long/path',
+        addedAt: '2026-02-02T00:00:00.000Z',
+      },
+    ],
+    evidence: [
+      { sourceId: readySource.id, needsReview: false, edited: false },
+      { sourceId: readySource.id, needsReview: true, edited: true },
+    ],
   },
 }
 
@@ -151,16 +183,6 @@ export const ImportingExisting: Story = {
   args: {
     sources: [readySource],
     pending: [{ id: readySource.id, label: readySource.title }],
-  },
-}
-
-export const FindingCard: Story = {
-  name: '要点の資料カードに引用と要約を表示する',
-  args: {
-    sources: [readySource],
-    findings: [firstFinding],
-    expandedSourceId: readySource.id,
-    openFindingId: firstFinding.id,
   },
 }
 

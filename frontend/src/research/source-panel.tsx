@@ -13,14 +13,20 @@ import {
   observeSources,
   updateSource,
 } from '#article/index'
+import type { SourceDetailBodyState } from '#components/source-detail-view'
 import {
   type PendingSource,
   type SourceEvidence,
   SourcePanelView,
 } from '#components/source-panel-view'
+import { useOnline } from '#hooks/use-online'
 import { useSourcesSeenAt } from '#hooks/use-sources-seen-at'
-import { deleteSourceBody, failedFetchStatus } from '#lib/source-api'
-import { getSourceHost } from '#research/source-format'
+import {
+  deleteSourceBody,
+  failedFetchStatus,
+  getSourceBody,
+} from '#lib/source-api'
+import { getSourceHost, isSourceOpenable } from '#research/source-format'
 import type { SourceInput } from '#research/source-ingestion'
 import { importSource } from '#research/source-ingestion'
 
@@ -28,6 +34,22 @@ type SourcePanelProps = {
   articleId: string
   doc: Y.Doc
   visible: boolean
+  isMobile: boolean
+  onDetailOpenChange?: ((open: boolean) => void) | undefined
+  onCloseMobilePanel: () => void
+}
+
+type SourceBodyLoadState = {
+  articleId: string
+  doc: Y.Doc
+  sourceId: string
+  state: SourceDetailBodyState
+}
+
+type LoadedSourceBodyKey = {
+  articleId: string
+  doc: Y.Doc
+  sourceId: string
 }
 
 type SourceSnapshot = {
@@ -82,15 +104,29 @@ function isEditableTarget(target: EventTarget | null): boolean {
   )
 }
 
-export function SourcePanel({ articleId, doc, visible }: SourcePanelProps) {
+export function SourcePanel({
+  articleId,
+  doc,
+  visible,
+  isMobile,
+  onDetailOpenChange,
+  onCloseMobilePanel,
+}: SourcePanelProps) {
+  const online = useOnline()
   const seenAt = useSourcesSeenAt(articleId, visible)
   const [snapshot, setSnapshot] = useState(() => getSnapshot(doc))
   const [pending, setPending] = useState<PendingSource[]>([])
-  const [expandedSourceId, setExpandedSourceId] = useState<string | null>(null)
+  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null)
+  const [bodyLoadState, setBodyLoadState] = useState<SourceBodyLoadState>()
+  const loadedBodyKey = useRef<LoadedSourceBodyKey | undefined>(undefined)
+  const [bodyRetry, setBodyRetry] = useState(0)
   const [pasteTargetId, setPasteTargetId] = useState<string | null>(null)
   const [pastedBody, setPastedBody] = useState('')
   const [error, setError] = useState<string>()
   const requests = useRef(new Map<string, AbortController>())
+  const selectedSource = snapshot.sources.find(
+    (source) => source.id === selectedSourceId,
+  )
 
   useEffect(() => {
     const refresh = () => {
@@ -128,6 +164,106 @@ export function SourcePanel({ articleId, doc, visible }: SourcePanelProps) {
     },
     [],
   )
+
+  useEffect(() => {
+    if (
+      selectedSourceId !== null &&
+      !isSourceOpenable(selectedSource?.status ?? '')
+    ) {
+      setSelectedSourceId(null)
+    }
+  }, [selectedSource, selectedSourceId])
+
+  useEffect(() => {
+    onDetailOpenChange?.(
+      selectedSourceId !== null &&
+        isSourceOpenable(selectedSource?.status ?? ''),
+    )
+  }, [onDetailOpenChange, selectedSource?.status, selectedSourceId])
+
+  useEffect(() => () => onDetailOpenChange?.(false), [onDetailOpenChange])
+
+  useEffect(() => {
+    if (
+      selectedSourceId === null ||
+      !isSourceOpenable(selectedSource?.status ?? '')
+    ) {
+      loadedBodyKey.current = undefined
+      setBodyLoadState(undefined)
+      return
+    }
+    const loadedKey = loadedBodyKey.current
+    if (
+      loadedKey?.articleId === articleId &&
+      loadedKey.doc === doc &&
+      loadedKey.sourceId === selectedSourceId
+    ) {
+      return
+    }
+    if (!online) {
+      setBodyLoadState({
+        articleId,
+        doc,
+        sourceId: selectedSourceId,
+        state: { kind: 'offline' },
+      })
+      return
+    }
+
+    const controller = new AbortController()
+    let active = true
+    setBodyLoadState({
+      articleId,
+      doc,
+      sourceId: selectedSourceId,
+      state: { kind: 'loading' },
+    })
+    void getSourceBody(
+      fetch,
+      articleId,
+      selectedSourceId,
+      controller.signal,
+    ).match(
+      (body) => {
+        if (active && !controller.signal.aborted) {
+          loadedBodyKey.current = {
+            articleId,
+            doc,
+            sourceId: selectedSourceId,
+          }
+          setBodyLoadState({
+            articleId,
+            doc,
+            sourceId: selectedSourceId,
+            state: { kind: 'loaded', body },
+          })
+        }
+      },
+      (loadError) => {
+        if (active && !controller.signal.aborted) {
+          loadedBodyKey.current = undefined
+          console.warn('Source body request failed', loadError)
+          setBodyLoadState({
+            articleId,
+            doc,
+            sourceId: selectedSourceId,
+            state: { kind: 'error' },
+          })
+        }
+      },
+    )
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [
+    articleId,
+    bodyRetry,
+    doc,
+    online,
+    selectedSource?.status,
+    selectedSourceId,
+  ])
 
   const beginImport = (
     id: string,
@@ -171,7 +307,6 @@ export function SourcePanel({ articleId, doc, visible }: SourcePanelProps) {
           })
           setPastedBody('')
           setPasteTargetId(null)
-          setExpandedSourceId(id)
         },
         (importError) => {
           if (controller.signal.aborted) return
@@ -186,7 +321,6 @@ export function SourcePanel({ articleId, doc, visible }: SourcePanelProps) {
                 publishedAt: null,
               })
             })
-            setExpandedSourceId(id)
           }
         },
       )
@@ -241,10 +375,19 @@ export function SourcePanel({ articleId, doc, visible }: SourcePanelProps) {
 
   return (
     <SourcePanelView
+      bodyState={
+        bodyLoadState?.articleId === articleId &&
+        bodyLoadState.doc === doc &&
+        bodyLoadState.sourceId === selectedSourceId
+          ? bodyLoadState.state
+          : online
+            ? { kind: 'loading' }
+            : { kind: 'offline' }
+      }
       error={error}
       evidence={snapshot.evidence}
-      expandedSourceId={expandedSourceId}
       findings={snapshot.findings}
+      isMobile={isMobile}
       onAddFile={addFile}
       onAddUrl={addUrlsFromText}
       onDeleteSource={(id) => {
@@ -255,7 +398,7 @@ export function SourcePanel({ articleId, doc, visible }: SourcePanelProps) {
               setError('資料を削除できませんでした。')
               return
             }
-            if (expandedSourceId === id) setExpandedSourceId(null)
+            if (selectedSourceId === id) setSelectedSourceId(null)
           },
           (deleteError) => {
             setError(deleteError.message)
@@ -268,11 +411,17 @@ export function SourcePanel({ articleId, doc, visible }: SourcePanelProps) {
       }}
       onDrop={(event) => {
         if (isEditableTarget(event.target)) return
-        if (handleTransfer(event.dataTransfer)) event.preventDefault()
+        if (handleTransfer(event.dataTransfer)) {
+          event.preventDefault()
+          setSelectedSourceId(null)
+        }
       }}
       onPaste={(event) => {
         if (isEditableTarget(event.target)) return
-        if (handleTransfer(event.clipboardData)) event.preventDefault()
+        if (handleTransfer(event.clipboardData)) {
+          event.preventDefault()
+          setSelectedSourceId(null)
+        }
       }}
       onPastedBodyChange={setPastedBody}
       onPasteTarget={(id) => {
@@ -290,12 +439,28 @@ export function SourcePanel({ articleId, doc, visible }: SourcePanelProps) {
           source,
         )
       }}
-      onToggleSource={(id) => {
-        setExpandedSourceId((current) => (current === id ? null : id))
+      onBackToSources={() => {
+        loadedBodyKey.current = undefined
+        setBodyLoadState(undefined)
+        setSelectedSourceId(null)
+      }}
+      onClosePanel={() => {
+        loadedBodyKey.current = undefined
+        setBodyLoadState(undefined)
+        setSelectedSourceId(null)
+        onCloseMobilePanel()
+      }}
+      onSelectSource={(id) => {
+        setError(undefined)
+        setSelectedSourceId(id)
+      }}
+      onRetryBody={() => {
+        setBodyRetry((current) => current + 1)
       }}
       pasteTargetId={pasteTargetId}
       pastedBody={pastedBody}
       pending={pending}
+      selectedSourceId={selectedSourceId}
       seenAt={seenAt}
       sources={snapshot.sources}
     />

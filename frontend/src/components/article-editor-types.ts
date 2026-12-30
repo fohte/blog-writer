@@ -18,6 +18,9 @@ export type ArticleEditorContext = {
   view: EditorView | null
   replaceBody: (value: string) => Result<void, EditorNotReadyError>
   sourcesVisible: boolean
+  isMobile: boolean
+  onSourceDetailOpenChange?: ((open: boolean) => void) | undefined
+  closePanel: () => void
   openExport: (section?: ArticleExportSection) => void
 }
 export type ArticleExportContext = ArticleEditorContext & {

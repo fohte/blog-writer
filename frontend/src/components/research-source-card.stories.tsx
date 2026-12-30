@@ -25,6 +25,13 @@ const meta = {
     },
     open: true,
   },
+  decorators: [
+    (Story) => (
+      <div className="w-full source-detail-text">
+        <Story />
+      </div>
+    ),
+  ],
 } satisfies Meta<typeof ResearchSourceCard>
 
 export default meta

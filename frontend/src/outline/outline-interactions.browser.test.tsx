@@ -961,16 +961,29 @@ describe('outline interactions', () => {
 
       const view = viewRef.current
       if (view === null) throw new Error('The markdown editor did not mount')
-      const lines = [...view.dom.querySelectorAll<HTMLElement>('.cm-line')]
-      const headingLine = lines.find((line) =>
-        line.classList.contains('cm-md-heading-1'),
-      )
-      const paragraphLine = lines.find((line) =>
-        line.textContent.endsWith('A first paragraph.'),
-      )
-      const subheadingLine = lines.find((line) =>
-        line.classList.contains('cm-md-heading-2'),
-      )
+      const findLines = () => {
+        const lines = [...view.dom.querySelectorAll<HTMLElement>('.cm-line')]
+        return {
+          headingLine: lines.find((line) =>
+            line.classList.contains('cm-md-heading-1'),
+          ),
+          paragraphLine: lines.find((line) =>
+            line.textContent.endsWith('A first paragraph.'),
+          ),
+          subheadingLine: lines.find((line) =>
+            line.classList.contains('cm-md-heading-2'),
+          ),
+        }
+      }
+      await vi.waitUntil(() => {
+        const { headingLine, paragraphLine, subheadingLine } = findLines()
+        return (
+          headingLine !== undefined &&
+          paragraphLine !== undefined &&
+          subheadingLine !== undefined
+        )
+      })
+      const { headingLine, paragraphLine, subheadingLine } = findLines()
       if (!headingLine || !paragraphLine || !subheadingLine)
         throw new Error('A heading or paragraph line is missing')
 

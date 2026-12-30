@@ -94,6 +94,8 @@ function BannerHarness({
             return ok(undefined)
           },
           sourcesVisible: false,
+          isMobile: false,
+          closePanel: () => {},
           openExport: (section) => {
             openedSections.push(section)
           },

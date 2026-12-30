@@ -91,6 +91,8 @@ function mount({
     view: null,
     replaceBody: () => ok(undefined),
     sourcesVisible: false,
+    isMobile: false,
+    closePanel: () => {},
     openExport: () => {},
     section,
     syncStatus: 'synced',

@@ -1,6 +1,6 @@
 import type { Extension } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
-import { Tabs, TabsList, TabsPanel, TabsTab } from '@fohte/ui/tabs'
+import { Tabs, TabsPanel } from '@fohte/ui/tabs'
 import { err, ok } from 'neverthrow'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
@@ -14,6 +14,7 @@ import {
 } from '#components/article-editor-document'
 import { ArticleEditorHeader } from '#components/article-editor-header'
 import { ArticleEditorMobileToolbar } from '#components/article-editor-mobile-toolbar'
+import { ArticleEditorSidePanel } from '#components/article-editor-side-panel'
 import {
   type ArticleEditorPanel,
   type ArticleEditorViewProps,
@@ -25,10 +26,7 @@ import type { MarkdownEditorHandle } from '#components/markdown-editor'
 import { MarkdownEditor } from '#components/markdown-editor'
 import { OutlineModeIntro } from '#components/outline-mode-intro'
 import { ReauthenticationPrompt } from '#components/reauthentication-prompt'
-import {
-  OUTLINE_COLUMN_WIDTH,
-  ResizableSideColumn as ResizableColumn,
-} from '#components/resizable-side-column'
+import { OUTLINE_COLUMN_WIDTH } from '#components/resizable-side-column'
 import {
   moveConflictExtension,
   suggestionActionsPresentation,
@@ -102,6 +100,7 @@ export function ArticleEditorView({
   const visibleArea = useVisualViewportArea()
   const mobileVisibleArea = isMobile ? visibleArea : undefined
   const [panel, setPanel] = useState<ArticleEditorPanel>(initialPanel)
+  const [sourceDetailOpen, setSourceDetailOpen] = useState(false)
   const writeMemo = useWriteMemo(setPanel)
   const { writingOutline, leaveOutlineMode } = useOutlineMode(
     initialOutlineMode,
@@ -172,6 +171,11 @@ export function ArticleEditorView({
           view,
           replaceBody,
           sourcesVisible: panel === 'sources',
+          isMobile,
+          onSourceDetailOpenChange: setSourceDetailOpen,
+          closePanel: () => {
+            setPanel('body')
+          },
           openExport,
         }
       : undefined
@@ -279,25 +283,11 @@ export function ArticleEditorView({
   const selectedSidePanel = sidePanels.some(({ value }) => value === panel)
     ? panel
     : 'memo'
+  const sourceDetailVisible =
+    selectedSidePanel === 'sources' && sourceDetailOpen
   const desktopPanelProps = isMobile
     ? {}
     : { hidden: false, inert: false, style: { display: 'block' } }
-  const renderTabs = (panels: typeof availablePanels) => (
-    <TabsList aria-label="表示する欄">
-      {panels.map(({ value, label, count = 0 }) => (
-        <TabsTab key={value} value={value}>
-          {label}
-          {count > 0 ? (
-            <span className="font-mono text-xs text-muted-foreground">
-              {' '}
-              {count}
-            </span>
-          ) : null}
-        </TabsTab>
-      ))}
-    </TabsList>
-  )
-
   return (
     <>
       {exportContent}
@@ -422,39 +412,16 @@ export function ArticleEditorView({
                 </div>
               </TabsPanel>
             </main>
-            <ResizableColumn disabled={isMobile} outlineMode={writingOutline}>
-              <aside
-                className={
-                  isMobile
-                    ? 'w-full'
-                    : 'flex w-full flex-1 flex-col border-t border-border lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l'
-                }
-              >
-                {isMobile ? null : renderTabs(sidePanels)}
-                <TabsPanel
-                  render={
-                    <div
-                      className={
-                        isMobile ? undefined : 'flex min-h-0 flex-1 flex-col'
-                      }
-                    />
-                  }
-                  keepMounted
-                  value="memo"
-                >
-                  <div className="flex min-h-0 flex-1 flex-col">
-                    {renderPanel('memo')}
-                  </div>
-                </TabsPanel>
-                {sourcesPanel == null ? null : (
-                  <TabsPanel keepMounted value="sources">
-                    <div className={isMobile ? 'p-4' : 'p-3.5'}>
-                      {renderPanel('sources')}
-                    </div>
-                  </TabsPanel>
-                )}
-              </aside>
-            </ResizableColumn>
+            <ArticleEditorSidePanel
+              isMobile={isMobile}
+              memoContent={renderPanel('memo')}
+              panels={sidePanels}
+              sourceDetailVisible={sourceDetailVisible}
+              sourcesContent={
+                sourcesPanel == null ? undefined : renderPanel('sources')
+              }
+              writingOutline={writingOutline}
+            />
           </div>
         </Tabs>
         {!isMobile ? (
