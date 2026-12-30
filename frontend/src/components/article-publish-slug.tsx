@@ -67,6 +67,9 @@ export function ArticlePublishSlug({
     if (slugChanged && (!editing || draftUntouched)) {
       setDraft(slug)
     }
+    if (slugChanged && slug === '' && (!editing || draftUntouched)) {
+      draftAtStart.current = ''
+    }
     if (slugChanged && slug === '' && !editing) {
       onEditingChange(true)
     }
@@ -88,7 +91,10 @@ export function ArticlePublishSlug({
       return
     }
     if (draft === '') {
-      if (slug !== '') onSlugChange(undefined)
+      if (slug !== '') {
+        if (!onSlugChange(undefined)) return
+        draftAtStart.current = ''
+      }
       return
     }
     if (draft === slug) {

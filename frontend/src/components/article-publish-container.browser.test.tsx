@@ -650,6 +650,36 @@ describe('ArticlePublishContainer', () => {
     })
   })
 
+  it('can save the starting slug again after clearing it', async () => {
+    renderPublish()
+    await openSlugEditor()
+    await fillTextbox('slug', '')
+    await pressKey('{Enter}')
+    await fillTextbox('slug', 'sample-post')
+    await pressKey('{Enter}')
+    await vi.waitFor(() => {
+      if (readSlugState().displayValue !== 'sample-post')
+        throw new Error('Waiting for the slug to be restored')
+    })
+
+    expect(readSlugState()).toEqual({
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: 'sample-post',
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: '→ posts/sample-post.md',
+      showDiffDisabled: false,
+      publishDisabled: null,
+      settingsUpdates: [
+        { id: 'article-one', settings: { exportSlug: undefined } },
+        { id: 'article-one', settings: { exportSlug: 'sample-post' } },
+      ],
+    })
+  })
+
   it('keeps an unset slug open and empty when Escape is pressed', async () => {
     renderPublish({ exportSlug: '' })
     await fillTextbox('slug', 'temporary-post')
@@ -1028,6 +1058,26 @@ describe('ArticlePublishContainer', () => {
       dateInputInvalid: 'false',
       path: '→ posts/remote-post.md',
       showDiffDisabled: false,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
+  it('keeps a focused slug editor open when a remote update arrives', async () => {
+    const rerender = renderPublish()
+    await openSlugEditor()
+    rerender({ ...article, exportSlug: 'remote-post' })
+
+    expect(readSlugState()).toEqual({
+      input: 'remote-post',
+      inputFocused: true,
+      inputBorderColor: 'rgb(250, 250, 250)',
+      displayValue: null,
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: null,
+      showDiffDisabled: true,
       publishDisabled: null,
       settingsUpdates: [],
     })
