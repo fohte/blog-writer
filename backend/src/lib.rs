@@ -17,6 +17,8 @@ pub mod safe_fetch;
 pub mod source_bodies;
 pub(crate) mod source_quote;
 pub mod sync;
+#[cfg(test)]
+pub(crate) mod test_support;
 
 use std::error::Error;
 use tokio::net::TcpListener;

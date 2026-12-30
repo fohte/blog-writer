@@ -361,6 +361,25 @@ mod tests {
             image: Some("https://cdn.invalid/twitter-card.png".to_owned()),
         }
     )]
+    #[case::twitter_metadata_precedes_json_ld_when_other_description_sources_are_missing(
+        "https://site.invalid/posts/one",
+        indoc! {r#"
+            <html><head>
+              <meta name="twitter:description" content="Twitter description wins">
+              <meta name="twitter:image" content="https://cdn.invalid/twitter-card.png">
+              <script type="application/ld+json">
+                {"@type":"Article","description":"Structured description loses","image":"https://cdn.invalid/structured.png"}
+              </script>
+            </head></html>
+        "#},
+        OgpResponse {
+            available: true,
+            final_url: Some("https://site.invalid/posts/one".to_owned()),
+            title: None,
+            description: Some("Twitter description wins".to_owned()),
+            image: Some("https://cdn.invalid/twitter-card.png".to_owned()),
+        }
+    )]
     #[case::document_title_and_meta_description_precede_later_fallbacks(
         "https://site.invalid/posts/one",
         indoc! {r#"
@@ -433,6 +452,23 @@ mod tests {
             image: Some("https://cdn.invalid/group.png".to_owned()),
         }
     )]
+    #[case::json_ld_image_object_url_is_used(
+        "https://site.invalid/items/sample",
+        indoc! {r#"
+            <html><head>
+              <script type="application/ld+json">
+                {"@type":"Product","image":{"url":"https://cdn.invalid/fictional-product.png"}}
+              </script>
+            </head></html>
+        "#},
+        OgpResponse {
+            available: true,
+            final_url: Some("https://site.invalid/items/sample".to_owned()),
+            title: None,
+            description: None,
+            image: Some("https://cdn.invalid/fictional-product.png".to_owned()),
+        }
+    )]
     #[case::malformed_json_ld_does_not_block_later_blocks(
         "https://site.invalid/posts/sample",
         indoc! {r#"
@@ -484,6 +520,24 @@ mod tests {
             image: Some("https://site.invalid/posts/secure.png".to_owned()),
         }
     )]
+    #[case::open_graph_image_url_alias_is_used(
+        "https://site.invalid/posts/sample",
+        indoc! {r#"
+            <html><head>
+              <meta property="og:image" content="data:image/png;base64,abc">
+              <meta property="og:image:url" content="https://cdn.invalid/fictional-og-image.png">
+              <meta property="og:image:secure_url" content="https://cdn.invalid/fictional-secure-image.png">
+              <meta name="twitter:image" content="https://cdn.invalid/twitter.png">
+            </head></html>
+        "#},
+        OgpResponse {
+            available: true,
+            final_url: Some("https://site.invalid/posts/sample".to_owned()),
+            title: None,
+            description: None,
+            image: Some("https://cdn.invalid/fictional-og-image.png".to_owned()),
+        }
+    )]
     #[case::json_ld_image_precedes_amazon_product_image(
         "https://www.amazon.zz/items/fake-item",
         indoc! {r#"
@@ -515,6 +569,24 @@ mod tests {
             title: None,
             description: Some("A fallback product description".to_owned()),
             image: Some("https://images.invalid/fake-cover.png".to_owned()),
+        }
+    )]
+    #[case::amazon_book_description_matching_title_is_suppressed(
+        "https://www.amazon.co.zz/items/fake-book",
+        indoc! {r#"
+            <html><head>
+              <title>Fictional Book Name</title>
+              <meta name="description" content="Fictional Book Name">
+            </head><body>
+              <img id="landingImage" src="https://images.invalid/fictional-cover.png">
+            </body></html>
+        "#},
+        OgpResponse {
+            available: true,
+            final_url: Some("https://www.amazon.co.zz/items/fake-book".to_owned()),
+            title: Some("Fictional Book Name".to_owned()),
+            description: None,
+            image: Some("https://images.invalid/fictional-cover.png".to_owned()),
         }
     )]
     #[case::amazon_uses_src_before_old_hires_and_keeps_open_graph_description(

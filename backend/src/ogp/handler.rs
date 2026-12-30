@@ -101,9 +101,12 @@ mod tests {
 
     use crate::{
         app::AppState,
-        ogp::{FetchOgpRequest, router},
+        ogp::{FetchOgpRequest, OgpResponse, router},
         safe_fetch::{FetchResponse, SafeFetchError, SafeFetchFuture, SafeFetchService},
+        test_support::LogBuffer,
     };
+
+    use super::response_for_fetch;
 
     struct TestFetcher(Option<FetchResponse>);
 
@@ -298,6 +301,107 @@ mod tests {
                     "image": null
                 })
             )
+        );
+        Ok(())
+    }
+
+    #[rstest]
+    #[case::not_html(
+        "https://requested.invalid/private/fake?token=hidden",
+        Some("https://resolved.invalid/redirected/fake?token=hidden"),
+        Some("application/pdf"),
+        "not HTML",
+        false,
+        OgpResponse {
+            available: false,
+            final_url: None,
+            title: None,
+            description: None,
+            image: None,
+        },
+        "OGP page is unavailable host=resolved.invalid reason=\"not_html\"\n"
+    )]
+    #[case::bot_challenge(
+        "https://amazon.zz/items/fake?token=hidden",
+        Some("https://www.amazon.zz/items/fake?token=hidden"),
+        Some("text/html"),
+        "<form action=\"/errors/validateCaptcha\"></form>",
+        false,
+        OgpResponse {
+            available: false,
+            final_url: None,
+            title: None,
+            description: None,
+            image: None,
+        },
+        "OGP page is unavailable host=www.amazon.zz reason=\"bot_challenge\"\n"
+    )]
+    #[case::image_missing(
+        "https://site.invalid/posts/fake?token=hidden",
+        Some("https://site.invalid/posts/fake?token=hidden"),
+        Some("text/html"),
+        "<html><head><title>Fictional Page</title></head></html>",
+        false,
+        OgpResponse {
+            available: true,
+            final_url: Some("https://site.invalid/posts/fake?token=hidden".to_owned()),
+            title: Some("Fictional Page".to_owned()),
+            description: None,
+            image: None,
+        },
+        "OGP image is unavailable host=site.invalid reason=\"image_missing\"\n"
+    )]
+    #[case::fetch_error(
+        "https://fetch.invalid/private/fake?token=hidden",
+        None,
+        None,
+        "",
+        true,
+        OgpResponse {
+            available: false,
+            final_url: None,
+            title: None,
+            description: None,
+            image: None,
+        },
+        "OGP page is unavailable host=fetch.invalid reason=\"disallowed_address\"\n"
+    )]
+    fn logs_unavailable_reasons_without_url_path_or_query(
+        #[case] request_url: &str,
+        #[case] response_url: Option<&str>,
+        #[case] content_type: Option<&str>,
+        #[case] body: &str,
+        #[case] fetch_error: bool,
+        #[case] expected_response: OgpResponse,
+        #[case] expected_log: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let _second_dispatcher =
+            tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+        let logs = LogBuffer::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(logs.clone())
+            .without_time()
+            .with_ansi(false)
+            .with_level(false)
+            .with_target(false)
+            .finish();
+        let result = if fetch_error {
+            Err(SafeFetchError::DisallowedAddress)
+        } else {
+            Ok(FetchResponse {
+                final_url: reqwest::Url::parse(response_url.ok_or("missing response URL")?)?,
+                body: body.as_bytes().to_vec(),
+                content_type: content_type.map(str::to_owned),
+            })
+        };
+
+        let actual = tracing::subscriber::with_default(subscriber, || {
+            response_for_fetch(result, request_url)
+        });
+
+        assert_eq!(
+            (actual, logs.contents()),
+            (expected_response, expected_log.to_owned())
         );
         Ok(())
     }
