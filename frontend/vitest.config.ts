@@ -60,7 +60,7 @@ export default mergeConfig(
             name: 'browser-unit',
             include: ['src/**/*.browser.test.tsx'],
             exclude: [
-              'src/**/*.ime.browser.test.tsx',
+              'src/**/*.ime*.browser.test.tsx',
               'src/outline/outline-touch-interactions.browser.test.tsx',
               'src/editor/markdown-block-widget-cdp-drop.browser.test.tsx',
             ],
@@ -80,7 +80,7 @@ export default mergeConfig(
             name: 'browser-unit-webkit',
             include: ['src/**/*.browser.test.tsx'],
             exclude: [
-              'src/**/*.ime.browser.test.tsx',
+              'src/**/*.ime*.browser.test.tsx',
               'src/outline/outline-touch-interactions.browser.test.tsx',
               'src/editor/markdown-block-widget-cdp-drop.browser.test.tsx',
             ],
@@ -169,6 +169,52 @@ export default mergeConfig(
               provider: playwright(),
               headless: true,
               instances: [{ browser: 'webkit' }],
+            },
+          },
+        },
+        {
+          extends: true,
+          test: {
+            name: 'browser-ime-ios-webkit',
+            include: ['src/editor/markdown-editor.ime-ios.browser.test.tsx'],
+            browser: {
+              enabled: true,
+              provider: playwright({
+                contextOptions: {
+                  hasTouch: true,
+                  userAgent:
+                    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1',
+                },
+              }),
+              headless: true,
+              instances: [
+                { browser: 'webkit', viewport: { width: 390, height: 660 } },
+              ],
+            },
+          },
+        },
+        {
+          extends: true,
+          test: {
+            name: 'browser-ime-android-chromium',
+            include: [
+              'src/editor/markdown-editor.ime-android.browser.test.tsx',
+            ],
+            browser: {
+              enabled: true,
+              api: { allowWrite: true, allowExec: true },
+              provider: playwright({
+                launchOptions: { args: [...BLOCK_EXTERNAL_REQUESTS_ARGS] },
+                contextOptions: {
+                  hasTouch: true,
+                  userAgent:
+                    'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36',
+                },
+              }),
+              headless: true,
+              instances: [
+                { browser: 'chromium', viewport: { width: 390, height: 660 } },
+              ],
             },
           },
         },

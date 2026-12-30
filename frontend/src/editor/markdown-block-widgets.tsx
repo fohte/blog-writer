@@ -1,13 +1,13 @@
 import { syntaxTree } from '@codemirror/language'
 import {
-  type EditorState,
+  EditorState,
   type Extension,
   Facet,
   Prec,
   StateEffect,
   StateField,
 } from '@codemirror/state'
-import { Decoration, EditorView, keymap } from '@codemirror/view'
+import { Decoration, EditorView, keymap, ViewPlugin } from '@codemirror/view'
 
 import { createMarkdownImagePreview } from '#components/markdown-image-preview'
 import {
@@ -44,6 +44,12 @@ import {
 } from '#editor/mdx-block-widgets'
 import type { OgpFetcher } from '#lib/ogp-api'
 
+declare global {
+  interface HTMLElement {
+    editContext?: EventTarget | null
+  }
+}
+
 const compositionChanged = StateEffect.define<boolean>()
 const refreshBlockWidgets = StateEffect.define()
 export const blockWidgetOgpFetcher = Facet.define<
@@ -62,7 +68,7 @@ function enterAdjacentBlock(direction: 'up' | 'down') {
   return (view: EditorView): boolean => {
     const state = view.state
     if (
-      view.composing ||
+      view.compositionStarted ||
       state.field(blockWidgetStateField).composing ||
       !state.selection.main.empty
     ) {
@@ -389,6 +395,51 @@ const blockWidgetStateField = StateField.define<BlockWidgetState>({
     EditorView.decorations.from(field, (value) => value.decorations),
 })
 
+const compositionEndPlugin = ViewPlugin.define(
+  (view) => {
+    let editContext: EventTarget | null = null
+    let completionFrame: number | undefined
+    const finishComposition = () => {
+      if (completionFrame !== undefined) return
+      completionFrame = requestAnimationFrame(() => {
+        completionFrame = undefined
+        if (!view.dom.isConnected || view.compositionStarted) return
+        // iOS text committed from the candidate list is read in the next frame, before this callback.
+        view.dispatch({ effects: compositionChanged.of(false) })
+        view.dispatch({ effects: refreshBlockWidgets.of(null) })
+      })
+    }
+    // With EditContext, compositionend fires on it instead of the DOM.
+    // CodeMirror attaches it after creating view plugins.
+    const updateEditContext = () => {
+      const nextEditContext = view.contentDOM.editContext ?? null
+      if (nextEditContext === editContext) return
+      editContext?.removeEventListener('compositionend', finishComposition)
+      editContext = nextEditContext
+      editContext?.addEventListener('compositionend', finishComposition)
+    }
+    updateEditContext()
+    return {
+      finishComposition,
+      update: updateEditContext,
+      destroy() {
+        editContext?.removeEventListener('compositionend', finishComposition)
+        if (completionFrame !== undefined) {
+          cancelAnimationFrame(completionFrame)
+        }
+      },
+    }
+  },
+  {
+    eventHandlers: {
+      compositionend() {
+        this.finishComposition()
+        return false
+      },
+    },
+  },
+)
+
 export const markdownBlockWidgets: Extension = [
   blockWidgetStateField,
   blockWidgetExclusionProviders.of(mdxImageGridImageExclusions),
@@ -398,20 +449,14 @@ export const markdownBlockWidgets: Extension = [
       { key: 'ArrowUp', run: enterAdjacentBlock('up') },
     ]),
   ),
-  EditorView.domEventHandlers({
-    compositionstart: (_event, view) => {
-      view.dispatch({ effects: compositionChanged.of(true) })
-      return false
-    },
-    compositionend: (_event, view) => {
-      view.dispatch({ effects: compositionChanged.of(false) })
-      requestAnimationFrame(() => {
-        if (view.dom.isConnected)
-          view.dispatch({ effects: refreshBlockWidgets.of(null) })
-      })
-      return false
-    },
-  }),
+  // A dispatch discards DOM changes CodeMirror has not read yet, so composition events must not dispatch synchronously.
+  EditorState.transactionExtender.of((transaction) =>
+    transaction.isUserEvent('input.type.compose') &&
+    !transaction.startState.field(blockWidgetStateField).composing
+      ? { effects: compositionChanged.of(true) }
+      : null,
+  ),
+  compositionEndPlugin,
 ]
 
 export function getBlockWidgetReplaceEnds(

@@ -578,7 +578,10 @@ describe('Markdown MDX component previews', () => {
     content.dispatchEvent(
       new CompositionEvent('compositionstart', { bubbles: true }),
     )
-    view.dispatch({ changes: { from: 0, insert: japaneseInput } })
+    view.dispatch({
+      changes: { from: 0, insert: japaneseInput },
+      userEvent: 'input.type.compose',
+    })
     view.dispatch({ selection: { anchor: selectionPosition } })
 
     const readOutput = () => ({
@@ -620,7 +623,10 @@ describe('Markdown MDX component previews', () => {
     content?.dispatchEvent(
       new CompositionEvent('compositionstart', { bubbles: true }),
     )
-    view?.dispatch({ changes: { from: 0, insert: 'にほんご' } })
+    view?.dispatch({
+      changes: { from: 0, insert: 'にほんご' },
+      userEvent: 'input.type.compose',
+    })
     const callsDuringComposition = fetchOgp.mock.calls.length
     const previewDuringComposition = content?.querySelector(
       '.cm-markdown-block-widget',

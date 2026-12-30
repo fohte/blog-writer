@@ -459,7 +459,10 @@ describe('block previews during interrupted parsing', () => {
       content.dispatchEvent(
         new CompositionEvent('compositionstart', { bubbles: true }),
       )
-      view.dispatch({ changes: { from: 0, to: tableSource.length } })
+      view.dispatch({
+        changes: { from: 0, to: tableSource.length },
+        userEvent: 'input.type.compose',
+      })
     })
 
     const readOutput = () => ({
