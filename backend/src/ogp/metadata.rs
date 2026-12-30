@@ -309,6 +309,7 @@ mod tests {
               <meta property="og:description" content="A page description">
               <meta name="description" content="A fallback description">
               <meta property="og:image" content="../images/card.png">
+              <meta property="og:image:url" content="https://cdn.invalid/alternate-card.png">
               <meta name="twitter:image" content="https://cdn.invalid/fallback.png">
               <title>Document title</title>
               <script type="application/ld+json">{"@type":"Product","description":"Structured description","image":"https://cdn.invalid/structured.png"}</script>
