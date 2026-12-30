@@ -200,6 +200,13 @@ async function selectDestination(name: string) {
   })
 }
 
+async function waitForFrontmatter(expected: string, errorMessage: string) {
+  await vi.waitFor(() => {
+    if (readDestinationState().frontmatter !== expected)
+      throw new Error(errorMessage)
+  })
+}
+
 async function fillTextbox(label: string, value: string) {
   await act(async () => {
     await userEvent.fill(page.getByRole('textbox', { name: label }), value)
@@ -874,13 +881,10 @@ describe('ArticlePublishContainer', () => {
     )
     vi.setSystemTime(new Date(2026, 1, 16, 9, 5))
     rerender(articleWithoutFrontmatter({ title: 'Updated article' }))
-    await vi.waitFor(() => {
-      if (
-        readDestinationState().frontmatter !==
-        'title: "Updated article"\ndate: "2026-02-16"'
-      )
-        throw new Error('Waiting for the generated frontmatter to update')
-    })
+    await waitForFrontmatter(
+      'title: "Updated article"\ndate: "2026-02-16"',
+      'Waiting for the generated frontmatter to update',
+    )
 
     expect(readDestinationState()).toEqual({
       selectedDestination: 'sample-site',
@@ -957,13 +961,10 @@ describe('ArticlePublishContainer', () => {
       ...article,
       exportFrontmatter: 'title: "Synced title"\ndate: "2026-01-14"',
     })
-    await vi.waitFor(() => {
-      if (
-        readDestinationState().frontmatter !==
-        'title: "Synced title"\ndate: "2026-01-14"'
-      )
-        throw new Error('Waiting for synced frontmatter')
-    })
+    await waitForFrontmatter(
+      'title: "Synced title"\ndate: "2026-01-14"',
+      'Waiting for synced frontmatter',
+    )
 
     expect(readDestinationState()).toEqual({
       selectedDestination: 'sample-site',
@@ -1051,13 +1052,10 @@ describe('ArticlePublishContainer', () => {
     )
     await clickAndWait('差分を見る', waitForDiff)
     rerender(articleWithoutFrontmatter({ title: 'Updated title' }))
-    await vi.waitFor(() => {
-      if (
-        readDestinationState().frontmatter !==
-        'title: "Updated title"\ndate: "2026-01-15"'
-      )
-        throw new Error('Waiting for the updated title in frontmatter')
-    })
+    await waitForFrontmatter(
+      'title: "Updated title"\ndate: "2026-01-15"',
+      'Waiting for the updated title in frontmatter',
+    )
 
     expect(readPreparedTitleChangeState()).toEqual({
       frontmatter: 'title: "Updated title"\ndate: "2026-01-15"',
