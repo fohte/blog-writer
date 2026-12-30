@@ -23,7 +23,7 @@ pub struct OgpResponse {
 }
 
 impl OgpResponse {
-    fn unavailable() -> Self {
+    pub(super) fn unavailable() -> Self {
         Self {
             available: false,
             final_url: None,

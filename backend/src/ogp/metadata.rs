@@ -21,7 +21,7 @@ const SUBJECT_TYPES: [&str; 11] = [
 pub(super) fn extract(final_url: &Url, html: &str) -> OgpResponse {
     let document = Html::parse_document(html);
     if is_amazon_bot_challenge(final_url, &document) {
-        return unavailable();
+        return OgpResponse::unavailable();
     }
 
     let json_ld = json_ld_values(&document);
@@ -74,16 +74,6 @@ pub(super) fn extract(final_url: &Url, html: &str) -> OgpResponse {
         title,
         description,
         image,
-    }
-}
-
-fn unavailable() -> OgpResponse {
-    OgpResponse {
-        available: false,
-        final_url: None,
-        title: None,
-        description: None,
-        image: None,
     }
 }
 
@@ -292,7 +282,11 @@ fn is_amazon_bot_challenge(final_url: &Url, document: &Html) -> bool {
         let Ok(action_url) = final_url.join(action) else {
             return false;
         };
-        is_amazon_retail_url(&action_url) && action_url.path() == "/errors_page/validateCaptcha"
+        is_amazon_retail_url(&action_url)
+            && matches!(
+                action_url.path(),
+                "/errors_page/validateCaptcha" | "/errors/validateCaptcha"
+            )
     })
 }
 
@@ -524,7 +518,7 @@ mod tests {
         }
     )]
     #[case::amazon_uses_src_before_old_hires_and_keeps_open_graph_description(
-        "https://amazon.zz/items/fake-item",
+        "https://www.amazon.com.zz/items/fake-item",
         indoc! {r#"
             <html><head>
               <meta property="og:description" content="A useful product description">
@@ -535,10 +529,10 @@ mod tests {
         "#},
         OgpResponse {
             available: true,
-            final_url: Some("https://amazon.zz/items/fake-item".to_owned()),
+            final_url: Some("https://www.amazon.com.zz/items/fake-item".to_owned()),
             title: None,
             description: Some("A useful product description".to_owned()),
-            image: Some("https://amazon.zz/images/current.png".to_owned()),
+            image: Some("https://www.amazon.com.zz/images/current.png".to_owned()),
         }
     )]
     #[case::amazon_challenge_is_unavailable(
@@ -547,6 +541,19 @@ mod tests {
             <html><head><title>Retail Store</title></head><body>
               <form action="https://www.amazon.co.zz/errors_page/validateCaptcha"><input name="answer"></form>
             </body></html>
+        "#},
+        OgpResponse {
+            available: false,
+            final_url: None,
+            title: None,
+            description: None,
+            image: None,
+        }
+    )]
+    #[case::amazon_alternate_challenge_path_is_unavailable(
+        "https://amazon.zz/items/fake-item",
+        indoc! {r#"
+            <html><body><form action="/errors/validateCaptcha"><input name="answer"></form></body></html>
         "#},
         OgpResponse {
             available: false,
