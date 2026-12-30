@@ -3,7 +3,6 @@ import type { EditorState } from '@codemirror/state'
 import { Decoration, type DecorationSet } from '@codemirror/view'
 
 import { createMarkdownImagePreview } from '#components/markdown-image-preview'
-import { createMdxCardLinkPreview } from '#components/mdx-card-link-preview'
 import { createMdxImageGridPreview } from '#components/mdx-image-grid-preview'
 import { createMdxSpeakerDeckPreview } from '#components/mdx-speaker-deck-preview'
 import { createBlockWidget } from '#editor/block-widget'
@@ -16,17 +15,19 @@ import {
   type MarkdownSyntaxNode,
   selectionTouches,
 } from '#editor/markdown-block-widget-utils'
+import { cardLinkEditorStateField } from '#editor/mdx-card-link-editor-state'
+import {
+  createMdxCardLinkEditorTrigger,
+  createMdxCardLinkWidget,
+} from '#editor/mdx-card-link-widget'
 import type { OgpFetcher } from '#lib/ogp-api'
 import { analyzeImageGrids, pairImageGrids } from '#markdown/image-grid-pairs'
+import {
+  type MdxComponentTag,
+  parseMdxComponentTag,
+} from '#markdown/mdx-component-tag'
 
 type BlockRange = Readonly<{ from: number; to: number }>
-
-type ComponentTag = Readonly<{
-  attributes: ReadonlyMap<string, string>
-  closing: boolean
-  name: string
-  selfClosing: boolean
-}>
 
 type ImageGrid = Readonly<{
   closing: MarkdownSyntaxNode
@@ -48,61 +49,14 @@ interface MdxBlockWidgets {
 }
 
 function componentTag(state: EditorState, node: MarkdownSyntaxNode) {
-  const source = state.doc.sliceString(node.from, node.to).trim()
-  const match = /^<(\/)?([A-Z][A-Za-z0-9]*)([^>]*)>$/u.exec(source)
-  if (!match) return null
-
-  const closing = match[1] === '/'
-  const name = match[2] ?? ''
-  let rawAttributes = match[3] ?? ''
-  const selfClosing = !closing && /\/\s*$/u.test(rawAttributes)
-  if (selfClosing) rawAttributes = rawAttributes.replace(/\/\s*$/u, '')
-  const attributes = parseAttributes(rawAttributes)
-  if (attributes === null || (closing && attributes.size > 0)) return null
-
-  return {
-    attributes,
-    closing,
-    name,
-    selfClosing,
-  }
-}
-
-function parseAttributes(value: string): Map<string, string> | null {
-  const attributes = new Map<string, string>()
-  let position = 0
-
-  while (position < value.length) {
-    while (/\s/u.test(value[position] ?? '')) position += 1
-    if (position === value.length) break
-
-    const name = /^[A-Za-z][A-Za-z0-9:_-]*/u.exec(value.slice(position))?.[0]
-    if (name === undefined || name.length === 0) return null
-    position += name.length
-    while (/\s/u.test(value[position] ?? '')) position += 1
-    if (value[position] !== '=') return null
-    position += 1
-    while (/\s/u.test(value[position] ?? '')) position += 1
-
-    const quote = value[position]
-    if (quote !== '"' && quote !== "'") return null
-    position += 1
-    const valueStart = position
-    while (position < value.length && value[position] !== quote) position += 1
-    if (position === value.length || attributes.has(name)) return null
-
-    attributes.set(name, value.slice(valueStart, position))
-    position += 1
-  }
-
-  return attributes
+  return parseMdxComponentTag(state.doc.sliceString(node.from, node.to))
 }
 
 function isTopLevelTag(state: EditorState, node: MarkdownSyntaxNode): boolean {
   return node.from === state.doc.lineAt(node.from).from
 }
 
-function hasOnlyAttribute(tag: ComponentTag, name: string): boolean {
+function hasOnlyAttribute(tag: MdxComponentTag, name: string): boolean {
   return tag.attributes.size === 1 && tag.attributes.has(name)
 }
 
@@ -232,7 +186,6 @@ export function buildMdxBlockWidgetDecorations(
 
     const range = { from: node.from, to: node.to }
     if (
-      selectionTouches(state, range.from, range.to) ||
       isBlockWidgetExcluded(range, exclusions) ||
       imageGridRanges.some(
         (grid) => node.from >= grid.from && node.to <= grid.to,
@@ -243,28 +196,43 @@ export function buildMdxBlockWidgetDecorations(
     let widget: ReturnType<typeof createBlockWidget> | undefined
     const source = state.doc.sliceString(range.from, range.to)
     if (tag.name === 'CardLink') {
-      const href = safeCardUrl(tag.attributes.get('href'))
+      const href = safeCardUrl(tag.attributes.get('href')?.value)
       if (href === null) continue
-      widget = createBlockWidget(
-        () => {
-          const initial = createMdxCardLinkPreview({ href })
-          if (fetchOgp) {
-            void fetchOgp(href).match(
-              (ogp) => {
-                if (initial.isConnected && ogp.available)
-                  initial.replaceWith(createMdxCardLinkPreview({ href, ogp }))
-              },
-              () => undefined,
-            )
-          }
-          return initial
-        },
-        `mdx:card-link:${source}`,
-        { sourceFrom: range.from, sourceRange: range, state },
-      )
+      const activeEditor = state.field(cardLinkEditorStateField, false)
+      if (
+        activeEditor &&
+        activeEditor.range.from === range.from &&
+        activeEditor.range.to === range.to
+      ) {
+        widget = createMdxCardLinkWidget({
+          activeEditor,
+          fetchOgp,
+          href,
+          sourceRange: range,
+          state,
+        })
+      } else if (selectionTouches(state, range.from, range.to)) {
+        if (fetchOgp) {
+          const trigger = createMdxCardLinkEditorTrigger(state, range)
+          decorations.push(
+            Decoration.widget({ block: true, side: 1, widget: trigger }).range(
+              range.to,
+            ),
+          )
+        }
+        continue
+      } else {
+        widget = createMdxCardLinkWidget({
+          fetchOgp,
+          href,
+          sourceRange: range,
+          state,
+        })
+      }
     } else if (tag.name === 'SpeakerDeck') {
+      if (selectionTouches(state, range.from, range.to)) continue
       if (!hasOnlyAttribute(tag, 'id')) continue
-      const id = tag.attributes.get('id')
+      const id = tag.attributes.get('id')?.value
       if (id === undefined || !/^[A-Za-z0-9]+$/u.test(id)) continue
       widget = createBlockWidget(
         () => createMdxSpeakerDeckPreview({ id }),

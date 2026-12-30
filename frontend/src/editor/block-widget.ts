@@ -17,14 +17,18 @@ type BlockWidgetSourceRange = Readonly<{ from: number; to: number }>
 
 interface BlockWidgetOptions {
   attachDecorators?: boolean
+  contentKey?: string | undefined
+  destroyPreview?: ((preview: HTMLElement) => void) | undefined
   state: EditorState
   sourceFrom: number
   sourceFromOffset?: number
   sourceRange: BlockWidgetSourceRange
+  updatePreview?: ((preview: HTMLElement, view: EditorView) => void) | undefined
 }
 
 const decoratorCleanupsByElement = new WeakMap<HTMLElement, (() => void)[]>()
 const cleanupByElement = new WeakMap<HTMLElement, () => void>()
+const previewsByElement = new WeakMap<HTMLElement, HTMLElement>()
 
 export const blockWidgetDecorators = Facet.define<
   BlockWidgetDecorator,
@@ -45,10 +49,13 @@ export function createBlockWidget(
   identity: string,
   {
     attachDecorators = true,
+    contentKey = '',
+    destroyPreview,
     state,
     sourceFrom,
     sourceFromOffset = 0,
     sourceRange,
+    updatePreview,
   }: BlockWidgetOptions,
 ): DomWidget {
   const equalityKey = attachDecorators
@@ -61,8 +68,14 @@ export function createBlockWidget(
       state
         .facet(blockWidgetDecorators)
         .map((decorator) => decorator.identity(state, sourceFrom))
-        .join('\u0000')
-    : String(sourceRange.from) + '\u0000' + String(sourceRange.to)
+        .join('\u0000') +
+      '\u0000' +
+      contentKey
+    : String(sourceRange.from) +
+      '\u0000' +
+      String(sourceRange.to) +
+      '\u0000' +
+      contentKey
   const refreshDecorators = (element: HTMLElement, view: EditorView) => {
     for (const cleanup of decoratorCleanupsByElement.get(element) ?? [])
       cleanup()
@@ -77,11 +90,22 @@ export function createBlockWidget(
     decoratorCleanupsByElement.set(element, cleanups)
     return true
   }
+  const updateElement =
+    attachDecorators || updatePreview !== undefined
+      ? (element: HTMLElement, view: EditorView) => {
+          if (attachDecorators) refreshDecorators(element, view)
+          const preview = previewsByElement.get(element)
+          if (preview) updatePreview?.(preview, view)
+          return true
+        }
+      : undefined
   return new DomWidget(
     (view) => {
       const element = document.createElement('div')
       element.className = 'cm-markdown-block-widget'
-      element.append(createPreview(view))
+      const preview = createPreview(view)
+      previewsByElement.set(element, preview)
+      element.append(preview)
 
       refreshDecorators(element, view)
       const stopWidgetMouseDown = (event: MouseEvent) => {
@@ -129,6 +153,9 @@ export function createBlockWidget(
     identity,
     {
       destroyElement: (element) => {
+        const preview = previewsByElement.get(element)
+        if (preview) destroyPreview?.(preview)
+        previewsByElement.delete(element)
         cleanupByElement.get(element)?.()
         cleanupByElement.delete(element)
       },
@@ -161,7 +188,7 @@ export function createBlockWidget(
           widget.contains(interactive)
         )
       },
-      updateElement: attachDecorators ? refreshDecorators : undefined,
+      updateElement,
     },
   )
 }

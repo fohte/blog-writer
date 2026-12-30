@@ -42,6 +42,10 @@ import {
   buildMdxBlockWidgetDecorations,
   mdxImageGridImageExclusions,
 } from '#editor/mdx-block-widgets'
+import {
+  cardLinkEditorEffect,
+  cardLinkEditorStateField,
+} from '#editor/mdx-card-link-editor-state'
 import type { OgpFetcher } from '#lib/ogp-api'
 
 declare global {
@@ -320,6 +324,9 @@ const blockWidgetStateField = StateField.define<BlockWidgetState>({
         effect.is(refreshBlockWidgets) ||
         effect.is(refreshBlockWidgetExclusions),
     )
+    const cardLinkEditorChanged = transaction.effects.some((effect) =>
+      effect.is(cardLinkEditorEffect),
+    )
     if (composition?.is(compositionChanged) === true) {
       if (composition.value) {
         const mapped = transaction.docChanged
@@ -373,6 +380,7 @@ const blockWidgetStateField = StateField.define<BlockWidgetState>({
       !transaction.docChanged &&
       !selectionChanged &&
       !refresh &&
+      !cardLinkEditorChanged &&
       !treeChanged &&
       !exclusionsChanged
     ) {
@@ -441,6 +449,7 @@ const compositionEndPlugin = ViewPlugin.define(
 )
 
 export const markdownBlockWidgets: Extension = [
+  cardLinkEditorStateField,
   blockWidgetStateField,
   blockWidgetExclusionProviders.of(mdxImageGridImageExclusions),
   Prec.highest(

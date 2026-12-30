@@ -1,7 +1,8 @@
 import { EditorView } from '@codemirror/view'
+import { errAsync } from 'neverthrow'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { cdp, userEvent } from 'vitest/browser'
 import * as Y from 'yjs'
 
@@ -509,6 +510,43 @@ describe('MarkdownEditor IME', () => {
       })
     },
   )
+
+  it('keeps the CardLink title input focused during Japanese composition', async () => {
+    const component = '<CardLink href="https://docs.example.test/guide" />'
+    const { body, content } = mountMarkdownEditor(component, [], undefined, {
+      fetchOgp: () => errAsync(new Error('offline')),
+    })
+    const view = content ? EditorView.findFromDOM(content) : null
+    if (!view || !content) throw new Error('The Markdown editor did not mount')
+    view.dispatch({ selection: { anchor: 1 } })
+    const trigger = await vi.waitUntil(() =>
+      [...content.querySelectorAll('button')].find(
+        (button) => button.textContent === 'タイトル・説明文・画像を指定',
+      ),
+    )
+    await userEvent.click(trigger)
+    const title = await vi.waitUntil(
+      () =>
+        content.querySelector<HTMLInputElement>('#card-link-title') ??
+        undefined,
+    )
+    const composition = await compose(body, title, '日本語')
+
+    const readOutput = () => ({
+      duringComposition: composition.duringComposition.body,
+      committed: composition.committed.body,
+      focused: document.activeElement === title,
+      value: title.value,
+    })
+    expect(readOutput()).toEqual({
+      duringComposition:
+        '<CardLink href="https://docs.example.test/guide" title="日本語" />',
+      committed:
+        '<CardLink href="https://docs.example.test/guide" title="日本語" />',
+      focused: true,
+      value: '日本語',
+    })
+  })
 
   it.each([
     { name: 'table start', boundary: 'start' },
