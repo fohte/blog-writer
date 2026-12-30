@@ -11,6 +11,7 @@ let host: HTMLDivElement
 let root: Root
 let setExternalSlug: (slug: string | undefined) => void
 let changes: Array<string | undefined>
+let saveSucceeds: boolean
 
 function renderSlug(initialSlug: string | undefined) {
   function Harness() {
@@ -20,8 +21,8 @@ function renderSlug(initialSlug: string | undefined) {
       <ArticleSlug
         onSlugChange={(nextSlug) => {
           changes.push(nextSlug)
-          setSlug(nextSlug)
-          return true
+          if (saveSucceeds) setSlug(nextSlug)
+          return saveSucceeds
         }}
         slug={slug}
       />
@@ -43,8 +44,12 @@ function readState() {
   }
 }
 
-function readInvalidSlugOutput(initialState: ReturnType<typeof readState>) {
-  return { initialState, afterBlur: readState() }
+function readInvalidSlugOutput(
+  initialState: ReturnType<typeof readState>,
+  afterBlur: ReturnType<typeof readState>,
+  afterCorrection: ReturnType<typeof readState>,
+) {
+  return { initialState, afterBlur, afterCorrection, afterSave: readState() }
 }
 
 function readImeOutput(composingState: ReturnType<typeof readState>) {
@@ -56,6 +61,10 @@ function readRemoteSlugOutput(
   editingState: ReturnType<typeof readState>,
 ) {
   return { closedState, editingState, afterCancel: readState() }
+}
+
+function readFailedSaveOutput(failedState: ReturnType<typeof readState>) {
+  return { failedState, afterRetry: readState() }
 }
 
 async function openEditor() {
@@ -83,6 +92,7 @@ beforeEach(async () => {
   document.body.append(host)
   root = createRoot(host)
   changes = []
+  saveSucceeds = true
 })
 
 afterEach(() => {
@@ -138,6 +148,50 @@ describe('article slug field', () => {
     })
   })
 
+  it('keeps the draft after a failed save and saves it on retry', async () => {
+    renderSlug('field-notes')
+    saveSucceeds = false
+    await openEditor()
+    await fillSlug('retry-notes')
+    await press('{Enter}')
+    const failedState = readState()
+
+    saveSucceeds = true
+    await press('{Enter}')
+
+    expect(readFailedSaveOutput(failedState)).toEqual({
+      failedState: {
+        button: undefined,
+        input: 'retry-notes',
+        error: undefined,
+        changes: ['retry-notes'],
+      },
+      afterRetry: {
+        button: 'retry-notes',
+        input: undefined,
+        error: undefined,
+        changes: ['retry-notes', 'retry-notes'],
+      },
+    })
+  })
+
+  it('saves a new value after reopening the field', async () => {
+    renderSlug('field-notes')
+    await openEditor()
+    await fillSlug('first-notes')
+    await press('{Enter}')
+    await openEditor()
+    await fillSlug('second-notes')
+    await press('{Enter}')
+
+    expect(readState()).toEqual({
+      button: 'second-notes',
+      input: undefined,
+      error: undefined,
+      changes: ['first-notes', 'second-notes'],
+    })
+  })
+
   it('keeps an invalid saved slug open with its reason until corrected', async () => {
     renderSlug('field notes')
     await openEditor()
@@ -145,8 +199,14 @@ describe('article slug field', () => {
     act(() => {
       host.querySelector<HTMLInputElement>('input[aria-label="slug"]')?.blur()
     })
+    const afterBlur = readState()
+    await fillSlug('corrected-notes')
+    const afterCorrection = readState()
+    await press('{Enter}')
 
-    expect(readInvalidSlugOutput(initialState)).toEqual({
+    expect(
+      readInvalidSlugOutput(initialState, afterBlur, afterCorrection),
+    ).toEqual({
       initialState: {
         button: undefined,
         input: 'field notes',
@@ -158,6 +218,18 @@ describe('article slug field', () => {
         input: 'field notes',
         error: '! 英数字と . _ - だけを使えます。先頭は英数字にしてください。',
         changes: [],
+      },
+      afterCorrection: {
+        button: undefined,
+        input: 'corrected-notes',
+        error: undefined,
+        changes: [],
+      },
+      afterSave: {
+        button: 'corrected-notes',
+        input: undefined,
+        error: undefined,
+        changes: ['corrected-notes'],
       },
     })
   })
@@ -229,6 +301,24 @@ describe('article slug field', () => {
         error: undefined,
         changes: [],
       },
+    })
+  })
+
+  it('keeps a remote value when the unchanged draft loses focus', async () => {
+    renderSlug(undefined)
+    await openEditor()
+    act(() => {
+      setExternalSlug('remote-notes')
+    })
+    act(() => {
+      host.querySelector<HTMLInputElement>('input[aria-label="slug"]')?.blur()
+    })
+
+    expect(readState()).toEqual({
+      button: 'remote-notes',
+      input: undefined,
+      error: undefined,
+      changes: [],
     })
   })
 })

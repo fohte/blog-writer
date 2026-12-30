@@ -13,7 +13,7 @@ type ArticleBodyProps = {
   title: string
   slug?: string | undefined
   mobile?: boolean | undefined
-  onSlugChange?: ((slug: string | undefined) => boolean) | undefined
+  onSlugChange: (slug: string | undefined) => boolean
   titleProposal?: ArticleTitleProposal | undefined
   onNextSuggestion?: (() => boolean) | undefined
   loading: boolean
@@ -44,7 +44,7 @@ export function ArticleBody({
         belowTitle={
           <ArticleSlug
             mobile={mobile}
-            onSlugChange={onSlugChange ?? (() => true)}
+            onSlugChange={onSlugChange}
             slug={slug}
           />
         }

@@ -8,6 +8,7 @@ const meta = {
   args: {
     title: 'A useful article',
     slug: 'field-notes',
+    onSlugChange: () => true,
     loading: false,
     empty: false,
     children: <p>Write the article here.</p>,

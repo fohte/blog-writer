@@ -58,6 +58,7 @@ function MemoPanelWithWriteMemo({ doc }: { doc: Y.Doc }) {
       <ArticleBody
         empty
         loading={false}
+        onSlugChange={() => true}
         onTitleChange={() => {}}
         onWriteMemo={writeMemo}
         title="A fresh draft"

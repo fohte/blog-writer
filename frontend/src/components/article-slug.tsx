@@ -23,6 +23,7 @@ export function ArticleSlug({
   const [draft, setDraft] = useState(slug ?? '')
   const inputRef = useRef<HTMLInputElement>(null)
   const closeAfterSave = useRef(false)
+  const draftChanged = useRef(false)
   const invalid = draft !== '' && !isValidArticleSlug(draft)
 
   useEffect(() => {
@@ -35,14 +36,27 @@ export function ArticleSlug({
   }
 
   const save = () => {
-    if (closeAfterSave.current || invalid) return
+    if (closeAfterSave.current) return
+    if (!draftChanged.current && draft !== (slug ?? '')) {
+      close()
+      return
+    }
+    if (invalid) return
     const nextSlug = draft === '' ? undefined : draft
     if (nextSlug === slug || onSlugChange(nextSlug)) close()
   }
 
+  const startEditing = () => {
+    const currentSlug = slug ?? ''
+    setDraft(currentSlug)
+    draftChanged.current = false
+    closeAfterSave.current = false
+    setEditing(true)
+  }
+
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // Escape belongs to slug editing, not the surrounding title suggestion.
     event.stopPropagation()
-    // Safari reports the Enter key that ends a composition with isComposing false; keyCode 229 identifies it.
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- Safari can report the composition-ending Enter with isComposing false; keyCode 229 identifies it.
     if (event.nativeEvent.isComposing || event.keyCode === 229) return
     if (event.key === 'Enter') {
@@ -77,6 +91,7 @@ export function ArticleSlug({
             className={`bg-card text-foreground ${mobile ? `h-11 w-full border px-3 text-base ${invalid ? 'border-destructive' : 'border-foreground'}` : `editor-slug-text h-7 w-auto min-w-65 border px-2 ${invalid ? 'border-destructive' : 'border-foreground'}`}`}
             onBlur={save}
             onChange={(event) => {
+              draftChanged.current = true
               setDraft(event.currentTarget.value)
             }}
             onKeyDown={handleKeyDown}
@@ -108,11 +123,7 @@ export function ArticleSlug({
     <button
       aria-label="slug を変更"
       className="editor-slug-text flex h-11 items-center gap-2.5 self-start font-mono text-muted-foreground-strong"
-      onClick={() => {
-        setDraft(slug ?? '')
-        closeAfterSave.current = false
-        setEditing(true)
-      }}
+      onClick={startEditing}
       type="button"
     >
       <span>slug</span>
@@ -132,11 +143,7 @@ export function ArticleSlug({
       <button
         aria-label="slug を変更"
         className={`cursor-pointer ${unset ? 'text-muted-foreground-strong underline underline-offset-4' : 'text-foreground'}`}
-        onClick={() => {
-          setDraft(slug ?? '')
-          closeAfterSave.current = false
-          setEditing(true)
-        }}
+        onClick={startEditing}
         type="button"
       >
         {displayValue}
