@@ -110,12 +110,13 @@ pub(in crate::export::github) fn card_links(content: &str) -> Vec<CardLink> {
 
         if bytes[cursor] == b'`' && !is_escaped(bytes, cursor) {
             let delimiter_length = backtick_run_length(bytes, cursor);
-            let quote_depth = current_quote_depth(bytes, cursor);
+            let (quote_depth, heading_line) = current_inline_context(bytes, cursor);
             if let Some(code_end) = inline_code_end(
                 bytes,
                 cursor + delimiter_length,
                 delimiter_length,
                 quote_depth,
+                heading_line,
             ) {
                 cursor = code_end;
             } else {
@@ -293,13 +294,15 @@ fn list_marker_end(line: &[u8], cursor: usize) -> Option<usize> {
     }
 }
 
-fn current_quote_depth(bytes: &[u8], cursor: usize) -> usize {
+fn current_inline_context(bytes: &[u8], cursor: usize) -> (usize, bool) {
     let line_start = bytes[..cursor]
         .iter()
         .rposition(|byte| *byte == b'\n')
         .map_or(0, |index| index + 1);
     let (line_end, _) = line_bounds(bytes, line_start);
-    fence_prefix(&bytes[line_start..line_end]).quote_depth
+    let line = &bytes[line_start..line_end];
+    let prefix = fence_prefix(line);
+    (prefix.quote_depth, is_atx_heading(&line[prefix.cursor..]))
 }
 
 fn inline_code_end(
@@ -307,6 +310,7 @@ fn inline_code_end(
     mut cursor: usize,
     delimiter_length: usize,
     quote_depth: usize,
+    heading_line: bool,
 ) -> Option<usize> {
     while cursor < bytes.len() {
         if bytes[cursor] == b'\n' {
@@ -315,7 +319,8 @@ fn inline_code_end(
             let next_line = bytes[line_start..line_end]
                 .strip_suffix(b"\r")
                 .unwrap_or(&bytes[line_start..line_end]);
-            if next_line.iter().all(is_horizontal_space)
+            if heading_line
+                || next_line.iter().all(is_horizontal_space)
                 || inline_code_block_boundary(next_line, quote_depth)
             {
                 return None;
@@ -346,15 +351,20 @@ fn inline_code_block_boundary(line: &[u8], quote_depth: usize) -> bool {
         return true;
     }
     let content = &line[prefix.cursor..];
-    let heading_length = content.iter().take_while(|byte| **byte == b'#').count();
-    (1..=6).contains(&heading_length) && content.get(heading_length).is_none_or(is_horizontal_space)
+    content.is_empty() && prefix.quote_depth > 0
         || content.starts_with(b"<")
         || content.starts_with(b"{/*")
         || thematic_break(content)
+        || is_atx_heading(content)
+}
+
+fn is_atx_heading(content: &[u8]) -> bool {
+    let heading_length = content.iter().take_while(|byte| **byte == b'#').count();
+    (1..=6).contains(&heading_length) && content.get(heading_length).is_none_or(is_horizontal_space)
 }
 
 fn thematic_break(content: &[u8]) -> bool {
-    for marker in [b'-', b'*', b'_'] {
+    for marker in *b"-*_" {
         let count = content.iter().filter(|byte| **byte == marker).count();
         if count >= 3
             && content
@@ -385,16 +395,11 @@ fn is_escaped(bytes: &[u8], cursor: usize) -> bool {
 fn card_link_tag_end(bytes: &[u8], start: usize) -> Option<usize> {
     let mut cursor = start;
     let mut quote = None;
-    let mut escaped = false;
     let mut expression_depth = 0_usize;
     while cursor < bytes.len() {
         let byte = bytes[cursor];
         if let Some(active_quote) = quote {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == active_quote {
+            if byte == active_quote {
                 quote = None;
             }
         } else {
@@ -436,3 +441,6 @@ fn add_card_link(attributes: &str, links: &mut Vec<CardLink>, seen: &mut HashMap
         Some(_) => {}
     }
 }
+
+#[cfg(test)]
+mod tests;

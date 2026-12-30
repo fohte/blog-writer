@@ -90,9 +90,7 @@ pub(super) fn quoted_attribute(attributes: &str, expected_name: &str) -> Option<
 
 fn quoted_value_end(bytes: &[u8], mut cursor: usize, quote: u8) -> Option<usize> {
     while cursor < bytes.len() {
-        if bytes[cursor] == b'\\' {
-            cursor += 2;
-        } else if bytes[cursor] == quote {
+        if bytes[cursor] == quote {
             return Some(cursor);
         } else {
             cursor += 1;
