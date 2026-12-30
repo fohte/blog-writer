@@ -1235,7 +1235,29 @@ describe('ArticlePublishContainer', () => {
     rerender({ ...article, exportSlug: '' })
     await fillTextbox('slug', 'sample-post')
     await pressKey('{Enter}')
-    const afterDiscard = readSlugState()
+
+    expect(readSlugState()).toEqual({
+      input: '',
+      inputFocused: true,
+      inputBorderColor: 'rgb(250, 250, 250)',
+      displayValue: null,
+      slugError: '! slug が未設定です。決めると PR を作れます。',
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: null,
+      showDiffDisabled: true,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
+  it('saves the starting slug when it is entered again after being discarded', async () => {
+    const rerender = renderPublish()
+    await openSlugEditor()
+    await fillTextbox('slug', 'typed-post')
+    rerender({ ...article, exportSlug: '' })
+    await fillTextbox('slug', 'sample-post')
+    await pressKey('{Enter}')
     await fillTextbox('slug', 'sample-post')
     await pressKey('{Enter}')
     await vi.waitFor(() => {
@@ -1243,36 +1265,21 @@ describe('ArticlePublishContainer', () => {
         throw new Error('Waiting for the slug to be saved again')
     })
 
-    expect(readSlugStateSequence(afterDiscard, readSlugState())).toEqual([
-      {
-        input: '',
-        inputFocused: true,
-        inputBorderColor: 'rgb(250, 250, 250)',
-        displayValue: null,
-        slugError: '! slug が未設定です。決めると PR を作れます。',
-        dateError: null,
-        dateInputInvalid: 'false',
-        path: null,
-        showDiffDisabled: true,
-        publishDisabled: null,
-        settingsUpdates: [],
-      },
-      {
-        input: null,
-        inputFocused: false,
-        inputBorderColor: null,
-        displayValue: 'sample-post',
-        slugError: null,
-        dateError: null,
-        dateInputInvalid: 'false',
-        path: '→ posts/sample-post.md',
-        showDiffDisabled: false,
-        publishDisabled: null,
-        settingsUpdates: [
-          { id: 'article-one', settings: { exportSlug: 'sample-post' } },
-        ],
-      },
-    ])
+    expect(readSlugState()).toEqual({
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: 'sample-post',
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: '→ posts/sample-post.md',
+      showDiffDisabled: false,
+      publishDisabled: null,
+      settingsUpdates: [
+        { id: 'article-one', settings: { exportSlug: 'sample-post' } },
+      ],
+    })
   })
 
   it('saves the previous slug after syncing an untouched editor', async () => {
