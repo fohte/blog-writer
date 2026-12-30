@@ -1158,6 +1158,33 @@ describe('ArticlePublishContainer', () => {
     })
   })
 
+  it('saves the starting slug again after a remote update unsets it', async () => {
+    const rerender = renderPublish()
+    rerender({ ...article, exportSlug: '' })
+    await fillTextbox('slug', 'sample-post')
+    await pressKey('{Enter}')
+    await vi.waitFor(() => {
+      if (readSlugState().displayValue !== 'sample-post')
+        throw new Error('Waiting for the slug to be restored')
+    })
+
+    expect(readSlugState()).toEqual({
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: 'sample-post',
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: '→ posts/sample-post.md',
+      showDiffDisabled: false,
+      publishDisabled: null,
+      settingsUpdates: [
+        { id: 'article-one', settings: { exportSlug: 'sample-post' } },
+      ],
+    })
+  })
+
   it('clears a cancelled draft when a remote update unsets the slug', async () => {
     const rerender = renderPublish()
     await openSlugEditor()
