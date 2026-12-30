@@ -21,7 +21,7 @@ export function decodeMdxAttributeValue(value: string): string {
     .replaceAll('&amp;', '&')
 }
 
-export function encodeMdxAttributeValue(value: string): string {
+function encodeMdxAttributeValue(value: string): string {
   return value
     .replace(/[\r\n]+/gu, ' ')
     .replaceAll('&', '&amp;')
