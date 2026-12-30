@@ -23,7 +23,7 @@ pub struct OgpResponse {
 }
 
 impl OgpResponse {
-    fn unavailable() -> Self {
+    pub(super) fn unavailable() -> Self {
         Self {
             available: false,
             final_url: None,
@@ -54,20 +54,36 @@ pub(crate) async fn fetch_metadata(
     safe_fetch: &dyn crate::safe_fetch::SafeFetchService,
     url: &str,
 ) -> OgpResponse {
-    response_for_fetch(safe_fetch.fetch(url).await)
+    response_for_fetch(safe_fetch.fetch(url).await, url)
 }
 
 fn response_for_fetch(
     result: Result<crate::safe_fetch::FetchResponse, SafeFetchError>,
+    request_url: &str,
 ) -> OgpResponse {
     match result {
         Ok(response) if html::is_html_content_type(response.content_type.as_deref()) => {
             let document = html::decode_html(&response.body, response.content_type.as_deref());
-            metadata::extract(&response.final_url, &document)
+            let result = metadata::extract(&response.final_url, &document);
+            let host = response.final_url.host_str().unwrap_or("unknown");
+            if !result.available {
+                tracing::warn!(host = %host, reason = "bot_challenge", "OGP page is unavailable");
+            } else if result.image.is_none() {
+                tracing::warn!(host = %host, reason = "image_missing", "OGP image is unavailable");
+            }
+            result
         }
-        Ok(_) => OgpResponse::unavailable(),
+        Ok(response) => {
+            let host = response.final_url.host_str().unwrap_or("unknown");
+            tracing::warn!(host = %host, reason = "not_html", "OGP page is unavailable");
+            OgpResponse::unavailable()
+        }
         Err(error) => {
-            tracing::warn!(reason = error.code(), "OGP page is unavailable");
+            let host = reqwest::Url::parse(request_url)
+                .ok()
+                .and_then(|url| url.host_str().map(str::to_owned))
+                .unwrap_or_else(|| "unknown".to_owned());
+            tracing::warn!(host = %host, reason = error.code(), "OGP page is unavailable");
             OgpResponse::unavailable()
         }
     }
@@ -79,15 +95,19 @@ mod tests {
 
     use axum::{Router, body::Body, http::Request};
     use encoding_rs::Encoding;
+    use indoc::indoc;
     use rstest::rstest;
     use serde_json::{Value, json};
     use tower::ServiceExt;
 
     use crate::{
         app::AppState,
-        ogp::{FetchOgpRequest, router},
+        ogp::{FetchOgpRequest, OgpResponse, router},
         safe_fetch::{FetchResponse, SafeFetchError, SafeFetchFuture, SafeFetchService},
+        test_support::capture_logs,
     };
+
+    use super::response_for_fetch;
 
     struct TestFetcher(Option<FetchResponse>);
 
@@ -283,6 +303,100 @@ mod tests {
                 })
             )
         );
+        Ok(())
+    }
+
+    #[rstest]
+    #[case::not_html(
+        "https://requested.invalid/private/fake?token=hidden",
+        Some("https://resolved.invalid/redirected/fake?token=hidden"),
+        Some("application/pdf"),
+        "not HTML",
+        false,
+        OgpResponse {
+            available: false,
+            final_url: None,
+            title: None,
+            description: None,
+            image: None,
+        },
+        indoc! {r#"
+            OGP page is unavailable host=resolved.invalid reason="not_html"
+        "#}
+    )]
+    #[case::bot_challenge(
+        "https://amazon.zz/items/fake?token=hidden",
+        Some("https://www.amazon.zz/items/fake?token=hidden"),
+        Some("text/html"),
+        "<form action=\"/errors/validateCaptcha\"></form>",
+        false,
+        OgpResponse {
+            available: false,
+            final_url: None,
+            title: None,
+            description: None,
+            image: None,
+        },
+        indoc! {r#"
+            OGP page is unavailable host=www.amazon.zz reason="bot_challenge"
+        "#}
+    )]
+    #[case::image_missing(
+        "https://site.invalid/posts/fake?token=hidden",
+        Some("https://site.invalid/posts/fake?token=hidden"),
+        Some("text/html"),
+        "<html><head><title>Fictional Page</title></head></html>",
+        false,
+        OgpResponse {
+            available: true,
+            final_url: Some("https://site.invalid/posts/fake?token=hidden".to_owned()),
+            title: Some("Fictional Page".to_owned()),
+            description: None,
+            image: None,
+        },
+        indoc! {r#"
+            OGP image is unavailable host=site.invalid reason="image_missing"
+        "#}
+    )]
+    #[case::fetch_error(
+        "https://fetch.invalid/private/fake?token=hidden",
+        None,
+        None,
+        "",
+        true,
+        OgpResponse {
+            available: false,
+            final_url: None,
+            title: None,
+            description: None,
+            image: None,
+        },
+        indoc! {r#"
+            OGP page is unavailable host=fetch.invalid reason="disallowed_address"
+        "#}
+    )]
+    fn logs_unavailable_reasons_without_url_path_or_query(
+        #[case] request_url: &str,
+        #[case] response_url: Option<&str>,
+        #[case] content_type: Option<&str>,
+        #[case] body: &str,
+        #[case] fetch_error: bool,
+        #[case] expected_response: OgpResponse,
+        #[case] expected_log: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let result = if fetch_error {
+            Err(SafeFetchError::DisallowedAddress)
+        } else {
+            Ok(FetchResponse {
+                final_url: reqwest::Url::parse(response_url.ok_or("missing response URL")?)?,
+                body: body.as_bytes().to_vec(),
+                content_type: content_type.map(str::to_owned),
+            })
+        };
+
+        let (actual, logs) = capture_logs(|| response_for_fetch(result, request_url));
+
+        assert_eq!((actual, logs), (expected_response, expected_log.to_owned()));
         Ok(())
     }
 }
