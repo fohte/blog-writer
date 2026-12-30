@@ -4,6 +4,7 @@ import { Textarea } from '@fohte/ui/textarea'
 import type { KeyboardEvent, MouseEvent } from 'react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
+import { MdxCardLinkAutomaticValueRow } from '#components/mdx-card-link-automatic-value-row'
 import {
   isHttpUrl,
   type MdxCardLinkPreviewProps,
@@ -24,7 +25,7 @@ type TextareaSelection = Readonly<{
 }>
 
 export interface MdxCardLinkEditorProps {
-  acquisition: NonNullable<MdxCardLinkPreviewProps['acquisition']>
+  acquisition: MdxCardLinkPreviewProps['acquisition']
   focusPending: boolean
   href: string
   manual: MdxCardLinkPreviewProps['manual']
@@ -180,7 +181,7 @@ export function MdxCardLinkEditor({
             variant="outline"
           >
             閉じる{' '}
-            <kbd className="card-link-editor-kbd ml-1 hidden sm:inline">
+            <kbd className="ml-1 hidden min-w-4 items-center justify-center rounded-(--keycap-radius) border border-border bg-surface-strong px-1 font-mono text-2xs text-muted-foreground-strong sm:inline-flex">
               Esc
             </kbd>
           </Button>
@@ -194,14 +195,14 @@ export function MdxCardLinkEditor({
           <div className="flex flex-col gap-4 sm:grid sm:card-link-editor-fields-grid sm:items-start sm:gap-x-3 sm:gap-y-2.5">
             <div className="flex flex-col gap-1.5 sm:contents">
               <label
-                className="card-link-editor-muted-text sm:card-link-editor-label-align"
+                className="text-muted-foreground-strong sm:card-link-editor-label-align"
                 htmlFor="card-link-title"
               >
                 タイトル
               </label>
               <div className="flex min-w-0 flex-col gap-1">
                 <Input
-                  className={`h-11 w-full rounded-none border bg-muted px-3 text-base outline-none card-link-editor-placeholder sm:h-auto sm:bg-background sm:px-2.5 sm:py-1.5 sm:card-link-editor-small-text ${values.title.length > 0 ? 'border-foreground' : 'border-border focus:border-foreground'}`}
+                  className={`h-11 w-full rounded-none border bg-muted px-3 text-base outline-none placeholder:text-muted-foreground sm:h-auto sm:bg-background sm:px-2.5 sm:py-1.5 sm:card-link-editor-small-text ${values.title.length > 0 ? 'border-foreground' : 'border-border focus:border-foreground'}`}
                   id="card-link-title"
                   onChange={(event) => {
                     change('title', event.currentTarget.value)
@@ -210,35 +211,26 @@ export function MdxCardLinkEditor({
                   ref={titleRef}
                   value={values.title}
                 />
-                {values.title.length > 0 && automaticTitle.length > 0 ? (
-                  <div className="flex min-w-0 flex-col gap-1 text-xs card-link-editor-muted-text sm:flex-row sm:items-center sm:gap-3">
-                    <span className="overflow-hidden text-ellipsis whitespace-nowrap sm:flex-1">
-                      自動取得: {automaticTitle}
-                    </span>
-                    <button
-                      className="h-11 self-start border border-border px-3.5 text-sm text-foreground sm:h-auto sm:border-0 sm:px-0 sm:text-xs sm:underline sm:underline-offset-3"
-                      onClick={() => {
-                        reset('title')
-                      }}
-                      type="button"
-                    >
-                      自動取得に戻す
-                    </button>
-                  </div>
-                ) : null}
+                <MdxCardLinkAutomaticValueRow
+                  automatic={automaticTitle}
+                  onReset={() => {
+                    reset('title')
+                  }}
+                  value={values.title}
+                />
               </div>
             </div>
 
             <div className="flex flex-col gap-1.5 sm:contents">
               <label
-                className="card-link-editor-muted-text sm:card-link-editor-label-align"
+                className="text-muted-foreground-strong sm:card-link-editor-label-align"
                 htmlFor="card-link-description"
               >
                 説明文
               </label>
               <div className="flex min-w-0 flex-col gap-1">
                 <Textarea
-                  className="min-h-20 w-full resize-none rounded-none border border-border bg-muted px-3 py-2 text-base card-link-editor-mobile-line-height outline-none card-link-editor-placeholder focus:border-foreground sm:h-14 sm:min-h-14 sm:bg-background sm:px-2.5 sm:py-1.5 sm:card-link-editor-small-text"
+                  className="min-h-20 w-full resize-none rounded-none border border-border bg-muted px-3 py-2 text-base card-link-editor-mobile-line-height outline-none placeholder:text-muted-foreground focus:border-foreground sm:h-14 sm:min-h-14 sm:bg-background sm:px-2.5 sm:py-1.5 sm:card-link-editor-small-text"
                   id="card-link-description"
                   onChange={(event) => {
                     descriptionChange(event.currentTarget)
@@ -248,29 +240,19 @@ export function MdxCardLinkEditor({
                   rows={3}
                   value={values.description}
                 />
-                {values.description.length > 0 &&
-                automaticDescription.length > 0 ? (
-                  <div className="flex min-w-0 flex-col gap-1 text-xs card-link-editor-muted-text sm:flex-row sm:items-center sm:gap-3">
-                    <span className="overflow-hidden text-ellipsis whitespace-nowrap sm:flex-1">
-                      自動取得: {automaticDescription}
-                    </span>
-                    <button
-                      className="h-11 self-start border border-border px-3.5 text-sm text-foreground sm:h-auto sm:border-0 sm:px-0 sm:text-xs sm:underline sm:underline-offset-3"
-                      onClick={() => {
-                        reset('description')
-                      }}
-                      type="button"
-                    >
-                      自動取得に戻す
-                    </button>
-                  </div>
-                ) : null}
+                <MdxCardLinkAutomaticValueRow
+                  automatic={automaticDescription}
+                  onReset={() => {
+                    reset('description')
+                  }}
+                  value={values.description}
+                />
               </div>
             </div>
 
             <div className="flex flex-col gap-1.5 sm:contents">
               <label
-                className="card-link-editor-muted-text sm:card-link-editor-label-align"
+                className="text-muted-foreground-strong sm:card-link-editor-label-align"
                 htmlFor="card-link-image"
               >
                 画像 URL
@@ -278,7 +260,7 @@ export function MdxCardLinkEditor({
               <div className="flex min-w-0 flex-col gap-1">
                 <Input
                   aria-invalid={imageInvalid}
-                  className={`h-11 w-full rounded-none border bg-muted px-3 text-base outline-none card-link-editor-placeholder sm:h-auto sm:bg-background sm:px-2.5 sm:py-1.5 sm:card-link-editor-small-text ${imageInvalid ? 'border-destructive' : 'border-border focus:border-foreground'}`}
+                  className={`h-11 w-full rounded-none border bg-muted px-3 text-base outline-none placeholder:text-muted-foreground sm:h-auto sm:bg-background sm:px-2.5 sm:py-1.5 sm:card-link-editor-small-text ${imageInvalid ? 'border-destructive' : 'border-border focus:border-foreground'}`}
                   id="card-link-image"
                   onChange={(event) => {
                     change('image', event.currentTarget.value)
@@ -294,27 +276,18 @@ export function MdxCardLinkEditor({
                     を入れてください。直すまでは自動取得の画像を使います。
                   </p>
                 ) : null}
-                {values.image.length > 0 && automaticImage.length > 0 ? (
-                  <div className="flex min-w-0 flex-col gap-1 text-xs card-link-editor-muted-text sm:flex-row sm:items-center sm:gap-3">
-                    <span className="overflow-hidden text-ellipsis whitespace-nowrap sm:flex-1">
-                      自動取得: {automaticImage}
-                    </span>
-                    <button
-                      className="h-11 self-start border border-border px-3.5 text-sm text-foreground sm:h-auto sm:border-0 sm:px-0 sm:text-xs sm:underline sm:underline-offset-3"
-                      onClick={() => {
-                        reset('image')
-                      }}
-                      type="button"
-                    >
-                      自動取得に戻す
-                    </button>
-                  </div>
-                ) : null}
+                <MdxCardLinkAutomaticValueRow
+                  automatic={automaticImage}
+                  onReset={() => {
+                    reset('image')
+                  }}
+                  value={values.image}
+                />
               </div>
             </div>
           </div>
 
-          <p className="text-xs card-link-editor-muted-text">
+          <p className="text-xs text-muted-foreground-strong">
             空欄の項目は、自動取得した内容 (灰色の文字) を使います。
             指定した内容は、公開すると同じ URL のほかのカードにも反映されます。
           </p>

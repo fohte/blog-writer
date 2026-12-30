@@ -32,7 +32,7 @@ type CardLinkWidgetOptions = Readonly<{
 }>
 
 type CardLinkRenderState = {
-  acquisition: NonNullable<MdxCardLinkPreviewProps['acquisition']>
+  acquisition: MdxCardLinkPreviewProps['acquisition']
   host: HTMLElement
   ogp: OgpResponse | undefined
   requestId: number
@@ -94,9 +94,11 @@ function updateAttribute(
 }
 
 function closeEditor(view: EditorView, id: string) {
-  if (!activeEditor(view, id)) return
+  const active = activeEditor(view, id)
+  if (!active) return
   view.dispatch({
     effects: cardLinkEditorEffect.of({ action: 'close', id }),
+    selection: { anchor: active.range.to },
   })
   view.focus()
 }
@@ -161,7 +163,8 @@ function renderContent(
     state.root.render(
       createElement(MdxCardLinkEditor, {
         acquisition: state.acquisition,
-        focusPending: options.activeEditor.focusPending,
+        focusPending:
+          activeEditor(view, options.activeEditor.id)?.focusPending === true,
         href: options.href,
         manual,
         ogp,
@@ -205,7 +208,7 @@ function startCardLinkFetch(
   if (!fetchOgp) {
     if (state.requestedHref !== undefined) state.requestId += 1
     state.requestedHref = undefined
-    state.acquisition = 'loading'
+    state.acquisition = undefined
     state.ogp = undefined
     return
   }
@@ -243,7 +246,7 @@ function renderCardLinkWidget(
   let state = cardLinkRenderStates.get(host)
   if (!state) {
     state = {
-      acquisition: 'loading',
+      acquisition: undefined,
       host,
       ogp: undefined,
       requestId: 0,

@@ -251,6 +251,7 @@ describe('Markdown MDX component previews', () => {
       await vi.waitUntil(() =>
         content?.querySelector('#card-link-title') === null ? true : undefined,
       )
+      await userEvent.keyboard('x')
 
       const readOutput = () => ({
         body: body.toJSON(),
@@ -258,7 +259,7 @@ describe('Markdown MDX component previews', () => {
         openEditorCount: content?.querySelectorAll('#card-link-title').length,
       })
       expect(readOutput()).toEqual({
-        body: cardSource,
+        body: `${cardSource}x`,
         editorFocused: true,
         openEditorCount: 0,
       })
@@ -332,38 +333,45 @@ describe('Markdown MDX component previews', () => {
 
   it('keeps body focus when a long article scrolls past the open CardLink editor', async () => {
     const paragraphs = Array.from(
-      { length: 80 },
+      { length: 200 },
       (_, index) => `Paragraph ${String(index)}.`,
     )
     const source = `${paragraphs.join('\n\n')}\n\n${cardSource}`
-    const { body, title, view } = await openCardLinkEditor(source)
+    const { body, content, title, view } = await openCardLinkEditor(source)
     view.scrollDOM.style.height = '240px'
     view.scrollDOM.style.overflowY = 'auto'
     view.scrollDOM.scrollTop = 0
     view.scrollDOM.dispatchEvent(new Event('scroll'))
     view.dispatch({ selection: { anchor: 0 } })
     view.focus()
+    act(() => {
+      view.setState(view.state)
+    })
+    await vi.waitUntil(() =>
+      content?.querySelector('#card-link-title') === null ? true : undefined,
+    )
     view.scrollDOM.scrollTop = view.scrollDOM.scrollHeight
     view.scrollDOM.dispatchEvent(new Event('scroll'))
-    await vi.waitUntil(() => (view.scrollDOM.scrollTop > 0 ? true : undefined))
-    view.scrollDOM.scrollTop = 0
-    view.scrollDOM.dispatchEvent(new Event('scroll'))
-    await vi.waitUntil(() =>
-      view.scrollDOM.scrollTop === 0 ? true : undefined,
+    const restoredTitle = await vi.waitUntil(
+      () =>
+        content?.querySelector<HTMLInputElement>('#card-link-title') ??
+        undefined,
     )
     await userEvent.keyboard('x')
 
     const readOutput = () => ({
       body: body.toJSON(),
       bodyFocused: document.activeElement === view.contentDOM,
-      title: title.value,
-      titleFocused: document.activeElement === title,
+      originalTitleDisconnected: !title.isConnected,
+      restoredTitle: restoredTitle.value,
+      restoredTitleFocused: document.activeElement === restoredTitle,
     })
     expect(readOutput()).toEqual({
       body: `x${source}`,
       bodyFocused: true,
-      title: '',
-      titleFocused: false,
+      originalTitleDisconnected: true,
+      restoredTitle: '',
+      restoredTitleFocused: false,
     })
   })
 
@@ -826,6 +834,51 @@ describe('Markdown MDX component previews', () => {
       description: metadata.description,
       previewTitle: 'manual after loading',
       title: 'manual after loading',
+    })
+  })
+
+  it('keeps the active field focused when automatic metadata arrives later', async () => {
+    let resolveOgp: ((value: OgpResponse) => void) | undefined
+    let settleOgp: Promise<void> | undefined
+    const fetchOgp: OgpFetcher = () => {
+      const pending = ResultAsync.fromPromise(
+        new Promise<OgpResponse>((resolve) => {
+          resolveOgp = resolve
+        }),
+        (cause) => new Error('offline', { cause }),
+      )
+      settleOgp = pending.match(
+        () => undefined,
+        () => undefined,
+      )
+      return pending
+    }
+    const { content, title } = await openCardLinkEditor(cardSource, fetchOgp)
+    const description = content?.querySelector<HTMLTextAreaElement>(
+      '#card-link-description',
+    )
+    if (!description) throw new Error('The description field did not mount')
+    await userEvent.click(description)
+    if (!resolveOgp || !settleOgp)
+      throw new Error('The OGP request did not start')
+    const resolveOriginal = resolveOgp
+    const completeOgp = settleOgp
+    await act(async () => {
+      resolveOriginal(metadata)
+      await completeOgp
+    })
+
+    const readOutput = () => ({
+      descriptionFocused: document.activeElement === description,
+      descriptionValue: description.value,
+      titleFocused: document.activeElement === title,
+      titlePlaceholder: title.placeholder,
+    })
+    expect(readOutput()).toEqual({
+      descriptionFocused: true,
+      descriptionValue: '',
+      titleFocused: false,
+      titlePlaceholder: metadata.title,
     })
   })
 

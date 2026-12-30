@@ -67,27 +67,6 @@
   padding-top: 7px;
 }
 
-@utility card-link-editor-muted-text {
-  color: #a1a1aa;
-}
-
-@utility card-link-editor-placeholder {
-  &::placeholder {
-    color: #71717a;
-    opacity: 1;
-  }
-}
-
-@utility card-link-editor-kbd {
-  border: 1px solid #2a2a2a;
-  border-radius: 3px;
-  background: #1f1f1f;
-  color: #a1a1aa;
-  padding: 0 4px;
-  font-family: var(--font-mono-ui);
-  font-size: 11px;
-}
-
 @layer base {
   * {
     @apply border-border outline-ring/50;
