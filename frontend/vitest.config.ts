@@ -62,6 +62,7 @@ export default mergeConfig(
             exclude: [
               'src/**/*.ime.browser.test.tsx',
               'src/editor/markdown-editor.ime-ios.browser.test.tsx',
+              'src/editor/markdown-editor.ime-android.browser.test.tsx',
               'src/outline/outline-touch-interactions.browser.test.tsx',
               'src/editor/markdown-block-widget-cdp-drop.browser.test.tsx',
             ],
@@ -83,6 +84,7 @@ export default mergeConfig(
             exclude: [
               'src/**/*.ime.browser.test.tsx',
               'src/editor/markdown-editor.ime-ios.browser.test.tsx',
+              'src/editor/markdown-editor.ime-android.browser.test.tsx',
               'src/outline/outline-touch-interactions.browser.test.tsx',
               'src/editor/markdown-block-widget-cdp-drop.browser.test.tsx',
             ],
@@ -191,6 +193,31 @@ export default mergeConfig(
               headless: true,
               instances: [
                 { browser: 'webkit', viewport: { width: 390, height: 660 } },
+              ],
+            },
+          },
+        },
+        {
+          extends: true,
+          test: {
+            name: 'browser-ime-android-chromium',
+            include: [
+              'src/editor/markdown-editor.ime-android.browser.test.tsx',
+            ],
+            browser: {
+              enabled: true,
+              api: { allowWrite: true, allowExec: true },
+              provider: playwright({
+                launchOptions: { args: [...BLOCK_EXTERNAL_REQUESTS_ARGS] },
+                contextOptions: {
+                  hasTouch: true,
+                  userAgent:
+                    'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36',
+                },
+              }),
+              headless: true,
+              instances: [
+                { browser: 'chromium', viewport: { width: 390, height: 660 } },
               ],
             },
           },

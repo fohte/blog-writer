@@ -7,7 +7,7 @@ import {
   StateEffect,
   StateField,
 } from '@codemirror/state'
-import { Decoration, EditorView, keymap } from '@codemirror/view'
+import { Decoration, EditorView, keymap, ViewPlugin } from '@codemirror/view'
 
 import { createMarkdownImagePreview } from '#components/markdown-image-preview'
 import {
@@ -43,6 +43,12 @@ import {
   mdxImageGridImageExclusions,
 } from '#editor/mdx-block-widgets'
 import type { OgpFetcher } from '#lib/ogp-api'
+
+declare global {
+  interface HTMLElement {
+    editContext?: EventTarget | null
+  }
+}
 
 const compositionChanged = StateEffect.define<boolean>()
 const refreshBlockWidgets = StateEffect.define()
@@ -389,6 +395,50 @@ const blockWidgetStateField = StateField.define<BlockWidgetState>({
     EditorView.decorations.from(field, (value) => value.decorations),
 })
 
+const compositionEndPlugin = ViewPlugin.define(
+  (view) => {
+    let editContext: EventTarget | null = null
+    let completionFrame: number | undefined
+    const finishComposition = () => {
+      if (completionFrame !== undefined) return
+      completionFrame = requestAnimationFrame(() => {
+        completionFrame = undefined
+        if (!view.dom.isConnected || view.compositionStarted) return
+        // iOS text committed from the candidate list is read in the next frame, before this callback.
+        view.dispatch({ effects: compositionChanged.of(false) })
+        view.dispatch({ effects: refreshBlockWidgets.of(null) })
+      })
+    }
+    // Android Chrome attaches its EditContext after the view plugin is created.
+    const updateEditContext = () => {
+      const nextEditContext = view.contentDOM.editContext ?? null
+      if (nextEditContext === editContext) return
+      editContext?.removeEventListener('compositionend', finishComposition)
+      editContext = nextEditContext
+      editContext?.addEventListener('compositionend', finishComposition)
+    }
+    updateEditContext()
+    return {
+      finishComposition,
+      update: updateEditContext,
+      destroy() {
+        editContext?.removeEventListener('compositionend', finishComposition)
+        if (completionFrame !== undefined) {
+          cancelAnimationFrame(completionFrame)
+        }
+      },
+    }
+  },
+  {
+    eventHandlers: {
+      compositionend() {
+        this.finishComposition()
+        return false
+      },
+    },
+  },
+)
+
 export const markdownBlockWidgets: Extension = [
   blockWidgetStateField,
   blockWidgetExclusionProviders.of(mdxImageGridImageExclusions),
@@ -405,17 +455,7 @@ export const markdownBlockWidgets: Extension = [
       ? { effects: compositionChanged.of(true) }
       : null,
   ),
-  EditorView.domEventHandlers({
-    compositionend: (_event, view) => {
-      requestAnimationFrame(() => {
-        if (!view.dom.isConnected || view.compositionStarted) return
-        // iOS text committed from the candidate list is read in the next frame, before this callback.
-        view.dispatch({ effects: compositionChanged.of(false) })
-        view.dispatch({ effects: refreshBlockWidgets.of(null) })
-      })
-      return false
-    },
-  }),
+  compositionEndPlugin,
 ]
 
 export function getBlockWidgetReplaceEnds(

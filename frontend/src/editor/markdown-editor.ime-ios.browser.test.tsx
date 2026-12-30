@@ -205,6 +205,9 @@ it('keeps the committed text when the next iOS composition starts immediately', 
     .flatMap((transaction) => transaction.effects)
     .filter((effect) => effect.value === false).length
   await ime.confirm('を')
+  view.dispatch({
+    changes: { from: view.state.doc.length, insert: `\n${image}` },
+  })
   await settle()
 
   const readScenario = () => ({
@@ -222,9 +225,9 @@ it('keeps the committed text when the next iOS composition starts immediately', 
     },
     compositionResetDispatchCount: 0,
     committed: {
-      body: '前の段落。\n\n明日は天気を\n\n次の段落。\n',
+      body: `前の段落。\n\n明日は天気を\n\n次の段落。\n\n${image}`,
       visible: '明日は天気を',
-      previewCount: 0,
+      previewCount: 1,
       selection: { anchor: 3, head: 3, text: '' },
     },
   })
