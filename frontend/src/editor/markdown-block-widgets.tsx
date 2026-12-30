@@ -1,6 +1,6 @@
 import { syntaxTree } from '@codemirror/language'
 import {
-  type EditorState,
+  EditorState,
   type Extension,
   Facet,
   Prec,
@@ -62,7 +62,7 @@ function enterAdjacentBlock(direction: 'up' | 'down') {
   return (view: EditorView): boolean => {
     const state = view.state
     if (
-      view.composing ||
+      view.compositionStarted ||
       state.field(blockWidgetStateField).composing ||
       !state.selection.main.empty
     ) {
@@ -398,16 +398,20 @@ export const markdownBlockWidgets: Extension = [
       { key: 'ArrowUp', run: enterAdjacentBlock('up') },
     ]),
   ),
+  // A dispatch discards DOM changes CodeMirror has not read yet, so composition events must not dispatch synchronously.
+  EditorState.transactionExtender.of((transaction) =>
+    transaction.isUserEvent('input.type.compose') &&
+    !transaction.startState.field(blockWidgetStateField).composing
+      ? { effects: compositionChanged.of(true) }
+      : null,
+  ),
   EditorView.domEventHandlers({
-    compositionstart: (_event, view) => {
-      view.dispatch({ effects: compositionChanged.of(true) })
-      return false
-    },
     compositionend: (_event, view) => {
-      view.dispatch({ effects: compositionChanged.of(false) })
       requestAnimationFrame(() => {
-        if (view.dom.isConnected)
-          view.dispatch({ effects: refreshBlockWidgets.of(null) })
+        if (!view.dom.isConnected || view.compositionStarted) return
+        // iOS text committed from the candidate list is read in the next frame, before this callback.
+        view.dispatch({ effects: compositionChanged.of(false) })
+        view.dispatch({ effects: refreshBlockWidgets.of(null) })
       })
       return false
     },

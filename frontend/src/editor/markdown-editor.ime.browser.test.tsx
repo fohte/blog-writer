@@ -432,7 +432,7 @@ describe('MarkdownEditor IME', () => {
     const initialSourceLineCount = [
       ...(content?.querySelectorAll<HTMLElement>('.cm-line') ?? []),
     ].filter((line) => line.textContent === image).length
-    content?.focus()
+    if (content !== null) EditorView.findFromDOM(content)?.focus()
     const composition = await compose(body, content, '日本語')
 
     const readOutput = () => ({
@@ -479,7 +479,7 @@ describe('MarkdownEditor IME', () => {
       const initialSourceLineCount = [
         ...(content?.querySelectorAll<HTMLElement>('.cm-line') ?? []),
       ].filter((line) => line.textContent === component).length
-      content?.focus()
+      if (content !== null) EditorView.findFromDOM(content)?.focus()
       const composition = await compose(body, content, '日本語')
 
       const readOutput = () => ({
@@ -526,7 +526,7 @@ describe('MarkdownEditor IME', () => {
       const { body, content } = mountMarkdownEditor(initial, [], undefined, {
         initialSelection: { anchor: position },
       })
-      content?.focus()
+      if (content !== null) EditorView.findFromDOM(content)?.focus()
       const composition = await compose(body, content, '日本語')
 
       const readOutput = () => ({

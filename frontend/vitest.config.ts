@@ -61,6 +61,7 @@ export default mergeConfig(
             include: ['src/**/*.browser.test.tsx'],
             exclude: [
               'src/**/*.ime.browser.test.tsx',
+              'src/editor/markdown-editor.ime-ios.browser.test.tsx',
               'src/outline/outline-touch-interactions.browser.test.tsx',
               'src/editor/markdown-block-widget-cdp-drop.browser.test.tsx',
             ],
@@ -81,6 +82,7 @@ export default mergeConfig(
             include: ['src/**/*.browser.test.tsx'],
             exclude: [
               'src/**/*.ime.browser.test.tsx',
+              'src/editor/markdown-editor.ime-ios.browser.test.tsx',
               'src/outline/outline-touch-interactions.browser.test.tsx',
               'src/editor/markdown-block-widget-cdp-drop.browser.test.tsx',
             ],
@@ -169,6 +171,27 @@ export default mergeConfig(
               provider: playwright(),
               headless: true,
               instances: [{ browser: 'webkit' }],
+            },
+          },
+        },
+        {
+          extends: true,
+          test: {
+            name: 'browser-ime-ios-webkit',
+            include: ['src/editor/markdown-editor.ime-ios.browser.test.tsx'],
+            browser: {
+              enabled: true,
+              provider: playwright({
+                contextOptions: {
+                  hasTouch: true,
+                  userAgent:
+                    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1',
+                },
+              }),
+              headless: true,
+              instances: [
+                { browser: 'webkit', viewport: { width: 390, height: 660 } },
+              ],
             },
           },
         },
