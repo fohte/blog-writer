@@ -32,6 +32,11 @@ export const OpenWithManualTitle: Story = {
   name: 'the editor shows its manual title and automatic fallback details.',
 }
 
+export const FocusedManualTitle: Story = {
+  name: 'the focused title field shows its manual value and automatic fallback.',
+  args: { focusPending: true },
+}
+
 export const ManualDetailsWithAutomaticFallback: Story = {
   name: 'manual fields show automatic details and an invalid image error.',
   args: {

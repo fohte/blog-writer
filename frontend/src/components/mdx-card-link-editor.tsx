@@ -1,5 +1,6 @@
 import { Button } from '@fohte/ui/button'
 import { Input } from '@fohte/ui/input'
+import { Kbd } from '@fohte/ui/kbd'
 import { Textarea } from '@fohte/ui/textarea'
 import type { KeyboardEvent, MouseEvent } from 'react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -50,6 +51,27 @@ function stopClick(event: MouseEvent<HTMLElement>) {
   event.stopPropagation()
 }
 
+function updateFieldBorder(
+  element: HTMLInputElement | HTMLTextAreaElement,
+  invalid = false,
+) {
+  const border = invalid
+    ? '#ef4444'
+    : document.activeElement === element
+      ? '#fafafa'
+      : '#2a2a2a'
+  element.style.setProperty('border-color', border, 'important')
+  element.style.setProperty('box-shadow', 'none', 'important')
+}
+
+function preserveEditorFocus(event: MouseEvent<HTMLElement>) {
+  event.stopPropagation()
+  const target = event.target
+  if (!(target instanceof Element)) return
+  if (target.closest('a, button, input, label, select, textarea')) return
+  event.preventDefault()
+}
+
 function automaticValue(value: string | null | undefined): string {
   return value ?? ''
 }
@@ -80,6 +102,14 @@ export function MdxCardLinkEditor({
     titleRef.current?.focus({ preventScroll: true })
     onFocusConsumed()
   }, [focusPending, onFocusConsumed])
+
+  const imageInvalid = values.image.length > 0 && !isHttpUrl(values.image)
+
+  useLayoutEffect(() => {
+    if (titleRef.current) updateFieldBorder(titleRef.current)
+    if (descriptionRef.current) updateFieldBorder(descriptionRef.current)
+    if (imageRef.current) updateFieldBorder(imageRef.current, imageInvalid)
+  }, [imageInvalid, values.description, values.image, values.title])
 
   useLayoutEffect(() => {
     const selection = pendingDescriptionSelection.current
@@ -148,7 +178,6 @@ export function MdxCardLinkEditor({
   const automaticTitle = automaticValue(automatic?.title)
   const automaticDescription = automaticValue(automatic?.description)
   const automaticImage = automaticValue(automatic?.image)
-  const imageInvalid = values.image.length > 0 && !isHttpUrl(values.image)
   const previewProps: MdxCardLinkPreviewProps = {
     acquisition,
     editorLayout: true,
@@ -167,6 +196,7 @@ export function MdxCardLinkEditor({
         className="fixed inset-0 z-50 flex flex-col overflow-y-auto border border-border bg-background text-foreground sm:static sm:z-auto sm:overflow-visible sm:border sm:bg-muted"
         onClick={stopClick}
         onKeyDown={keyDown}
+        onMouseDown={preserveEditorFocus}
         role="group"
       >
         <header className="flex h-13 shrink-0 items-center gap-2 border-b border-border pr-2 pl-4.5 sm:h-auto sm:gap-3.5 sm:border-0 sm:px-3.5 sm:pt-3 sm:pb-0">
@@ -181,9 +211,9 @@ export function MdxCardLinkEditor({
             variant="outline"
           >
             閉じる{' '}
-            <kbd className="ml-1 hidden min-w-4 items-center justify-center rounded-(--keycap-radius) border border-border bg-surface-strong px-1 font-mono text-2xs text-muted-foreground-strong sm:inline-flex">
+            <Kbd className="ml-1 hidden bg-surface-strong sm:inline-flex">
               Esc
-            </kbd>
+            </Kbd>
           </Button>
         </header>
 
@@ -202,10 +232,16 @@ export function MdxCardLinkEditor({
               </label>
               <div className="flex min-w-0 flex-col gap-1">
                 <Input
-                  className={`h-11 w-full rounded-none border bg-muted px-3 text-base outline-none placeholder:text-muted-foreground sm:h-auto sm:bg-background sm:px-2.5 sm:py-1.5 sm:card-link-editor-small-text ${values.title.length > 0 ? 'border-foreground' : 'border-border focus:border-foreground'}`}
+                  className="card-link-editor-field h-11 w-full rounded-none border px-3 text-base outline-none placeholder:text-muted-foreground sm:h-auto sm:px-2.5 sm:py-1.5 sm:card-link-editor-small-text"
                   id="card-link-title"
+                  onBlur={(event) => {
+                    updateFieldBorder(event.currentTarget)
+                  }}
                   onChange={(event) => {
                     change('title', event.currentTarget.value)
+                  }}
+                  onFocus={(event) => {
+                    updateFieldBorder(event.currentTarget)
                   }}
                   placeholder={automaticTitle}
                   ref={titleRef}
@@ -230,10 +266,16 @@ export function MdxCardLinkEditor({
               </label>
               <div className="flex min-w-0 flex-col gap-1">
                 <Textarea
-                  className="min-h-20 w-full resize-none rounded-none border border-border bg-muted px-3 py-2 text-base card-link-editor-mobile-line-height outline-none placeholder:text-muted-foreground focus:border-foreground sm:h-14 sm:min-h-14 sm:bg-background sm:px-2.5 sm:py-1.5 sm:card-link-editor-small-text"
+                  className="card-link-editor-field min-h-20 w-full resize-none rounded-none border px-3 py-2 text-base card-link-editor-mobile-line-height outline-none placeholder:text-muted-foreground sm:h-14 sm:min-h-14 sm:px-2.5 sm:py-1.5 sm:card-link-editor-small-text"
                   id="card-link-description"
+                  onBlur={(event) => {
+                    updateFieldBorder(event.currentTarget)
+                  }}
                   onChange={(event) => {
                     descriptionChange(event.currentTarget)
+                  }}
+                  onFocus={(event) => {
+                    updateFieldBorder(event.currentTarget)
                   }}
                   placeholder={automaticDescription}
                   ref={descriptionRef}
@@ -260,10 +302,16 @@ export function MdxCardLinkEditor({
               <div className="flex min-w-0 flex-col gap-1">
                 <Input
                   aria-invalid={imageInvalid}
-                  className={`h-11 w-full rounded-none border bg-muted px-3 text-base outline-none placeholder:text-muted-foreground sm:h-auto sm:bg-background sm:px-2.5 sm:py-1.5 sm:card-link-editor-small-text ${imageInvalid ? 'border-destructive' : 'border-border focus:border-foreground'}`}
+                  className="card-link-editor-field h-11 w-full rounded-none border px-3 text-base outline-none placeholder:text-muted-foreground sm:h-auto sm:px-2.5 sm:py-1.5 sm:card-link-editor-small-text"
                   id="card-link-image"
+                  onBlur={(event) => {
+                    updateFieldBorder(event.currentTarget, imageInvalid)
+                  }}
                   onChange={(event) => {
                     change('image', event.currentTarget.value)
+                  }}
+                  onFocus={(event) => {
+                    updateFieldBorder(event.currentTarget, imageInvalid)
                   }}
                   placeholder={automaticImage}
                   ref={imageRef}

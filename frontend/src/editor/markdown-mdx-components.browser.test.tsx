@@ -1,8 +1,10 @@
+import '#index.css'
+
 import { EditorView } from '@codemirror/view'
 import { errAsync, okAsync, ResultAsync } from 'neverthrow'
 import { act } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { userEvent } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 
 import { createMdxCardLinkPreview } from '#components/mdx-card-link-preview'
 import { mountMarkdownEditor } from '#editor/__tests__/markdown-editor-setup.test'
@@ -262,6 +264,123 @@ describe('Markdown MDX component previews', () => {
         body: `${cardSource}x`,
         editorFocused: true,
         openEditorCount: 0,
+      })
+    },
+  )
+
+  it('keeps focus in the editor when its note is clicked', async () => {
+    const { body, content, view } = await openCardLinkEditor(cardSource)
+    const note = content?.querySelector<HTMLElement>(
+      '[aria-label="カードの内容"] > div > p',
+    )
+    if (!note) throw new Error('The CardLink editor note did not mount')
+    await userEvent.click(note)
+    await userEvent.keyboard('{Escape}')
+    await vi.waitUntil(() =>
+      content?.querySelector('#card-link-title') === null ? true : undefined,
+    )
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      editorFocused: document.activeElement === view.contentDOM,
+      openEditorCount: content?.querySelectorAll('#card-link-title').length,
+    })
+    expect(readOutput()).toEqual({
+      body: cardSource,
+      editorFocused: true,
+      openEditorCount: 0,
+    })
+  })
+
+  it.each([
+    {
+      background: 'rgb(20, 20, 20)',
+      fontSize: '16px',
+      label: 'iPhone',
+      viewportWidth: 375,
+    },
+    {
+      background: 'rgb(10, 10, 10)',
+      fontSize: '13px',
+      label: 'PC',
+      viewportWidth: 1280,
+    },
+  ])(
+    'matches the $label input colors and focus border',
+    async ({ background, fontSize, viewportWidth }) => {
+      await page.viewport(viewportWidth, 800)
+      const { content, title } = await openCardLinkEditor(cardSource)
+      const image = content?.querySelector<HTMLInputElement>('#card-link-image')
+      if (!image) throw new Error('The CardLink editor did not mount')
+      act(() => {
+        title.focus()
+      })
+      await vi.waitUntil(() =>
+        document.activeElement === title ? true : undefined,
+      )
+      await vi.waitUntil(() =>
+        getComputedStyle(title).borderTopColor === 'rgb(250, 250, 250)'
+          ? true
+          : undefined,
+      )
+      const focusedTitleBorder = getComputedStyle(title).borderTopColor
+      act(() => {
+        image.focus()
+      })
+      await vi.waitUntil(() =>
+        getComputedStyle(image).borderTopColor === 'rgb(250, 250, 250)'
+          ? true
+          : undefined,
+      )
+      const focusedImageBorder = getComputedStyle(image).borderTopColor
+      await userEvent.fill(image, '/images/manual.webp')
+      const invalidImage = await vi.waitUntil(() =>
+        content
+          ?.querySelector<HTMLInputElement>('#card-link-image')
+          ?.getAttribute('aria-invalid') === 'true'
+          ? content.querySelector<HTMLInputElement>('#card-link-image')
+          : undefined,
+      )
+      const currentTitle =
+        content?.querySelector<HTMLInputElement>('#card-link-title')
+      if (!currentTitle) throw new Error('The CardLink title did not mount')
+      act(() => {
+        invalidImage.focus()
+      })
+      await vi.waitUntil(() =>
+        getComputedStyle(invalidImage).borderTopColor === 'rgb(239, 68, 68)'
+          ? true
+          : undefined,
+      )
+      await vi.waitUntil(() =>
+        getComputedStyle(currentTitle).borderTopColor === 'rgb(42, 42, 42)'
+          ? true
+          : undefined,
+      )
+
+      const readOutput = () => ({
+        focusedTitleBorder,
+        focusedImageBorder,
+        imageBackground: getComputedStyle(invalidImage).backgroundColor,
+        imageBorder: getComputedStyle(invalidImage).borderTopColor,
+        imageFocused: document.activeElement === invalidImage,
+        imageRing: getComputedStyle(invalidImage).boxShadow,
+        titleBackground: getComputedStyle(currentTitle).backgroundColor,
+        titleBorderAfterBlur: getComputedStyle(currentTitle).borderTopColor,
+        titleFontSize: getComputedStyle(currentTitle).fontSize,
+        titlePlaceholder: getComputedStyle(currentTitle, '::placeholder').color,
+      })
+      expect(readOutput()).toEqual({
+        focusedTitleBorder: 'rgb(250, 250, 250)',
+        focusedImageBorder: 'rgb(250, 250, 250)',
+        imageBackground: background,
+        imageBorder: 'rgb(239, 68, 68)',
+        imageFocused: true,
+        imageRing: 'none',
+        titleBackground: background,
+        titleBorderAfterBlur: 'rgb(42, 42, 42)',
+        titleFontSize: fontSize,
+        titlePlaceholder: 'rgb(113, 113, 122)',
       })
     },
   )
@@ -547,10 +666,7 @@ describe('Markdown MDX component previews', () => {
     })
   })
 
-  it.each([
-    { image: '/images/guide.webp' },
-    { image: ' https://assets.example.test/images/guide.webp' },
-  ])(
+  it.each([{ image: '/images/guide.webp' }])(
     'keeps invalid image URL $image while the preview uses its automatic image',
     async ({ image: invalidImage }) => {
       const source =
@@ -589,18 +705,22 @@ describe('Markdown MDX component previews', () => {
   )
 
   it('saves a valid manual image URL from the editor', async () => {
-    const manualImage = 'https://assets.example.test/images/manual.webp'
-    const { body, content } = await openCardLinkEditor(cardSource)
+    const manualImage = ' https://assets.example.test/images/manual.webp '
+    const { body, content } = await openCardLinkEditor(cardSource, () =>
+      okAsync(metadata),
+    )
     const image = content?.querySelector<HTMLInputElement>('#card-link-image')
     if (!image) throw new Error('The CardLink editor did not mount')
     await userEvent.fill(image, manualImage)
 
     const readOutput = () => ({
       body: body.toJSON(),
+      error: content?.querySelector('[role="alert"]')?.textContent,
       image: image.value,
     })
     expect(readOutput()).toEqual({
       body: `<CardLink href="https://docs.example.test/guide" image="${manualImage}" />`,
+      error: undefined,
       image: manualImage,
     })
   })

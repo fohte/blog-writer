@@ -67,6 +67,23 @@
   padding-top: 7px;
 }
 
+.card-link-editor-field {
+  background-color: #141414 !important;
+  border: 1px solid #2a2a2a !important;
+}
+
+.card-link-editor-field::placeholder {
+  color: #71717a !important;
+}
+
+@media (min-width: 40rem) {
+  .card-link-editor-field {
+    background-color: #0a0a0a !important;
+    font-size: 13px !important;
+    line-height: 1.6 !important;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
