@@ -40,3 +40,10 @@ export const InvalidDraft: Story = {
   name: 'the edited slug contains unsupported characters',
   args: { editing: true, slug: 'sample post' },
 }
+
+export const LongSlug: Story = {
+  name: 'the long saved slug wraps before the change action',
+  args: {
+    slug: 'a-long-example-slug-with-enough-segments-to-wrap-on-a-phone-screen',
+  },
+}

@@ -172,7 +172,7 @@ export function ArticlePublishContainer({
 
   function updateSettings(next: {
     destinationId?: string
-    slug?: string
+    slug?: string | undefined
     frontmatter?: string
   }): boolean {
     return client
@@ -180,7 +180,7 @@ export function ArticlePublishContainer({
         ...(next.destinationId === undefined
           ? {}
           : { exportDestinationId: next.destinationId }),
-        ...(next.slug === undefined ? {} : { exportSlug: next.slug }),
+        ...('slug' in next ? { exportSlug: next.slug } : {}),
         ...(next.frontmatter === undefined
           ? {}
           : { exportFrontmatter: next.frontmatter }),

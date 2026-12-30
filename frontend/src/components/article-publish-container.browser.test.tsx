@@ -106,18 +106,23 @@ function renderPublish(
     updateArticleExportSettings: (id, nextSettings) => {
       settingsUpdates.push({ id, settings: nextSettings })
       if (settingsUpdateError !== undefined) return err(settingsUpdateError)
-      setArticleState?.((currentArticle) => ({
-        ...currentArticle,
-        ...(nextSettings.exportDestinationId === undefined
-          ? {}
-          : { exportDestinationId: nextSettings.exportDestinationId }),
-        ...(nextSettings.exportSlug === undefined
-          ? {}
-          : { exportSlug: nextSettings.exportSlug }),
-        ...(nextSettings.exportFrontmatter === undefined
-          ? {}
-          : { exportFrontmatter: nextSettings.exportFrontmatter }),
-      }))
+      setArticleState?.((currentArticle) => {
+        const nextArticle = { ...currentArticle }
+        if (nextSettings.exportDestinationId !== undefined) {
+          nextArticle.exportDestinationId = nextSettings.exportDestinationId
+        }
+        if ('exportSlug' in nextSettings) {
+          if (nextSettings.exportSlug === undefined) {
+            delete nextArticle.exportSlug
+          } else {
+            nextArticle.exportSlug = nextSettings.exportSlug
+          }
+        }
+        if (nextSettings.exportFrontmatter !== undefined) {
+          nextArticle.exportFrontmatter = nextSettings.exportFrontmatter
+        }
+        return nextArticle
+      })
       return ok(undefined)
     },
     listArticles: () => [article],
@@ -384,6 +389,23 @@ function readSlugState() {
   }
 }
 
+function readFrontmatterAccessibilityState() {
+  const textarea = document.querySelector<HTMLTextAreaElement>('textarea')
+  const label = [...document.querySelectorAll<HTMLLabelElement>('label')].find(
+    ({ htmlFor }) => htmlFor === textarea?.id,
+  )
+  const descriptionId = textarea?.getAttribute('aria-describedby')
+  const description =
+    descriptionId === undefined || descriptionId === null
+      ? null
+      : document.getElementById(descriptionId)
+
+  return {
+    label: label?.textContent.trim() ?? null,
+    description: description?.textContent.replace(/\s+/g, ' ').trim() ?? null,
+  }
+}
+
 function readSlugStateSequence(...states: ReturnType<typeof readSlugState>[]) {
   return states
 }
@@ -434,15 +456,7 @@ function readDestinationState() {
     selectedDestination:
       document.querySelector('[aria-label="公開先"]')?.textContent ?? null,
     frontmatter:
-      [...document.querySelectorAll('label')]
-        .find((label) =>
-          [...label.childNodes].some(
-            (node) =>
-              node.nodeType === Node.TEXT_NODE &&
-              node.textContent?.trim() === 'frontmatter',
-          ),
-        )
-        ?.querySelector<HTMLTextAreaElement>('textarea')?.value ?? null,
+      document.querySelector<HTMLTextAreaElement>('textarea')?.value ?? null,
     unavailableMessage:
       [...document.querySelectorAll('[role="status"]')]
         .map(({ textContent }) => textContent)
@@ -610,7 +624,7 @@ describe('ArticlePublishContainer', () => {
     })
   })
 
-  it('keeps an empty confirmation open and saves the empty string', async () => {
+  it('clears a saved slug when empty is confirmed and keeps the editor open', async () => {
     renderPublish()
     await openSlugEditor()
     await fillTextbox('slug', '')
@@ -630,9 +644,29 @@ describe('ArticlePublishContainer', () => {
       settingsUpdates: [
         {
           id: 'article-one',
-          settings: { exportSlug: '' },
+          settings: { exportSlug: undefined },
         },
       ],
+    })
+  })
+
+  it('keeps an unset slug open and empty when Escape is pressed', async () => {
+    renderPublish({ exportSlug: '' })
+    await fillTextbox('slug', 'temporary-post')
+    await pressKey('{Escape}')
+
+    expect(readSlugState()).toEqual({
+      input: '',
+      inputFocused: true,
+      inputBorderColor: 'rgb(250, 250, 250)',
+      displayValue: null,
+      slugError: '! slug が未設定です。決めると PR を作れます。',
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: null,
+      showDiffDisabled: true,
+      publishDisabled: null,
+      settingsUpdates: [],
     })
   })
 
@@ -885,12 +919,29 @@ describe('ArticlePublishContainer', () => {
       displayValue: 'sample-post',
       slugError: null,
       dateError:
-        '! date を YYYY-MM-DD の形にしてください。パスの日付に使います。',
+        '! date を 2026-11-06 の形にしてください。パスの日付に使います。',
       dateInputInvalid: 'true',
       path: null,
       showDiffDisabled: true,
       publishDisabled: null,
       settingsUpdates: [],
+    })
+  })
+
+  it('keeps the date guidance outside the frontmatter field label', () => {
+    renderPublish(
+      { exportFrontmatter: 'title: "Sample article"' },
+      {
+        destinations: [
+          { ...destination, path_template: 'posts/{date}-{slug}.md' },
+        ],
+      },
+    )
+
+    expect(readFrontmatterAccessibilityState()).toEqual({
+      label: 'frontmatter',
+      description:
+        '! date を 2026-11-06 の形にしてください。パスの日付に使います。',
     })
   })
 
@@ -981,6 +1032,62 @@ describe('ArticlePublishContainer', () => {
       settingsUpdates: [],
     })
   })
+
+  it('shows a remote slug in display mode when the unset editor was untouched', () => {
+    const rerender = renderPublish({ exportSlug: '' })
+    rerender({ ...article, exportSlug: 'remote-post' })
+
+    expect(readSlugState()).toEqual({
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: 'remote-post',
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: '→ posts/remote-post.md',
+      showDiffDisabled: false,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
+  it.each([
+    ['a saved slug', 'sample-post', 'edited-post', 'sample-post'],
+    ['an unset slug', '', 'temporary-post', ''],
+  ] as const)(
+    'keeps the remote value when editing %s back to its starting value',
+    async (_scenario, initialSlug, typedSlug, restoredSlug) => {
+      const rerender = renderPublish({ exportSlug: initialSlug })
+      if (initialSlug === '') {
+        await act(async () => {
+          await page.getByRole('textbox', { name: 'slug' }).click()
+        })
+      } else {
+        await openSlugEditor()
+      }
+      await fillTextbox('slug', typedSlug)
+      rerender({ ...article, exportSlug: 'remote-post' })
+      await fillTextbox('slug', restoredSlug)
+      await act(async () => {
+        await page.getByRole('textbox', { name: 'frontmatter' }).click()
+      })
+
+      expect(readSlugState()).toEqual({
+        input: null,
+        inputFocused: false,
+        inputBorderColor: null,
+        displayValue: 'remote-post',
+        slugError: null,
+        dateError: null,
+        dateInputInvalid: 'false',
+        path: '→ posts/remote-post.md',
+        showDiffDisabled: false,
+        publishDisabled: null,
+        settingsUpdates: [],
+      })
+    },
+  )
 
   it('opens an empty editor when a remote update unsets the slug', () => {
     const rerender = renderPublish()
@@ -1789,6 +1896,24 @@ describe('ArticlePublishContainer', () => {
       canCreatePullRequest: false,
       settingsUpdates: [],
       requests: [],
+    })
+  })
+
+  it('does not show a resolved path when no destination is selected', () => {
+    renderPublish({ exportDestinationId: 'removed-site' })
+
+    expect(readSlugState()).toEqual({
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: 'sample-post',
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: null,
+      showDiffDisabled: true,
+      publishDisabled: null,
+      settingsUpdates: [],
     })
   })
 

@@ -11,7 +11,7 @@ export type ArticlePublishSlugProps = {
   editing: boolean
   disabled?: boolean | undefined
   onEditingChange: (editing: boolean) => void
-  onSlugChange: (slug: string) => boolean
+  onSlugChange: (slug: string | undefined) => boolean
 }
 
 const slugErrorMessages = {
@@ -39,6 +39,7 @@ export function ArticlePublishSlug({
   const inputRef = useRef<HTMLInputElement>(null)
   const focusAfterOpen = useRef(false)
   const previousSlug = useRef(slug)
+  const draftAtStart = useRef(slug)
   const savedIssue = getArticleExportTargetState(
     pathTemplate,
     slug,
@@ -49,7 +50,8 @@ export function ArticlePublishSlug({
     draft,
     frontmatter,
   ).slugIssue
-  const shownIssue = editing ? draftIssue : savedIssue
+  const showEditor = editing || slug === ''
+  const shownIssue = showEditor ? draftIssue : savedIssue
   const invalid = shownIssue === 'invalid'
 
   useEffect(() => {
@@ -61,14 +63,18 @@ export function ArticlePublishSlug({
 
   useEffect(() => {
     const slugChanged = previousSlug.current !== slug
-    if (slugChanged && (!editing || draft === previousSlug.current)) {
+    const draftUntouched = draft === previousSlug.current
+    if (slugChanged && (!editing || draftUntouched)) {
       setDraft(slug)
     }
     if (slugChanged && slug === '' && !editing) {
       onEditingChange(true)
     }
+    if (slugChanged && slug !== '' && editing && !focused && draftUntouched) {
+      onEditingChange(false)
+    }
     previousSlug.current = slug
-  }, [draft, editing, onEditingChange, slug])
+  }, [draft, editing, focused, onEditingChange, slug])
 
   const close = () => {
     setFocused(false)
@@ -77,17 +83,26 @@ export function ArticlePublishSlug({
 
   const save = () => {
     if (invalid) return
-    if (draft === '') {
-      if (slug !== '') onSlugChange('')
+    if (draft === draftAtStart.current && draft !== slug) {
+      close()
       return
     }
-    if (draft !== slug && !onSlugChange(draft)) return
+    if (draft === '') {
+      if (slug !== '') onSlugChange(undefined)
+      return
+    }
+    if (draft === slug) {
+      close()
+      return
+    }
+    if (!onSlugChange(draft)) return
     close()
   }
 
   const startEditing = () => {
     if (disabled) return
     focusAfterOpen.current = true
+    draftAtStart.current = slug
     setDraft(slug)
     onEditingChange(true)
   }
@@ -97,7 +112,12 @@ export function ArticlePublishSlug({
       event.stopPropagation()
       if (isCompositionKey(event)) return
       event.preventDefault()
-      close()
+      if (slug === '') {
+        setDraft('')
+      } else {
+        setDraft(slug)
+        close()
+      }
       return
     }
     if (isCompositionKey(event)) return
@@ -112,7 +132,7 @@ export function ArticlePublishSlug({
       <span className="text-xs font-bold text-muted-foreground-strong">
         slug
       </span>
-      {editing ? (
+      {showEditor ? (
         <>
           <Input
             aria-describedby={
@@ -123,7 +143,7 @@ export function ArticlePublishSlug({
             autoCapitalize="none"
             autoComplete="off"
             autoCorrect="off"
-            className="h-9 w-full min-w-0 border bg-card px-2 font-mono text-foreground focus-visible:ring-0"
+            className="publish-slug-input h-9 w-full min-w-0 border bg-card px-2.5 font-mono text-foreground focus-visible:ring-0"
             disabled={disabled}
             id={inputId}
             onBlur={() => {
@@ -146,7 +166,6 @@ export function ArticlePublishSlug({
                   ? '#fafafa'
                   : '#2a2a2a',
               boxShadow: 'none',
-              fontSize: 13,
             }}
             value={draft}
           />
@@ -172,15 +191,13 @@ export function ArticlePublishSlug({
         <>
           <div className="flex min-h-9 items-center gap-4 font-mono text-sm">
             <span
-              className={
-                slug === '' ? 'text-muted-foreground-strong' : 'text-foreground'
-              }
+              className={`min-w-0 wrap-anywhere ${slug === '' ? 'text-muted-foreground-strong' : 'text-foreground'}`}
             >
               {slug === '' ? '未設定' : slug}
             </span>
             <button
               aria-label="slug を変更"
-              className="cursor-pointer text-xs text-muted-foreground-strong underline underline-offset-4 disabled:cursor-not-allowed"
+              className="shrink-0 cursor-pointer whitespace-nowrap text-xs text-muted-foreground-strong underline underline-offset-4 disabled:cursor-not-allowed"
               disabled={disabled}
               onClick={startEditing}
               type="button"
