@@ -280,20 +280,23 @@ fn build_pinned_client(host: &str, addresses: &[SocketAddr]) -> Result<Client, S
 }
 
 async fn read_limited_body(mut response: reqwest::Response) -> Result<Vec<u8>, SafeFetchError> {
-    if response
+    let content_encodings = response
         .headers()
         .get_all(CONTENT_ENCODING)
         .iter()
-        .any(|value| {
-            value.to_str().map_or(true, |encodings| {
-                encodings.split(',').any(|encoding| {
-                    let encoding = encoding.trim();
-                    !encoding.eq_ignore_ascii_case("identity")
-                        && !encoding.eq_ignore_ascii_case("gzip")
-                })
-            })
-        })
-    {
+        .map(|value| value.to_str())
+        .collect::<Result<Vec<_>, _>>();
+    let unsupported_encoding = content_encodings.map_or(true, |values| {
+        let encodings = values
+            .iter()
+            .flat_map(|value| value.split(',').map(str::trim))
+            .collect::<Vec<_>>();
+        !encodings
+            .iter()
+            .all(|encoding| encoding.eq_ignore_ascii_case("identity"))
+            && encodings.as_slice() != ["gzip"]
+    });
+    if unsupported_encoding {
         return Err(SafeFetchError::UnsupportedEncoding);
     }
 
@@ -574,7 +577,7 @@ mod tests {
                 ResponseTemplate::new(200)
                     .insert_header("content-type", "text/html")
                     .insert_header("content-encoding", "gzip")
-                    .set_body_bytes(gzip_body(body)?),
+                    .set_body_raw(gzip_body(body)?, "text/html"),
             )
             .mount(&server)
             .await;
@@ -586,7 +589,14 @@ mod tests {
 
         let actual = fetcher.fetch(&url).await?;
 
-        assert_eq!(actual.body, body);
+        assert_eq!(
+            actual,
+            FetchResponse {
+                final_url: reqwest::Url::parse(&url)?,
+                body: body.to_vec(),
+                content_type: Some("text/html".to_owned()),
+            }
+        );
         Ok(())
     }
 
@@ -617,29 +627,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rejects_an_unsupported_content_encoding() -> Result<(), Box<dyn std::error::Error>> {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .insert_header("content-encoding", "br")
-                    .set_body_string("encoded body"),
-            )
-            .mount(&server)
-            .await;
-        let address = server_address(&server)?;
-        let fetcher = test_fetcher([("site.test".to_owned(), vec![address])], |address| {
-            address.is_loopback()
-        });
-        let url = format!("http://site.test:{}/page", address.port());
-
-        let actual = fetcher.fetch(&url).await;
-
-        assert_eq!(error_code(actual), Err("unsupported_encoding"));
-        Ok(())
-    }
-
-    #[tokio::test]
     async fn accepts_identity_content_encoding() -> Result<(), Box<dyn std::error::Error>> {
         let body = b"<title>Sample</title>";
         let server = MockServer::start().await;
@@ -647,7 +634,7 @@ mod tests {
             .respond_with(
                 ResponseTemplate::new(200)
                     .insert_header("content-encoding", "identity")
-                    .set_body_bytes(body.to_vec()),
+                    .set_body_raw(body.to_vec(), "text/html"),
             )
             .mount(&server)
             .await;
@@ -659,23 +646,39 @@ mod tests {
 
         let actual = fetcher.fetch(&url).await?;
 
-        assert_eq!(actual.body, body);
+        assert_eq!(
+            actual,
+            FetchResponse {
+                final_url: reqwest::Url::parse(&url)?,
+                body: body.to_vec(),
+                content_type: Some("text/html".to_owned()),
+            }
+        );
         Ok(())
     }
 
-    #[tokio::test]
-    async fn reports_a_corrupt_gzip_response_as_a_request_failure()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .insert_header("content-encoding", "gzip")
-                    .set_body_bytes(b"invalid gzip".to_vec()),
-            )
-            .mount(&server)
-            .await;
-        let address = server_address(&server)?;
+    #[rstest]
+    #[case::unsupported_encoding(&["Content-Encoding: br"], b"encoded body", "unsupported_encoding")]
+    #[case::combined_encodings(&["Content-Encoding: identity, br"], b"encoded body", "unsupported_encoding")]
+    #[case::separate_encoding_headers(&["Content-Encoding: identity", "Content-Encoding: br"], b"encoded body", "unsupported_encoding")]
+    #[case::uppercase_gzip(&["Content-Encoding: GZIP"], b"encoded body", "unsupported_encoding")]
+    #[case::corrupt_gzip(&["Content-Encoding: gzip"], b"invalid gzip", "request_failed")]
+    #[test_attr(tokio::test)]
+    async fn rejects_unsupported_or_corrupt_content_encodings(
+        #[case] encoding_headers: &[&str],
+        #[case] body: &[u8],
+        #[case] expected: &'static str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut response = Vec::from(&b"HTTP/1.1 200 OK\r\n"[..]);
+        for header in encoding_headers {
+            response.extend_from_slice(header.as_bytes());
+            response.extend_from_slice(b"\r\n");
+        }
+        response.extend_from_slice(format!("Content-Length: {}\r\n", body.len()).as_bytes());
+        response.extend_from_slice(b"Connection: close");
+        response.extend_from_slice(&[13, 10, 13, 10]);
+        response.extend_from_slice(body);
+        let (address, handle) = spawn_response_server(response)?;
         let fetcher = test_fetcher([("site.test".to_owned(), vec![address])], |address| {
             address.is_loopback()
         });
@@ -683,7 +686,10 @@ mod tests {
 
         let actual = fetcher.fetch(&url).await;
 
-        assert_eq!(error_code(actual), Err("request_failed"));
+        handle
+            .join()
+            .map_err(|_| io::Error::other("response server thread panicked"))??;
+        assert_eq!(error_code(actual), Err(expected));
         Ok(())
     }
 
