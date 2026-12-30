@@ -17,6 +17,10 @@
   line-height: 1.6;
 }
 
+@utility publish-slug-input {
+  font-size: 13px;
+}
+
 @utility editor-slug-hint-text {
   font-size: 11px;
 }

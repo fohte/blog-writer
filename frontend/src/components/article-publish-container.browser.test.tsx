@@ -1,5 +1,5 @@
 import { err, errAsync, ok, okAsync } from 'neverthrow'
-import { act } from 'react'
+import { act, type Dispatch, type SetStateAction, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
@@ -41,6 +41,7 @@ let postResponses: Array<{ status: number; payload: unknown }> = []
 let settingsUpdates: Array<{ id: string; settings: ArticleExportSettings }> = []
 let pendingGetResponse: Promise<Response> | undefined
 let settingsUpdateError: SyncClientError | undefined
+let setArticleState: Dispatch<SetStateAction<Article>> | undefined
 
 const article: Article = {
   id: 'article-one',
@@ -91,7 +92,7 @@ function renderPublish(
   doc = new Y.Doc()
   const currentDoc = doc
   const currentDestinations = options.destinations ?? destinations
-  const currentArticle = options.article ?? { ...article, ...settings }
+  const initialArticle = options.article ?? { ...article, ...settings }
   setBody(currentDoc, options.body ?? '# Sample body')
   const client: SyncClientApi = {
     start: () => okAsync(undefined),
@@ -104,9 +105,25 @@ function renderPublish(
     updateArticleTitle: () => ok(undefined),
     updateArticleExportSettings: (id, nextSettings) => {
       settingsUpdates.push({ id, settings: nextSettings })
-      return settingsUpdateError === undefined
-        ? ok(undefined)
-        : err(settingsUpdateError)
+      if (settingsUpdateError !== undefined) return err(settingsUpdateError)
+      setArticleState?.((currentArticle) => {
+        const nextArticle = { ...currentArticle }
+        if (nextSettings.exportDestinationId !== undefined) {
+          nextArticle.exportDestinationId = nextSettings.exportDestinationId
+        }
+        if ('exportSlug' in nextSettings) {
+          if (nextSettings.exportSlug === undefined) {
+            delete nextArticle.exportSlug
+          } else {
+            nextArticle.exportSlug = nextSettings.exportSlug
+          }
+        }
+        if (nextSettings.exportFrontmatter !== undefined) {
+          nextArticle.exportFrontmatter = nextSettings.exportFrontmatter
+        }
+        return nextArticle
+      })
+      return ok(undefined)
     },
     listArticles: () => [article],
     getArticleSummary: () => undefined,
@@ -117,28 +134,26 @@ function renderPublish(
     subscribe: () => () => {},
     destroy: () => {},
   }
-  act(() => {
-    root?.render(
+  function Harness() {
+    const [currentArticle, setCurrentArticle] = useState(initialArticle)
+    setArticleState = setCurrentArticle
+    return (
       <ArticlePublishContainer
         article={currentArticle}
         articlePulls={{ read: () => options.pull, reload: reloadPulls }}
         client={client}
         destinations={currentDestinations}
         doc={currentDoc}
-      />,
+      />
     )
+  }
+
+  act(() => {
+    root?.render(<Harness />)
   })
   return (nextArticle: Article) => {
     act(() => {
-      root?.render(
-        <ArticlePublishContainer
-          article={nextArticle}
-          articlePulls={{ read: () => options.pull, reload: reloadPulls }}
-          client={client}
-          destinations={currentDestinations}
-          doc={currentDoc}
-        />,
-      )
+      setArticleState?.(nextArticle)
     })
   }
 }
@@ -250,7 +265,7 @@ function readPublishedState(
 function readPublishSaveFailureState() {
   return {
     error: document.querySelector('[role="alert"]')?.textContent,
-    settingsUpdates,
+    settingsUpdates: [...settingsUpdates],
     requests,
   }
 }
@@ -334,9 +349,94 @@ function readPublishSummary() {
     facts: [...document.querySelectorAll('dl > div')].map(
       ({ textContent }) => textContent,
     ),
-    resolvedPath: document.querySelector('label + p')?.textContent ?? null,
+    resolvedPath:
+      document.querySelector('[aria-label="解決後のパス"]')?.textContent ??
+      null,
     diffSize: document.querySelector('h2 + span')?.textContent ?? null,
   }
+}
+
+function readSlugState() {
+  const input = document.querySelector<HTMLInputElement>(
+    'input[aria-label="slug"]',
+  )
+  const slugButton = document.querySelector<HTMLButtonElement>(
+    'button[aria-label="slug を変更"]',
+  )
+  const textarea = document.querySelector<HTMLTextAreaElement>('textarea')
+  const alerts = [...document.querySelectorAll('[role="alert"]')].map(
+    ({ textContent }) => textContent,
+  )
+  return {
+    input: input?.value ?? null,
+    inputFocused: input !== null && document.activeElement === input,
+    inputBorderColor:
+      input === null ? null : getComputedStyle(input).borderColor,
+    displayValue:
+      slugButton?.parentElement?.querySelector('span')?.textContent ?? null,
+    slugError:
+      alerts.find(
+        (message) => message.includes('slug') || message.includes('英数字と'),
+      ) ?? null,
+    dateError: alerts.find((message) => message.includes('date')) ?? null,
+    dateInputInvalid: textarea?.getAttribute('aria-invalid') ?? null,
+    path:
+      document.querySelector('[aria-label="解決後のパス"]')?.textContent ??
+      null,
+    showDiffDisabled: isButtonDisabled('差分を見る') ?? null,
+    publishDisabled: isButtonDisabled('PR を作成') ?? null,
+    settingsUpdates: [...settingsUpdates],
+  }
+}
+
+function readFrontmatterAccessibilityState() {
+  const textarea = document.querySelector<HTMLTextAreaElement>('textarea')
+  const label = [...document.querySelectorAll<HTMLLabelElement>('label')].find(
+    ({ htmlFor }) => htmlFor === textarea?.id,
+  )
+  const descriptionId = textarea?.getAttribute('aria-describedby')
+  const description =
+    descriptionId === undefined || descriptionId === null
+      ? null
+      : document.getElementById(descriptionId)
+
+  return {
+    label: label?.textContent.trim() ?? null,
+    description: description?.textContent.replace(/\s+/g, ' ').trim() ?? null,
+  }
+}
+
+function readSlugStateSequence(...states: ReturnType<typeof readSlugState>[]) {
+  return states
+}
+
+async function openSlugEditor() {
+  await act(async () => {
+    await page.getByRole('button', { name: 'slug を変更' }).click()
+  })
+  await vi.waitFor(() => {
+    const input = document.querySelector<HTMLInputElement>(
+      'input[aria-label="slug"]',
+    )
+    if (input === null || document.activeElement !== input)
+      throw new Error('Waiting for the slug editor to focus')
+  })
+}
+
+async function pressKey(key: string) {
+  await act(async () => {
+    await userEvent.keyboard(key)
+  })
+}
+
+async function saveSlug(value: string) {
+  await openSlugEditor()
+  await fillTextbox('slug', value)
+  await pressKey('{Enter}')
+  await vi.waitFor(() => {
+    if (document.querySelector('input[aria-label="slug"]'))
+      throw new Error('Waiting for the slug editor to close')
+  })
 }
 
 function readPublishFooter() {
@@ -356,15 +456,7 @@ function readDestinationState() {
     selectedDestination:
       document.querySelector('[aria-label="公開先"]')?.textContent ?? null,
     frontmatter:
-      [...document.querySelectorAll('label')]
-        .find((label) =>
-          [...label.childNodes].some(
-            (node) =>
-              node.nodeType === Node.TEXT_NODE &&
-              node.textContent?.trim() === 'frontmatter',
-          ),
-        )
-        ?.querySelector<HTMLTextAreaElement>('textarea')?.value ?? null,
+      document.querySelector<HTMLTextAreaElement>('textarea')?.value ?? null,
     unavailableMessage:
       [...document.querySelectorAll('[role="status"]')]
         .map(({ textContent }) => textContent)
@@ -393,6 +485,7 @@ beforeEach(() => {
   settingsUpdates = []
   pendingGetResponse = undefined
   settingsUpdateError = undefined
+  setArticleState = undefined
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>((input, init) => {
@@ -435,6 +528,7 @@ afterEach(() => {
   root = undefined
   doc?.destroy()
   doc = undefined
+  setArticleState = undefined
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
@@ -448,6 +542,822 @@ describe('ArticlePublishContainer', () => {
       resolvedPath: '→ posts/sample-post.md',
       diffSize: null,
     })
+  })
+
+  it('shows the saved slug and saves a replacement only when confirmed', async () => {
+    renderPublish()
+    const savedState = readSlugState()
+    await openSlugEditor()
+    await fillTextbox('slug', 'changed-post')
+    const editingState = readSlugState()
+    await pressKey('{Enter}')
+    await vi.waitFor(() => {
+      if (readSlugState().displayValue !== 'changed-post')
+        throw new Error('Waiting for the saved slug to update')
+    })
+
+    expect(
+      readSlugStateSequence(savedState, editingState, readSlugState()),
+    ).toEqual([
+      {
+        input: null,
+        inputFocused: false,
+        inputBorderColor: null,
+        displayValue: 'sample-post',
+        slugError: null,
+        dateError: null,
+        dateInputInvalid: 'false',
+        path: '→ posts/sample-post.md',
+        showDiffDisabled: false,
+        publishDisabled: null,
+        settingsUpdates: [],
+      },
+      {
+        input: 'changed-post',
+        inputFocused: true,
+        inputBorderColor: 'rgb(250, 250, 250)',
+        displayValue: null,
+        slugError: null,
+        dateError: null,
+        dateInputInvalid: 'false',
+        path: null,
+        showDiffDisabled: true,
+        publishDisabled: null,
+        settingsUpdates: [],
+      },
+      {
+        input: null,
+        inputFocused: false,
+        inputBorderColor: null,
+        displayValue: 'changed-post',
+        slugError: null,
+        dateError: null,
+        dateInputInvalid: 'false',
+        path: '→ posts/changed-post.md',
+        showDiffDisabled: false,
+        publishDisabled: null,
+        settingsUpdates: [
+          {
+            id: 'article-one',
+            settings: { exportSlug: 'changed-post' },
+          },
+        ],
+      },
+    ])
+  })
+
+  it('opens an unset slug without focusing it and explains what is missing', () => {
+    renderPublish({ exportSlug: '' })
+
+    expect(readSlugState()).toEqual({
+      input: '',
+      inputFocused: false,
+      inputBorderColor: 'rgb(42, 42, 42)',
+      displayValue: null,
+      slugError: '! slug が未設定です。決めると PR を作れます。',
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: null,
+      showDiffDisabled: true,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
+  it('clears a saved slug when empty is confirmed and keeps the editor open', async () => {
+    renderPublish()
+    await openSlugEditor()
+    await fillTextbox('slug', '')
+    await pressKey('{Enter}')
+
+    expect(readSlugState()).toEqual({
+      input: '',
+      inputFocused: true,
+      inputBorderColor: 'rgb(250, 250, 250)',
+      displayValue: null,
+      slugError: '! slug が未設定です。決めると PR を作れます。',
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: null,
+      showDiffDisabled: true,
+      publishDisabled: null,
+      settingsUpdates: [
+        {
+          id: 'article-one',
+          settings: { exportSlug: undefined },
+        },
+      ],
+    })
+  })
+
+  it('can save the starting slug again after clearing it', async () => {
+    renderPublish()
+    await openSlugEditor()
+    await fillTextbox('slug', '')
+    await pressKey('{Enter}')
+    await fillTextbox('slug', 'sample-post')
+    await pressKey('{Enter}')
+    await vi.waitFor(() => {
+      if (readSlugState().displayValue !== 'sample-post')
+        throw new Error('Waiting for the slug to be restored')
+    })
+
+    expect(readSlugState()).toEqual({
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: 'sample-post',
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: '→ posts/sample-post.md',
+      showDiffDisabled: false,
+      publishDisabled: null,
+      settingsUpdates: [
+        { id: 'article-one', settings: { exportSlug: undefined } },
+        { id: 'article-one', settings: { exportSlug: 'sample-post' } },
+      ],
+    })
+  })
+
+  it('keeps an unset slug open and empty when Escape is pressed', async () => {
+    renderPublish({ exportSlug: '' })
+    await fillTextbox('slug', 'temporary-post')
+    await pressKey('{Escape}')
+
+    expect(readSlugState()).toEqual({
+      input: '',
+      inputFocused: true,
+      inputBorderColor: 'rgb(250, 250, 250)',
+      displayValue: null,
+      slugError: '! slug が未設定です。決めると PR を作れます。',
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: null,
+      showDiffDisabled: true,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
+  it('keeps invalid input open until it is corrected', async () => {
+    renderPublish()
+    await openSlugEditor()
+    await fillTextbox('slug', 'sample post')
+    const invalidState = readSlugState()
+    await pressKey('{Enter}')
+    const afterInvalidConfirm = readSlugState()
+    await fillTextbox('slug', 'corrected-post')
+    await pressKey('{Enter}')
+    await vi.waitFor(() => {
+      if (readSlugState().displayValue !== 'corrected-post')
+        throw new Error('Waiting for the corrected slug to save')
+    })
+
+    expect(
+      readSlugStateSequence(invalidState, afterInvalidConfirm, readSlugState()),
+    ).toEqual([
+      {
+        input: 'sample post',
+        inputFocused: true,
+        inputBorderColor: 'rgb(239, 68, 68)',
+        displayValue: null,
+        slugError:
+          '! 英数字と . _ - だけを使えます。先頭は英数字にしてください。',
+        dateError: null,
+        dateInputInvalid: 'false',
+        path: null,
+        showDiffDisabled: true,
+        publishDisabled: null,
+        settingsUpdates: [],
+      },
+      {
+        input: 'sample post',
+        inputFocused: true,
+        inputBorderColor: 'rgb(239, 68, 68)',
+        displayValue: null,
+        slugError:
+          '! 英数字と . _ - だけを使えます。先頭は英数字にしてください。',
+        dateError: null,
+        dateInputInvalid: 'false',
+        path: null,
+        showDiffDisabled: true,
+        publishDisabled: null,
+        settingsUpdates: [],
+      },
+      {
+        input: null,
+        inputFocused: false,
+        inputBorderColor: null,
+        displayValue: 'corrected-post',
+        slugError: null,
+        dateError: null,
+        dateInputInvalid: 'false',
+        path: '→ posts/corrected-post.md',
+        showDiffDisabled: false,
+        publishDisabled: null,
+        settingsUpdates: [
+          {
+            id: 'article-one',
+            settings: { exportSlug: 'corrected-post' },
+          },
+        ],
+      },
+    ])
+  })
+
+  it('cancels an edit without changing the saved slug', async () => {
+    renderPublish()
+    await openSlugEditor()
+    await fillTextbox('slug', 'discarded-post')
+    await pressKey('{Escape}')
+
+    expect(readSlugState()).toEqual({
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: 'sample-post',
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: '→ posts/sample-post.md',
+      showDiffDisabled: false,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
+  it('commits a valid slug when the field loses focus', async () => {
+    renderPublish()
+    await openSlugEditor()
+    await fillTextbox('slug', 'blurred-post')
+    await act(async () => {
+      await page.getByRole('textbox', { name: 'frontmatter' }).click()
+    })
+    await vi.waitFor(() => {
+      if (readSlugState().displayValue !== 'blurred-post')
+        throw new Error('Waiting for the blurred slug to save')
+    })
+
+    expect(readSlugState()).toEqual({
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: 'blurred-post',
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: '→ posts/blurred-post.md',
+      showDiffDisabled: false,
+      publishDisabled: null,
+      settingsUpdates: [
+        {
+          id: 'article-one',
+          settings: { exportSlug: 'blurred-post' },
+        },
+      ],
+    })
+  })
+
+  it('ignores Enter while IME composition is ending', async () => {
+    renderPublish()
+    await openSlugEditor()
+    await fillTextbox('slug', 'composed-post')
+    act(() => {
+      document
+        .querySelector<HTMLInputElement>('input[aria-label="slug"]')
+        ?.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            bubbles: true,
+            isComposing: true,
+            key: 'Enter',
+          }),
+        )
+    })
+    const composingState = readSlugState()
+    await pressKey('{Enter}')
+    await vi.waitFor(() => {
+      if (readSlugState().displayValue !== 'composed-post')
+        throw new Error('Waiting for the composed slug to save')
+    })
+
+    expect(readSlugStateSequence(composingState, readSlugState())).toEqual([
+      {
+        input: 'composed-post',
+        inputFocused: true,
+        inputBorderColor: 'rgb(250, 250, 250)',
+        displayValue: null,
+        slugError: null,
+        dateError: null,
+        dateInputInvalid: 'false',
+        path: null,
+        showDiffDisabled: true,
+        publishDisabled: null,
+        settingsUpdates: [],
+      },
+      {
+        input: null,
+        inputFocused: false,
+        inputBorderColor: null,
+        displayValue: 'composed-post',
+        slugError: null,
+        dateError: null,
+        dateInputInvalid: 'false',
+        path: '→ posts/composed-post.md',
+        showDiffDisabled: false,
+        publishDisabled: null,
+        settingsUpdates: [
+          {
+            id: 'article-one',
+            settings: { exportSlug: 'composed-post' },
+          },
+        ],
+      },
+    ])
+  })
+
+  it('disables diff and publish actions while the slug editor is open', async () => {
+    renderPublish()
+    await clickAndWait('差分を見る', waitForDiff)
+    await openSlugEditor()
+    const editingState = readSlugState()
+    await pressKey('{Escape}')
+
+    expect(readSlugStateSequence(editingState, readSlugState())).toEqual([
+      {
+        input: 'sample-post',
+        inputFocused: true,
+        inputBorderColor: 'rgb(250, 250, 250)',
+        displayValue: null,
+        slugError: null,
+        dateError: null,
+        dateInputInvalid: 'false',
+        path: null,
+        showDiffDisabled: true,
+        publishDisabled: true,
+        settingsUpdates: [],
+      },
+      {
+        input: null,
+        inputFocused: false,
+        inputBorderColor: null,
+        displayValue: 'sample-post',
+        slugError: null,
+        dateError: null,
+        dateInputInvalid: 'false',
+        path: '→ posts/sample-post.md',
+        showDiffDisabled: false,
+        publishDisabled: false,
+        settingsUpdates: [],
+      },
+    ])
+  })
+
+  it('shows invalid saved slugs below their value', () => {
+    renderPublish({ exportSlug: 'sample post' })
+
+    expect(readSlugState()).toEqual({
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: 'sample post',
+      slugError:
+        '! 英数字と . _ - だけを使えます。先頭は英数字にしてください。',
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: null,
+      showDiffDisabled: true,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
+  it('shows a missing date below frontmatter for a date-based path', () => {
+    const datedDestination: ExportDestination = {
+      ...destination,
+      path_template: 'posts/{date}-{slug}.md',
+    }
+    renderPublish(
+      { exportFrontmatter: 'title: "Sample article"' },
+      { destinations: [datedDestination] },
+    )
+
+    expect(readSlugState()).toEqual({
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: 'sample-post',
+      slugError: null,
+      dateError:
+        '! date を 2026-11-06 の形にしてください。パスの日付に使います。',
+      dateInputInvalid: 'true',
+      path: null,
+      showDiffDisabled: true,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
+  it('keeps the date guidance outside the frontmatter field label', () => {
+    renderPublish(
+      { exportFrontmatter: 'title: "Sample article"' },
+      {
+        destinations: [
+          { ...destination, path_template: 'posts/{date}-{slug}.md' },
+        ],
+      },
+    )
+
+    expect(readFrontmatterAccessibilityState()).toEqual({
+      label: 'frontmatter',
+      description:
+        '! date を 2026-11-06 の形にしてください。パスの日付に使います。',
+    })
+  })
+
+  it('does not show a date issue for a date-free path', () => {
+    renderPublish({ exportFrontmatter: 'title: "Sample article"' })
+
+    expect(readSlugState()).toEqual({
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: 'sample-post',
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: '→ posts/sample-post.md',
+      showDiffDisabled: false,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
+  it('does not require frontmatter date when the slug has its own date prefix', () => {
+    renderPublish(
+      {
+        exportSlug: '2031-04-07-sample-post',
+        exportFrontmatter: 'title: "Sample article"',
+      },
+      {
+        destinations: [
+          { ...destination, path_template: 'posts/{date}-{slug}.md' },
+        ],
+      },
+    )
+
+    expect(readSlugState()).toEqual({
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: '2031-04-07-sample-post',
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: '→ posts/2031-04-07-sample-post.md',
+      showDiffDisabled: false,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
+  it('shows a remote slug update instead of a stale container copy', () => {
+    const rerender = renderPublish()
+    rerender({ ...article, exportSlug: 'remote-post' })
+
+    expect(readSlugState()).toEqual({
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: 'remote-post',
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: '→ posts/remote-post.md',
+      showDiffDisabled: false,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
+  it('syncs a remote slug update into an untouched open editor', async () => {
+    const rerender = renderPublish()
+    await openSlugEditor()
+    rerender({ ...article, exportSlug: 'remote-post' })
+    await act(async () => {
+      await page.getByRole('textbox', { name: 'frontmatter' }).click()
+    })
+
+    expect(readSlugState()).toEqual({
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: 'remote-post',
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: '→ posts/remote-post.md',
+      showDiffDisabled: false,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
+  it('keeps a focused slug editor open when a remote update arrives', async () => {
+    const rerender = renderPublish()
+    await openSlugEditor()
+    rerender({ ...article, exportSlug: 'remote-post' })
+
+    expect(readSlugState()).toEqual({
+      input: 'remote-post',
+      inputFocused: true,
+      inputBorderColor: 'rgb(250, 250, 250)',
+      displayValue: null,
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: null,
+      showDiffDisabled: true,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
+  it('shows a remote slug in display mode when the unset editor was untouched', () => {
+    const rerender = renderPublish({ exportSlug: '' })
+    rerender({ ...article, exportSlug: 'remote-post' })
+
+    expect(readSlugState()).toEqual({
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: 'remote-post',
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: '→ posts/remote-post.md',
+      showDiffDisabled: false,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
+  it.each([
+    ['a saved slug', 'sample-post', 'edited-post', 'sample-post'],
+    ['an unset slug', '', 'temporary-post', ''],
+  ] as const)(
+    'keeps the remote value when editing %s back to its starting value',
+    async (_scenario, initialSlug, typedSlug, restoredSlug) => {
+      const rerender = renderPublish({ exportSlug: initialSlug })
+      if (initialSlug === '') {
+        await act(async () => {
+          await page.getByRole('textbox', { name: 'slug' }).click()
+        })
+      } else {
+        await openSlugEditor()
+      }
+      await fillTextbox('slug', typedSlug)
+      rerender({ ...article, exportSlug: 'remote-post' })
+      await fillTextbox('slug', restoredSlug)
+      await act(async () => {
+        await page.getByRole('textbox', { name: 'frontmatter' }).click()
+      })
+
+      expect(readSlugState()).toEqual({
+        input: null,
+        inputFocused: false,
+        inputBorderColor: null,
+        displayValue: 'remote-post',
+        slugError: null,
+        dateError: null,
+        dateInputInvalid: 'false',
+        path: '→ posts/remote-post.md',
+        showDiffDisabled: false,
+        publishDisabled: null,
+        settingsUpdates: [],
+      })
+    },
+  )
+
+  it('opens an empty editor when a remote update unsets the slug', () => {
+    const rerender = renderPublish()
+    rerender({ ...article, exportSlug: '' })
+
+    expect(readSlugState()).toEqual({
+      input: '',
+      inputFocused: false,
+      inputBorderColor: 'rgb(42, 42, 42)',
+      displayValue: null,
+      slugError: '! slug が未設定です。決めると PR を作れます。',
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: null,
+      showDiffDisabled: true,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
+  it('saves the starting slug again after a remote update unsets it', async () => {
+    const rerender = renderPublish()
+    rerender({ ...article, exportSlug: '' })
+    await fillTextbox('slug', 'sample-post')
+    await pressKey('{Enter}')
+    await vi.waitFor(() => {
+      if (readSlugState().displayValue !== 'sample-post')
+        throw new Error('Waiting for the slug to be restored')
+    })
+
+    expect(readSlugState()).toEqual({
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: 'sample-post',
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: '→ posts/sample-post.md',
+      showDiffDisabled: false,
+      publishDisabled: null,
+      settingsUpdates: [
+        { id: 'article-one', settings: { exportSlug: 'sample-post' } },
+      ],
+    })
+  })
+
+  it('clears a cancelled draft when a remote update unsets the slug', async () => {
+    const rerender = renderPublish()
+    await openSlugEditor()
+    await fillTextbox('slug', 'discarded-post')
+    await pressKey('{Escape}')
+    rerender({ ...article, exportSlug: '' })
+
+    expect(readSlugState()).toEqual({
+      input: '',
+      inputFocused: false,
+      inputBorderColor: 'rgb(42, 42, 42)',
+      displayValue: null,
+      slugError: '! slug が未設定です。決めると PR を作れます。',
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: null,
+      showDiffDisabled: true,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
+  it('keeps an edited draft when a remote slug update arrives', async () => {
+    const rerender = renderPublish()
+    await openSlugEditor()
+    await fillTextbox('slug', 'typed-post')
+    rerender({ ...article, exportSlug: 'remote-post' })
+
+    expect(readSlugState()).toEqual({
+      input: 'typed-post',
+      inputFocused: true,
+      inputBorderColor: 'rgb(250, 250, 250)',
+      displayValue: null,
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: null,
+      showDiffDisabled: true,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
+  it('keeps a remote unset slug when an edited draft returns to its starting value', async () => {
+    const rerender = renderPublish()
+    await openSlugEditor()
+    await fillTextbox('slug', 'typed-post')
+    rerender({ ...article, exportSlug: '' })
+    await fillTextbox('slug', 'sample-post')
+    await pressKey('{Enter}')
+
+    expect(readSlugState()).toEqual({
+      input: '',
+      inputFocused: true,
+      inputBorderColor: 'rgb(250, 250, 250)',
+      displayValue: null,
+      slugError: '! slug が未設定です。決めると PR を作れます。',
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: null,
+      showDiffDisabled: true,
+      publishDisabled: null,
+      settingsUpdates: [],
+    })
+  })
+
+  it('saves the starting slug when it is entered again after being discarded', async () => {
+    const rerender = renderPublish()
+    await openSlugEditor()
+    await fillTextbox('slug', 'typed-post')
+    rerender({ ...article, exportSlug: '' })
+    await fillTextbox('slug', 'sample-post')
+    await pressKey('{Enter}')
+    await fillTextbox('slug', 'sample-post')
+    await pressKey('{Enter}')
+    await vi.waitFor(() => {
+      if (readSlugState().displayValue !== 'sample-post')
+        throw new Error('Waiting for the slug to be saved again')
+    })
+
+    expect(readSlugState()).toEqual({
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: 'sample-post',
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: '→ posts/sample-post.md',
+      showDiffDisabled: false,
+      publishDisabled: null,
+      settingsUpdates: [
+        { id: 'article-one', settings: { exportSlug: 'sample-post' } },
+      ],
+    })
+  })
+
+  it('saves the previous slug after syncing an untouched editor', async () => {
+    const rerender = renderPublish()
+    await openSlugEditor()
+    rerender({ ...article, exportSlug: 'remote-post' })
+    await fillTextbox('slug', 'sample-post')
+    await pressKey('{Enter}')
+    await vi.waitFor(() => {
+      if (readSlugState().displayValue !== 'sample-post')
+        throw new Error('Waiting for the previous slug to be saved')
+    })
+
+    expect(readSlugState()).toEqual({
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: 'sample-post',
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: '→ posts/sample-post.md',
+      showDiffDisabled: false,
+      publishDisabled: null,
+      settingsUpdates: [
+        { id: 'article-one', settings: { exportSlug: 'sample-post' } },
+      ],
+    })
+  })
+
+  it('closes a freshly saved slug editor without stale focus after remote updates', async () => {
+    const rerender = renderPublish({ exportSlug: '' })
+    await fillTextbox('slug', 'sample-post')
+    await pressKey('{Enter}')
+    await vi.waitFor(() => {
+      if (readSlugState().displayValue !== 'sample-post')
+        throw new Error('Waiting for the new slug to be saved')
+    })
+    rerender({ ...article, exportSlug: '' })
+    const afterRemoteClear = readSlugState()
+    rerender({ ...article, exportSlug: 'remote-post' })
+    await vi.waitFor(() => {
+      if (readSlugState().displayValue !== 'remote-post')
+        throw new Error('Waiting for the remote slug to appear')
+    })
+
+    expect(readSlugStateSequence(afterRemoteClear, readSlugState())).toEqual([
+      {
+        input: '',
+        inputFocused: false,
+        inputBorderColor: 'rgb(42, 42, 42)',
+        displayValue: null,
+        slugError: '! slug が未設定です。決めると PR を作れます。',
+        dateError: null,
+        dateInputInvalid: 'false',
+        path: null,
+        showDiffDisabled: true,
+        publishDisabled: null,
+        settingsUpdates: [
+          { id: 'article-one', settings: { exportSlug: 'sample-post' } },
+        ],
+      },
+      {
+        input: null,
+        inputFocused: false,
+        inputBorderColor: null,
+        displayValue: 'remote-post',
+        slugError: null,
+        dateError: null,
+        dateInputInvalid: 'false',
+        path: '→ posts/remote-post.md',
+        showDiffDisabled: false,
+        publishDisabled: null,
+        settingsUpdates: [
+          { id: 'article-one', settings: { exportSlug: 'sample-post' } },
+        ],
+      },
+    ])
   })
 
   it('uses the visible date-prefixed path for diff and publish requests', async () => {
@@ -807,7 +1717,7 @@ describe('ArticlePublishContainer', () => {
   it('requires a new diff after the slug or article body changes', async () => {
     renderPublish()
     await clickAndWait('差分を見る', waitForDiff)
-    await fillTextbox('slug', 'changed-post')
+    await saveSlug('changed-post')
     const disabledAfterSlugChange = isButtonDisabled('PR を作成')
     await clickAndWait('差分を見る', waitForDiff)
     await fillTextbox('frontmatter', 'title: "Changed article"')
@@ -957,7 +1867,7 @@ describe('ArticlePublishContainer', () => {
       if (settingsUpdates.length === 0)
         throw new Error('Waiting for the initial export settings')
     })
-    await fillTextbox('slug', 'revised-post')
+    await saveSlug('revised-post')
     await fillTextbox('frontmatter', 'title: "Edited article"')
 
     expect(readDestinationState()).toEqual({
@@ -1195,6 +2105,24 @@ describe('ArticlePublishContainer', () => {
       canCreatePullRequest: false,
       settingsUpdates: [],
       requests: [],
+    })
+  })
+
+  it('does not show a resolved path when no destination is selected', () => {
+    renderPublish({ exportDestinationId: 'removed-site' })
+
+    expect(readSlugState()).toEqual({
+      input: null,
+      inputFocused: false,
+      inputBorderColor: null,
+      displayValue: 'sample-post',
+      slugError: null,
+      dateError: null,
+      dateInputInvalid: 'false',
+      path: null,
+      showDiffDisabled: true,
+      publishDisabled: null,
+      settingsUpdates: [],
     })
   })
 

@@ -1,5 +1,4 @@
 import { Button } from '@fohte/ui/button'
-import { Input } from '@fohte/ui/input'
 import {
   Select,
   SelectContent,
@@ -8,9 +7,11 @@ import {
   SelectValue,
 } from '@fohte/ui/select'
 import { Textarea } from '@fohte/ui/textarea'
+import { useId, useState } from 'react'
 
-import { resolveArticleExportTarget } from '#article/export'
+import { getArticleExportTargetState } from '#article/export'
 import { formatLocalTime } from '#article/format-local-date'
+import { ArticlePublishSlug } from '#components/article-publish-slug'
 import { TextDiffView } from '#components/text-diff-view'
 import type { ArticlePull, ExportDestination } from '#lib/article-export-api'
 
@@ -35,7 +36,7 @@ export type ArticlePublishViewProps = {
   publishedUrl?: string | undefined
   openPull?: ArticlePull | undefined
   onDestinationChange: (destinationId: string) => void
-  onSlugChange: (slug: string) => void
+  onSlugChange: (slug: string | undefined) => boolean
   onFrontmatterChange: (frontmatter: string) => void
   onShowDiff: () => void
   onPublish: () => void
@@ -65,6 +66,9 @@ export function ArticlePublishView({
   onPublish,
 }: ArticlePublishViewProps) {
   const busy = busyAction !== undefined
+  const [slugEditing, setSlugEditing] = useState(slug === '')
+  const frontmatterInputId = useId()
+  const frontmatterDateErrorId = `${frontmatterInputId}-date-error`
   const selectedDestination = destinations.find(
     ({ id }) => id === selectedDestinationId,
   )
@@ -77,14 +81,17 @@ export function ArticlePublishView({
           ['パス', selectedDestination.path_template],
           ['形式', formatLabels[selectedDestination.format]],
         ]
+  const pathTemplate = selectedDestination?.path_template ?? ''
+  const exportTargetState = getArticleExportTargetState(
+    pathTemplate,
+    slug,
+    frontmatter,
+  )
   const resolvedPath =
     selectedDestination === undefined
       ? undefined
-      : resolveArticleExportTarget(
-          selectedDestination.path_template,
-          slug,
-          frontmatter,
-        )?.path
+      : exportTargetState.target?.path
+  const dateUnavailable = exportTargetState.dateIssue === 'missing'
   const openPullLabel =
     openPull === undefined ? undefined : `PR #${String(openPull.number)}`
 
@@ -128,37 +135,58 @@ export function ArticlePublishView({
       </div>
       <div className="grid gap-5 md:grid-cols-2">
         <div className="flex flex-col gap-1.5">
-          <label className="flex flex-col gap-1.5 text-xs font-bold text-muted-foreground-strong">
-            slug
-            <Input
-              autoComplete="off"
-              className="font-mono font-normal text-foreground"
-              disabled={busy}
-              onChange={(event) => {
-                onSlugChange(event.currentTarget.value)
-              }}
-              placeholder="example-post"
-              value={slug}
-            />
-          </label>
-          {resolvedPath !== undefined ? (
-            <p className="font-mono text-xs wrap-anywhere text-muted-foreground-strong">
+          <ArticlePublishSlug
+            disabled={busy}
+            editing={slugEditing}
+            frontmatter={frontmatter}
+            onEditingChange={setSlugEditing}
+            onSlugChange={onSlugChange}
+            pathTemplate={pathTemplate}
+            slug={slug}
+          />
+          {!slugEditing && resolvedPath !== undefined ? (
+            <p
+              aria-label="解決後のパス"
+              className="font-mono wrap-anywhere text-muted-foreground-strong"
+              style={{ fontSize: 11 }}
+            >
               → {resolvedPath}
             </p>
           ) : null}
         </div>
-        <label className="flex flex-col gap-1.5 text-xs font-bold text-muted-foreground-strong">
-          frontmatter
+        <div className="flex flex-col gap-1.5">
+          <label
+            className="text-xs font-bold text-muted-foreground-strong"
+            htmlFor={frontmatterInputId}
+          >
+            frontmatter
+          </label>
           <Textarea
-            className="font-mono text-xs leading-relaxed font-normal text-foreground"
+            aria-invalid={dateUnavailable}
+            aria-describedby={
+              dateUnavailable ? frontmatterDateErrorId : undefined
+            }
+            className="font-mono text-xs leading-relaxed font-normal text-foreground not-focus-visible:aria-invalid:ring-0"
             disabled={busy}
+            id={frontmatterInputId}
             onChange={(event) => {
               onFrontmatterChange(event.currentTarget.value)
             }}
             rows={5}
+            style={dateUnavailable ? { borderColor: '#ef4444' } : undefined}
             value={frontmatter}
           />
-        </label>
+          {dateUnavailable ? (
+            <p
+              className="text-xs leading-relaxed font-normal text-foreground"
+              id={frontmatterDateErrorId}
+              role="alert"
+            >
+              <span className="font-mono text-destructive">!</span> date を
+              2026-11-06 の形にしてください。パスの日付に使います。
+            </p>
+          ) : null}
+        </div>
       </div>
       {diff !== undefined ? (
         <section className="flex flex-col gap-2">
@@ -239,7 +267,10 @@ export function ArticlePublishView({
         </span>
         <Button
           disabled={
-            busy || selectedDestinationId == null || resolvedPath === undefined
+            busy ||
+            slugEditing ||
+            selectedDestinationId == null ||
+            resolvedPath === undefined
           }
           onClick={onShowDiff}
           type="button"
@@ -249,7 +280,7 @@ export function ArticlePublishView({
         </Button>
         {diff !== undefined ? (
           <Button
-            disabled={busy || !canPublish}
+            disabled={busy || slugEditing || !canPublish}
             onClick={onPublish}
             type="button"
             variant="solid"

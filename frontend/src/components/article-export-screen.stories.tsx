@@ -74,7 +74,7 @@ export const PublishSelected: Story = {
         onFrontmatterChange={() => {}}
         onPublish={() => {}}
         onShowDiff={() => {}}
-        onSlugChange={() => {}}
+        onSlugChange={() => true}
         selectedDestinationId="sample-site"
         slug="small-article"
       />

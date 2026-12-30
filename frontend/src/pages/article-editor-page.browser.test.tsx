@@ -132,8 +132,9 @@ async function renderEditorAndPublish() {
 }
 
 function readPublishedSlug() {
-  const element = page.getByRole('textbox', { name: 'slug' }).element()
-  return element instanceof HTMLInputElement ? element.value : undefined
+  return document
+    .querySelector('button[aria-label="slug を変更"]')
+    ?.parentElement?.querySelector('span')?.textContent
 }
 
 function readEditorPublishOutput() {

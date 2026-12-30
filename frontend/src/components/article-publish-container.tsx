@@ -84,7 +84,7 @@ export function ArticlePublishContainer({
   const [destinationId, setDestinationId] = useState<string | undefined>(
     initialDestinationId,
   )
-  const [slug, setSlug] = useState(article.exportSlug ?? '')
+  const slug = article.exportSlug ?? ''
   const [frontmatter, setFrontmatter] = useState(initialFrontmatter)
   const frontmatterPersisted = useRef(article.exportFrontmatter !== undefined)
   const initialSettingsToPersist = useRef(
@@ -172,23 +172,24 @@ export function ArticlePublishContainer({
 
   function updateSettings(next: {
     destinationId?: string
-    slug?: string
+    slug?: string | undefined
     frontmatter?: string
-  }) {
-    client
+  }): boolean {
+    return client
       .updateArticleExportSettings(article.id, {
         ...(next.destinationId === undefined
           ? {}
           : { exportDestinationId: next.destinationId }),
-        ...(next.slug === undefined ? {} : { exportSlug: next.slug }),
+        ...('slug' in next ? { exportSlug: next.slug } : {}),
         ...(next.frontmatter === undefined
           ? {}
           : { exportFrontmatter: next.frontmatter }),
       })
       .match(
-        () => {},
+        () => true,
         (updateError) => {
           setError(updateError.message)
+          return false
         },
       )
   }
@@ -360,9 +361,9 @@ export function ArticlePublishContainer({
       }}
       onShowDiff={handleShowDiff}
       onSlugChange={(value) => {
-        setSlug(value)
-        setPublishedUrl(undefined)
-        updateSettings({ slug: value })
+        const updated = updateSettings({ slug: value })
+        if (updated) setPublishedUrl(undefined)
+        return updated
       }}
       openPull={pull?.state === 'open' ? pull : undefined}
       publishedUrl={publishedUrl}
