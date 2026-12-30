@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useRef } from 'react'
+import { type KeyboardEvent, type ReactNode, useEffect, useRef } from 'react'
 
 import { SuggestionActionBar } from '#components/suggestion-action-bar'
 import { SuggestionDiff } from '#components/suggestion-diff'
@@ -29,6 +29,7 @@ export type ArticleTitleProposal = {
 
 export type ArticleTitleProps = {
   title: string
+  belowTitle?: ReactNode | undefined
   proposal?: ArticleTitleProposal | undefined
   onTitleChange: (title: string) => void
   /** Moves on from the title field. Returns false when there is no suggestion to move to. */
@@ -55,6 +56,7 @@ function isNextSuggestionKey(event: KeyboardEvent) {
 
 export function ArticleTitle({
   title,
+  belowTitle,
   proposal,
   onTitleChange,
   onNextSuggestion,
@@ -118,6 +120,11 @@ export function ArticleTitle({
             <SuggestionDiff original={title} replacement={replacement} />
           </div>
         </div>
+        {belowTitle !== undefined && belowTitle !== null ? (
+          <div className={presentation === 'sheet' ? 'mt-7' : undefined}>
+            {belowTitle}
+          </div>
+        ) : null}
         <SuggestionActionBar
           navigation={navigation}
           note={note}
@@ -136,43 +143,48 @@ export function ArticleTitle({
   }
 
   return (
-    <div className="relative">
-      {proposal ? (
-        <button
-          aria-label="タイトルの提案を開く"
-          className={`absolute cursor-pointer border border-tint-green-foreground px-0.5 font-mono text-xs leading-4 whitespace-nowrap text-tint-green-foreground ${markerPosition[proposal.presentation]}`}
-          onClick={proposal.onOpen}
-          type="button"
-        >
-          提案
-        </button>
+    <div>
+      <div className="relative">
+        {proposal ? (
+          <button
+            aria-label="タイトルの提案を開く"
+            className={`absolute cursor-pointer border border-tint-green-foreground px-0.5 font-mono text-xs leading-4 whitespace-nowrap text-tint-green-foreground ${markerPosition[proposal.presentation]}`}
+            onClick={proposal.onOpen}
+            type="button"
+          >
+            提案
+          </button>
+        ) : null}
+        <input
+          aria-label="タイトル"
+          className={`w-full bg-transparent text-3xl leading-snug font-bold outline-none placeholder:text-muted-foreground ${proposal && title !== '' ? 'underline decoration-tint-green-foreground decoration-dotted decoration-2 underline-offset-8' : ''}`}
+          onChange={(event) => {
+            onTitleChange(event.currentTarget.value)
+          }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return
+            if (isNextSuggestionKey(event)) {
+              if (onNextSuggestion?.() !== true) return
+            } else if (
+              proposal &&
+              event.key === 'Tab' &&
+              !event.shiftKey &&
+              !event.altKey &&
+              !event.ctrlKey &&
+              !event.metaKey
+            ) {
+              proposal.onOpen()
+            } else return
+            event.preventDefault()
+          }}
+          placeholder="タイトル"
+          ref={inputRef}
+          value={title}
+        />
+      </div>
+      {belowTitle !== undefined && belowTitle !== null ? (
+        <div>{belowTitle}</div>
       ) : null}
-      <input
-        aria-label="タイトル"
-        className={`w-full bg-transparent text-3xl leading-snug font-bold outline-none placeholder:text-muted-foreground ${proposal && title !== '' ? 'underline decoration-tint-green-foreground decoration-dotted decoration-2 underline-offset-8' : ''}`}
-        onChange={(event) => {
-          onTitleChange(event.currentTarget.value)
-        }}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return
-          if (isNextSuggestionKey(event)) {
-            if (onNextSuggestion?.() !== true) return
-          } else if (
-            proposal &&
-            event.key === 'Tab' &&
-            !event.shiftKey &&
-            !event.altKey &&
-            !event.ctrlKey &&
-            !event.metaKey
-          ) {
-            proposal.onOpen()
-          } else return
-          event.preventDefault()
-        }}
-        placeholder="タイトル"
-        ref={inputRef}
-        value={title}
-      />
     </div>
   )
 }

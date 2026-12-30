@@ -100,6 +100,7 @@ function ArticleEditorPreview({
         initialPanel={initialPanel}
         layout={layout}
         onBack={() => {}}
+        onSlugChange={() => true}
         onViewChange={integrations ? () => {} : undefined}
         onTitleChange={() => true}
         status={
@@ -123,6 +124,7 @@ function ArticleEditorPreview({
           ) : undefined
         }
         title="A useful article"
+        slug="field-notes"
         syncStatus={showSyncIssue ? 'unsynced' : undefined}
         syncError={
           showSyncIssue ? 'Synchronization needs attention.' : undefined

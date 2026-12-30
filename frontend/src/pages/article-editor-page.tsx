@@ -83,6 +83,20 @@ export function ArticleEditorPage({
           },
         )
       }
+      onSlugChange={(slug) =>
+        client
+          .updateArticleExportSettings(article.id, { exportSlug: slug })
+          .match(
+            () => {
+              setError(undefined)
+              return true
+            },
+            (updateError) => {
+              setError(updateError.message)
+              return false
+            },
+          )
+      }
       sourcesPanel={sourcesPanel}
       syncError={syncError}
       syncStatus={syncStatus}
@@ -96,6 +110,7 @@ export function ArticleEditorPage({
           : { kind: 'error', message: error }
       }
       title={article.title}
+      slug={article.exportSlug}
     />
   )
 }

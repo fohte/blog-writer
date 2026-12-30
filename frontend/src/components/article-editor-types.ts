@@ -64,6 +64,9 @@ export interface ArticleEditorViewProps {
   onLoginAgain?: (() => void) | undefined
   /** Returns false when the title could not be saved. */
   onTitleChange: (title: string) => boolean
+  slug?: string | undefined
+  /** Returns false when the slug could not be saved. */
+  onSlugChange: (slug: string | undefined) => boolean
   onBack: () => void
 }
 

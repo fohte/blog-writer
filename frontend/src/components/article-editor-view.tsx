@@ -91,6 +91,8 @@ export function ArticleEditorView({
   requiresAuthentication = false,
   onLoginAgain,
   onTitleChange,
+  slug,
+  onSlugChange,
   onBack,
 }: ArticleEditorViewProps) {
   const viewportIsMobile = useMobileViewport()
@@ -238,7 +240,10 @@ export function ArticleEditorView({
       <ArticleBody
         empty={isEmpty}
         loading={status?.kind === 'loading'}
+        mobile={isMobile}
+        onSlugChange={onSlugChange}
         onTitleChange={onTitleChange}
+        slug={slug}
         titleProposal={titleProposals.proposal}
         onNextSuggestion={titleProposals.onNextSuggestion}
         onWriteMemo={writeMemo}

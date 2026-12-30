@@ -66,10 +66,12 @@ function writeTitleProposal(
 
 function render({
   title = 'Old title',
+  slug,
   layout = 'desktop',
   saves = true,
 }: {
   title?: string
+  slug?: string
   layout?: 'desktop' | 'mobile'
   saves?: boolean
 } = {}) {
@@ -86,10 +88,12 @@ function render({
         onBack={() => {}}
         onCloseExport={() => {}}
         onOpenExport={() => {}}
+        onSlugChange={() => true}
         onTitleChange={(nextTitle) => {
           if (saves) setCurrentTitle(nextTitle)
           return saves
         }}
+        slug={slug}
         title={currentTitle}
       />
     )
@@ -101,6 +105,61 @@ function render({
 
 function titleInput() {
   return host.querySelector<HTMLInputElement>('input[aria-label="タイトル"]')
+}
+
+function readTitleProposalSlugState() {
+  return {
+    titleProposalVisible:
+      host.querySelector('[aria-label="タイトルの提案"]') !== null,
+    slugRow: host.querySelector('button[aria-label="slug を変更"]')
+      ?.textContent,
+    actionBarVisible: host.querySelector('[aria-label="提案の操作"]') !== null,
+  }
+}
+
+function readCanceledSlugProposalState() {
+  return {
+    titleProposalVisible:
+      host.querySelector('[aria-label="タイトルの提案"]') !== null,
+    slugRow: host.querySelector('button[aria-label="slug を変更"]')
+      ?.textContent,
+    slugInputVisible: host.querySelector('input[aria-label="slug"]') !== null,
+  }
+}
+
+function readSlugDraftWithTitleProposal() {
+  return {
+    titleProposalVisible:
+      host.querySelector('[aria-label="タイトルの提案"]') !== null,
+    slugInput: host.querySelector<HTMLInputElement>('input[aria-label="slug"]')
+      ?.value,
+    slugError: host.querySelector('[role="alert"]')?.textContent,
+  }
+}
+
+function readSlugDraftStates(
+  openState: ReturnType<typeof readSlugDraftWithTitleProposal>,
+) {
+  return { openState, closedState: readSlugDraftWithTitleProposal() }
+}
+
+function slugRowAlignsWithTitle() {
+  const titleLeft = titleInput()?.getBoundingClientRect().left
+  const slugRowLeft = host
+    .querySelector('button[aria-label="slug を変更"]')
+    ?.parentElement?.getBoundingClientRect().left
+  return titleLeft !== undefined && slugRowLeft === titleLeft
+}
+
+function readMobileProposalSlugGap() {
+  const slugRow = host.querySelector('button[aria-label="slug を変更"]')
+  const titleDiff = host.querySelector<HTMLElement>(
+    '[aria-label="タイトルの提案"]',
+  )
+  return slugRow && titleDiff
+    ? slugRow.getBoundingClientRect().top -
+        titleDiff.getBoundingClientRect().bottom
+    : undefined
 }
 
 /** What the writer can see about the suggestions, so one assertion covers the whole screen. */
@@ -140,6 +199,12 @@ async function press(keys: string) {
 async function click(name: string) {
   await act(async () => {
     await userEvent.click(page.getByRole('button', { name, exact: true }))
+  })
+}
+
+async function fillSlug(value: string) {
+  await act(async () => {
+    await userEvent.fill(page.getByRole('textbox', { name: 'slug' }), value)
   })
 }
 
@@ -223,6 +288,71 @@ afterEach(() => {
 })
 
 describe('title suggestions in the article editor', () => {
+  it('aligns the slug row with the title field', () => {
+    render({ slug: 'field-notes' })
+
+    expect(slugRowAlignsWithTitle()).toBe(true)
+  })
+
+  it('keeps the slug row below the title while a title suggestion is open', async () => {
+    writeTitleProposal('suggestion')
+    render({ slug: 'field-notes' })
+    await openFromInput()
+
+    expect(readTitleProposalSlugState()).toEqual({
+      titleProposalVisible: true,
+      slugRow: 'field-notes',
+      actionBarVisible: true,
+    })
+  })
+
+  it('cancels slug editing without rejecting an open title suggestion', async () => {
+    writeTitleProposal('suggestion')
+    render({ slug: 'field-notes' })
+    await openFromInput()
+    await click('slug を変更')
+    await press('{Escape}')
+
+    expect(readCanceledSlugProposalState()).toEqual({
+      titleProposalVisible: true,
+      slugRow: 'field-notes',
+      slugInputVisible: false,
+    })
+  })
+
+  it('keeps an invalid slug draft when a title suggestion opens and closes', async () => {
+    writeTitleProposal('suggestion')
+    render({ slug: 'field-notes' })
+    await click('slug を変更')
+    await fillSlug('field notes')
+    await openFromInput()
+    const openState = readSlugDraftWithTitleProposal()
+    await press('{Escape}')
+
+    expect(readSlugDraftStates(openState)).toEqual({
+      openState: {
+        titleProposalVisible: true,
+        slugInput: 'field notes',
+        slugError:
+          '! 英数字と . _ - だけを使えます。先頭は英数字にしてください。',
+      },
+      closedState: {
+        titleProposalVisible: false,
+        slugInput: 'field notes',
+        slugError:
+          '! 英数字と . _ - だけを使えます。先頭は英数字にしてください。',
+      },
+    })
+  })
+
+  it('leaves 28 pixels between the phone title diff and the slug row', async () => {
+    writeTitleProposal('suggestion')
+    render({ layout: 'mobile', slug: 'field-notes' })
+    await openFromInput()
+
+    expect(readMobileProposalSlugGap()).toBe(28)
+  })
+
   it('accepts the newest suggestion with Tab and rejects the rest', async () => {
     writeTitleProposal('older')
     writeTitleProposal('newer', { createdAt: '2026-12-02T00:00:00.000Z' })
