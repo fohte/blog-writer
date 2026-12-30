@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+fohte-service-kit = { git = "https://github.com/fohte/service-kit", tag = "rust-v0.1.2" }
 base64 = "=0.22.1"
 axum = { version = "=0.8.9", features = ["multipart", "ws"] }
 reqwest = { version = "=0.13.5", features = ["gzip", "json"] }
@@ -15,7 +16,7 @@ rust-embed = { version = "=8.13.0", features = ["mime-guess"] }
 thiserror = "=2.0.24"
 tokio = { version = "=1.55.0", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tracing = "=0.1.45"
-tracing-subscriber = { version = "=0.3.24", features = ["env-filter"] }
+tracing-subscriber = { version = "=0.3.24", features = ["env-filter", "fmt", "registry", "tracing-log"] }
 utoipa = "=6.0.0"
 utoipa-axum = "=0.3.0"
 schemars = "=1.2.3"

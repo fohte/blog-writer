@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier
-_commit: v0.11.20
+_commit: v0.11.23
 _src_path: https://github.com/fohte/generic-boilerplate
 description: '@fohte''s personal blog writing tool'
 is_public: true
@@ -17,6 +17,7 @@ subpackages:
     db_migrate: cargo run -q -- --migrate-only
     name: backend
     type: rust
+    web_app: true
 type: base
 use_coverage: false
 use_release_please: false

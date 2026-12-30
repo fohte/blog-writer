@@ -20,9 +20,11 @@ pub mod sync;
 #[cfg(test)]
 pub(crate) mod test_support;
 
+use fohte_service_kit::sentry;
 use std::error::Error;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
+use tracing_subscriber::prelude::*;
 
 use crate::{app::AppState, config::Config};
 
@@ -67,8 +69,10 @@ fn app_for_config(
 
 pub fn init_tracing() -> Result<(), Box<dyn Error + Send + Sync>> {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(tracing_subscriber::fmt::layer())
+        .with(sentry::layer())
         .try_init()?;
     Ok(())
 }
