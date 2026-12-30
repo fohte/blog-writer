@@ -1719,14 +1719,19 @@ describe('SourcePanel', () => {
         const closeBounds = close?.getBoundingClientRect()
         const headerBounds = header?.getBoundingClientRect()
         const linkStyle =
-          link === undefined ? undefined : getComputedStyle(link)
+          link === null || link === undefined
+            ? undefined
+            : getComputedStyle(link)
         return {
           backHeight: backBounds === undefined ? undefined : backBounds.height,
           closeHeight:
             closeBounds === undefined ? undefined : closeBounds.height,
           headerGap:
-            header === undefined ? undefined : getComputedStyle(header).gap,
+            header === null || header === undefined
+              ? undefined
+              : getComputedStyle(header).gap,
           horizontalOverflow:
+            header === null ||
             header === undefined ||
             backBounds === undefined ||
             closeBounds === undefined ||
@@ -1794,7 +1799,10 @@ describe('SourcePanel', () => {
           '[aria-label="資料の詳細"] header',
         )
         return {
-          gap: header === undefined ? undefined : getComputedStyle(header).gap,
+          gap:
+            header === null || header === undefined
+              ? undefined
+              : getComputedStyle(header).gap,
           linkCount: header?.querySelectorAll('a').length,
         }
       }
