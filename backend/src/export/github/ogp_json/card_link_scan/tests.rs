@@ -3,23 +3,8 @@ use std::sync::{Arc, Mutex};
 use indoc::indoc;
 use rstest::rstest;
 
-use super::{CardLink, CardLinkOverrides, card_links};
-
-fn card_link(
-    href: &str,
-    title: Option<&str>,
-    description: Option<&str>,
-    image: Option<&str>,
-) -> CardLink {
-    CardLink {
-        href: href.to_owned(),
-        overrides: CardLinkOverrides {
-            title: title.map(str::to_owned),
-            description: description.map(str::to_owned),
-            image: image.map(str::to_owned),
-        },
-    }
-}
+use super::test_support::card_link;
+use super::{CardLink, card_links};
 
 #[derive(Clone, Default)]
 struct LogBuffer(Arc<Mutex<Vec<u8>>>);
@@ -313,6 +298,13 @@ impl LogBuffer {
     "<CardLink onClick={() => open()} href=\"https://example.test/guide\" />",
     vec![card_link("https://example.test/guide", None, None, None)]
 )]
+#[case::escaped_quote_in_jsx_expression_does_not_end_tag(
+    r#"<CardLink href="https://example.test/guide" title={'It\'s here'} /><CardLink href="https://example.test/next" title="Next" />"#,
+    vec![
+        card_link("https://example.test/guide", None, None, None),
+        card_link("https://example.test/next", Some("Next"), None, None),
+    ]
+)]
 #[case::escaped_backtick_does_not_start_code(
     r#"\`<CardLink href="https://example.test/visible" title="Visible" />"#,
     vec![card_link(
@@ -360,7 +352,8 @@ impl LogBuffer {
     indoc! {r#"
         `an unclosed span
 
-        <CardLink href="https://example.test/visible" title="Visible" />
+        See <CardLink href="https://example.test/visible" title="Visible" />
+        `
     "#},
     vec![card_link(
         "https://example.test/visible",
@@ -492,7 +485,7 @@ fn handles_fences_and_inline_code_boundaries_with_line_endings(#[case] crlf: boo
         ```
         `unclosed span
 
-        <CardLink href="https://example.test/visible" title="Visible" />
+        See <CardLink href="https://example.test/visible" title="Visible" />
         `
     "#}
     .replace('\n', line_ending);
@@ -510,6 +503,7 @@ fn handles_fences_and_inline_code_boundaries_with_line_endings(#[case] crlf: boo
 
 #[test]
 fn ignores_invalid_image_overrides_and_logs_a_warning() {
+    // A second live dispatcher keeps tracing-core from caching this callsite's interest from the current thread alone.
     let _second_dispatcher = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     let logs = LogBuffer::default();
     let subscriber = tracing_subscriber::fmt()

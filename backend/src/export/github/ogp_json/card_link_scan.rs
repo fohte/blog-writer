@@ -399,7 +399,10 @@ fn card_link_tag_end(bytes: &[u8], start: usize) -> Option<usize> {
     while cursor < bytes.len() {
         let byte = bytes[cursor];
         if let Some(active_quote) = quote {
-            if byte == active_quote {
+            if byte == b'\\' && expression_depth > 0 {
+                cursor += 2;
+                continue;
+            } else if byte == active_quote {
                 quote = None;
             }
         } else {
@@ -444,3 +447,6 @@ fn add_card_link(attributes: &str, links: &mut Vec<CardLink>, seen: &mut HashMap
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(in crate::export::github::ogp_json) mod test_support;

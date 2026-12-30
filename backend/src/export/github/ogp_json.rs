@@ -229,28 +229,13 @@ mod tests {
         safe_fetch::{FetchResponse, SafeFetchError, SafeFetchFuture, SafeFetchService},
     };
 
+    use super::card_link_scan::test_support::card_link;
     use super::{
         CardLink, CardLinkOverrides, OgpEntriesPlan, apply_card_link_overrides, card_links,
         prepare_ogp_entries,
     };
 
     use super::super::{ExportError, ExportService};
-
-    fn card_link(
-        href: &str,
-        title: Option<&str>,
-        description: Option<&str>,
-        image: Option<&str>,
-    ) -> CardLink {
-        CardLink {
-            href: href.to_owned(),
-            overrides: CardLinkOverrides {
-                title: title.map(str::to_owned),
-                description: description.map(str::to_owned),
-                image: image.map(str::to_owned),
-            },
-        }
-    }
 
     struct SelectiveFetcher {
         unavailable_href: String,
