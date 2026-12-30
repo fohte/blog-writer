@@ -1,9 +1,12 @@
 import { EditorView } from '@codemirror/view'
-import { errAsync, okAsync } from 'neverthrow'
+import { errAsync, okAsync, ResultAsync } from 'neverthrow'
 import { describe, expect, it, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
 
+import { createMdxCardLinkPreview } from '#components/mdx-card-link-preview'
 import { mountMarkdownEditor } from '#editor/__tests__/markdown-editor-setup.test'
 import { DomWidget } from '#editor/dom-widget'
+import type { OgpFetcher, OgpResponse } from '#lib/ogp-api'
 
 const cardSource = '<CardLink href="https://docs.example.test/guide" />'
 const metadata = {
@@ -21,7 +24,421 @@ function editorLines(content: HTMLElement | null): string[] {
   )
 }
 
+async function openCardLinkEditor(source: string, fetchOgp?: OgpFetcher) {
+  const mounted = mountMarkdownEditor(
+    source,
+    [],
+    undefined,
+    fetchOgp === undefined ? {} : { fetchOgp },
+  )
+  const view = mounted.content ? EditorView.findFromDOM(mounted.content) : null
+  if (!view || !mounted.content)
+    throw new Error('The Markdown editor did not mount')
+
+  view.dispatch({
+    selection: { anchor: source.indexOf('<CardLink') + 1 },
+  })
+  const trigger = await vi.waitUntil(() => {
+    const button = [
+      ...(mounted.content?.querySelectorAll('button') ?? []),
+    ].find(
+      (candidate) => candidate.textContent === 'タイトル・説明文・画像を指定',
+    )
+    return button
+  })
+  await userEvent.click(trigger)
+  const title = await vi.waitUntil(
+    () =>
+      mounted.content?.querySelector<HTMLInputElement>('#card-link-title') ??
+      undefined,
+  )
+  return { ...mounted, title, view }
+}
+
 describe('Markdown MDX component previews', () => {
+  it('edits attributes on a multiline CardLink without changing its other source', async () => {
+    const source = [
+      'before',
+      '<CardLink',
+      '  href="https://docs.example.test/guide?first=1&amp;second=2"',
+      '  title="old"',
+      '  data-note="left > right"',
+      '  data-extra="keep"',
+      '/>',
+      'after',
+    ].join('\n')
+    const { body, content, title } = await openCardLinkEditor(source)
+    title.setSelectionRange(1, 1)
+    await userEvent.type(title, 'Q')
+    const description = content?.querySelector<HTMLTextAreaElement>(
+      '#card-link-description',
+    )
+    if (!description) throw new Error('The CardLink editor did not mount')
+    await userEvent.fill(description, 'Line 1\nLine 2 & "quote" <tag> >')
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      description: description.value,
+      focused: document.activeElement === description,
+      title: title.value,
+      titleSelection: title.selectionStart,
+    })
+    expect(readOutput()).toEqual({
+      body: [
+        'before',
+        '<CardLink',
+        '  href="https://docs.example.test/guide?first=1&amp;second=2"',
+        '  title="oQld"',
+        '  data-note="left > right"',
+        '  data-extra="keep"',
+        '  description="Line 1 Line 2 &amp; &quot;quote&quot; &lt;tag&gt; &gt;"',
+        '/>',
+        'after',
+      ].join('\n'),
+      description: 'Line 1 Line 2 & "quote" <tag> >',
+      focused: true,
+      title: 'oQld',
+      titleSelection: 2,
+    })
+  })
+
+  it('decodes only the supported manual attribute entities', async () => {
+    const source =
+      '<CardLink href="https://docs.example.test/guide" title="A &quot; &apos; &#39; &lt; &gt; &amp; &amp;quot;" />'
+    const { title } = await openCardLinkEditor(source)
+
+    const readOutput = () => ({ title: title.value })
+    expect(readOutput()).toEqual({
+      title: "A \" ' ' < > & &quot;",
+    })
+  })
+
+  it('removes only the selected manual attribute when returning to automatic details', async () => {
+    const source =
+      '<CardLink href="https://docs.example.test/guide" title="manual" description="keep this" data-note="keep too" />'
+    const { body, content, title } = await openCardLinkEditor(source, () =>
+      okAsync(metadata),
+    )
+    await vi.waitUntil(() => title.placeholder === metadata.title)
+    const reset = [...(content?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent === '自動取得に戻す',
+    )
+    if (!reset) throw new Error('The reset button did not mount')
+    await userEvent.click(reset)
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      automaticTitle: title.placeholder,
+      previewTitle: content?.querySelector('[data-mdx-card-link] p:first-child')
+        ?.textContent,
+      title: title.value,
+    })
+    expect(readOutput()).toEqual({
+      body: '<CardLink href="https://docs.example.test/guide" description="keep this" data-note="keep too" />',
+      automaticTitle: metadata.title,
+      previewTitle: metadata.title,
+      title: '',
+    })
+  })
+
+  it('undoes title edits from inside the CardLink editor', async () => {
+    const { body, content, title } = await openCardLinkEditor(cardSource)
+    await userEvent.fill(title, 'manual title')
+    const modifier = navigator.platform.includes('Mac') ? 'Meta' : 'Control'
+    await userEvent.keyboard(`{${modifier}>}z{/${modifier}}`)
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      focused: document.activeElement === title,
+      panelCount: content?.querySelectorAll('#card-link-title').length,
+      title: title.value,
+    })
+    expect(readOutput()).toEqual({
+      body: cardSource,
+      focused: true,
+      panelCount: 1,
+      title: '',
+    })
+  })
+
+  it('removes an attribute when its field is emptied', async () => {
+    const source =
+      '<CardLink href="https://docs.example.test/guide" description="manual" data-note="preserve" />'
+    const { body, content } = await openCardLinkEditor(source)
+    const description = content?.querySelector<HTMLTextAreaElement>(
+      '#card-link-description',
+    )
+    if (!description) throw new Error('The CardLink editor did not mount')
+    await userEvent.clear(description)
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      description: description.value,
+    })
+    expect(readOutput()).toEqual({
+      body: '<CardLink href="https://docs.example.test/guide" data-note="preserve" />',
+      description: '',
+    })
+  })
+
+  it('updates the opened CardLink when another editor inserts text before duplicate URLs', async () => {
+    const href = 'https://docs.example.test/shared'
+    const first = `<CardLink href="${href}" title="first" />`
+    const second = `<CardLink href="${href}" title="second" />`
+    const source = `${first}\n${second}`
+    const { body, content, title } = await openCardLinkEditor(source)
+    body.insert(0, 'remote text\n')
+    await vi.waitUntil(() => body.toJSON().startsWith('remote text\n'))
+    await userEvent.fill(title, 'updated first')
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      openTitle: title.value,
+      panelCount: content?.querySelectorAll('[aria-label="カードの内容"]')
+        .length,
+    })
+    expect(readOutput()).toEqual({
+      body: `remote text\n<CardLink href="${href}" title="updated first" />\n${second}`,
+      openTitle: 'updated first',
+      panelCount: 1,
+    })
+  })
+
+  it('closes the editor when its CardLink is removed beside a duplicate URL', async () => {
+    const href = 'https://docs.example.test/shared'
+    const first = `<CardLink href="${href}" />`
+    const second = `<CardLink href="${href}" />`
+    const source = `${first}\n${second}`
+    const { body, content, title } = await openCardLinkEditor(source)
+    body.delete(0, first.length)
+    await vi.waitUntil(() =>
+      content?.querySelector('#card-link-title') === null ? true : undefined,
+    )
+    await vi.waitUntil(() =>
+      content?.querySelectorAll('[data-mdx-card-link]').length === 1
+        ? true
+        : undefined,
+    )
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      inputValue: title.value,
+      panelCount: content?.querySelectorAll('[aria-label="カードの内容"]')
+        .length,
+      previewCount: content?.querySelectorAll('[data-mdx-card-link]').length,
+    })
+    expect(readOutput()).toEqual({
+      body: `\n${second}`,
+      inputValue: '',
+      panelCount: 0,
+      previewCount: 1,
+    })
+  })
+
+  it.each([
+    {
+      name: 'an unavailable response',
+      fetchOgp: () =>
+        okAsync({ ...metadata, available: false, image: null, title: null }),
+    },
+    {
+      name: 'a rejected request',
+      fetchOgp: () => errAsync(new Error('offline')),
+    },
+  ])('shows the retrieval notice for $name', async ({ fetchOgp }) => {
+    const source = `before\n${cardSource}`
+    const { body, content } = mountMarkdownEditor(source, [], undefined, {
+      fetchOgp,
+    })
+    await vi.waitUntil(() =>
+      content?.querySelector('[role="status"]')?.textContent ===
+      '! ページの情報を取得できませんでした内容を指定'
+        ? true
+        : undefined,
+    )
+    const status = content?.querySelector('[role="status"]')
+    const readOutput = () => ({
+      body: body.toJSON(),
+      button: status?.querySelector('button')?.textContent,
+      message: status?.textContent,
+    })
+    expect(readOutput()).toEqual({
+      body: source,
+      button: '内容を指定',
+      message: '! ページの情報を取得できませんでした内容を指定',
+    })
+  })
+
+  it.each([
+    { image: '/images/guide.webp' },
+    { image: ' https://assets.example.test/images/guide.webp' },
+  ])(
+    'keeps invalid image URL $image while the preview uses its automatic image',
+    async ({ image: invalidImage }) => {
+      const source =
+        '<CardLink href="https://docs.example.test/guide" title="manual" />'
+      const automaticImage = metadata.image
+      const { body, content, title } = await openCardLinkEditor(source, () =>
+        okAsync({ ...metadata, image: automaticImage }),
+      )
+      const image = content?.querySelector<HTMLInputElement>('#card-link-image')
+      if (!image) throw new Error('The CardLink editor did not mount')
+      await userEvent.fill(image, invalidImage)
+      await vi.waitUntil(() =>
+        content?.querySelector('[role="alert"]') !== null ? true : undefined,
+      )
+
+      const readOutput = () => ({
+        body: body.toJSON(),
+        error: content?.querySelector('[role="alert"]')?.textContent,
+        image: image.value,
+        manualTitle: title.value,
+        retrievalNotice: content?.querySelector('[role="status"]')?.textContent,
+        previewImage: content
+          ?.querySelector('[data-mdx-card-link] img')
+          ?.getAttribute('src'),
+      })
+      expect(readOutput()).toEqual({
+        body: `<CardLink href="https://docs.example.test/guide" title="manual" image="${invalidImage}" />`,
+        error:
+          '! http:// か https:// で始まる URL を入れてください。直すまでは自動取得の画像を使います。',
+        image: invalidImage,
+        manualTitle: 'manual',
+        retrievalNotice: undefined,
+        previewImage: automaticImage,
+      })
+    },
+  )
+
+  it('saves a valid manual image URL from the editor', async () => {
+    const manualImage = 'https://assets.example.test/images/manual.webp'
+    const { body, content } = await openCardLinkEditor(cardSource)
+    const image = content?.querySelector<HTMLInputElement>('#card-link-image')
+    if (!image) throw new Error('The CardLink editor did not mount')
+    await userEvent.fill(image, manualImage)
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      image: image.value,
+    })
+    expect(readOutput()).toEqual({
+      body: `<CardLink href="https://docs.example.test/guide" image="${manualImage}" />`,
+      image: manualImage,
+    })
+  })
+
+  it('uses a valid manual image before the automatic image', () => {
+    const manualImage = 'https://assets.example.test/images/manual.webp'
+    const preview = createMdxCardLinkPreview({
+      href: 'https://docs.example.test/guide',
+      manual: { image: manualImage },
+      ogp: { ...metadata, image: metadata.image },
+    })
+
+    const readOutput = () => ({
+      imageCount: preview.querySelectorAll('img').length,
+      imageSrc: preview.querySelector('img')?.getAttribute('src'),
+    })
+    expect(readOutput()).toEqual({ imageCount: 1, imageSrc: manualImage })
+  })
+
+  it('opens the same editor from the failed retrieval notice', async () => {
+    const source = `before\n${cardSource}`
+    const { body, content } = mountMarkdownEditor(source, [], undefined, {
+      fetchOgp: () => errAsync(new Error('offline')),
+    })
+    const button = await vi.waitUntil(
+      () =>
+        content?.querySelector<HTMLButtonElement>('[role="status"] button') ??
+        undefined,
+    )
+    await userEvent.click(button)
+    const title = await vi.waitUntil(
+      () =>
+        content?.querySelector<HTMLInputElement>('#card-link-title') ??
+        undefined,
+    )
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      focused: document.activeElement === title,
+      inputCount: content?.querySelectorAll('#card-link-title').length,
+      title: title.value,
+    })
+    expect(readOutput()).toEqual({
+      body: source,
+      focused: true,
+      inputCount: 1,
+      title: '',
+    })
+  })
+
+  it('hides the retrieval notice after a valid manual title is set', async () => {
+    const source =
+      'before\n<CardLink href="https://docs.example.test/guide" title="manual" />'
+    const { body, content } = mountMarkdownEditor(source, [], undefined, {
+      fetchOgp: () => errAsync(new Error('offline')),
+    })
+    await vi.waitUntil(() =>
+      content?.querySelector('[data-mdx-card-link] p:first-child')
+        ?.textContent === 'manual'
+        ? true
+        : undefined,
+    )
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      retrievalNotice: content?.querySelector('[role="status"]')?.textContent,
+      title: content?.querySelector('[data-mdx-card-link] p:first-child')
+        ?.textContent,
+    })
+    expect(readOutput()).toEqual({
+      body: source,
+      retrievalNotice: undefined,
+      title: 'manual',
+    })
+  })
+
+  it('keeps manual values when automatic metadata arrives later', async () => {
+    let resolveOgp: ((value: OgpResponse) => void) | undefined
+    const fetchOgp = vi.fn(() =>
+      ResultAsync.fromPromise(
+        new Promise<OgpResponse>((resolve) => {
+          resolveOgp = resolve
+        }),
+        (cause) => new Error('offline', { cause }),
+      ),
+    )
+    const { body, content, title } = await openCardLinkEditor(
+      cardSource,
+      fetchOgp,
+    )
+    await userEvent.fill(title, 'manual after loading')
+    if (!resolveOgp) throw new Error('The OGP request did not start')
+    resolveOgp(metadata)
+    await vi.waitUntil(() =>
+      content?.querySelector('[data-mdx-card-link] p:nth-child(3)')
+        ?.textContent === metadata.description
+        ? true
+        : undefined,
+    )
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      description: content?.querySelector('[data-mdx-card-link] p:last-child')
+        ?.textContent,
+      previewTitle: content?.querySelector('[data-mdx-card-link] p:first-child')
+        ?.textContent,
+      title: title.value,
+    })
+    expect(readOutput()).toEqual({
+      body: '<CardLink href="https://docs.example.test/guide" title="manual after loading" />',
+      description: metadata.description,
+      previewTitle: 'manual after loading',
+      title: 'manual after loading',
+    })
+  })
+
   it('uses the OGP fetcher and displays metadata as text', async () => {
     const fetchOgp = vi.fn(() => okAsync(metadata))
     const source = `before\n${cardSource}`
@@ -65,7 +482,7 @@ describe('Markdown MDX component previews', () => {
     })
   })
 
-  it('previews a CardLink with an additional title attribute', async () => {
+  it('prefers a manual title over the automatic title', async () => {
     const source =
       'before\n<CardLink title="Guide" href="https://docs.example.test/guide" />'
     const fetchOgp = vi.fn(() => okAsync(metadata))
@@ -76,7 +493,7 @@ describe('Markdown MDX component previews', () => {
       const preview = content?.querySelector<HTMLAnchorElement>(
         '.cm-markdown-block-widget a',
       )
-      return preview?.querySelector('p')?.textContent === metadata.title
+      return preview?.querySelector('p')?.textContent === 'Guide'
         ? preview
         : undefined
     })
@@ -90,7 +507,7 @@ describe('Markdown MDX component previews', () => {
     expect(readOutput()).toEqual({
       body: source,
       href: 'https://docs.example.test/guide',
-      title: metadata.title,
+      title: 'Guide',
       fetchCalls: [['https://docs.example.test/guide']],
     })
   })
@@ -290,7 +707,7 @@ describe('Markdown MDX component previews', () => {
       defaultPrevented: true,
       dispatchResult: false,
       lines: ['before', cardSource],
-      widgetCount: 0,
+      widgetCount: 1,
     })
   })
 

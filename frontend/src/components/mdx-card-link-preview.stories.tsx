@@ -62,3 +62,20 @@ export const WithoutImage: Story = {
     },
   },
 }
+
+export const FailedRequest: Story = {
+  name: 'the card explains that page information could not be retrieved.',
+  args: {
+    acquisition: 'error',
+    href: 'https://docs.example.test/unknown',
+  },
+}
+
+export const ManualTitle: Story = {
+  name: 'the card keeps its manual title while metadata is unavailable.',
+  args: {
+    acquisition: 'unavailable',
+    href: 'https://docs.example.test/unknown',
+    manual: { title: 'A manually supplied title' },
+  },
+}

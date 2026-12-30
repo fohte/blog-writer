@@ -50,6 +50,23 @@
   font-size: 15px;
 }
 
+@utility card-link-editor-small-text {
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+@utility card-link-editor-fields-grid {
+  grid-template-columns: 72px minmax(0, 1fr);
+}
+
+@utility card-link-editor-mobile-line-height {
+  line-height: 1.6;
+}
+
+@utility card-link-editor-label-align {
+  padding-top: 7px;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

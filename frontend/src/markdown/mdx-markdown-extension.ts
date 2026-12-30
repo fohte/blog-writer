@@ -1,26 +1,64 @@
 import type {
+  BlockContext,
   BlockParser,
   InlineParser,
+  LeafBlock,
+  LeafBlockParser,
+  Line,
   MarkdownExtension,
 } from '@lezer/markdown'
 
-const componentTagPattern = /^<\/?[A-Z][A-Za-z0-9]*(?:\s+[^>]*)?\/?>[ \t]*$/u
+import {
+  componentTagEnd,
+  isStandaloneComponentTag,
+} from '#editor/mdx-card-link-attributes'
+
+const componentTagStartPattern = /^<CardLink(?=$|\s|\/?>)/u
+
+function isIncompleteComponentTag(source: string): boolean {
+  return (
+    componentTagStartPattern.test(source) && componentTagEnd(source) === null
+  )
+}
+
+class MultilineComponentTagParser implements LeafBlockParser {
+  nextLine(context: BlockContext, line: Line, leaf: LeafBlock): boolean {
+    const source = `${leaf.content}\n${line.text}`
+    const end = componentTagEnd(source)
+    if (end === null || source.slice(end + 1).trim().length > 0) return false
+    context.addLeafElement(
+      leaf,
+      context.elt('MdxComponentTag', leaf.start, leaf.start + source.length),
+    )
+    return true
+  }
+
+  finish(): boolean {
+    return false
+  }
+}
 
 const componentTagBlockParser: BlockParser = {
   name: 'MdxComponentTag',
   before: 'HTMLBlock',
   endLeaf(_context, line) {
-    return componentTagPattern.test(line.text.slice(line.pos))
+    const source = line.text.slice(line.pos)
+    return isStandaloneComponentTag(source) || isIncompleteComponentTag(source)
   },
   parse(context, line) {
     const source = line.text.slice(line.pos)
-    if (!componentTagPattern.test(source)) return false
+    if (!isStandaloneComponentTag(source)) return false
 
     const from = context.lineStart + line.pos
     const to = context.lineStart + line.text.length
     context.nextLine()
     context.addElement(context.elt('MdxComponentTag', from, to))
     return true
+  },
+  leaf(_context, leaf) {
+    return isIncompleteComponentTag(leaf.content)
+      ? new MultilineComponentTagParser()
+      : null
   },
 }
 

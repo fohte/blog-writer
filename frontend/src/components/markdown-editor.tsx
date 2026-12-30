@@ -35,6 +35,7 @@ import {
   markdownBlockWidgets,
 } from '#editor/markdown-block-widgets'
 import { markdownDecorations } from '#editor/markdown-decorations'
+import { markdownEditorHistory } from '#editor/markdown-editor-history'
 import { replaceBody } from '#editor/replace-body'
 import { editorTheme, markdownHighlightStyle } from '#editor/theme'
 import { createOgpFetcherCache, type OgpFetcher } from '#lib/ogp-api'
@@ -166,6 +167,7 @@ export const MarkdownEditor = forwardRef<
           syntaxHighlighting(markdownHighlightStyle),
           markdownDecorations,
           markdownBlockWidgets,
+          markdownEditorHistory.of(history),
           blockWidgetOgpFetcher.of(cachedOgpFetcherRef.current ?? undefined),
           imageUploadExtension(
             () => uploadArticleImageRef.current,

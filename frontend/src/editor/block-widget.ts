@@ -17,10 +17,12 @@ type BlockWidgetSourceRange = Readonly<{ from: number; to: number }>
 
 interface BlockWidgetOptions {
   attachDecorators?: boolean
+  destroyPreview?: ((preview: HTMLElement) => void) | undefined
   state: EditorState
   sourceFrom: number
   sourceFromOffset?: number
   sourceRange: BlockWidgetSourceRange
+  updatePreview?: ((preview: HTMLElement, view: EditorView) => void) | undefined
 }
 
 const decoratorCleanupsByElement = new WeakMap<HTMLElement, (() => void)[]>()
@@ -45,10 +47,12 @@ export function createBlockWidget(
   identity: string,
   {
     attachDecorators = true,
+    destroyPreview,
     state,
     sourceFrom,
     sourceFromOffset = 0,
     sourceRange,
+    updatePreview,
   }: BlockWidgetOptions,
 ): DomWidget {
   const equalityKey = attachDecorators
@@ -77,6 +81,15 @@ export function createBlockWidget(
     decoratorCleanupsByElement.set(element, cleanups)
     return true
   }
+  const updateElement =
+    attachDecorators || updatePreview !== undefined
+      ? (element: HTMLElement, view: EditorView) => {
+          if (attachDecorators) refreshDecorators(element, view)
+          const preview = element.firstElementChild
+          if (preview instanceof HTMLElement) updatePreview?.(preview, view)
+          return true
+        }
+      : undefined
   return new DomWidget(
     (view) => {
       const element = document.createElement('div')
@@ -129,6 +142,8 @@ export function createBlockWidget(
     identity,
     {
       destroyElement: (element) => {
+        const preview = element.firstElementChild
+        if (preview instanceof HTMLElement) destroyPreview?.(preview)
         cleanupByElement.get(element)?.()
         cleanupByElement.delete(element)
       },
@@ -161,7 +176,7 @@ export function createBlockWidget(
           widget.contains(interactive)
         )
       },
-      updateElement: attachDecorators ? refreshDecorators : undefined,
+      updateElement,
     },
   )
 }
