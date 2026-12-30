@@ -86,13 +86,10 @@ export function ArticlePublishContainer({
   const [slug, setSlug] = useState(article.exportSlug ?? '')
   const [frontmatter, setFrontmatter] = useState(initialFrontmatter)
   const frontmatterPersisted = useRef(article.exportFrontmatter !== undefined)
-  const initialSettings = {
-    ...(autoSelectDestination === undefined
-      ? {}
-      : { exportDestinationId: autoSelectDestination.id }),
-  }
   const initialSettingsToPersist = useRef(
-    Object.keys(initialSettings).length === 0 ? undefined : initialSettings,
+    autoSelectDestination === undefined
+      ? undefined
+      : { exportDestinationId: autoSelectDestination.id },
   )
   const [body, setBody] = useState(() => readBody(doc))
   const [prepared, setPrepared] = useState<PreparedPublish>()
@@ -135,10 +132,15 @@ export function ArticlePublishContainer({
   }, [doc])
 
   useEffect(() => {
+    if (article.exportFrontmatter !== undefined) {
+      frontmatterPersisted.current = true
+      setFrontmatter(article.exportFrontmatter)
+      return
+    }
     if (frontmatterPersisted.current || selectedDestination === undefined)
       return
     setFrontmatter(defaultFrontmatter(selectedDestination, article))
-  }, [article.title, selectedDestination])
+  }, [article.exportFrontmatter, article.title, selectedDestination])
 
   useEffect(() => {
     const settings = initialSettingsToPersist.current
@@ -191,18 +193,11 @@ export function ArticlePublishContainer({
   }
 
   function handleDestinationChange(nextId: string) {
-    const nextDestination = destinations.find(({ id }) => id === nextId)
-    if (!nextDestination) return
+    if (!destinations.some(({ id }) => id === nextId)) return
     setDestinationId(nextId)
     setPrepared(undefined)
     setPublishedUrl(undefined)
-    if (frontmatterPersisted.current) {
-      updateSettings({ destinationId: nextId })
-    } else {
-      const nextFrontmatter = defaultFrontmatter(nextDestination, article)
-      setFrontmatter(nextFrontmatter)
-      updateSettings({ destinationId: nextId })
-    }
+    updateSettings({ destinationId: nextId })
   }
 
   async function loadDiff(preserveError: boolean): Promise<number | undefined> {
