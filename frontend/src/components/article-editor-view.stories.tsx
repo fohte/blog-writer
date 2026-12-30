@@ -123,6 +123,7 @@ function ArticleEditorPreview({
           ) : undefined
         }
         title="A useful article"
+        slug="field-notes"
         syncStatus={showSyncIssue ? 'unsynced' : undefined}
         syncError={
           showSyncIssue ? 'Synchronization needs attention.' : undefined

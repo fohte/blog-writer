@@ -66,10 +66,12 @@ function writeTitleProposal(
 
 function render({
   title = 'Old title',
+  slug,
   layout = 'desktop',
   saves = true,
 }: {
   title?: string
+  slug?: string
   layout?: 'desktop' | 'mobile'
   saves?: boolean
 } = {}) {
@@ -90,6 +92,7 @@ function render({
           if (saves) setCurrentTitle(nextTitle)
           return saves
         }}
+        slug={slug}
         title={currentTitle}
       />
     )
@@ -101,6 +104,26 @@ function render({
 
 function titleInput() {
   return host.querySelector<HTMLInputElement>('input[aria-label="タイトル"]')
+}
+
+function readTitleProposalSlugState() {
+  return {
+    titleProposalVisible:
+      host.querySelector('[aria-label="タイトルの提案"]') !== null,
+    slugRow: host.querySelector('button[aria-label="slug を変更"]')
+      ?.textContent,
+    actionBarVisible: host.querySelector('[aria-label="提案の操作"]') !== null,
+  }
+}
+
+function readCanceledSlugProposalState() {
+  return {
+    titleProposalVisible:
+      host.querySelector('[aria-label="タイトルの提案"]') !== null,
+    slugRow: host.querySelector('button[aria-label="slug を変更"]')
+      ?.textContent,
+    slugInputVisible: host.querySelector('input[aria-label="slug"]') !== null,
+  }
 }
 
 /** What the writer can see about the suggestions, so one assertion covers the whole screen. */
@@ -223,6 +246,32 @@ afterEach(() => {
 })
 
 describe('title suggestions in the article editor', () => {
+  it('keeps the slug row below the title while a title suggestion is open', async () => {
+    writeTitleProposal('suggestion')
+    render({ slug: 'field-notes' })
+    await openFromInput()
+
+    expect(readTitleProposalSlugState()).toEqual({
+      titleProposalVisible: true,
+      slugRow: 'field-notes',
+      actionBarVisible: true,
+    })
+  })
+
+  it('cancels slug editing without rejecting an open title suggestion', async () => {
+    writeTitleProposal('suggestion')
+    render({ slug: 'field-notes' })
+    await openFromInput()
+    await click('slug を変更')
+    await press('{Escape}')
+
+    expect(readCanceledSlugProposalState()).toEqual({
+      titleProposalVisible: true,
+      slugRow: 'field-notes',
+      slugInputVisible: false,
+    })
+  })
+
   it('accepts the newest suggestion with Tab and rejects the rest', async () => {
     writeTitleProposal('older')
     writeTitleProposal('newer', { createdAt: '2026-12-02T00:00:00.000Z' })

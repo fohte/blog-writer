@@ -12,6 +12,15 @@
   font-size: 13px;
 }
 
+@utility editor-slug-text {
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+@utility editor-slug-hint-text {
+  font-size: 11px;
+}
+
 @utility source-detail-text {
   font-size: 13px;
   line-height: 1.7;

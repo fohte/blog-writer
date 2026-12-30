@@ -2,6 +2,7 @@ import { Button } from '@fohte/ui/button'
 import { Kbd } from '@fohte/ui/kbd'
 import type { ReactNode } from 'react'
 
+import { ArticleSlug } from '#components/article-slug'
 import {
   ArticleTitle,
   type ArticleTitleProposal,
@@ -10,6 +11,9 @@ import { writeMemoKeyLabel } from '#lib/key-labels'
 
 type ArticleBodyProps = {
   title: string
+  slug?: string | undefined
+  mobile?: boolean | undefined
+  onSlugChange?: ((slug: string | undefined) => boolean) | undefined
   titleProposal?: ArticleTitleProposal | undefined
   onNextSuggestion?: (() => boolean) | undefined
   loading: boolean
@@ -23,6 +27,9 @@ const skeletonLineWidths = ['w-3/5', 'w-full', 'w-11/12', 'w-4/5', 'w-2/3']
 
 export function ArticleBody({
   title,
+  slug,
+  mobile = false,
+  onSlugChange,
   titleProposal,
   onNextSuggestion,
   loading,
@@ -34,6 +41,13 @@ export function ArticleBody({
   return (
     <article className="mx-auto flex w-full max-w-175 flex-col gap-4">
       <ArticleTitle
+        belowTitle={
+          <ArticleSlug
+            mobile={mobile}
+            onSlugChange={onSlugChange ?? (() => true)}
+            slug={slug}
+          />
+        }
         onTitleChange={onTitleChange}
         onNextSuggestion={onNextSuggestion}
         proposal={titleProposal}
