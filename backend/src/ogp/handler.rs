@@ -54,20 +54,36 @@ pub(crate) async fn fetch_metadata(
     safe_fetch: &dyn crate::safe_fetch::SafeFetchService,
     url: &str,
 ) -> OgpResponse {
-    response_for_fetch(safe_fetch.fetch(url).await)
+    response_for_fetch(safe_fetch.fetch(url).await, url)
 }
 
 fn response_for_fetch(
     result: Result<crate::safe_fetch::FetchResponse, SafeFetchError>,
+    request_url: &str,
 ) -> OgpResponse {
     match result {
         Ok(response) if html::is_html_content_type(response.content_type.as_deref()) => {
             let document = html::decode_html(&response.body, response.content_type.as_deref());
-            metadata::extract(&response.final_url, &document)
+            let result = metadata::extract(&response.final_url, &document);
+            let host = response.final_url.host_str().unwrap_or("unknown");
+            if !result.available {
+                tracing::warn!(host = %host, reason = "bot_challenge", "OGP page is unavailable");
+            } else if result.image.is_none() {
+                tracing::warn!(host = %host, reason = "image_missing", "OGP image is unavailable");
+            }
+            result
         }
-        Ok(_) => OgpResponse::unavailable(),
+        Ok(response) => {
+            let host = response.final_url.host_str().unwrap_or("unknown");
+            tracing::warn!(host = %host, reason = "not_html", "OGP page is unavailable");
+            OgpResponse::unavailable()
+        }
         Err(error) => {
-            tracing::warn!(reason = error.code(), "OGP page is unavailable");
+            let host = reqwest::Url::parse(request_url)
+                .ok()
+                .and_then(|url| url.host_str().map(str::to_owned))
+                .unwrap_or_else(|| "unknown".to_owned());
+            tracing::warn!(host = %host, reason = error.code(), "OGP page is unavailable");
             OgpResponse::unavailable()
         }
     }
