@@ -724,6 +724,16 @@
               "type": "string",
               "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
             }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "description": "Publication date in YYYY-MM-DD format, required when the path template contains `{date}`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
           }
         ],
         "responses": {
@@ -738,7 +748,7 @@
             }
           },
           "400": {
-            "description": "Invalid article ID or slug",
+            "description": "Invalid article ID, slug, or date",
             "content": {
               "application/json": {
                 "schema": {
@@ -813,7 +823,7 @@
             }
           },
           "400": {
-            "description": "Invalid article ID or slug, or more than 50 unregistered HTTP(S) CardLink hrefs",
+            "description": "Invalid article ID, slug, or date, or more than 50 unregistered HTTP(S) CardLink hrefs",
             "content": {
               "application/json": {
                 "schema": {
@@ -1246,7 +1256,7 @@
           },
           "path_template": {
             "type": "string",
-            "description": "Path inside the repository, where `{slug}` stands for the article slug."
+            "description": "Path inside the repository, where `{slug}` stands for the article slug and optional `{date}` stands for the publication date."
           },
           "repository": {
             "type": "string"
@@ -1396,6 +1406,11 @@
         "properties": {
           "content": {
             "type": "string"
+          },
+          "date": {
+            "type": ["string", "null"],
+            "description": "Publication date in YYYY-MM-DD format, required when the path template contains `{date}`.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           },
           "sha": {
             "type": ["string", "null"]

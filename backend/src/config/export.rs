@@ -127,6 +127,7 @@ fn valid_repository(repository: &str) -> bool {
 
 fn valid_path_template(path_template: &str) -> bool {
     path_template.matches("{slug}").count() == 1
+        && path_template.matches("{date}").count() <= 1
         && !path_template.starts_with('/')
         && path_template
             .split('/')
@@ -134,8 +135,10 @@ fn valid_path_template(path_template: &str) -> bool {
 }
 
 impl ExportDestination {
-    pub fn file_path(&self, slug: &str) -> String {
-        self.path_template.replace("{slug}", slug)
+    pub fn file_path(&self, date: Option<&str>, slug: &str) -> String {
+        self.path_template
+            .replace("{date}", date.unwrap_or_default())
+            .replace("{slug}", slug)
     }
 
     pub fn repository_parts(&self) -> Option<(&str, &str)> {
@@ -157,6 +160,8 @@ mod tests {
     const TRAVERSAL_PATH_DESTINATIONS: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/../{slug}.mdx","format":"mdx","frontmatter_template":""}]"#;
     const PATH_WITHOUT_SLUG_DESTINATIONS: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/article.mdx","format":"mdx","frontmatter_template":""}]"#;
     const PATH_WITH_MULTIPLE_SLUGS_DESTINATIONS: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}/{slug}.mdx","format":"mdx","frontmatter_template":""}]"#;
+    const PATH_WITH_MULTIPLE_DATES_DESTINATIONS: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{date}/{date}-{slug}.mdx","format":"mdx","frontmatter_template":""}]"#;
+    const DATE_PATH_DESTINATIONS: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{date}-{slug}.mdx","format":"mdx","frontmatter_template":""}]"#;
     const MALFORMED_REPOSITORY_DESTINATIONS: &str = r#"[{"id":"site-one","repository":"writer/notes/archive","base_branch":"main","path_template":"posts/{slug}.mdx","format":"mdx","frontmatter_template":""}]"#;
 
     #[rstest]
@@ -205,6 +210,13 @@ mod tests {
     )]
     #[case::path_template_with_multiple_slugs(
         Some(PATH_WITH_MULTIPLE_SLUGS_DESTINATIONS),
+        Some("https://sts.example"),
+        Some("writer-export"),
+        Some("/var/run/token"),
+        Err(ConfigError::InvalidExportDestinations)
+    )]
+    #[case::path_template_with_multiple_dates(
+        Some(PATH_WITH_MULTIPLE_DATES_DESTINATIONS),
         Some("https://sts.example"),
         Some("writer-export"),
         Some("/var/run/token"),
@@ -269,6 +281,26 @@ mod tests {
                 octo_sts_sa_token_path: "/var/run/token".into(),
                 images: None,
             }))
+        );
+    }
+
+    #[test]
+    fn resolves_date_and_slug_in_path_template() {
+        let destination = ExportConfig::from_values(
+            Some(DATE_PATH_DESTINATIONS),
+            Some("https://sts.example"),
+            Some("writer-export"),
+            Some("/var/run/token"),
+            None,
+        )
+        .unwrap()
+        .unwrap()
+        .destinations
+        .remove(0);
+
+        assert_eq!(
+            destination.file_path(Some("2031-04-07"), "article"),
+            "posts/2031-04-07-article.mdx"
         );
     }
 }

@@ -51,16 +51,15 @@ const article: Article = {
   exportFrontmatter: 'title: "Sample article"\ndate: "2026-01-15"',
 }
 
-const destinations: ExportDestination[] = [
-  {
-    id: 'sample-site',
-    repository: 'example/site',
-    base_branch: 'main',
-    path_template: 'posts/{slug}.md',
-    format: 'markdown',
-    frontmatter_template: 'title: {{ title }}\ndate: {{ date }}',
-  },
-]
+const destination: ExportDestination = {
+  id: 'sample-site',
+  repository: 'example/site',
+  base_branch: 'main',
+  path_template: 'posts/{slug}.md',
+  format: 'markdown',
+  frontmatter_template: 'title: {{ title }}\ndate: {{ date }}',
+}
+const destinations: ExportDestination[] = [destination]
 
 const reloadPulls = vi.fn<() => void>()
 
@@ -448,6 +447,116 @@ describe('ArticlePublishContainer', () => {
       facts: destinationFacts,
       resolvedPath: '→ posts/sample-post.md',
       diffSize: null,
+    })
+  })
+
+  it('uses the visible date-prefixed path for diff and publish requests', async () => {
+    const datedDestination: ExportDestination = {
+      ...destination,
+      path_template: 'posts/{date}-{slug}.md',
+    }
+    renderPublish(
+      {
+        exportSlug: '2031-04-07-sample-post',
+        exportFrontmatter: 'title: "Sample article"\ndate: 2030-12-31',
+      },
+      { destinations: [datedDestination] },
+    )
+    getResponses.push({ status: 200, payload: { content: null, sha: null } })
+
+    expect(readPublishSummary()).toEqual({
+      facts: [
+        'リポジトリexample/site',
+        '取り込み先main',
+        'パスposts/{date}-{slug}.md',
+        '形式Markdown',
+      ],
+      resolvedPath: '→ posts/2031-04-07-sample-post.md',
+      diffSize: null,
+    })
+
+    await clickAndWait('差分を見る', waitForDiff)
+    const diffContents = readDiffContents()
+    await clickAndWait('PR を作成', waitForPublishedLink)
+    const publishedHref = document.querySelector('a')?.getAttribute('href')
+
+    expect(readPublishedState(diffContents, publishedHref)).toEqual({
+      diffContents: [
+        '',
+        '---\ntitle: "Sample article"\ndate: 2030-12-31\n---\n\n# Sample body',
+      ],
+      publishedHref: 'https://github.com/example/site/pull/12',
+      settingsUpdates: [
+        {
+          id: 'article-one',
+          settings: {
+            exportFrontmatter: 'title: "Sample article"\ndate: 2030-12-31',
+          },
+        },
+      ],
+      requests: [
+        {
+          method: 'GET',
+          url: '/api/export/sample-site/articles/article-one?slug=sample-post&date=2031-04-07',
+          body: null,
+        },
+        {
+          method: 'POST',
+          url: '/api/export/sample-site/articles/article-one',
+          body: {
+            date: '2031-04-07',
+            slug: 'sample-post',
+            content:
+              '---\ntitle: "Sample article"\ndate: 2030-12-31\n---\n\n# Sample body',
+            sha: null,
+          },
+        },
+      ],
+    })
+  })
+
+  it.each([
+    [
+      'missing frontmatter date',
+      {
+        exportSlug: 'sample-post',
+        exportFrontmatter: 'title: "Sample article"',
+      },
+    ],
+    [
+      'empty slug after the date prefix',
+      {
+        exportSlug: '2031-04-07-',
+        exportFrontmatter: 'title: "Sample article"\ndate: 2030-12-31',
+      },
+    ],
+    [
+      'invalid slug after the date prefix',
+      {
+        exportSlug: '2031-04-07-_sample-post',
+        exportFrontmatter: 'title: "Sample article"\ndate: 2030-12-31',
+      },
+    ],
+  ])('hides and disables the target for %s', (_name, settings) => {
+    renderPublish(settings, {
+      destinations: [
+        { ...destination, path_template: 'posts/{date}-{slug}.md' },
+      ],
+    })
+
+    expect(readPublishSummary()).toEqual({
+      facts: [
+        'リポジトリexample/site',
+        '取り込み先main',
+        'パスposts/{date}-{slug}.md',
+        '形式Markdown',
+      ],
+      resolvedPath: null,
+      diffSize: null,
+    })
+    expect(readInvalidSlugState(isButtonDisabled('差分を見る'))).toEqual({
+      disabled: true,
+      requests: [],
     })
   })
 

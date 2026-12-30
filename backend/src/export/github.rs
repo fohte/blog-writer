@@ -34,6 +34,7 @@ pub struct RemoteFile {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArticleContent {
+    pub date: Option<String>,
     pub slug: String,
     pub content: String,
     pub sha: Option<String>,
@@ -156,9 +157,10 @@ impl ExportService {
         &self,
         destination: &ExportDestination,
         article_id: &str,
+        date: Option<&str>,
         slug: &str,
     ) -> Result<Option<RemoteFile>, ExportError> {
-        validate_article_target(article_id, slug)?;
+        validate_article_target(destination, article_id, date, slug)?;
         let (owner, repo) = destination
             .repository_parts()
             .ok_or(ExportError::InvalidConfiguration)?;
@@ -170,8 +172,13 @@ impl ExportService {
             destination.base_branch.as_str(),
             branch.as_str(),
         );
-        self.get_contents_file(destination, &destination.file_path(slug), reference, &token)
-            .await
+        self.get_contents_file(
+            destination,
+            &destination.file_path(date, slug),
+            reference,
+            &token,
+        )
+        .await
     }
 
     pub(crate) async fn publish_article(
@@ -181,7 +188,12 @@ impl ExportService {
         request: &ArticleContent,
         safe_fetch: Arc<dyn SafeFetchService>,
     ) -> Result<String, ExportError> {
-        validate_article_target(article_id, &request.slug)?;
+        validate_article_target(
+            destination,
+            article_id,
+            request.date.as_deref(),
+            &request.slug,
+        )?;
         let (owner, repo) = destination
             .repository_parts()
             .ok_or(ExportError::InvalidConfiguration)?;
@@ -211,7 +223,7 @@ impl ExportService {
                 .await?;
         }
 
-        let path = destination.file_path(&request.slug);
+        let path = destination.file_path(request.date.as_deref(), &request.slug);
         self.put_contents(destination, &path, &branch, request, &token)
             .await?;
 
@@ -297,7 +309,7 @@ impl ExportService {
 
         self.validate_article_file(
             destination,
-            &destination.file_path(&request.slug),
+            &destination.file_path(request.date.as_deref(), &request.slug),
             reference,
             request.sha.as_deref(),
             token,
@@ -455,12 +467,33 @@ fn article_reference<'a>(
     if pull.is_some() { branch } else { base_branch }
 }
 
-pub(super) fn validate_article_target(article_id: &str, slug: &str) -> Result<(), ExportError> {
-    if valid_article_id(article_id) && valid_slug(slug) {
+pub(super) fn validate_article_target(
+    destination: &ExportDestination,
+    article_id: &str,
+    date: Option<&str>,
+    slug: &str,
+) -> Result<(), ExportError> {
+    let date_is_valid = date.is_none_or(valid_export_date);
+    let date_is_required = destination.path_template.contains("{date}");
+    if valid_article_id(article_id)
+        && valid_slug(slug)
+        && date_is_valid
+        && (!date_is_required || date.is_some())
+    {
         Ok(())
     } else {
         Err(ExportError::InvalidInput)
     }
+}
+
+fn valid_export_date(date: &str) -> bool {
+    let bytes = date.as_bytes();
+    bytes.len() == 10
+        && bytes[..4].iter().all(u8::is_ascii_digit)
+        && bytes[4] == b'-'
+        && bytes[5..7].iter().all(u8::is_ascii_digit)
+        && bytes[7] == b'-'
+        && bytes[8..10].iter().all(u8::is_ascii_digit)
 }
 
 fn valid_article_id(article_id: &str) -> bool {
@@ -537,6 +570,8 @@ mod tests {
         Body
     "};
     const FILE_PATH: &str = "posts/sample-entry.mdx";
+    const EXPORT_DATE: &str = "2031-04-07";
+    const DATED_FILE_PATH: &str = "posts/2031-04-07-sample-entry.mdx";
     const OGP_JSON_PATH: &str = "data/link-cards.json";
 
     static NEXT_TOKEN_FILE: AtomicUsize = AtomicUsize::new(0);
@@ -656,8 +691,16 @@ mod tests {
         }
     }
 
+    fn dated_destination() -> ExportDestination {
+        ExportDestination {
+            path_template: "posts/{date}-{slug}.mdx".to_owned(),
+            ..destination()
+        }
+    }
+
     fn publish_request(sha: Option<&str>) -> ArticleContent {
         ArticleContent {
+            date: None,
             slug: SLUG.to_owned(),
             content: BODY.to_owned(),
             sha: sha.map(str::to_owned),
@@ -794,11 +837,19 @@ mod tests {
         status: u16,
     ) {
         mock_open_pull_article_commit(fixture, article_content, sha, status).await;
-        mock_article_contents_read(fixture, ARTICLE_BRANCH, Some(article_content), sha).await;
+        mock_article_contents_read(
+            fixture,
+            FILE_PATH,
+            ARTICLE_BRANCH,
+            Some(article_content),
+            sha,
+        )
+        .await;
     }
 
     async fn mock_article_contents_read(
         fixture: &Fixture,
+        file_path: &str,
         reference: &str,
         content: Option<&str>,
         sha: Option<&str>,
@@ -813,7 +864,7 @@ mod tests {
             _ => unreachable!(),
         };
         Mock::given(method("GET"))
-            .and(path(format!("/repos/writer/notes/contents/{FILE_PATH}")))
+            .and(path(format!("/repos/writer/notes/contents/{file_path}")))
             .and(query_param("ref", reference))
             .and(github_auth())
             .respond_with(response)
@@ -922,7 +973,7 @@ mod tests {
 
         let result = fixture
             .service
-            .get_article_file(&destination(), ARTICLE_ID, SLUG)
+            .get_article_file(&destination(), ARTICLE_ID, None, SLUG)
             .await;
         let user_agents = fixture
             .github
@@ -1090,6 +1141,7 @@ mod tests {
                 &destination_with_ogp_json(),
                 ARTICLE_ID,
                 &ArticleContent {
+                    date: None,
                     slug: SLUG.to_owned(),
                     content: article.to_owned(),
                     sha: Some("file-sha".to_owned()),
@@ -1133,6 +1185,7 @@ mod tests {
                 &destination_with_ogp_json(),
                 ARTICLE_ID,
                 &ArticleContent {
+                    date: None,
                     slug: SLUG.to_owned(),
                     content: article.to_owned(),
                     sha: Some("file-sha".to_owned()),
@@ -1176,6 +1229,7 @@ mod tests {
                 &destination_with_ogp_json(),
                 ARTICLE_ID,
                 &ArticleContent {
+                    date: None,
                     slug: SLUG.to_owned(),
                     content: article.to_owned(),
                     sha: Some("file-sha".to_owned()),
@@ -1228,6 +1282,7 @@ mod tests {
                 &destination_with_ogp_json(),
                 ARTICLE_ID,
                 &ArticleContent {
+                    date: None,
                     slug: SLUG.to_owned(),
                     content: article,
                     sha: Some("file-sha".to_owned()),
@@ -1302,6 +1357,7 @@ mod tests {
         mock_open_pull(&fixture).await;
         mock_article_contents_read(
             &fixture,
+            FILE_PATH,
             ARTICLE_BRANCH,
             Some(article.as_str()),
             Some("file-sha"),
@@ -1317,6 +1373,7 @@ mod tests {
                 &destination_with_ogp_json(),
                 ARTICLE_ID,
                 &ArticleContent {
+                    date: None,
                     slug: SLUG.to_owned(),
                     content: article,
                     sha: Some("file-sha".to_owned()),
@@ -1368,6 +1425,7 @@ mod tests {
                 &destination_with_ogp_json(),
                 ARTICLE_ID,
                 &ArticleContent {
+                    date: None,
                     slug: SLUG.to_owned(),
                     content: article,
                     sha: Some("file-sha".to_owned()),
@@ -1407,8 +1465,14 @@ mod tests {
             }]),
         )
         .await;
-        mock_article_contents_read(&fixture, ARTICLE_BRANCH, Some(&article), Some("file-sha"))
-            .await;
+        mock_article_contents_read(
+            &fixture,
+            FILE_PATH,
+            ARTICLE_BRANCH,
+            Some(&article),
+            Some("file-sha"),
+        )
+        .await;
         mock_ogp_json_read(&fixture, Some("{}")).await;
         mock_no_github_writes(&fixture).await;
 
@@ -1474,6 +1538,7 @@ mod tests {
                 &destination(),
                 ARTICLE_ID,
                 &ArticleContent {
+                    date: None,
                     slug: SLUG.to_owned(),
                     content: article.to_owned(),
                     sha: Some("file-sha".to_owned()),
@@ -1499,8 +1564,14 @@ mod tests {
         let fetcher = TestFetcher::available();
         let article = "<CardLink href=\"https://conflict.example/page\" />";
         mock_open_pull(&fixture).await;
-        mock_article_contents_read(&fixture, ARTICLE_BRANCH, Some(article), Some("current-sha"))
-            .await;
+        mock_article_contents_read(
+            &fixture,
+            FILE_PATH,
+            ARTICLE_BRANCH,
+            Some(article),
+            Some("current-sha"),
+        )
+        .await;
         Mock::given(method("GET"))
             .and(path(format!(
                 "/repos/writer/notes/contents/{OGP_JSON_PATH}"
@@ -1517,6 +1588,7 @@ mod tests {
                 &destination_with_ogp_json(),
                 ARTICLE_ID,
                 &ArticleContent {
+                    date: None,
                     slug: SLUG.to_owned(),
                     content: article.to_owned(),
                     sha: Some("stale-sha".to_owned()),
@@ -1557,6 +1629,7 @@ mod tests {
                 &destination_with_ogp_json(),
                 ARTICLE_ID,
                 &ArticleContent {
+                    date: None,
                     slug: SLUG.to_owned(),
                     content: article.to_owned(),
                     sha: Some("file-sha".to_owned()),
@@ -1580,7 +1653,7 @@ mod tests {
         let article = "<CardLink href=\"https://card.example/page\" />";
         mock_token_exchange(&fixture).await;
         mock_pulls(&fixture, json!([])).await;
-        mock_article_contents_read(&fixture, "main", None, None).await;
+        mock_article_contents_read(&fixture, FILE_PATH, "main", None, None).await;
         mock_ogp_json_read_for_reference(&fixture, "main", Some(existing)).await;
         mock_no_github_writes(&fixture).await;
 
@@ -1590,6 +1663,7 @@ mod tests {
                 &destination_with_ogp_json(),
                 ARTICLE_ID,
                 &ArticleContent {
+                    date: None,
                     slug: SLUG.to_owned(),
                     content: article.to_owned(),
                     sha: None,
@@ -1970,6 +2044,7 @@ mod tests {
         mock_open_pull(&fixture).await;
         mock_article_contents_read(
             &fixture,
+            FILE_PATH,
             ARTICLE_BRANCH,
             Some(&format!("![a]({public_path})")),
             Some("file-sha"),
@@ -2031,7 +2106,7 @@ mod tests {
 
         let actual = fixture
             .service
-            .get_article_file(&destination(), ARTICLE_ID, SLUG)
+            .get_article_file(&destination(), ARTICLE_ID, None, SLUG)
             .await;
 
         assert_eq!(
@@ -2040,6 +2115,144 @@ mod tests {
                 content: "foo".to_owned(),
                 sha: expected_sha.to_owned(),
             }))
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn reads_existing_file_from_the_resolved_date_path() {
+        let destination = dated_destination();
+        let fixture = fixture_with_destination(destination.clone()).await;
+        mock_token_exchange(&fixture).await;
+        mock_pulls(&fixture, json!([])).await;
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/repos/writer/notes/contents/{DATED_FILE_PATH}"
+            )))
+            .and(query_param("ref", "main"))
+            .and(github_auth())
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "content": "Zm9v\n",
+                "sha": "dated-file-sha",
+                "encoding": "base64"
+            })))
+            .expect(1)
+            .mount(&fixture.github)
+            .await;
+
+        let actual = fixture
+            .service
+            .get_article_file(&destination, ARTICLE_ID, Some(EXPORT_DATE), SLUG)
+            .await;
+
+        assert_eq!(
+            actual,
+            Ok(Some(super::RemoteFile {
+                content: "foo".to_owned(),
+                sha: "dated-file-sha".to_owned(),
+            }))
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn publishes_to_the_resolved_date_path_on_an_open_pull_request() {
+        let destination = dated_destination();
+        let fixture = fixture_with_destination(destination.clone()).await;
+        mock_open_pull(&fixture).await;
+        mock_file_commit(
+            &fixture,
+            DATED_FILE_PATH,
+            BODY,
+            &format!("Publish {DATED_FILE_PATH}"),
+            Some("dated-file-sha"),
+            200,
+        )
+        .await;
+
+        let actual = fixture
+            .service
+            .publish_article(
+                &destination,
+                ARTICLE_ID,
+                &ArticleContent {
+                    date: Some(EXPORT_DATE.to_owned()),
+                    slug: SLUG.to_owned(),
+                    content: BODY.to_owned(),
+                    sha: Some("dated-file-sha".to_owned()),
+                },
+                TestFetcher::unavailable(),
+            )
+            .await;
+
+        assert_eq!(
+            actual,
+            Ok("https://github.example/writer/notes/pull/12".to_owned())
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn validates_the_resolved_date_path_before_ogp_update() {
+        let destination = ExportDestination {
+            ogp_json_path: Some(OGP_JSON_PATH.to_owned()),
+            ..dated_destination()
+        };
+        let fixture = fixture_with_destination(destination.clone()).await;
+        let article = "<CardLink href=\"https://card.example.test/page\" />";
+        let expected_content = expected_ogp_content(json!({
+            "https://card.example.test/page": {
+                "title": "Card title",
+                "description": "Card description",
+                "image": "https://card.example.test/card.png"
+            }
+        }));
+        mock_open_pull(&fixture).await;
+        mock_article_contents_read(
+            &fixture,
+            DATED_FILE_PATH,
+            ARTICLE_BRANCH,
+            Some(article),
+            Some("dated-file-sha"),
+        )
+        .await;
+        mock_ogp_json_read(&fixture, None).await;
+        mock_ogp_json_commit(&fixture, &expected_content, None, 201).await;
+        mock_file_commit(
+            &fixture,
+            DATED_FILE_PATH,
+            article,
+            &format!("Publish {DATED_FILE_PATH}"),
+            Some("dated-file-sha"),
+            200,
+        )
+        .await;
+
+        let fetcher = TestFetcher::available();
+        let actual = fixture
+            .service
+            .publish_article(
+                &destination,
+                ARTICLE_ID,
+                &ArticleContent {
+                    date: Some(EXPORT_DATE.to_owned()),
+                    slug: SLUG.to_owned(),
+                    content: article.to_owned(),
+                    sha: Some("dated-file-sha".to_owned()),
+                },
+                fetcher.clone(),
+            )
+            .await;
+
+        assert_eq!(
+            (actual, fetcher.calls.lock().unwrap().clone()),
+            (
+                Ok("https://github.example/writer/notes/pull/12".to_owned()),
+                vec!["https://card.example.test/page".to_owned()]
+            )
         );
         fixture.github.verify().await;
         fixture.octo_sts.verify().await;
@@ -2057,10 +2270,11 @@ mod tests {
         let fixture = fixture().await;
         let read_result = fixture
             .service
-            .get_article_file(&destination(), ARTICLE_ID, slug)
+            .get_article_file(&destination(), ARTICLE_ID, None, slug)
             .await
             .map(|_| ());
         let request = ArticleContent {
+            date: None,
             slug: slug.to_owned(),
             content: BODY.to_owned(),
             sha: None,
@@ -2189,7 +2403,7 @@ mod tests {
         let fixture = fixture().await;
         let result = fixture
             .service
-            .get_article_file(&destination(), "bad/id", SLUG)
+            .get_article_file(&destination(), "bad/id", None, SLUG)
             .await
             .map(|_| ());
         let actual = (
