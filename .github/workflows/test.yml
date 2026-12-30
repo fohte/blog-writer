@@ -206,7 +206,7 @@ jobs:
             fi
           done
 
-          if echo "$CHANGED_FILES" | jq -r '.[]' | grep -qE "$GLOBAL_PATHS_REGEX"; then
+          if grep -qE "$GLOBAL_PATHS_REGEX" < <(jq -r '.[]' <<<"$CHANGED_FILES"); then
             selected=("${pkgs[@]}")
           else
             selected=()
