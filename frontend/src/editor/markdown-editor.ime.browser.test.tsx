@@ -1,4 +1,5 @@
 import { EditorView } from '@codemirror/view'
+import { errAsync } from 'neverthrow'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
@@ -512,7 +513,9 @@ describe('MarkdownEditor IME', () => {
 
   it('keeps the CardLink title input focused during Japanese composition', async () => {
     const component = '<CardLink href="https://docs.example.test/guide" />'
-    const { body, content } = mountMarkdownEditor(component)
+    const { body, content } = mountMarkdownEditor(component, [], undefined, {
+      fetchOgp: () => errAsync(new Error('offline')),
+    })
     const view = content ? EditorView.findFromDOM(content) : null
     if (!view || !content) throw new Error('The Markdown editor did not mount')
     view.dispatch({ selection: { anchor: 1 } })

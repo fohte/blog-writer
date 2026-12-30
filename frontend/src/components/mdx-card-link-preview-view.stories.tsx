@@ -27,3 +27,8 @@ export const ManualOverride: Story = {
     manual: { title: 'A manually supplied title' },
   },
 }
+
+export const NoRetrievalAttempt: Story = {
+  name: 'the card keeps its usual display when metadata was not requested.',
+  args: { href: 'https://docs.example.test/guide' },
+}

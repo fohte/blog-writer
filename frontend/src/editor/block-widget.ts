@@ -28,6 +28,7 @@ interface BlockWidgetOptions {
 
 const decoratorCleanupsByElement = new WeakMap<HTMLElement, (() => void)[]>()
 const cleanupByElement = new WeakMap<HTMLElement, () => void>()
+const previewsByElement = new WeakMap<HTMLElement, HTMLElement>()
 
 export const blockWidgetDecorators = Facet.define<
   BlockWidgetDecorator,
@@ -93,8 +94,8 @@ export function createBlockWidget(
     attachDecorators || updatePreview !== undefined
       ? (element: HTMLElement, view: EditorView) => {
           if (attachDecorators) refreshDecorators(element, view)
-          const preview = element.firstElementChild
-          if (preview instanceof HTMLElement) updatePreview?.(preview, view)
+          const preview = previewsByElement.get(element)
+          if (preview) updatePreview?.(preview, view)
           return true
         }
       : undefined
@@ -102,7 +103,9 @@ export function createBlockWidget(
     (view) => {
       const element = document.createElement('div')
       element.className = 'cm-markdown-block-widget'
-      element.append(createPreview(view))
+      const preview = createPreview(view)
+      previewsByElement.set(element, preview)
+      element.append(preview)
 
       refreshDecorators(element, view)
       const stopWidgetMouseDown = (event: MouseEvent) => {
@@ -150,8 +153,9 @@ export function createBlockWidget(
     identity,
     {
       destroyElement: (element) => {
-        const preview = element.firstElementChild
-        if (preview instanceof HTMLElement) destroyPreview?.(preview)
+        const preview = previewsByElement.get(element)
+        if (preview) destroyPreview?.(preview)
+        previewsByElement.delete(element)
         cleanupByElement.get(element)?.()
         cleanupByElement.delete(element)
       },

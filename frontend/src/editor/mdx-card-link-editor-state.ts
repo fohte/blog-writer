@@ -5,12 +5,14 @@ import { parseMdxComponentTag } from '#markdown/mdx-component-tag'
 export type CardLinkSourceRange = Readonly<{ from: number; to: number }>
 
 export type ActiveCardLinkEditor = Readonly<{
+  focusPending: boolean
   id: string
   range: CardLinkSourceRange
 }>
 
 type CardLinkEditorEffect =
   | Readonly<{ action: 'close'; id?: string }>
+  | Readonly<{ action: 'focus-consumed'; id: string }>
   | Readonly<{ action: 'open'; range: CardLinkSourceRange }>
 
 export const cardLinkEditorEffect = StateEffect.define<CardLinkEditorEffect>({
@@ -68,10 +70,14 @@ export const cardLinkEditorStateField =
         if (effect.value.action === 'open') {
           if (rangeStillHasCardLink(effect.value.range, transaction))
             current = {
+              focusPending: true,
               id: `card-link-editor-${String(++nextCardLinkEditorId)}`,
               range: effect.value.range,
             }
           else current = null
+        } else if (effect.value.action === 'focus-consumed') {
+          if (current?.id === effect.value.id && current.focusPending)
+            current = { ...current, focusPending: false }
         } else if (
           effect.value.id === undefined ||
           effect.value.id === current?.id

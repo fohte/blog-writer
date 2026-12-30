@@ -33,9 +33,10 @@ type CardLinkWidgetOptions = Readonly<{
 
 type CardLinkRenderState = {
   acquisition: NonNullable<MdxCardLinkPreviewProps['acquisition']>
-  fetchStarted: boolean
   host: HTMLElement
   ogp: OgpResponse | undefined
+  requestId: number
+  requestedHref: string | undefined
   props?: CardLinkWidgetOptions
   root: Root
 }
@@ -97,10 +98,22 @@ function closeEditor(view: EditorView, id: string) {
   view.dispatch({
     effects: cardLinkEditorEffect.of({ action: 'close', id }),
   })
+  view.focus()
 }
 
 function openEditor(view: EditorView, range: CardLinkSourceRange) {
-  view.dispatch({ effects: cardLinkEditorEffect.of({ action: 'open', range }) })
+  view.dispatch({
+    effects: cardLinkEditorEffect.of({ action: 'open', range }),
+    scrollIntoView: true,
+    selection: { anchor: range.from, head: range.to },
+  })
+}
+
+function consumeInitialFocus(view: EditorView, id: string) {
+  if (activeEditor(view, id)?.focusPending !== true) return
+  view.dispatch({
+    effects: cardLinkEditorEffect.of({ action: 'focus-consumed', id }),
+  })
 }
 
 function onHistory(view: EditorView, action: 'redo' | 'undo') {
@@ -148,6 +161,7 @@ function renderContent(
     state.root.render(
       createElement(MdxCardLinkEditor, {
         acquisition: state.acquisition,
+        focusPending: options.activeEditor.focusPending,
         href: options.href,
         manual,
         ogp,
@@ -156,6 +170,9 @@ function renderContent(
         },
         onClose: () => {
           closeEditor(view, options.activeEditor?.id ?? '')
+        },
+        onFocusConsumed: () => {
+          consumeInitialFocus(view, options.activeEditor?.id ?? '')
         },
         onHistory: (action) => {
           onHistory(view, action)
@@ -179,6 +196,45 @@ function renderContent(
   )
 }
 
+function startCardLinkFetch(
+  view: EditorView,
+  state: CardLinkRenderState,
+  options: CardLinkWidgetOptions,
+) {
+  const fetchOgp = options.fetchOgp
+  if (!fetchOgp) {
+    if (state.requestedHref !== undefined) state.requestId += 1
+    state.requestedHref = undefined
+    state.acquisition = 'loading'
+    state.ogp = undefined
+    return
+  }
+  if (state.requestedHref === options.href) return
+
+  state.requestId += 1
+  const requestId = state.requestId
+  const href = options.href
+  state.requestedHref = href
+  state.acquisition = 'loading'
+  state.ogp = undefined
+
+  void fetchOgp(href).match(
+    (ogp) => {
+      if (state.requestId !== requestId || state.requestedHref !== href) return
+      state.acquisition = ogp.available ? 'success' : 'unavailable'
+      state.ogp = ogp.available ? ogp : undefined
+      const current = state.props
+      if (current && state.host.isConnected) renderContent(view, state, current)
+    },
+    () => {
+      if (state.requestId !== requestId || state.requestedHref !== href) return
+      state.acquisition = 'error'
+      const current = state.props
+      if (current && state.host.isConnected) renderContent(view, state, current)
+    },
+  )
+}
+
 function renderCardLinkWidget(
   host: HTMLElement,
   view: EditorView,
@@ -187,34 +243,18 @@ function renderCardLinkWidget(
   let state = cardLinkRenderStates.get(host)
   if (!state) {
     state = {
-      acquisition: options.fetchOgp ? 'loading' : 'error',
-      fetchStarted: false,
+      acquisition: 'loading',
       host,
       ogp: undefined,
+      requestId: 0,
+      requestedHref: undefined,
       root: createRoot(host),
     }
     cardLinkRenderStates.set(host, state)
   }
   state.props = options
+  startCardLinkFetch(view, state, options)
   renderContent(view, state, options)
-
-  if (state.fetchStarted) return
-  state.fetchStarted = true
-  if (!options.fetchOgp) return
-
-  void options.fetchOgp(options.href).match(
-    (ogp) => {
-      state.acquisition = ogp.available ? 'success' : 'unavailable'
-      state.ogp = ogp.available ? ogp : undefined
-      const current = state.props
-      if (current && state.host.isConnected) renderContent(view, state, current)
-    },
-    () => {
-      state.acquisition = 'error'
-      const current = state.props
-      if (current && state.host.isConnected) renderContent(view, state, current)
-    },
-  )
 }
 
 function updateCardLinkWidgetOptions(

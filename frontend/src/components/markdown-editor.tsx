@@ -168,7 +168,11 @@ export const MarkdownEditor = forwardRef<
           markdownDecorations,
           markdownBlockWidgets,
           markdownEditorHistory.of(history),
-          blockWidgetOgpFetcher.of(cachedOgpFetcherRef.current ?? undefined),
+          blockWidgetOgpFetcher.of(
+            fetchOgp === undefined
+              ? undefined
+              : (cachedOgpFetcherRef.current ?? undefined),
+          ),
           imageUploadExtension(
             () => uploadArticleImageRef.current,
             setImageUploadError,

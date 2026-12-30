@@ -14,6 +14,12 @@ ${secondImage}
 </ImageGrid>`
 const firstCard = '<CardLink href="https://docs.example.test/first" />'
 const secondCard = '<CardLink href="https://docs.example.test/second" />'
+const multilineCard = [
+  '<CardLink',
+  '  href="https://docs.example.test/multiline"',
+  '  title="A title with > in it"',
+  '  />',
+].join('\n')
 
 describe('MDX component block movement', () => {
   it('moves the complete ImageGrid as one block', async () => {
@@ -123,6 +129,52 @@ After.`
         'https://docs.example.test/first',
       ],
       cardHandleCounts: [1, 1],
+    })
+  })
+
+  it('moves a multiline CardLink independently from the paragraph before it', async () => {
+    const source = `Before.\n\n${multilineCard}\n\nAfter.`
+    const { body, content } = mountMarkdownEditor(source, [], undefined, {
+      initialSelection: { anchor: source.length },
+      showMoveHandles: true,
+    })
+    if (!content) throw new Error('The Markdown editor did not mount')
+    const cardWidget = await vi.waitUntil(() => {
+      const widget = [
+        ...content.querySelectorAll<HTMLElement>('.cm-markdown-block-widget'),
+      ].find(
+        (candidate) =>
+          candidate
+            .querySelector<HTMLAnchorElement>('a')
+            ?.getAttribute('href') === 'https://docs.example.test/multiline',
+      )
+      return widget
+    })
+    const cardHandle = cardWidget.querySelector<HTMLButtonElement>(
+      '.cm-block-drag-handle',
+    )
+    if (!cardHandle) throw new Error('The multiline CardLink handle is missing')
+
+    await act(async () => {
+      await userEvent.click(cardHandle)
+      await userEvent.click(page.getByRole('menuitem', { name: 'Move up' }))
+    })
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      cardHrefs: [
+        ...content.querySelectorAll<HTMLAnchorElement>(
+          '.cm-markdown-block-widget a',
+        ),
+      ].map((card) => card.getAttribute('href')),
+      paragraphTexts: [
+        ...content.querySelectorAll<HTMLElement>('.cm-line'),
+      ].map((line) => line.textContent),
+    })
+    expect(readOutput()).toEqual({
+      body: `${multilineCard}\n\nBefore.\n\nAfter.`,
+      cardHrefs: ['https://docs.example.test/multiline'],
+      paragraphTexts: ['', '⠿Before.', '', '⠿After.'],
     })
   })
 })

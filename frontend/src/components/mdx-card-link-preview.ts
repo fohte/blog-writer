@@ -50,10 +50,13 @@ export function createMdxCardLinkPreview({
     (manual?.title !== undefined && manual.title.length > 0) ||
     (manual?.description !== undefined && manual.description.length > 0) ||
     manualImage !== undefined
+  const showRetrievalNotice =
+    (acquisition === 'error' || acquisition === 'unavailable') &&
+    !hasManualOverride
   const card = document.createElement('a')
   card.className = editorLayout
     ? 'flex items-center gap-4 overflow-hidden border border-border px-4 py-4 no-underline transition-colors hover:border-muted-foreground sm:gap-6'
-    : 'my-4 flex items-center justify-center gap-6 overflow-hidden border border-border px-4 py-4 no-underline transition-colors hover:border-muted-foreground'
+    : `${showRetrievalNotice ? 'mt-4 mb-0' : 'my-4'} flex items-center justify-center gap-6 overflow-hidden border border-border px-4 py-4 no-underline transition-colors hover:border-muted-foreground`
   card.dataset['mdxCardLink'] = ''
   card.draggable = false
   card.href = href
@@ -128,13 +131,10 @@ export function createMdxCardLinkPreview({
   const content = document.createElement('div')
   content.append(card)
 
-  if (
-    (acquisition === 'error' || acquisition === 'unavailable') &&
-    !hasManualOverride
-  ) {
+  if (showRetrievalNotice) {
     const notice = document.createElement('div')
     notice.className =
-      'flex min-h-9 items-center gap-3 border border-t-0 border-border bg-muted px-3 py-1.5 text-xs text-muted-foreground sm:gap-3'
+      'flex min-h-9 items-center gap-3 border border-t-0 border-border bg-muted py-0 pr-1 pl-3 text-xs card-link-editor-muted-text sm:px-3 sm:py-1.5 sm:gap-3'
     notice.setAttribute('role', 'status')
     const message = document.createElement('span')
     message.className = 'flex-1'
@@ -144,7 +144,7 @@ export function createMdxCardLinkPreview({
     if (onSpecify) {
       const button = document.createElement('button')
       button.className =
-        'h-11 px-2 text-xs text-foreground underline underline-offset-4'
+        'h-11 px-2 text-xs text-foreground underline underline-offset-3 sm:h-auto'
       button.textContent = '内容を指定'
       button.type = 'button'
       button.addEventListener('mousedown', (event) => {

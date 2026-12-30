@@ -7,6 +7,7 @@ const meta = {
   component: MdxCardLinkEditor,
   args: {
     acquisition: 'success',
+    focusPending: false,
     href: 'https://docs.example.test/guide',
     manual: { title: 'A manually supplied title' },
     ogp: {
@@ -19,6 +20,7 @@ const meta = {
     },
     onChange: () => undefined,
     onClose: () => undefined,
+    onFocusConsumed: () => undefined,
     onHistory: () => undefined,
   },
 } satisfies Meta<typeof MdxCardLinkEditor>
@@ -28,6 +30,35 @@ type Story = StoryObj<typeof meta>
 
 export const OpenWithManualTitle: Story = {
   name: 'the editor shows its manual title and automatic fallback details.',
+}
+
+export const ManualDetailsWithAutomaticFallback: Story = {
+  name: 'manual fields show automatic details and an invalid image error.',
+  args: {
+    manual: {
+      description: 'A manually supplied description.',
+      image: '/manual-image.png',
+      title: 'A manually supplied title',
+    },
+  },
+}
+
+export const ManualDetailsWithoutAutomaticValues: Story = {
+  name: 'manual fields omit automatic rows when values are unavailable.',
+  args: {
+    manual: {
+      description: 'A manually supplied description.',
+      image: '/manual-image.png',
+      title: 'A manually supplied title',
+    },
+    ogp: {
+      available: true,
+      description: null,
+      final_url: 'https://docs.example.test/guide',
+      image: null,
+      title: null,
+    },
+  },
 }
 
 export const InvalidImageUrl: Story = {

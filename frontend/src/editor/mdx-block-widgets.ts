@@ -212,12 +212,14 @@ export function buildMdxBlockWidgetDecorations(
           state,
         })
       } else if (selectionTouches(state, range.from, range.to)) {
-        const trigger = createMdxCardLinkEditorTrigger(state, range)
-        decorations.push(
-          Decoration.widget({ block: true, side: 1, widget: trigger }).range(
-            range.to,
-          ),
-        )
+        if (fetchOgp) {
+          const trigger = createMdxCardLinkEditorTrigger(state, range)
+          decorations.push(
+            Decoration.widget({ block: true, side: 1, widget: trigger }).range(
+              range.to,
+            ),
+          )
+        }
         continue
       } else {
         widget = createMdxCardLinkWidget({

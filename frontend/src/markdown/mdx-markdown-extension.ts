@@ -26,6 +26,7 @@ class MultilineComponentTagParser implements LeafBlockParser {
     const source = `${leaf.content}\n${line.text}`
     const end = componentTagEnd(source)
     if (end === null || source.slice(end + 1).trim().length > 0) return false
+    context.nextLine()
     context.addLeafElement(
       leaf,
       context.elt('MdxComponentTag', leaf.start, leaf.start + source.length),
