@@ -15,10 +15,6 @@ import {
   type MarkdownSyntaxNode,
   selectionTouches,
 } from '#editor/markdown-block-widget-utils'
-import {
-  type MdxComponentTag,
-  parseMdxComponentTag,
-} from '#editor/mdx-card-link-attributes'
 import { cardLinkEditorStateField } from '#editor/mdx-card-link-editor-state'
 import {
   createMdxCardLinkEditorTrigger,
@@ -26,6 +22,10 @@ import {
 } from '#editor/mdx-card-link-widget'
 import type { OgpFetcher } from '#lib/ogp-api'
 import { analyzeImageGrids, pairImageGrids } from '#markdown/image-grid-pairs'
+import {
+  type MdxComponentTag,
+  parseMdxComponentTag,
+} from '#markdown/mdx-component-tag'
 
 type BlockRange = Readonly<{ from: number; to: number }>
 

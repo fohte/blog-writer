@@ -20,7 +20,6 @@ const meta = {
     onChange: () => undefined,
     onClose: () => undefined,
     onHistory: () => undefined,
-    onReset: () => undefined,
   },
 } satisfies Meta<typeof MdxCardLinkEditor>
 

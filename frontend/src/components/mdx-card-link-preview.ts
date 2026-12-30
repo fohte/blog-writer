@@ -15,6 +15,10 @@ export interface MdxCardLinkPreviewProps {
   ogp?: OgpResponse | undefined
 }
 
+export function isHttpUrl(value: string): boolean {
+  return /^https?:\/\//iu.test(value) && URL.canParse(value)
+}
+
 function cardUrl(href: string): URL | null {
   const parsed = URL.canParse(href) ? new URL(href) : null
   return parsed && (parsed.protocol === 'https:' || parsed.protocol === 'http:')
@@ -38,7 +42,9 @@ export function createMdxCardLinkPreview({
   const url = cardUrl(href)
   const manualImage =
     manual?.image !== undefined && manual.image.length > 0
-      ? safeImageUrl(manual.image)
+      ? isHttpUrl(manual.image)
+        ? manual.image
+        : undefined
       : undefined
   const hasManualOverride =
     (manual?.title !== undefined && manual.title.length > 0) ||
@@ -155,12 +161,4 @@ export function createMdxCardLinkPreview({
   }
 
   return content
-}
-
-function safeImageUrl(value: string): string | undefined {
-  if (!/^https?:\/\//iu.test(value) || !URL.canParse(value)) return undefined
-  const url = new URL(value)
-  return url.protocol === 'http:' || url.protocol === 'https:'
-    ? value
-    : undefined
 }

@@ -11,7 +11,7 @@ import type {
 import {
   componentTagEnd,
   isStandaloneComponentTag,
-} from '#editor/mdx-card-link-attributes'
+} from '#markdown/mdx-component-tag'
 
 const componentTagStartPattern = /^<CardLink(?=$|\s|\/?>)/u
 

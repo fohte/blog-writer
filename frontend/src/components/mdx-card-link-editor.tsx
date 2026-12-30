@@ -1,8 +1,13 @@
 import { Button } from '@fohte/ui/button'
+import { Input } from '@fohte/ui/input'
+import { Textarea } from '@fohte/ui/textarea'
 import type { KeyboardEvent, MouseEvent } from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-import type { MdxCardLinkPreviewProps } from '#components/mdx-card-link-preview'
+import {
+  isHttpUrl,
+  type MdxCardLinkPreviewProps,
+} from '#components/mdx-card-link-preview'
 import { MdxCardLinkPreviewView } from '#components/mdx-card-link-preview-view'
 
 type CardLinkEditorValues = Readonly<{
@@ -12,6 +17,11 @@ type CardLinkEditorValues = Readonly<{
 }>
 
 type CardLinkEditorField = keyof CardLinkEditorValues
+type TextareaSelection = Readonly<{
+  direction: HTMLTextAreaElement['selectionDirection']
+  end: number
+  start: number
+}>
 
 export interface MdxCardLinkEditorProps {
   acquisition: NonNullable<MdxCardLinkPreviewProps['acquisition']>
@@ -21,7 +31,6 @@ export interface MdxCardLinkEditorProps {
   onChange: (field: CardLinkEditorField, value: string) => void
   onClose: () => void
   onHistory: (action: 'redo' | 'undo') => void
-  onReset: (field: CardLinkEditorField) => void
 }
 
 function currentValues(
@@ -32,10 +41,6 @@ function currentValues(
     image: manual?.image ?? '',
     title: manual?.title ?? '',
   }
-}
-
-function isHttpUrl(value: string): boolean {
-  return /^https?:\/\//iu.test(value) && URL.canParse(value)
 }
 
 function stopClick(event: MouseEvent<HTMLElement>) {
@@ -50,17 +55,44 @@ export function MdxCardLinkEditor({
   onChange,
   onClose,
   onHistory,
-  onReset,
 }: MdxCardLinkEditorProps) {
   const [values, setValues] = useState(() => currentValues(manual))
+  const descriptionRef = useRef<HTMLTextAreaElement>(null)
+  const pendingDescriptionSelection = useRef<TextareaSelection | null>(null)
 
   useEffect(() => {
     setValues(currentValues(manual))
   }, [manual?.description, manual?.image, manual?.title])
 
+  useLayoutEffect(() => {
+    const selection = pendingDescriptionSelection.current
+    const textarea = descriptionRef.current
+    if (!selection || !textarea) return
+    pendingDescriptionSelection.current = null
+    textarea.setSelectionRange(
+      selection.start,
+      selection.end,
+      selection.direction,
+    )
+  }, [values.description])
+
   const change = (field: CardLinkEditorField, value: string) => {
     setValues((current) => ({ ...current, [field]: value }))
     onChange(field, value)
+  }
+  const descriptionChange = (textarea: HTMLTextAreaElement) => {
+    const source = textarea.value
+    const start = textarea.selectionStart
+    const end = textarea.selectionEnd
+    const value = source.replace(/[\r\n]+/gu, ' ')
+    if (value !== source) {
+      pendingDescriptionSelection.current = {
+        direction: textarea.selectionDirection,
+        end: source.slice(0, end).replace(/[\r\n]+/gu, ' ').length,
+        start: source.slice(0, start).replace(/[\r\n]+/gu, ' ').length,
+      }
+    }
+    change('description', value)
   }
   const keyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === 'Escape') {
@@ -127,9 +159,9 @@ export function MdxCardLinkEditor({
               タイトル
             </label>
             <div className="flex min-w-0 flex-col gap-1">
-              <input
+              <Input
                 autoFocus
-                className={`h-11 w-full border bg-muted px-3 text-base outline-none sm:h-auto sm:bg-background sm:px-2.5 sm:py-1.5 sm:card-link-editor-small-text ${values.title.length > 0 ? 'border-foreground' : 'border-border focus:border-foreground'}`}
+                className={`h-11 w-full rounded-none border bg-muted px-3 text-base outline-none sm:h-auto sm:bg-background sm:px-2.5 sm:py-1.5 sm:card-link-editor-small-text ${values.title.length > 0 ? 'border-foreground' : 'border-border focus:border-foreground'}`}
                 id="card-link-title"
                 onChange={(event) => {
                   change('title', event.currentTarget.value)
@@ -145,8 +177,7 @@ export function MdxCardLinkEditor({
                   <button
                     className="h-11 self-start border border-border px-3.5 text-sm text-foreground underline underline-offset-4 sm:h-auto sm:border-0 sm:px-0 sm:text-xs"
                     onClick={() => {
-                      setValues((current) => ({ ...current, title: '' }))
-                      onReset('title')
+                      change('title', '')
                     }}
                     type="button"
                   >
@@ -164,12 +195,13 @@ export function MdxCardLinkEditor({
             >
               説明文
             </label>
-            <textarea
-              className="min-h-20 w-full resize-none border border-border bg-muted px-3 py-2 text-base card-link-editor-mobile-line-height outline-none focus:border-foreground sm:h-14 sm:min-h-14 sm:bg-background sm:px-2.5 sm:py-1.5 sm:card-link-editor-small-text"
+            <Textarea
+              className="min-h-20 w-full resize-none rounded-none border border-border bg-muted px-3 py-2 text-base card-link-editor-mobile-line-height outline-none focus:border-foreground sm:h-14 sm:min-h-14 sm:bg-background sm:px-2.5 sm:py-1.5 sm:card-link-editor-small-text"
               id="card-link-description"
               onChange={(event) => {
-                change('description', event.currentTarget.value)
+                descriptionChange(event.currentTarget)
               }}
+              ref={descriptionRef}
               placeholder={
                 ogp?.available === true ? (ogp.description ?? '') : ''
               }
@@ -186,9 +218,9 @@ export function MdxCardLinkEditor({
               画像 URL
             </label>
             <div className="flex min-w-0 flex-col gap-1">
-              <input
+              <Input
                 aria-invalid={imageInvalid}
-                className={`h-11 w-full border bg-muted px-3 text-base outline-none sm:h-auto sm:bg-background sm:px-2.5 sm:py-1.5 sm:card-link-editor-small-text ${imageInvalid ? 'border-destructive' : 'border-border focus:border-foreground'}`}
+                className={`h-11 w-full rounded-none border bg-muted px-3 text-base outline-none sm:h-auto sm:bg-background sm:px-2.5 sm:py-1.5 sm:card-link-editor-small-text ${imageInvalid ? 'border-destructive' : 'border-border focus:border-foreground'}`}
                 id="card-link-image"
                 onChange={(event) => {
                   change('image', event.currentTarget.value)

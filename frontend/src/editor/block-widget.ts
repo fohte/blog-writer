@@ -17,6 +17,7 @@ type BlockWidgetSourceRange = Readonly<{ from: number; to: number }>
 
 interface BlockWidgetOptions {
   attachDecorators?: boolean
+  contentKey?: string | undefined
   destroyPreview?: ((preview: HTMLElement) => void) | undefined
   state: EditorState
   sourceFrom: number
@@ -47,6 +48,7 @@ export function createBlockWidget(
   identity: string,
   {
     attachDecorators = true,
+    contentKey = '',
     destroyPreview,
     state,
     sourceFrom,
@@ -65,8 +67,14 @@ export function createBlockWidget(
       state
         .facet(blockWidgetDecorators)
         .map((decorator) => decorator.identity(state, sourceFrom))
-        .join('\u0000')
-    : String(sourceRange.from) + '\u0000' + String(sourceRange.to)
+        .join('\u0000') +
+      '\u0000' +
+      contentKey
+    : String(sourceRange.from) +
+      '\u0000' +
+      String(sourceRange.to) +
+      '\u0000' +
+      contentKey
   const refreshDecorators = (element: HTMLElement, view: EditorView) => {
     for (const cleanup of decoratorCleanupsByElement.get(element) ?? [])
       cleanup()

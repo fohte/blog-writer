@@ -1,6 +1,6 @@
 import { StateEffect, StateField, type Transaction } from '@codemirror/state'
 
-import { parseMdxComponentTag } from '#editor/mdx-card-link-attributes'
+import { parseMdxComponentTag } from '#markdown/mdx-component-tag'
 
 export type CardLinkSourceRange = Readonly<{ from: number; to: number }>
 

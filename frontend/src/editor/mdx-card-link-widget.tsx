@@ -12,7 +12,6 @@ import { markdownEditorHistory } from '#editor/markdown-editor-history'
 import {
   type CardLinkAttributeName,
   decodeMdxAttributeValue,
-  parseMdxComponentTag,
   updateMdxComponentAttribute,
 } from '#editor/mdx-card-link-attributes'
 import {
@@ -22,6 +21,7 @@ import {
   type CardLinkSourceRange,
 } from '#editor/mdx-card-link-editor-state'
 import type { OgpFetcher, OgpResponse } from '#lib/ogp-api'
+import { parseMdxComponentTag } from '#markdown/mdx-component-tag'
 
 type CardLinkWidgetOptions = Readonly<{
   activeEditor?: ActiveCardLinkEditor
@@ -160,9 +160,6 @@ function renderContent(
         onHistory: (action) => {
           onHistory(view, action)
         },
-        onReset: (field) => {
-          updateAttribute(view, options.activeEditor?.id ?? '', field, '')
-        },
       }),
     )
     return
@@ -175,7 +172,8 @@ function renderContent(
       manual,
       ogp,
       onSpecify: () => {
-        openEditor(view, options.sourceRange)
+        const current = state.props
+        if (current) openEditor(view, current.sourceRange)
       },
     }),
   )
@@ -219,6 +217,14 @@ function renderCardLinkWidget(
   )
 }
 
+function updateCardLinkWidgetOptions(
+  host: HTMLElement,
+  options: CardLinkWidgetOptions,
+) {
+  const state = cardLinkRenderStates.get(host)
+  if (state) state.props = options
+}
+
 function destroyCardLinkWidget(host: HTMLElement) {
   const state = cardLinkRenderStates.get(host)
   cardLinkRenderStates.delete(host)
@@ -242,15 +248,15 @@ export function createMdxCardLinkWidget(options: CardLinkWidgetOptions) {
     identity,
     {
       attachDecorators: activeEditor === undefined,
+      contentKey: activeEditor === undefined ? undefined : source,
       destroyPreview: destroyCardLinkWidget,
       sourceFrom: sourceRange.from,
       sourceRange,
       state,
-      ...(activeEditor !== undefined && {
-        updatePreview: (host: HTMLElement, view: EditorView) => {
-          renderCardLinkWidget(host, view, options)
-        },
-      }),
+      updatePreview: (host: HTMLElement, view: EditorView) => {
+        if (activeEditor) renderCardLinkWidget(host, view, options)
+        else updateCardLinkWidgetOptions(host, options)
+      },
     },
   )
 }
