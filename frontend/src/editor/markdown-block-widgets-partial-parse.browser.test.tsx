@@ -8,6 +8,7 @@ import { userEvent } from 'vitest/browser'
 import { mountMarkdownEditor } from '#editor/__tests__/markdown-editor-setup.test'
 import { DomWidget } from '#editor/dom-widget'
 import { blockWidgetExclusionProviders } from '#editor/markdown-block-widget-exclusions'
+import { markdownImageCaptionStateField } from '#editor/markdown-image-caption-state'
 
 const tableSource = [
   '| Feature | Offline |',
@@ -184,6 +185,98 @@ describe('block previews during interrupted parsing', () => {
       expect(readCompletedOutput()).toEqual(expectedCompletedOutput)
     } finally {
       toDOM.mockRestore()
+      interrupter.now.mockRestore()
+    }
+  })
+
+  it('keeps an active image caption through an interrupted parse', async () => {
+    const prefix = Array.from(
+      { length: 24 },
+      (_, index) => `paragraph ${String(index)}`,
+    ).join('\n\n')
+    const image = '![before](https://image.example.test/photo.png)'
+    const source = `${prefix}\n\n${image}`
+    const interrupter = parseInterrupter(2)
+    const { body, content } = mountMarkdownEditor(
+      source,
+      [interrupter.extension],
+      undefined,
+      { initialSelection: { anchor: source.length } },
+    )
+    const view = content ? EditorView.findFromDOM(content) : null
+    if (!view || !content) throw new Error('The Markdown editor did not mount')
+
+    try {
+      await vi.waitUntil(() => syntaxTreeAvailable(view.state), {
+        timeout: 5_000,
+      })
+      const initialInput = content.querySelector<HTMLTextAreaElement>(
+        'figcaption textarea',
+      )
+      if (!initialInput)
+        throw new Error('The image caption input did not mount')
+      await userEvent.fill(initialInput, 'edited')
+      await vi.waitUntil(() => syntaxTreeAvailable(view.state), {
+        timeout: 5_000,
+      })
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          resolve()
+        })
+      })
+      const input = content.querySelector<HTMLTextAreaElement>(
+        'figcaption textarea',
+      )
+      if (!input)
+        throw new Error('The image caption input did not remain available')
+      const currentImageStart = body.toJSON().indexOf('![')
+      body.insert(currentImageStart, 'Inserted\n')
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          resolve()
+        })
+      })
+      const continuedInput = content.querySelector<HTMLTextAreaElement>(
+        'figcaption textarea',
+      )
+      if (!continuedInput)
+        throw new Error('The image caption input did not remain available')
+
+      const readInterruptedOutput = () => ({
+        body: body.toJSON(),
+        caption: continuedInput.value,
+        editing:
+          view.state.field(markdownImageCaptionStateField)?.id !== undefined,
+        focused: document.activeElement === continuedInput,
+        interruptedParses: interrupter.interruptedParses(),
+        parsedBeforeImage: syntaxTree(view.state).length < currentImageStart,
+        widgetCount: content.querySelectorAll('.cm-markdown-block-widget')
+          .length,
+      })
+      const interruptedState = readInterruptedOutput()
+      await userEvent.keyboard(' continued')
+
+      const readOutput = () => ({
+        interruptedState,
+        body: body.toJSON(),
+        caption: continuedInput.value,
+        focused: document.activeElement === continuedInput,
+      })
+      expect(readOutput()).toEqual({
+        interruptedState: {
+          body: `${prefix}\n\nInserted\n![edited](https://image.example.test/photo.png)`,
+          caption: 'edited',
+          editing: true,
+          focused: true,
+          interruptedParses: [false],
+          parsedBeforeImage: true,
+          widgetCount: 1,
+        },
+        body: `${prefix}\n\nInserted\n![edited continued](https://image.example.test/photo.png)`,
+        caption: 'edited continued',
+        focused: true,
+      })
+    } finally {
       interrupter.now.mockRestore()
     }
   })

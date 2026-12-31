@@ -8,6 +8,7 @@ interface BlockWidgetOptions {
   contentKey?: string | undefined
   destroyPreview?: ((preview: HTMLElement) => void) | undefined
   sourceRange: BlockWidgetSourceRange
+  stableIdentity?: boolean | undefined
   updatePreview?: ((preview: HTMLElement, view: EditorView) => void) | undefined
 }
 
@@ -30,15 +31,17 @@ export function createBlockWidget(
     contentKey = '',
     destroyPreview,
     sourceRange,
+    stableIdentity = false,
     updatePreview,
   }: BlockWidgetOptions,
 ): DomWidget {
-  const equalityKey =
-    String(sourceRange.from) +
-    '\u0000' +
-    String(sourceRange.to) +
-    '\u0000' +
-    contentKey
+  const equalityKey = stableIdentity
+    ? contentKey
+    : String(sourceRange.from) +
+      '\u0000' +
+      String(sourceRange.to) +
+      '\u0000' +
+      contentKey
   const updateElement = (element: HTMLElement, view: EditorView) => {
     const preview = previewsByElement.get(element)
     if (preview) updatePreview?.(preview, view)
