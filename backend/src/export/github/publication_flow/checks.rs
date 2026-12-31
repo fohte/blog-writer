@@ -7,7 +7,8 @@ use crate::{config::ExportDestination, export::publication::state::FailedCheck};
 
 use super::{CheckRun, CheckRunList, CheckSuite, CheckSuiteList, ExportError, ExportService};
 
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CheckSnapshot {
     pub ready: bool,
     pub total: usize,
@@ -21,7 +22,8 @@ pub(crate) struct CheckSnapshot {
     pub anonymous_requests: usize,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct SuiteSnapshot {
     app_slug: String,
     status: String,
@@ -29,7 +31,8 @@ struct SuiteSnapshot {
     run_count: usize,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct RunSnapshot {
     name: String,
     url: String,
@@ -291,7 +294,8 @@ fn latest_statuses(statuses: Vec<CommitStatus>) -> Vec<StatusSnapshot> {
     latest.into_values().collect()
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct StatusSnapshot {
     context: String,
     state: String,

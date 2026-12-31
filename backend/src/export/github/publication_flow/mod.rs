@@ -135,12 +135,20 @@ mod tests {
         app::{self, AppState},
         config::{ExportConfig, ExportDestination, ExportFormat},
         db,
-        export::{ExportError, ExportService, publication::PublicationService},
+        export::{
+            ExportError, ExportService,
+            publication::{
+                PublicationService,
+                state::{PublicationProgress, PublicationStage, PublicationStatus},
+            },
+        },
         host_origin::HostOriginPolicy,
         sync::SyncService,
     };
 
-    use super::{ChangeValidation, CheckSnapshot, MergeRequestResult, MergeResult};
+    use super::{
+        ChangeValidation, CheckSnapshot, MergeRequestResult, MergeResult, ReflectionResult,
+    };
 
     const ARTICLE_ID: &str = "article-example";
     const ARTICLE_PATH: &str = "posts/example-article.mdx";
@@ -163,6 +171,14 @@ mod tests {
     }
 
     async fn fixture(article_sha: &str) -> TestResult<Fixture> {
+        fixture_with_article(article_sha, ARTICLE_CONTENT, json!([])).await
+    }
+
+    async fn fixture_with_article(
+        article_sha: &str,
+        article_content: &str,
+        changed_files: serde_json::Value,
+    ) -> TestResult<Fixture> {
         let github = MockServer::start().await;
         let octo_sts = MockServer::start().await;
         let token_file = tempfile::NamedTempFile::new()?;
@@ -201,14 +217,16 @@ mod tests {
             .await;
         Mock::given(method("GET"))
             .and(path("/repos/writer/notes/compare/main...head-sha"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"files":[]})))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "files":changed_files
+            })))
             .mount(&github)
             .await;
         Mock::given(method("GET"))
             .and(path(format!("/repos/writer/notes/contents/{ARTICLE_PATH}")))
             .and(query_param("ref", "head-sha"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "content":STANDARD.encode(ARTICLE_CONTENT),
+                "content":STANDARD.encode(article_content),
                 "sha":article_sha,
                 "encoding":"base64"
             })))
@@ -247,6 +265,135 @@ mod tests {
             export,
             sync,
         })
+    }
+
+    fn publication_progress(content: &str) -> PublicationProgress {
+        PublicationProgress {
+            destination_id: "site-example".to_owned(),
+            pull_number: 7,
+            pull_url: "https://example.test/pull/7".to_owned(),
+            slug: "example-article".to_owned(),
+            published_at: "2030-07-11T09:30:00+09:00".to_owned(),
+            date_to_apply: Some("2030-07-11T09:30:00+09:00".to_owned()),
+            path: ARTICLE_PATH.to_owned(),
+            article_paths: vec![ARTICLE_PATH.to_owned()],
+            is_update: false,
+            source_sha: "article-sha".to_owned(),
+            desired_content_sha256: super::prepare::content_sha256(content),
+            started_at: 1,
+            confirmed_commit: None,
+            status: PublicationStatus::Running,
+            stage: PublicationStage::Reflection,
+            checks_done: 0,
+            checks_total: 0,
+            waiting_for_generated_commits: false,
+            failure: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn deletes_extra_article_candidates_when_the_target_is_already_reflected() -> TestResult {
+        let expected_content = crate::export::publication::frontmatter::set_frontmatter_date(
+            ARTICLE_CONTENT,
+            "2030-07-11T09:30:00+09:00",
+        )
+        .ok_or("article frontmatter was not updated")?;
+        let fixture = fixture_with_article(
+            "article-sha",
+            &expected_content,
+            json!([
+                {"filename":ARTICLE_PATH,"status":"added"},
+                {"filename":"posts/extra-article.mdx","status":"added"}
+            ]),
+        )
+        .await?;
+        Mock::given(method("POST"))
+            .and(path("/graphql"))
+            .and(body_json(json!({
+                "query":"mutation CreateCommitOnBranch($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+                "variables":{"input":{
+                    "branch":{
+                        "repositoryNameWithOwner":"writer/notes",
+                        "branchName":"blog-writer/article-example"
+                    },
+                    "expectedHeadOid":"head-sha",
+                    "fileChanges":{
+                        "additions":[],
+                        "deletions":[{"path":"posts/extra-article.mdx"}]
+                    },
+                    "message":{"headline":"Publish posts/example-article.mdx","body":""}
+                }}
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data":{"createCommitOnBranch":{"commit":{"oid":"confirmed-sha"}}}
+            })))
+            .expect(1)
+            .mount(&fixture._github)
+            .await;
+        let destination = fixture
+            .export
+            .destinations()
+            .first()
+            .ok_or("missing export destination")?;
+
+        let result = fixture
+            .export
+            .reflect_publication(
+                destination,
+                ARTICLE_ID,
+                &publication_progress(&expected_content),
+            )
+            .await?;
+
+        assert_eq!(
+            result,
+            ReflectionResult::Committed("confirmed-sha".to_owned())
+        );
+        fixture._github.verify().await;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn skips_a_commit_when_the_target_is_already_reflected_without_extra_candidates()
+    -> TestResult {
+        let expected_content = crate::export::publication::frontmatter::set_frontmatter_date(
+            ARTICLE_CONTENT,
+            "2030-07-11T09:30:00+09:00",
+        )
+        .ok_or("article frontmatter was not updated")?;
+        let fixture = fixture_with_article(
+            "article-sha",
+            &expected_content,
+            json!([{"filename":ARTICLE_PATH,"status":"added"}]),
+        )
+        .await?;
+        Mock::given(method("POST"))
+            .and(path("/graphql"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&fixture._github)
+            .await;
+        let destination = fixture
+            .export
+            .destinations()
+            .first()
+            .ok_or("missing export destination")?;
+
+        let result = fixture
+            .export
+            .reflect_publication(
+                destination,
+                ARTICLE_ID,
+                &publication_progress(&expected_content),
+            )
+            .await?;
+
+        assert_eq!(
+            result,
+            ReflectionResult::AlreadyReflected("head-sha".to_owned())
+        );
+        fixture._github.verify().await;
+        Ok(())
     }
 
     async fn seed_article_index(sync: &SyncService) -> TestResult {
@@ -552,6 +699,43 @@ mod tests {
             result,
             Err(ExportError::RateLimited(Duration::from_secs(7)))
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn does_not_retry_an_authenticated_rate_limit_as_anonymous() -> TestResult {
+        let fixture = fixture("article-sha").await?;
+        Mock::given(method("GET"))
+            .and(path("/repos/writer/notes/commits/head-sha/check-suites"))
+            .respond_with(|request: &MockRequest| {
+                if request.headers.contains_key("authorization") {
+                    ResponseTemplate::new(429).insert_header("retry-after", "7")
+                } else {
+                    ResponseTemplate::new(200).set_body_json(json!({
+                        "total_count":0,
+                        "check_suites":[]
+                    }))
+                }
+            })
+            .expect(1)
+            .mount(&fixture._github)
+            .await;
+        let destination = fixture
+            .export
+            .destinations()
+            .first()
+            .ok_or("missing export destination")?;
+
+        let result = fixture
+            .export
+            .publication_check_snapshot(destination, "head-sha")
+            .await;
+
+        assert_eq!(
+            result,
+            Err(ExportError::RateLimited(Duration::from_secs(7)))
+        );
+        fixture._github.verify().await;
         Ok(())
     }
 

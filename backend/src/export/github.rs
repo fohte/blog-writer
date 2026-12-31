@@ -8,18 +8,17 @@ mod publication;
 pub(crate) mod publication_flow;
 mod published_article;
 mod pulls;
+mod rate_limit;
 
 pub(crate) use preview::ArticlePreview;
 
-use std::{
-    fs,
-    sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::{fs, sync::Arc, time::Duration};
 
 use reqwest::{Client, Method, RequestBuilder, Response, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+use rate_limit::{is_rate_limited, rate_limit_delay};
 
 use crate::{
     config::{ExportConfig, ExportDestination, valid_export_date, valid_export_slug},
@@ -485,39 +484,6 @@ async fn successful_response(response: Response) -> Result<Response, ExportError
     } else {
         Err(ExportError::HttpStatus(response.status().as_u16()))
     }
-}
-
-fn is_rate_limited(response: &Response) -> bool {
-    response.status() == StatusCode::TOO_MANY_REQUESTS
-        || (response.status() == StatusCode::FORBIDDEN
-            && response
-                .headers()
-                .get("x-ratelimit-remaining")
-                .is_some_and(|remaining| remaining == "0"))
-}
-
-fn rate_limit_delay(response: &Response) -> Duration {
-    if let Some(seconds) = response
-        .headers()
-        .get("retry-after")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<u64>().ok())
-    {
-        return Duration::from_secs(seconds.max(1));
-    }
-    if let Some(seconds) = response
-        .headers()
-        .get("x-ratelimit-reset")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<u64>().ok())
-    {
-        let reset_at = UNIX_EPOCH + Duration::from_secs(seconds);
-        return reset_at
-            .duration_since(SystemTime::now())
-            .unwrap_or_default()
-            .max(Duration::from_secs(1));
-    }
-    Duration::from_secs(60)
 }
 
 #[cfg(test)]

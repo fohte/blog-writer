@@ -1,4 +1,5 @@
 pub(super) mod frontmatter;
+mod pacing;
 mod runner;
 pub(super) mod state;
 
@@ -218,13 +219,14 @@ mod tests {
         fs,
         sync::{
             Arc,
-            atomic::{AtomicBool, Ordering},
+            atomic::{AtomicBool, AtomicUsize, Ordering},
         },
         time::Duration,
     };
 
     use base64::{Engine, engine::general_purpose::STANDARD};
     use indoc::indoc;
+    use rstest::rstest;
     use serde_json::json;
     use sha2::{Digest, Sha256};
     use tokio::time::{sleep, timeout};
@@ -257,8 +259,15 @@ mod tests {
 
     type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
+    #[rstest]
+    #[case::checks_complete(false, false)]
+    #[case::rate_limit_after_connection_failure(true, false)]
+    #[case::merge_rejected_after_the_pr_is_merged(false, true)]
     #[tokio::test]
-    async fn waits_for_stable_checks_and_publishes_with_short_polling() -> TestResult {
+    async fn waits_for_stable_checks_and_publishes_with_short_polling(
+        #[case] rate_limit_after_connection_failure: bool,
+        #[case] merge_rejected_after_the_pr_is_merged: bool,
+    ) -> TestResult {
         let github = MockServer::start().await;
         let octo_sts = MockServer::start().await;
         let token_file = tempfile::NamedTempFile::new()?;
@@ -321,6 +330,8 @@ mod tests {
             .await;
 
         let commit_created = Arc::new(AtomicBool::new(false));
+        let merge_rejected_state = Arc::new(AtomicBool::new(false));
+        let pull_merge_state = Arc::clone(&merge_rejected_state);
         let commit_state = Arc::clone(&commit_created);
         Mock::given(method("GET"))
             .and(path("/repos/writer/notes/pulls/7"))
@@ -330,11 +341,12 @@ mod tests {
                 } else {
                     "head-sha"
                 };
+                let merged = pull_merge_state.load(Ordering::SeqCst);
                 ResponseTemplate::new(200).set_body_json(json!({
                     "html_url":"https://example.test/pull/7",
                     "number":7,
-                    "state":"open",
-                    "merged_at":null,
+                    "state":if merged {"closed"} else {"open"},
+                    "merged_at":if merged {Some("2030-07-11T00:00:00Z")} else {None},
                     "head":{"sha":head_sha},
                     "mergeable":true,
                     "mergeable_state":"clean"
@@ -353,22 +365,38 @@ mod tests {
             })
             .mount(&github)
             .await;
+        let check_request_count = Arc::new(AtomicUsize::new(0));
+        let check_request_counter = Arc::clone(&check_request_count);
+        let expected_check_requests = if rate_limit_after_connection_failure {
+            4
+        } else {
+            2
+        };
         Mock::given(method("GET"))
             .and(path(
                 "/repos/writer/notes/commits/confirmed-sha/check-suites",
             ))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "total_count":1,
-                "check_suites":[{
-                    "id":11,
-                    "latest_check_runs_count":1,
-                    "status":"completed",
-                    "conclusion":"success",
-                    "app":{"slug":"github-actions"},
-                    "url":"https://example.test/suite/11"
-                }]
-            })))
-            .expect(2)
+            .respond_with(move |_request: &wiremock::Request| {
+                let request_index = check_request_counter.fetch_add(1, Ordering::SeqCst);
+                if rate_limit_after_connection_failure && request_index == 0 {
+                    return ResponseTemplate::new(500);
+                }
+                if rate_limit_after_connection_failure && request_index == 1 {
+                    return ResponseTemplate::new(429).insert_header("retry-after", "1");
+                }
+                ResponseTemplate::new(200).set_body_json(json!({
+                    "total_count":1,
+                    "check_suites":[{
+                        "id":11,
+                        "latest_check_runs_count":1,
+                        "status":"completed",
+                        "conclusion":"success",
+                        "app":{"slug":"github-actions"},
+                        "url":"https://example.test/suite/11"
+                    }]
+                }))
+            })
+            .expect(expected_check_requests)
             .mount(&github)
             .await;
         Mock::given(method("GET"))
@@ -397,9 +425,21 @@ mod tests {
             .await;
         Mock::given(method("PUT"))
             .and(path("/repos/writer/notes/pulls/7/merge-async"))
-            .respond_with(ResponseTemplate::new(202).set_body_json(json!({
-                "details":{"uuid":"merge-operation-id"}
-            })))
+            .respond_with({
+                let merge_rejected_state = Arc::clone(&merge_rejected_state);
+                move |_request: &wiremock::Request| {
+                    if merge_rejected_after_the_pr_is_merged {
+                        merge_rejected_state.store(true, Ordering::SeqCst);
+                        ResponseTemplate::new(422).set_body_json(json!({
+                            "message":"GitHub rejected the merge request"
+                        }))
+                    } else {
+                        ResponseTemplate::new(202).set_body_json(json!({
+                            "details":{"uuid":"merge-operation-id"}
+                        }))
+                    }
+                }
+            })
             .expect(1)
             .mount(&github)
             .await;
@@ -408,7 +448,11 @@ mod tests {
                 "/repos/writer/notes/pulls/7/merge-async/merge-operation-id",
             ))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({"status":"merged"})))
-            .expect(1)
+            .expect(if merge_rejected_after_the_pr_is_merged {
+                0_u64
+            } else {
+                1
+            })
             .mount(&github)
             .await;
 
@@ -441,9 +485,17 @@ mod tests {
             export,
             sync.clone(),
             PublicationTiming {
-                poll_interval: Duration::from_millis(1),
+                poll_interval: if rate_limit_after_connection_failure {
+                    Duration::from_millis(250)
+                } else {
+                    Duration::from_millis(1)
+                },
                 timeout: Duration::from_secs(5),
-                connection_grace: Duration::from_secs(1),
+                connection_grace: if rate_limit_after_connection_failure {
+                    Duration::from_millis(200)
+                } else {
+                    Duration::from_secs(1)
+                },
             },
         );
 

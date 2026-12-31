@@ -66,65 +66,25 @@ pub(crate) fn set_frontmatter_date(content: &str, value: &str) -> Option<String>
     let closing_start = closing_start?;
     if let Some((start, text_len, line_len)) = date_line {
         let line = content.get(start..start + text_len)?;
-        let value_start = line
-            .strip_prefix("date:")
-            .map(str::trim_start)
-            .map(|trimmed| line.len() - trimmed.len())?;
-        let raw_value = line.get(value_start..)?;
-        let separator = if raw_value.is_empty()
-            && !line[..value_start]
-                .chars()
-                .next_back()
-                .is_some_and(char::is_whitespace)
-        {
-            " "
+        let parsed = date_value_range(line)?;
+        let prefix = line.get(..parsed.start)?;
+        let suffix = line.get(parsed.end..)?;
+        let replacement = if parsed.quote.is_some() {
+            format!("{prefix}{value}{suffix}")
         } else {
-            ""
-        };
-        let trailing_comment_separator = if raw_value.starts_with('#') { " " } else { "" };
-        let quote = match raw_value.as_bytes().first() {
-            Some(b'\'') => Some('\''),
-            Some(b'"') => Some('"'),
-            _ => None,
-        };
-        let replacement = if let Some(quote) = quote {
-            let closing_quote = raw_value[1..].find(quote)? + 1;
-            format!(
-                "{}{}{}{}{}",
-                &line[..value_start],
-                quote,
-                value,
-                quote,
-                &raw_value[closing_quote + 1..]
-            )
-        } else {
-            let suffix_start = if raw_value.starts_with('#') {
-                0
+            let separator = if parsed.start == parsed.end
+                && !prefix.chars().next_back().is_some_and(char::is_whitespace)
+            {
+                " "
             } else {
-                raw_value
-                    .char_indices()
-                    .find_map(|(index, character)| {
-                        (character == '#'
-                            && raw_value[..index]
-                                .chars()
-                                .next_back()
-                                .is_some_and(char::is_whitespace))
-                        .then(|| {
-                            raw_value[..index]
-                                .trim_end_matches(char::is_whitespace)
-                                .len()
-                        })
-                    })
-                    .unwrap_or_else(|| raw_value.trim_end_matches(char::is_whitespace).len())
+                ""
             };
-            format!(
-                "{}{}{}{}{}",
-                &line[..value_start],
-                separator,
-                value,
-                trailing_comment_separator,
-                &raw_value[suffix_start..]
-            )
+            let comment_separator = if parsed.comment_without_separator {
+                " "
+            } else {
+                ""
+            };
+            format!("{prefix}{separator}{value}{comment_separator}{suffix}")
         };
         let ending = content.get(start + text_len..start + line_len)?;
         let mut result = String::with_capacity(content.len() + value.len());
@@ -165,32 +125,69 @@ pub(crate) fn frontmatter_date(content: &str) -> Option<String> {
         if line.trim() == "---" {
             return None;
         }
-        let Some(value) = line.strip_prefix("date:") else {
-            continue;
-        };
-        let value = value.trim();
-        if let Some(quote @ ('\'' | '"')) = value.chars().next() {
-            let closing_quote = value[1..].find(quote)? + 1;
-            let trailing = value[closing_quote + 1..].trim_start();
-            if trailing.is_empty() || trailing.starts_with('#') {
-                return Some(value[1..closing_quote].to_owned());
-            }
+        if let Some(range) = date_value_range(line) {
+            return Some(line.get(range.start..range.end)?.to_owned());
         }
-        let value_end = value
-            .char_indices()
-            .find_map(|(index, character)| {
-                (character == '#'
-                    && value[..index]
-                        .chars()
-                        .next_back()
-                        .is_some_and(char::is_whitespace))
-                .then(|| value[..index].trim_end_matches(char::is_whitespace).len())
-            })
-            .unwrap_or(value.len());
-        return Some(value[..value_end].trim_end().to_owned());
+        if line.starts_with("date:") {
+            return None;
+        }
     }
 
     None
+}
+
+struct DateValueRange {
+    start: usize,
+    end: usize,
+    quote: Option<char>,
+    comment_without_separator: bool,
+}
+
+fn date_value_range(line: &str) -> Option<DateValueRange> {
+    let after_key = line.strip_prefix("date:")?;
+    let leading_whitespace = after_key.len() - after_key.trim_start().len();
+    let start = line.len() - after_key.trim_start().len();
+    let raw_value = line.get(start..)?;
+    if let Some(quote @ ('\'' | '"')) = raw_value.chars().next() {
+        let close = raw_value[quote.len_utf8()..].find(quote)? + quote.len_utf8();
+        let trailing = raw_value[close + quote.len_utf8()..].trim_start();
+        if !trailing.is_empty() && !trailing.starts_with('#') {
+            return None;
+        }
+        return Some(DateValueRange {
+            start: start + quote.len_utf8(),
+            end: start + close,
+            quote: Some(quote),
+            comment_without_separator: false,
+        });
+    }
+
+    let comment_start = raw_value
+        .char_indices()
+        .find_map(|(index, character)| {
+            (character == '#'
+                && (index > 0
+                    && raw_value[..index]
+                        .chars()
+                        .next_back()
+                        .is_some_and(char::is_whitespace)))
+            .then_some(index)
+        })
+        .or_else(|| (leading_whitespace > 0 && raw_value.starts_with('#')).then_some(0));
+    let value_end = comment_start.map_or_else(
+        || raw_value.trim_end_matches(char::is_whitespace).len(),
+        |index| {
+            raw_value[..index]
+                .trim_end_matches(char::is_whitespace)
+                .len()
+        },
+    );
+    Some(DateValueRange {
+        start,
+        end: start + value_end,
+        quote: None,
+        comment_without_separator: comment_start == Some(0),
+    })
 }
 
 fn line_content(line: &str) -> &str {
@@ -249,7 +246,7 @@ mod tests {
     use indoc::indoc;
     use rstest::rstest;
 
-    use super::{publication_date, set_frontmatter_date};
+    use super::{frontmatter_date, publication_date, set_frontmatter_date};
 
     #[rstest]
     #[case::positive_offset("2030-07-11T09:30:00+09:00", Some("2030-07-11"))]
@@ -366,6 +363,65 @@ mod tests {
             set_frontmatter_date(content, "2030-07-11T09:30:00+09:00"),
             Some(expected.to_owned())
         );
+    }
+
+    #[rstest]
+    #[case::unquoted(indoc! {"
+        ---
+        date: 2032-04-09
+        ---
+    "}, Some("2032-04-09"))]
+    #[case::single_quoted(indoc! {"
+        ---
+        date: '2032-04-09'
+        ---
+    "}, Some("2032-04-09"))]
+    #[case::double_quoted(indoc! {r#"
+        ---
+        date: "2032-04-09"
+        ---
+    "#}, Some("2032-04-09"))]
+    #[case::quoted_with_comment(indoc! {r#"
+        ---
+        date: '2032-04-09' # publication date
+        ---
+    "#}, Some("2032-04-09"))]
+    #[case::unquoted_with_comment(indoc! {"
+        ---
+        date: 2032-04-09 # publication date
+        ---
+    "}, Some("2032-04-09"))]
+    #[case::unquoted_with_tab_comment(indoc! {"
+        ---
+        date: 2032-04-09\t# publication date
+        ---
+    "}, Some("2032-04-09"))]
+    #[case::empty_with_comment(indoc! {"
+        ---
+        date: # publication date
+        ---
+    "}, Some(""))]
+    #[case::hash_value_without_separator(indoc! {"
+        ---
+        date:#literal
+        ---
+    "}, Some("#literal"))]
+    #[case::missing(indoc! {"
+        ---
+        title: Entry
+        ---
+    "}, None)]
+    #[case::indented_date_is_not_top_level(indoc! {"
+        ---
+        metadata:
+          date: 2032-04-09
+        ---
+    "}, None)]
+    #[case::without_frontmatter(indoc! {"
+        date: 2032-04-09
+    "}, None)]
+    fn reads_the_frontmatter_date(#[case] content: &str, #[case] expected: Option<&str>) {
+        assert_eq!(frontmatter_date(content).as_deref(), expected);
     }
 
     #[test]
