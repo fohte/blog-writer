@@ -121,6 +121,8 @@ export function ArticlePublishView({
         : response.published.date === null
           ? undefined
           : formatPublishedArticleDate(response.published.date)
+  const articleIsPublished =
+    response?.published !== undefined && response.published !== null
   const pullLabel =
     pull?.state === 'open' ? `PR #${String(pull.number)}` : undefined
   const updatedAt = formatArticleFileUpdatedAt(response?.updated_at ?? null)
@@ -191,7 +193,7 @@ export function ArticlePublishView({
   return (
     <>
       {publishedMessage === undefined ? null : (
-        <p className="text-sm leading-relaxed text-muted-foreground-strong">
+        <p className="text-sm leading-relaxed text-muted-foreground-strong md:article-publish-page-published-message">
           {publishedMessage}
         </p>
       )}
@@ -257,7 +259,7 @@ export function ArticlePublishView({
                         {selectedDestination.repository} ·{' '}
                         {selectedDestination.base_branch}
                       </span>
-                      {publishedSlug ? null : (
+                      {articleIsPublished ? null : (
                         <button
                           className="shrink-0 cursor-pointer whitespace-nowrap text-xs text-muted-foreground-strong underline underline-offset-4 disabled:cursor-not-allowed"
                           disabled={actionBusy}

@@ -2284,6 +2284,35 @@ describe('ArticlePublishContainer', () => {
     )
   })
 
+  it('hides the destination change control when a published path differs from the target', async () => {
+    fileResponses.push(
+      response(
+        fileResponse({
+          published: {
+            path: 'archive/previous-entry.md',
+            date: '2031-01-02T14:05:00+09:00',
+          },
+        }),
+      ),
+    )
+    renderPublish()
+    await waitForButton('PR #14 を更新')
+
+    expectState(
+      {
+        destinationRow: document
+          .querySelector('section[aria-label="PR"] dl')
+          ?.children.item(1)?.textContent,
+        slugChange:
+          document.querySelector('button[aria-label="slug を変更"]') !== null,
+      },
+      {
+        destinationRow: 'example/blog · main',
+        slugChange: true,
+      },
+    )
+  })
+
   it('rejects deleting or changing the published date in frontmatter', async () => {
     const { publishedDate } = await renderPublishedDatedArticle()
     await fillTextbox('frontmatter', 'title: "Edited article"')

@@ -91,8 +91,11 @@
 }
 
 @utility article-publish-page-heading {
-  margin-bottom: -18px;
   font-size: 22px;
+}
+
+@utility article-publish-page-published-message {
+  margin-top: -18px;
 }
 
 @utility article-publish-page-header {
