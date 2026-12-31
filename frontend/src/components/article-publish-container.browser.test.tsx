@@ -563,37 +563,41 @@ describe('ArticlePublishContainer', () => {
         contentButton: { label: '内容を見る', disabled: false },
       },
     )
-    expect(sharedArticleRecords).toEqual([
-      {
-        id: 'sample-article',
-        destinationId: 'sample-site',
-        pullRequestUrl: openPull.url,
-        content: contentFor('# Sample body'),
-      },
-    ])
   })
 
-  it('records matching content when the file has no pull request', async () => {
-    const sharedContent = contentFor('# Sample body')
-    fileResponses.push(
-      response(fileResponse({ content: sharedContent, pull_request: null })),
-    )
-    renderPublish()
-    await waitForReact(() => {
-      if (getFileRequestCount() !== 1 || sharedArticleRecords.length !== 1) {
-        throw new Error('Waiting for the shared file record')
-      }
-    })
+  it.each([
+    {
+      case: 'an open pull request',
+      pullRequest: openPull,
+      pullRequestUrl: openPull.url,
+    },
+    { case: 'no pull request', pullRequest: null, pullRequestUrl: null },
+  ])(
+    'records matching content for $case',
+    async ({ pullRequest, pullRequestUrl }) => {
+      const sharedContent = contentFor('# Sample body')
+      fileResponses.push(
+        response(
+          fileResponse({ content: sharedContent, pull_request: pullRequest }),
+        ),
+      )
+      renderPublish()
+      await waitForReact(() => {
+        if (getFileRequestCount() !== 1 || sharedArticleRecords.length !== 1) {
+          throw new Error('Waiting for the shared file record')
+        }
+      })
 
-    expect(sharedArticleRecords).toEqual([
-      {
-        id: 'sample-article',
-        destinationId: 'sample-site',
-        pullRequestUrl: null,
-        content: sharedContent,
-      },
-    ])
-  })
+      expect(sharedArticleRecords).toEqual([
+        {
+          id: 'sample-article',
+          destinationId: 'sample-site',
+          pullRequestUrl,
+          content: sharedContent,
+        },
+      ])
+    },
+  )
 
   it('keeps matching contents open after frontmatter is edited back to the PR value', async () => {
     fileResponses.push(

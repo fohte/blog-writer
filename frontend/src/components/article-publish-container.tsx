@@ -9,10 +9,15 @@ import {
   exportArticleBody,
 } from '#article/export'
 import { preserveMdxBodySpelling } from '#article/preserve-destination-spelling'
+import type {
+  BodyExportState,
+  BodySpellingState,
+} from '#components/article-publish-container-types'
 import { ArticlePublishView } from '#components/article-publish-view'
 import { useArticlePreviewOgp } from '#hooks/use-article-preview-ogp'
 import { useArticlePublishRemote } from '#hooks/use-article-publish-remote'
 import type { ArticlePulls } from '#hooks/use-article-pulls'
+import { useRecordSharedArticle } from '#hooks/use-record-shared-article'
 import {
   ExportConflictError,
   type ExportDestination,
@@ -27,27 +32,6 @@ type ArticlePublishContainerProps = {
   doc: Y.Doc
   destinations: ExportDestination[]
   client: SyncClientApi
-}
-
-type BodyExportState =
-  | { body: string; format: ExportDestination['format']; status: 'pending' }
-  | {
-      body: string
-      format: ExportDestination['format']
-      status: 'ready'
-      content: string
-    }
-  | {
-      body: string
-      format: ExportDestination['format']
-      status: 'failed'
-      error: string
-    }
-
-type BodySpellingState = {
-  body: string
-  remoteContent: string
-  content: string
 }
 
 type PublishComparisonInput = Parameters<typeof compareArticlePublish>[0]
@@ -307,37 +291,17 @@ export function ArticlePublishContainer({
       : getArticleFileSyncChangedLines(remote.response.content ?? '', content)
   const hasChanges =
     remote.status === 'ready' ? publishComparison.hasChanges : undefined
-
-  useEffect(() => {
-    const sharedResponse = remote.response
-    if (
-      remote.status !== 'ready' ||
-      sharedResponse === undefined ||
-      hasChanges !== false ||
-      selectedDestinationId === undefined ||
-      sharedResponse.content === null
-    ) {
-      return
-    }
-    client
-      .recordSharedArticle(
-        article.id,
-        selectedDestinationId,
-        sharedResponse.pull_request?.url ?? null,
-        sharedResponse.content,
-      )
-      .match(
-        () => undefined,
-        () => undefined,
-      )
-  }, [
-    article.id,
+  useRecordSharedArticle({
+    articleId: article.id,
     client,
-    hasChanges,
-    remote.response,
-    remote.status,
-    selectedDestinationId,
-  ])
+    content: remote.status === 'ready' ? remote.response?.content : undefined,
+    destinationId: selectedDestinationId,
+    isMatching: remote.status === 'ready' && hasChanges === false,
+    pullRequestUrl:
+      remote.status === 'ready'
+        ? (remote.response?.pull_request?.url ?? null)
+        : null,
+  })
   const initialCheck =
     !initialPublishComparisonComplete &&
     remote.isInitialCheck &&
