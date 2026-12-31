@@ -426,6 +426,18 @@ mod tests {
         path_template: &str,
         article_url_template: Option<&str>,
     ) -> AppState {
+        state_with_export_path_url_and_frontmatter_fields(
+            path_template,
+            article_url_template,
+            Vec::new(),
+        )
+    }
+
+    fn state_with_export_path_url_and_frontmatter_fields(
+        path_template: &str,
+        article_url_template: Option<&str>,
+        frontmatter_fields: Vec<crate::config::FrontmatterField>,
+    ) -> AppState {
         AppState::new(
             Some(ExportConfig {
                 destinations: vec![ExportDestination {
@@ -436,6 +448,7 @@ mod tests {
                     article_url_template: article_url_template.map(str::to_owned),
                     format: ExportFormat::Mdx,
                     frontmatter_template: "title: {{ title }}".to_owned(),
+                    frontmatter_fields,
                     ogp_json_path: None,
                 }],
                 octo_sts_url: "https://sts.example".to_owned(),
@@ -587,7 +600,76 @@ mod tests {
                         "path_template": "posts/{slug}.mdx",
                         "article_url_template": expected_article_url_template,
                         "format": "mdx",
-                        "frontmatter_template": "title: {{ title }}"
+                        "frontmatter_template": "title: {{ title }}",
+                        "frontmatter_fields": []
+                    }]
+                })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn lists_configured_frontmatter_fields_without_directories() {
+        let response = router(
+            state_with_export_path_url_and_frontmatter_fields(
+                "posts/{slug}.mdx",
+                None,
+                vec![
+                    crate::config::FrontmatterField {
+                        key: "sample-field-one".to_owned(),
+                        label: "Sample field one".to_owned(),
+                        field_type: crate::config::FrontmatterFieldType::Text,
+                        directory: None,
+                    },
+                    crate::config::FrontmatterField {
+                        key: "sample-field-two".to_owned(),
+                        label: "Sample field two".to_owned(),
+                        field_type: crate::config::FrontmatterFieldType::List,
+                        directory: None,
+                    },
+                    crate::config::FrontmatterField {
+                        key: "sample-image".to_owned(),
+                        label: "Sample image".to_owned(),
+                        field_type: crate::config::FrontmatterFieldType::Image,
+                        directory: Some("sample/media".to_owned()),
+                    },
+                ],
+            ),
+            policy(),
+        )
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/export/destinations")
+                .header("host", "localhost:3000")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+        let actual_status = response.status().as_u16();
+        let actual_body: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+
+        assert_eq!(
+            (actual_status, actual_body),
+            (
+                200,
+                json!({
+                    "destinations": [{
+                        "id": "site-one",
+                        "repository": "writer/notes",
+                        "base_branch": "main",
+                        "path_template": "posts/{slug}.mdx",
+                        "article_url_template": null,
+                        "format": "mdx",
+                        "frontmatter_template": "title: {{ title }}",
+                        "frontmatter_fields": [
+                            { "key": "sample-field-one", "label": "Sample field one", "type": "text" },
+                            { "key": "sample-field-two", "label": "Sample field two", "type": "list" },
+                            { "key": "sample-image", "label": "Sample image", "type": "image" }
+                        ]
                     }]
                 })
             )

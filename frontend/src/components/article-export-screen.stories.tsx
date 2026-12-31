@@ -61,6 +61,7 @@ export const PublishSelected: Story = {
             article_url_template: null,
             format: 'mdx',
             frontmatter_template: 'title: {{ title }}',
+            frontmatter_fields: [],
           },
         ]}
         diff={{
