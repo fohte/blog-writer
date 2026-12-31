@@ -91,7 +91,7 @@ export function ArticlePublishView({
   const slugUnavailable = exportTargetState.slugIssue !== undefined
   const pull = response?.pull_request ?? undefined
   const pullLabel =
-    pull === undefined ? undefined : `PR #${String(pull.number)}`
+    pull?.state === 'open' ? `PR #${String(pull.number)}` : undefined
   const updatedAt = formatArticleFileUpdatedAt(response?.updated_at ?? null)
   const sameOpenPull =
     remoteStatus === 'ready' && hasChanges === false && pull?.state === 'open'
@@ -107,6 +107,7 @@ export function ArticlePublishView({
   const showDetails =
     isDifferent ||
     (contentOpen && sameOpenPull !== undefined) ||
+    (remoteStatus === 'ready' && hasChanges === undefined) ||
     ((remoteStatus === 'checking' || remoteStatus === 'failed') &&
       !initialCheck) ||
     remoteStatus === 'idle'
@@ -239,7 +240,6 @@ export function ArticlePublishView({
               </dd>
 
               <ArticlePublishSlug
-                compact
                 disabled={actionBusy}
                 editing={slugEditing}
                 frontmatter={targetFrontmatter}

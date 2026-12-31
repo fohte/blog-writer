@@ -16,7 +16,6 @@ export type ArticlePublishSlugProps = {
   pathTemplate: string
   frontmatter: string
   editing: boolean
-  compact?: boolean | undefined
   disabled?: boolean | undefined
   onEditingChange: (editing: boolean) => void
   onSlugChange: (slug: string | undefined) => boolean
@@ -37,7 +36,6 @@ export function ArticlePublishSlug({
   pathTemplate,
   frontmatter,
   editing,
-  compact = false,
   disabled = false,
   onEditingChange,
   onSlugChange,
@@ -146,23 +144,13 @@ export function ArticlePublishSlug({
 
   return (
     <div
-      className={
-        compact
-          ? 'col-span-2 grid min-w-0 gap-x-4 gap-y-1.5'
-          : 'flex min-w-0 flex-col gap-1.5'
-      }
-      style={
-        compact
-          ? { gridTemplateColumns: 'max-content minmax(0, 1fr)' }
-          : undefined
-      }
+      className="col-span-2 grid min-w-0 gap-x-4 gap-y-1.5"
+      style={{ gridTemplateColumns: 'max-content minmax(0, 1fr)' }}
     >
-      <span
-        className={`text-xs font-bold text-muted-foreground-strong ${compact ? 'pt-1' : ''}`}
-      >
+      <span className="pt-1 text-xs font-bold text-muted-foreground-strong">
         slug
       </span>
-      <div className={compact ? 'min-w-0' : 'contents'}>
+      <div className="min-w-0">
         {showEditor ? (
           <>
             <Input

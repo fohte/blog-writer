@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import {
-  articleDateFromPathTemplate,
-  frontmatterWithRemoteArticleDate,
-} from '#article/article-publish-content'
-import { getArticleExportTargetState } from '#article/export'
+import { getArticlePublishTargetState } from '#article/article-publish-content'
 import {
   type ArticleFileResponse,
   type ArticlePreview,
@@ -49,7 +45,6 @@ export function useArticlePublishRemote({
   const [fileState, setFileState] = useState<ArticleFileState>()
   const [previewState, setPreviewState] = useState<PreviewState>()
   const [error, setError] = useState<string>()
-  const [hasChecked, setHasChecked] = useState(false)
   const [isInitialCheck, setIsInitialCheck] = useState(true)
   const targetRef = useRef<{ date?: string; slug: string } | undefined>(
     undefined,
@@ -66,31 +61,15 @@ export function useArticlePublishRemote({
     fileState.destinationId === destinationId
       ? fileState.response
       : undefined
-  const pathDate =
-    currentResponse?.path === null || currentResponse?.path === undefined
-      ? undefined
-      : articleDateFromPathTemplate(pathTemplate, currentResponse.path)
-  const targetFrontmatter = frontmatterWithRemoteArticleDate(
+  const targetState = getArticlePublishTargetState({
     frontmatter,
-    currentResponse?.content ?? null,
-    pathDate,
-  )
-  const target = getArticleExportTargetState(
+    path: currentResponse?.path ?? null,
     pathTemplate,
+    remoteContent: currentResponse?.content ?? null,
     slug,
-    targetFrontmatter,
-  ).target
-  targetRef.current =
-    target === undefined
-      ? undefined
-      : {
-          ...(pathDate === undefined
-            ? target.date === undefined
-              ? {}
-              : { date: target.date }
-            : { date: pathDate }),
-          slug: target.slug,
-        }
+  })
+  const target = targetState.targetState.target
+  targetRef.current = target
 
   const readPreview = useCallback(
     async (pullNumber: number) => {
@@ -108,11 +87,11 @@ export function useArticlePublishRemote({
         target.date,
       ).match(
         (response) => ({ response }) as const,
-        () => ({ response: undefined }) as const,
+        (previewError) => ({ previewError }) as const,
       )
       if (previewRequestId.current !== currentPreviewRequestId) return
       previewReadInProgress.current = false
-      if (result.response !== undefined) {
+      if ('response' in result) {
         setPreviewState(
           result.response.preview === null
             ? undefined
@@ -124,6 +103,7 @@ export function useArticlePublishRemote({
               },
         )
       } else {
+        console.warn('Article preview request failed', result.previewError)
         const previous = previewStateRef.current
         if (
           previous?.articleId !== articleId ||
@@ -140,9 +120,12 @@ export function useArticlePublishRemote({
   const refresh = useCallback(async (): Promise<RefreshResult> => {
     const target = targetRef.current
     if (destinationId === undefined || target === undefined) {
+      requestId.current += 1
+      previewRequestId.current += 1
+      previewReadInProgress.current = false
       setStatus('idle')
+      setError(undefined)
       hasCheckedRef.current = true
-      setHasChecked(true)
       setIsInitialCheck(false)
       return { ok: false }
     }
@@ -164,7 +147,6 @@ export function useArticlePublishRemote({
     )
     if (requestId.current !== currentRequestId) return { ok: false }
     hasCheckedRef.current = true
-    setHasChecked(true)
     if ('requestError' in result) {
       setStatus('failed')
       setError(
@@ -191,7 +173,7 @@ export function useArticlePublishRemote({
 
   useEffect(() => {
     void refresh()
-  }, [articleId, destinationId, refresh, slug])
+  }, [articleId, destinationId, refresh, slug, target !== undefined])
 
   const response =
     fileState?.articleId === articleId &&
@@ -234,7 +216,6 @@ export function useArticlePublishRemote({
 
   return {
     error,
-    hasChecked,
     isInitialCheck,
     preview,
     refresh,

@@ -8,7 +8,6 @@ import {
   getArticleExportFilename,
   getArticleExportTargetState,
   prependArticleFrontmatter,
-  resolveArticleExportTarget,
 } from '#article/export'
 
 const articleBody = [
@@ -287,70 +286,6 @@ date: "2026-01-16"`,
     expect(prependArticleFrontmatter(frontmatter, 'Article body')).toEqual(
       `---\ntitle: 'A "quoted" title with ''apostrophes'''\ndate: '2031-04-07'\n---\n\nArticle body`,
     )
-  })
-})
-
-describe('resolveArticleExportTarget', () => {
-  it.each([
-    ['date: "2031-04-07"', '2031-04-07'],
-    ["date: '2031-04-07'", '2031-04-07'],
-    ['date: 2031-04-07', '2031-04-07'],
-    ['date: 2031-04-07T09:30:00Z', '2031-04-07'],
-    ['date: "2031-04-07T09:30:00Z"', '2031-04-07'],
-    ["date: '2031-04-07T09:30:00Z'", '2031-04-07'],
-  ])('reads the date from frontmatter %s', (frontmatter, date) => {
-    expect(
-      resolveArticleExportTarget(
-        'posts/{date}-{slug}.mdx',
-        'article',
-        frontmatter,
-      ),
-    ).toEqual({
-      date,
-      slug: 'article',
-      path: `posts/${date}-article.mdx`,
-    })
-  })
-
-  it('uses a date-prefixed slug date and removes its prefix', () => {
-    expect(
-      resolveArticleExportTarget(
-        'posts/{date}-{slug}.mdx',
-        '2031-04-07-article',
-        'date: 2030-12-31',
-      ),
-    ).toEqual({
-      date: '2031-04-07',
-      slug: 'article',
-      path: 'posts/2031-04-07-article.mdx',
-    })
-  })
-
-  it('keeps a date-prefixed slug unchanged when the path has no date', () => {
-    expect(
-      resolveArticleExportTarget(
-        'posts/{slug}.mdx',
-        '2031-04-07-article',
-        'date: 2030-12-31',
-      ),
-    ).toEqual({
-      slug: '2031-04-07-article',
-      path: 'posts/2031-04-07-article.mdx',
-    })
-  })
-
-  it.each([
-    ['missing date', 'article', undefined],
-    ['empty slug after date', '2031-04-07-', 'date: 2030-12-31'],
-    ['invalid slug after date', '2031-04-07-_article', 'date: 2030-12-31'],
-  ])('rejects %s for a dated path', (_label, slug, frontmatter) => {
-    expect(
-      resolveArticleExportTarget(
-        'posts/{date}-{slug}.mdx',
-        slug,
-        frontmatter ?? '',
-      ),
-    ).toEqual(undefined)
   })
 })
 

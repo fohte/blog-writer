@@ -2,15 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import type * as Y from 'yjs'
 
 import {
-  articleDateFromPathTemplate,
   articlePublishHasChanges,
-  frontmatterWithRemoteArticleDate,
+  getArticlePublishTargetState,
 } from '#article/article-publish-content'
 import { readBody } from '#article/body'
 import {
   createArticleFrontmatter,
   exportArticleBody,
-  getArticleExportTargetState,
   prependArticleFrontmatter,
 } from '#article/export'
 import { ArticlePublishView } from '#components/article-publish-view'
@@ -75,7 +73,7 @@ export function ArticlePublishContainer({
   const [destinationId, setDestinationId] = useState<string | undefined>(
     initialDestination?.id,
   )
-  const [slug, setSlug] = useState(article.exportSlug ?? '')
+  const slug = article.exportSlug ?? ''
   const [frontmatter, setFrontmatter] = useState(
     article.exportFrontmatter ??
       (initialDestination === undefined
@@ -123,12 +121,6 @@ export function ArticlePublishContainer({
   }, [doc])
 
   useEffect(() => {
-    if (article.exportSlug !== undefined || slug !== '') {
-      setSlug(article.exportSlug ?? '')
-    }
-  }, [article.exportSlug])
-
-  useEffect(() => {
     if (article.exportFrontmatter !== undefined) {
       frontmatterPersisted.current = true
       setFrontmatter(article.exportFrontmatter)
@@ -161,35 +153,15 @@ export function ArticlePublishContainer({
     frontmatter,
     slug,
   })
-  const remotePathDate =
-    remote.response?.path === null || remote.response?.path === undefined
-      ? undefined
-      : articleDateFromPathTemplate(
-          selectedDestination?.path_template ?? '',
-          remote.response.path,
-        )
-  const targetFrontmatter = frontmatterWithRemoteArticleDate(
-    frontmatter,
-    remote.response?.content ?? null,
-    remotePathDate,
-  )
-  const targetState = getArticleExportTargetState(
-    selectedDestination?.path_template ?? '',
-    slug,
-    targetFrontmatter,
-  )
-  const target = targetState.target
-  const requestTarget =
-    target === undefined
-      ? undefined
-      : {
-          ...(remotePathDate === undefined
-            ? target.date === undefined
-              ? {}
-              : { date: target.date }
-            : { date: remotePathDate }),
-          slug: target.slug,
-        }
+  const { targetFrontmatter, targetState: exportTargetState } =
+    getArticlePublishTargetState({
+      frontmatter,
+      path: remote.response?.path ?? null,
+      pathTemplate: selectedDestination?.path_template ?? '',
+      remoteContent: remote.response?.content ?? null,
+      slug,
+    })
+  const target = exportTargetState.target
 
   const destinationFormat = selectedDestination?.format
   useEffect(() => {
@@ -307,9 +279,7 @@ export function ArticlePublishContainer({
     setActionBusy(true)
     setActionError(undefined)
     const result = await publishArticle(fetch, sentDestinationId, article.id, {
-      ...(requestTarget?.date === undefined
-        ? {}
-        : { date: requestTarget.date }),
+      ...(sentTarget.date === undefined ? {} : { date: sentTarget.date }),
       slug: sentTarget.slug,
       content: sentContent,
       sha: sentSha,
@@ -381,9 +351,7 @@ export function ArticlePublishContainer({
       onPublish={() => void handlePublish()}
       onRetry={() => void remote.refresh()}
       onSlugChange={(value) => {
-        const updated = updateSettings({ slug: value })
-        if (updated) setSlug(value ?? '')
-        return updated
+        return updateSettings({ slug: value })
       }}
       preview={remote.preview}
       remoteStatus={remote.status}

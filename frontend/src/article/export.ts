@@ -62,14 +62,6 @@ export function getArticleExportTargetState(
   }
 }
 
-export function resolveArticleExportTarget(
-  pathTemplate: string,
-  slug: string,
-  frontmatter: string,
-): ArticleExportTarget | undefined {
-  return getArticleExportTargetState(pathTemplate, slug, frontmatter).target
-}
-
 export function prependArticleFrontmatter(
   frontmatter: string,
   body: string,

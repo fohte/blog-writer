@@ -1,4 +1,57 @@
+import {
+  type ArticleExportTargetState,
+  getArticleExportTargetState,
+} from '#article/export'
 import { formatLocalDate, formatLocalTime } from '#article/format-local-date'
+
+export function getArticlePublishTargetState({
+  frontmatter,
+  path,
+  pathTemplate,
+  remoteContent,
+  slug,
+}: {
+  frontmatter: string
+  path: string | null
+  pathTemplate: string
+  remoteContent: string | null
+  slug: string
+}): {
+  pathDate: string | undefined
+  targetFrontmatter: string
+  targetState: ArticleExportTargetState
+} {
+  const pathDate =
+    path === null ? undefined : articleDateFromPathTemplate(pathTemplate, path)
+  const targetFrontmatter = frontmatterWithRemoteArticleDate(
+    frontmatter,
+    remoteContent,
+    pathDate,
+  )
+  const targetState = getArticleExportTargetState(
+    pathTemplate,
+    slug,
+    targetFrontmatter,
+  )
+  const target = targetState.target
+  return {
+    pathDate,
+    targetFrontmatter,
+    targetState:
+      pathDate === undefined || target === undefined
+        ? targetState
+        : {
+            ...targetState,
+            target: {
+              ...target,
+              date: pathDate,
+              path: pathTemplate
+                .replace('{date}', pathDate)
+                .replace('{slug}', target.slug),
+            },
+          },
+  }
+}
 
 export function articleDateFromPathTemplate(
   pathTemplate: string,
@@ -41,8 +94,9 @@ export function frontmatterWithRemoteArticleDate(
   const dateLine =
     remoteContent === null
       ? undefined
-      : (articleDateLine(remoteContent) ??
-        (pathDate === undefined ? undefined : `date: ${pathDate}`))
+      : pathDate === undefined
+        ? articleDateLine(remoteContent)
+        : `date: ${pathDate}`
   if (dateLine === undefined) return frontmatter
 
   const lines = frontmatter.split('\n')

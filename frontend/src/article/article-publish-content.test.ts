@@ -5,6 +5,7 @@ import {
   articlePublishHasChanges,
   formatArticleFileUpdatedAt,
   frontmatterWithRemoteArticleDate,
+  getArticlePublishTargetState,
 } from '#article/article-publish-content'
 
 describe('articleDateFromPathTemplate', () => {
@@ -35,6 +36,12 @@ describe('frontmatterWithRemoteArticleDate', () => {
       'title: Entry\ntags: [notes]\ndate: 2032-04-09',
     ],
     [
+      'title: Entry\ndate: 2032-04-09',
+      '---\ntitle: Old title\ndate: 2032-04-09\n---\n\nBody',
+      '2031-01-02',
+      'title: Entry\ndate: 2031-01-02',
+    ],
+    [
       'title: Entry',
       '---\ntitle: Old title\n---\n\nBody',
       '2032-04-09',
@@ -49,6 +56,32 @@ describe('frontmatterWithRemoteArticleDate', () => {
       ).toEqual(expected)
     },
   )
+})
+
+describe('getArticlePublishTargetState', () => {
+  it('uses the existing article path date for comparison and publishing', () => {
+    expect(
+      getArticlePublishTargetState({
+        frontmatter: 'title: Entry\ndate: 2032-04-09',
+        path: 'posts/2031-01-02-entry.md',
+        pathTemplate: 'posts/{date}-{slug}.md',
+        remoteContent: '---\ntitle: Old title\ndate: 2032-04-09\n---\n\nBody',
+        slug: '2032-04-09-entry',
+      }),
+    ).toEqual({
+      pathDate: '2031-01-02',
+      targetFrontmatter: 'title: Entry\ndate: 2031-01-02',
+      targetState: {
+        target: {
+          date: '2031-01-02',
+          slug: 'entry',
+          path: 'posts/2031-01-02-entry.md',
+        },
+        slugIssue: undefined,
+        dateIssue: undefined,
+      },
+    })
+  })
 })
 
 describe('articlePublishHasChanges', () => {
