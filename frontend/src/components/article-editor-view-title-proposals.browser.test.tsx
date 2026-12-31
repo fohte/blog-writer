@@ -450,7 +450,6 @@ describe('title suggestions in the article editor', () => {
         const titleMarkerGap = Math.round(titleTextLeft - titleMarkerRect.right)
         const bodyMarkerGap = Math.round(bodyTextLeft - markerRect.right)
         return {
-          viewportWidth: width,
           bodyTextOffset: Math.round(bodyTextLeft - titleTextLeft),
           bodyTextAlignedWithTitle:
             Math.round(bodyTextLeft - titleTextLeft) === 0,
@@ -465,7 +464,6 @@ describe('title suggestions in the article editor', () => {
         }
       }
       expect(readOutput()).toEqual({
-        viewportWidth: width,
         bodyTextOffset: 0,
         bodyTextAlignedWithTitle: true,
         titleMarkerGap: 2,
