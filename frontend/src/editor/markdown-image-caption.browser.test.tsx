@@ -8,6 +8,7 @@ import { userEvent } from 'vitest/browser'
 
 import { mountMarkdownEditor } from '#editor/__tests__/markdown-editor-setup.test'
 import { markdownImageCaptionStateField } from '#editor/markdown-image-caption-state'
+import { nextFrame } from '#test-support/browser.test-support.test'
 
 describe('Markdown image captions', () => {
   it('renders the caption and uses the image URL when the caption contains a URL', () => {
@@ -641,11 +642,7 @@ describe('Markdown image captions', () => {
     )
     input.blur()
     await userEvent.click(input)
-    await new Promise<void>((resolve) => {
-      requestAnimationFrame(() => {
-        resolve()
-      })
-    })
+    await nextFrame()
     await userEvent.keyboard('X')
 
     const readOutput = () => ({
