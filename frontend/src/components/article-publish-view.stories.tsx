@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
+import sampleOgpImageUrl from '#components/article-publish-ogp-image-fixture.svg?url'
 import { ArticlePublishView } from '#components/article-publish-view'
 import type { ExportDestination } from '#lib/article-export-api'
 
@@ -61,6 +62,9 @@ const meta = {
     onRetry: () => {},
     onContentOpenChange: () => {},
     onPublish: () => {},
+    onPreviewOgpRetry: () => {},
+    onPreviewOgpImageLoad: () => {},
+    onPreviewOgpImageError: () => {},
   },
 } satisfies Meta<typeof ArticlePublishView>
 
@@ -95,7 +99,7 @@ export const SameAsOpenPull: Story = {
 }
 
 export const SameAsOpenPullWithPreview: Story = {
-  name: 'the matching pull request has a ready preview',
+  name: 'the matching pull request preview shows its OG image',
   args: {
     changeLines: [],
     hasChanges: false,
@@ -103,6 +107,7 @@ export const SameAsOpenPullWithPreview: Story = {
       status: 'ready',
       url: 'https://preview.example.test/sample-entry',
     },
+    previewOgpState: { status: 'ready', imageUrl: sampleOgpImageUrl },
   },
 }
 
@@ -242,6 +247,20 @@ export const PreviewReady: Story = {
     preview: {
       status: 'ready',
       url: 'https://preview.example.test/sample-entry',
+    },
+  },
+}
+
+export const PreviewReadyWithUncommittedChanges: Story = {
+  name: 'the article has changes while its preview OG image is ready',
+  args: {
+    preview: {
+      status: 'ready',
+      url: 'https://preview.example.test/sample-entry',
+    },
+    previewOgpState: {
+      status: 'ready',
+      imageUrl: sampleOgpImageUrl,
     },
   },
 }
