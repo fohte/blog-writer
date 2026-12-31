@@ -21,7 +21,7 @@ const metadata = {
   title: 'A useful guide',
 }
 const imageGridClassName =
-  'mt-4 grid grid-cols-1 items-start gap-4 sm:auto-cols-fr sm:grid-flow-col [&>figure]:mt-0'
+  'mt-4 grid grid-cols-1 items-start gap-4 sm:auto-cols-fr sm:grid-flow-col [&>figure]:mt-0 [&>figure]:py-0'
 
 function editorLines(content: HTMLElement | null): string[] {
   return [...(content?.querySelectorAll<HTMLElement>('.cm-line') ?? [])].map(

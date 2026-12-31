@@ -1,10 +1,19 @@
 import type { EditorState } from '@codemirror/state'
+import type { EditorView } from '@codemirror/view'
 
-import { createMarkdownImagePreview } from '#components/markdown-image-preview'
+import {
+  createMarkdownImagePreview,
+  updateMarkdownImagePreview,
+} from '#components/markdown-image-preview'
 import { createMdxImageGridPreview } from '#components/mdx-image-grid-preview'
 import { createBlockWidget } from '#editor/block-widget'
 import type { MarkdownSyntaxNode } from '#editor/markdown-block-widget-utils'
-import { createMarkdownImageCaptionWidget } from '#editor/markdown-image-caption-widget'
+import type { ActiveMarkdownImageCaption } from '#editor/markdown-image-caption-state'
+import {
+  createMarkdownImageCaptionFigure,
+  updateMarkdownImageCaptionFigure,
+} from '#editor/markdown-image-caption-widget'
+import type { MarkdownImageCaptionOccurrence } from '#markdown/image-caption-identity'
 import { markdownImageData } from '#markdown/image-data'
 import { imageGridImageData } from '#markdown/image-grid-pairs'
 
@@ -15,10 +24,156 @@ interface ImageGridWidgetSource {
   range: BlockRange
 }
 
-const captionWidgetsByPreview = new WeakMap<
-  HTMLElement,
-  ReturnType<typeof createMarkdownImageCaptionWidget>[]
->()
+function activeIdForImage(
+  node: MarkdownSyntaxNode,
+  occurrence: MarkdownImageCaptionOccurrence,
+  activeCaption: ActiveMarkdownImageCaption | null,
+) {
+  if (activeCaption?.range.from === node.from) return activeCaption.id
+  return occurrence.id === activeCaption?.id
+    ? `${occurrence.id}:node:${String(node.from)}`
+    : occurrence.id
+}
+
+function gridCaptionIdentity(
+  grid: ImageGridWidgetSource,
+  occurrences: ReadonlyMap<number, MarkdownImageCaptionOccurrence>,
+  activeCaption: ActiveMarkdownImageCaption | null,
+) {
+  return grid.images
+    .map((node) => {
+      const occurrence = occurrences.get(node.from)
+      return occurrence
+        ? activeIdForImage(node, occurrence, activeCaption)
+        : node.name
+    })
+    .join('\u0000')
+}
+
+function finishGridCaption(view: EditorView, activeRangeTo: number): number {
+  const closingFrom = view.state.doc
+    .toString()
+    .indexOf('</ImageGrid', activeRangeTo)
+  if (closingFrom === -1) return activeRangeTo
+  const closingLine = view.state.doc.lineAt(closingFrom)
+  return closingLine.to < view.state.doc.length
+    ? closingLine.to + 1
+    : closingLine.to
+}
+
+function createGridImages(
+  view: EditorView,
+  state: EditorState,
+  grid: ImageGridWidgetSource,
+  markdown: string,
+  occurrences: ReadonlyMap<number, MarkdownImageCaptionOccurrence>,
+  activeCaption: ActiveMarkdownImageCaption | null,
+) {
+  return grid.images.flatMap((node) => {
+    const image = imageGridImageData(markdown, node)
+    if (!image) return []
+    if (node.name !== 'Image') {
+      const figure = createMarkdownImagePreview({
+        alt: image.alt,
+        source: image.source,
+        src: image.src,
+      })
+      figure.dataset['gridImageKind'] = node.name
+      return [figure]
+    }
+    const captionData = occurrences.get(node.from)
+    const captionImage = markdownImageData(state.doc, node)
+    if (!captionData || !captionImage) return []
+    const figure = createMarkdownImageCaptionFigure(
+      view,
+      captionImage,
+      activeIdForImage(node, captionData, activeCaption),
+      captionData.occurrence,
+      finishGridCaption,
+    )
+    figure.dataset['gridImageKind'] = node.name
+    return [figure]
+  })
+}
+
+function updateGridImages(
+  preview: HTMLElement,
+  view: EditorView,
+  state: EditorState,
+  grid: ImageGridWidgetSource,
+  markdown: string,
+  occurrences: ReadonlyMap<number, MarkdownImageCaptionOccurrence>,
+  activeCaption: ActiveMarkdownImageCaption | null,
+) {
+  const children = [...preview.children].filter(
+    (child): child is HTMLElement => child instanceof HTMLElement,
+  )
+  const structureChanged =
+    children.length !== grid.images.length ||
+    children.some(
+      (child, index) =>
+        child.dataset['gridImageKind'] !== grid.images[index]?.name,
+    )
+  if (structureChanged) {
+    if (activeCaption) {
+      const node = grid.images.find(
+        (candidate) => candidate.from === activeCaption.range.from,
+      )
+      const child = children.find(
+        (candidate) =>
+          candidate.querySelector('figcaption')?.dataset['imageCaptionId'] ===
+          activeCaption.id,
+      )
+      const captionData = node ? occurrences.get(node.from) : undefined
+      const image = node ? markdownImageData(state.doc, node) : null
+      if (node && child && captionData && image)
+        updateMarkdownImageCaptionFigure(
+          child,
+          view,
+          image,
+          activeIdForImage(node, captionData, activeCaption),
+          captionData.occurrence,
+          finishGridCaption,
+        )
+    }
+    preview.replaceChildren(
+      ...createGridImages(
+        view,
+        state,
+        grid,
+        markdown,
+        occurrences,
+        activeCaption,
+      ),
+    )
+    return
+  }
+
+  for (const [index, node] of grid.images.entries()) {
+    const child = children[index]
+    const image = imageGridImageData(markdown, node)
+    if (!child || !image) continue
+    if (node.name !== 'Image') {
+      updateMarkdownImagePreview(child, {
+        alt: image.alt,
+        source: image.source,
+        src: image.src,
+      })
+      continue
+    }
+    const captionData = occurrences.get(node.from)
+    const captionImage = markdownImageData(state.doc, node)
+    if (!captionData || !captionImage) continue
+    updateMarkdownImageCaptionFigure(
+      child,
+      view,
+      captionImage,
+      activeIdForImage(node, captionData, activeCaption),
+      captionData.occurrence,
+      finishGridCaption,
+    )
+  }
+}
 
 export function createMdxImageGridBlockWidget(
   state: EditorState,
@@ -26,72 +181,36 @@ export function createMdxImageGridBlockWidget(
   markdown: string,
   gridSource: string,
   identity: string,
-  editingCaptionId: string | null,
-  imageOccurrences: ReadonlyMap<number, number>,
+  activeCaption: ActiveMarkdownImageCaption | null,
+  occurrences: ReadonlyMap<number, MarkdownImageCaptionOccurrence>,
 ) {
   return createBlockWidget(
-    (view) => {
-      const childWidgets: ReturnType<
-        typeof createMarkdownImageCaptionWidget
-      >[] = []
-      const preview = createMdxImageGridPreview({
-        images: grid.images.flatMap((node) => {
-          const image = imageGridImageData(markdown, node)
-          if (!image) return []
-          if (node.name !== 'Image')
-            return [
-              createMarkdownImagePreview({
-                alt: image.alt,
-                source: image.source,
-                src: image.src,
-              }),
-            ]
-          const captionImage = markdownImageData(state.doc, node)
-          const occurrence = imageOccurrences.get(node.from)
-          if (!captionImage || occurrence === undefined) return []
-          const id = `image-caption:${captionImage.src}:${String(occurrence)}`
-          const captionWidget = createMarkdownImageCaptionWidget(
-            captionImage,
-            id,
-            occurrence,
-            false,
-            (currentView, activeRangeTo) => {
-              const currentText = currentView.state.doc.toString()
-              const closingFrom = currentText.indexOf(
-                '</ImageGrid',
-                activeRangeTo,
-              )
-              if (closingFrom === -1) return activeRangeTo
-              const closingLine = currentView.state.doc.lineAt(closingFrom)
-              return closingLine.to < currentView.state.doc.length
-                ? closingLine.to + 1
-                : closingLine.to
-            },
-          )
-          const item = captionWidget.toDOM(view)
-          item.classList.remove('cm-markdown-block-widget')
-          item.style.display = 'contents'
-          item.dataset['gridCaptionWidgetIndex'] = String(childWidgets.length)
-          item.querySelector('figure')?.classList.remove('py-2')
-          childWidgets.push(captionWidget)
-          return [item]
-        }),
-      })
-      captionWidgetsByPreview.set(preview, childWidgets)
-      return preview
-    },
+    (view) =>
+      createMdxImageGridPreview({
+        images: createGridImages(
+          view,
+          state,
+          grid,
+          markdown,
+          occurrences,
+          activeCaption,
+        ),
+      }),
     identity,
     {
-      contentKey: `${gridSource}:${editingCaptionId ?? 'idle'}`,
+      contentKey: `${gridSource}:${gridCaptionIdentity(grid, occurrences, activeCaption)}:${activeCaption?.id ?? 'idle'}`,
       sourceRange: grid.range,
       stableIdentity: true,
       updatePreview: (preview, view) => {
-        for (const item of preview.children) {
-          if (!(item instanceof HTMLElement)) continue
-          const index = Number(item.dataset['gridCaptionWidgetIndex'])
-          const widget = captionWidgetsByPreview.get(preview)?.[index]
-          if (widget) widget.updateDOM(item, view, widget)
-        }
+        updateGridImages(
+          preview,
+          view,
+          state,
+          grid,
+          markdown,
+          occurrences,
+          activeCaption,
+        )
       },
     },
   )

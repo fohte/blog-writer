@@ -1,8 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useLayoutEffect, useRef } from 'react'
 
-import { createMarkdownImageCaption } from '#components/markdown-image-caption'
-import { createMarkdownImagePreview } from '#components/markdown-image-preview'
+import {
+  createMarkdownImageCaptionPreview,
+  createMarkdownImagePreview,
+} from '#components/markdown-image-preview'
 import { createMdxImageGridPreview } from '#components/mdx-image-grid-preview'
 
 type StoryArgs = {
@@ -12,32 +14,23 @@ type StoryArgs = {
 const imageSource =
   'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="240" height="160"%3E%3Crect width="240" height="160" fill="%23dbeafe"/%3E%3C/svg%3E'
 
-function caption(value: string, editing = false) {
-  return createMarkdownImageCaption({
-    caption: value,
-    editing,
-    onBlur: () => false,
-    onCancel: () => undefined,
-    onChange: () => undefined,
-    onDetached: () => undefined,
-    onFinish: () => undefined,
-    onFocus: () => undefined,
-    onHistory: () => undefined,
-  })
-}
-
 function markdownImage(value: string, state: StoryArgs['state']) {
-  const figure = createMarkdownImagePreview({
+  return createMarkdownImageCaptionPreview({
     alt: value,
+    caption: {
+      caption: value,
+      editing: state === 'editing' && value.startsWith('変更後'),
+      onBlur: () => false,
+      onCancel: () => undefined,
+      onChange: () => undefined,
+      onDetached: () => undefined,
+      onFinish: () => undefined,
+      onFocus: () => undefined,
+      onHistory: () => undefined,
+    },
     source: `![${value}](${imageSource})`,
     src: imageSource,
-    withCaption: true,
   })
-  figure.classList.remove('py-2')
-  figure.append(
-    caption(value, state === 'editing' && value.startsWith('変更後')),
-  )
-  return figure
 }
 
 function ImageGridStory({ state }: StoryArgs) {

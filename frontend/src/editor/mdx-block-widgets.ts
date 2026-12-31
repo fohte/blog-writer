@@ -20,6 +20,10 @@ import {
 } from '#editor/mdx-card-link-widget'
 import { createMdxImageGridBlockWidget } from '#editor/mdx-image-grid-widget'
 import type { OgpFetcher } from '#lib/ogp-api'
+import {
+  markdownImageCaptionId,
+  type MarkdownImageCaptionOccurrence,
+} from '#markdown/image-caption-identity'
 import { markdownImageData } from '#markdown/image-data'
 import {
   analyzeImageGrids,
@@ -49,6 +53,7 @@ type MdxSyntaxNodes = Readonly<{
 
 interface MdxBlockWidgets {
   decorations: DecorationSet
+  imageCaptionData: ReadonlyMap<number, MarkdownImageCaptionOccurrence> | null
   imageGridRanges: BlockRange[]
   ranges: BlockRange[]
 }
@@ -182,17 +187,23 @@ export function buildMdxBlockWidgetDecorations(
   const ranges: BlockRange[] = []
   const grids = collectImageGrids(state, tags, images)
   const imageGridRanges = grids.map((grid) => grid.range)
-  const imageOccurrences = new Map<number, number>()
+  const imageCaptionData =
+    grids.length > 0 ? new Map<number, MarkdownImageCaptionOccurrence>() : null
   const occurrencesBySource = new Map<string, number>()
   const gridOccurrences = new Map<string, number>()
-  const imageCursor = syntaxTree(state).cursor()
-  while (imageCursor.next()) {
-    if (imageCursor.name !== 'Image') continue
-    const image = markdownImageData(state.doc, imageCursor.node)
-    if (!image) continue
-    const occurrence = occurrencesBySource.get(image.src) ?? 0
-    imageOccurrences.set(imageCursor.from, occurrence)
-    occurrencesBySource.set(image.src, occurrence + 1)
+  if (imageCaptionData) {
+    for (const node of images) {
+      if (node.name !== 'Image') continue
+      const image = markdownImageData(state.doc, node)
+      if (!image) continue
+      const occurrence = occurrencesBySource.get(image.src) ?? 0
+      imageCaptionData.set(node.from, {
+        image,
+        id: markdownImageCaptionId(image.src, occurrence),
+        occurrence,
+      })
+      occurrencesBySource.set(image.src, occurrence + 1)
+    }
   }
 
   for (const grid of grids) {
@@ -231,8 +242,8 @@ export function buildMdxBlockWidgetDecorations(
       markdown,
       source,
       `mdx:image-grid:${gridSignature}:${String(gridOccurrence)}`,
-      editingCaptionInGrid ? activeCaption.id : null,
-      imageOccurrences,
+      activeCaption,
+      imageCaptionData ?? new Map(),
     )
     decorations.push(
       Decoration.replace({ widget, block: true }).range(range.from, range.to),
@@ -306,6 +317,7 @@ export function buildMdxBlockWidgetDecorations(
 
   return {
     decorations: Decoration.set(decorations, true),
+    imageCaptionData,
     imageGridRanges,
     ranges,
   }

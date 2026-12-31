@@ -1143,14 +1143,10 @@ describe('Markdown image captions', () => {
         ) ?? [],
         (input) => input.value,
       ),
-      gridAlignsAtStart: content
-        ?.querySelector('.cm-markdown-block-widget .grid')
-        ?.classList.contains('items-start'),
     })
     expect(readOutput()).toEqual({
       body: source,
       captions: ['first', ''],
-      gridAlignsAtStart: true,
     })
   })
 
@@ -1201,6 +1197,59 @@ describe('Markdown image captions', () => {
       firstCaption: 'same',
       inputPreserved: true,
       secondCaption: '日本語 [a] \\',
+    })
+  })
+
+  it('switches between grid captions without losing either input or its text', async () => {
+    const source = [
+      '<ImageGrid>',
+      '![first](https://image.example.test/first.png)',
+      '![second](https://image.example.test/second.png)',
+      '</ImageGrid>',
+      '',
+      'after',
+    ].join('\n')
+    const { body, content } = mountMarkdownEditor(source, [], undefined, {
+      initialSelection: { anchor: source.indexOf('after') },
+    })
+    const inputs = content?.querySelectorAll<HTMLTextAreaElement>(
+      '.cm-markdown-block-widget figure figcaption textarea',
+    )
+    const firstInput = inputs?.[0]
+    const secondInput = inputs?.[1]
+    const view = content ? EditorView.findFromDOM(content) : null
+    if (!firstInput || !secondInput || !view)
+      throw new Error('The grid caption inputs did not mount')
+
+    await userEvent.fill(firstInput, 'edited first')
+    await userEvent.click(secondInput)
+    await nextFrame()
+    await userEvent.fill(secondInput, 'edited second')
+
+    const readOutput = () => ({
+      active: view.state.field(markdownImageCaptionStateField)?.id ?? null,
+      body: body.toJSON(),
+      firstInputPreserved: firstInput.isConnected,
+      firstValue: firstInput.value,
+      focusedSecond: document.activeElement === secondInput,
+      secondInputPreserved: secondInput.isConnected,
+      secondValue: secondInput.value,
+    })
+    expect(readOutput()).toEqual({
+      active: 'image-caption:https://image.example.test/second.png:0',
+      body: [
+        '<ImageGrid>',
+        '![edited first](https://image.example.test/first.png)',
+        '![edited second](https://image.example.test/second.png)',
+        '</ImageGrid>',
+        '',
+        'after',
+      ].join('\n'),
+      firstInputPreserved: true,
+      firstValue: 'edited first',
+      focusedSecond: true,
+      secondInputPreserved: true,
+      secondValue: 'edited second',
     })
   })
 
@@ -1492,11 +1541,14 @@ describe('Markdown image captions', () => {
     const view = content ? EditorView.findFromDOM(content) : null
     if (!view || !content) throw new Error('The image editor did not mount')
     await vi.waitUntil(
-      () => content.querySelector('figcaption textarea') !== null,
+      () =>
+        content.querySelector(
+          '.cm-markdown-block-widget .grid figcaption textarea',
+        ) !== null,
       { timeout: 5_000 },
     )
     const input = content.querySelector<HTMLTextAreaElement>(
-      'figcaption textarea',
+      '.cm-markdown-block-widget .grid figcaption textarea',
     )
     if (!input) throw new Error('The grid caption input did not mount')
 
@@ -1509,10 +1561,10 @@ describe('Markdown image captions', () => {
       gridParsed: parsedTo >= imageLineEnd,
       value: input.value,
     }
-    body.insert(0, 'prefix\n')
+    body.insert(0, '![outside](https://image.example.test/before.png)\n')
     await nextFrame()
     const continuedInput = content.querySelector<HTMLTextAreaElement>(
-      'figcaption textarea',
+      '.cm-markdown-block-widget .grid figcaption textarea',
     )
     if (!continuedInput)
       throw new Error('The grid caption input did not remain mounted')
@@ -1526,7 +1578,7 @@ describe('Markdown image captions', () => {
       value: continuedInput.value,
     })
     expect(readOutput()).toEqual({
-      body: `prefix\nintro\n\n<ImageGrid>\n![edited 日本語!](https://image.example.test/before.png)\n![other](https://image.example.test/other.png)\n</ImageGrid>\nAfter\n\n${tail}`,
+      body: `![outside](https://image.example.test/before.png)\nintro\n\n<ImageGrid>\n![edited 日本語!](https://image.example.test/before.png)\n![other](https://image.example.test/other.png)\n</ImageGrid>\nAfter\n\n${tail}`,
       duringEdit: {
         documentIncomplete: true,
         focused: true,
