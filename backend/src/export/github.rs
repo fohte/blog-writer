@@ -5,6 +5,7 @@ mod contents;
 mod ogp_json;
 mod preview;
 mod publication;
+mod published_article;
 mod pulls;
 
 pub(crate) use preview::ArticlePreview;
@@ -24,6 +25,7 @@ const GITHUB_API_URL: &str = "https://api.github.com";
 const GITHUB_ACCEPT: &str = "application/vnd.github+json";
 const ARTICLE_BRANCH_PREFIX: &str = "blog-writer/";
 
+pub(crate) use published_article::PublishedArticle;
 pub use pulls::ArticlePull;
 
 #[derive(Clone)]
@@ -40,6 +42,13 @@ pub struct RemoteFile {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ArticleFileSnapshot {
+    pub path: Option<String>,
+    pub file: Option<RemoteFile>,
+    pub published: Option<PublishedArticle>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArticleContent {
     pub date: Option<String>,
     pub slug: String,
@@ -53,6 +62,8 @@ pub enum ExportError {
     RemoteConflict,
     #[error("the requested export path already contains another file")]
     ArticlePathOccupied,
+    #[error("the published article path or date cannot be changed")]
+    PublishedArticleConflict { path: String, date: Option<String> },
     #[error("there are no changes to publish")]
     NoChanges,
     #[error("octo-sts token exchange failed")]
@@ -154,13 +165,13 @@ impl ExportService {
         &self.config.destinations
     }
 
-    pub async fn get_article_file(
+    pub(crate) async fn get_article_file(
         &self,
         destination: &ExportDestination,
         article_id: &str,
         date: Option<&str>,
         slug: &str,
-    ) -> Result<Option<RemoteFile>, ExportError> {
+    ) -> Result<ArticleFileSnapshot, ExportError> {
         validate_article_target(destination, article_id, date, slug)?;
         let (owner, repo) = destination
             .repository_parts()
@@ -169,7 +180,7 @@ impl ExportService {
         let branch = article_branch(article_id);
         let pull = self.find_open_pull(owner, repo, &branch, &token).await?;
         let target_path = destination.file_path(date, slug);
-        let (_, file) = self
+        let location = self
             .get_article_file_with_location(
                 destination,
                 article_location::ArticleLocationRequest {
@@ -182,14 +193,21 @@ impl ExportService {
                 },
             )
             .await?;
-        Ok(file)
+        Ok(ArticleFileSnapshot {
+            path: location
+                .current_file
+                .as_ref()
+                .map(|_| location.current_path.clone()),
+            file: location.current_file,
+            published: location.published,
+        })
     }
 
     async fn get_article_file_with_location(
         &self,
         destination: &ExportDestination,
         request: article_location::ArticleLocationRequest<'_>,
-    ) -> Result<(article_location::ArticleLocation, Option<RemoteFile>), ExportError> {
+    ) -> Result<article_location::ArticleLocation, ExportError> {
         let article_location::ArticleLocationRequest {
             owner,
             repo,
@@ -198,7 +216,7 @@ impl ExportService {
             target_path,
             token,
         } = request;
-        let location = article_location::resolve_article_location(
+        article_location::resolve_article_location(
             self,
             destination,
             article_location::ArticleLocationRequest {
@@ -210,17 +228,7 @@ impl ExportService {
                 token,
             },
         )
-        .await?;
-        let file = self
-            .get_contents_file(
-                destination,
-                &location.current_path,
-                &location.head_oid,
-                token,
-            )
-            .await?;
-
-        Ok((location, file))
+        .await
     }
 
     pub(crate) async fn publish_article(
@@ -675,6 +683,14 @@ mod tests {
 
     async fn mock_pulls(fixture: &Fixture, pulls: serde_json::Value) {
         let has_open_pull = pulls.as_array().is_some_and(|pulls| !pulls.is_empty());
+        mock_open_pull_request_list(fixture, pulls).await;
+        mock_published_pull_history(fixture, json!([])).await;
+        if has_open_pull {
+            mock_open_pull_head_and_files(fixture).await;
+        }
+    }
+
+    async fn mock_open_pull_request_list(fixture: &Fixture, pulls: serde_json::Value) {
         Mock::given(method("GET"))
             .and(path("/repos/writer/notes/pulls"))
             .and(query_param("state", "open"))
@@ -687,9 +703,66 @@ mod tests {
             .expect(1)
             .mount(&fixture.github)
             .await;
-        if has_open_pull {
-            mock_open_pull_head_and_files(fixture).await;
-        }
+    }
+
+    async fn mock_published_pull_history(fixture: &Fixture, pulls: serde_json::Value) {
+        Mock::given(method("GET"))
+            .and(path("/repos/writer/notes/pulls"))
+            .and(query_param("state", "closed"))
+            .and(query_param(
+                "head",
+                format!("writer:blog-writer/{ARTICLE_ID}"),
+            ))
+            .and(query_param("base", "main"))
+            .and(query_param("sort", "created"))
+            .and(query_param("direction", "desc"))
+            .and(query_param("per_page", "100"))
+            .and(github_auth())
+            .respond_with(ResponseTemplate::new(200).set_body_json(pulls))
+            .expect(1)
+            .mount(&fixture.github)
+            .await;
+    }
+
+    async fn mock_published_pull_files(fixture: &Fixture, number: u64, files: serde_json::Value) {
+        Mock::given(method("GET"))
+            .and(path(format!("/repos/writer/notes/pulls/{number}/files")))
+            .and(query_param("per_page", "100"))
+            .and(github_auth())
+            .respond_with(ResponseTemplate::new(200).set_body_json(files))
+            .expect(1)
+            .mount(&fixture.github)
+            .await;
+    }
+
+    async fn mock_published_base_article(
+        fixture: &Fixture,
+        number: u64,
+        path: &str,
+        content: &str,
+    ) {
+        mock_token_exchange(fixture).await;
+        mock_open_pull_request_list(fixture, json!([])).await;
+        mock_published_pull_history(
+            fixture,
+            json!([{ "number": number, "merged_at": "2030-12-31T00:00:00Z" }]),
+        )
+        .await;
+        mock_published_pull_files(
+            fixture,
+            number,
+            json!([{ "filename": path, "status": "modified" }]),
+        )
+        .await;
+        mock_article_contents_read(
+            fixture,
+            path,
+            "main",
+            Some(content),
+            Some("base-article-sha"),
+        )
+        .await;
+        mock_base_reference(fixture).await;
     }
 
     async fn mock_graphql_http_error(fixture: &Fixture, status: u16) {
@@ -730,7 +803,16 @@ mod tests {
     }
 
     async fn mock_open_pull_with_files(fixture: &Fixture, files: serde_json::Value) {
+        mock_open_pull_with_files_and_history(fixture, files, json!([])).await;
+    }
+
+    async fn mock_open_pull_with_files_and_history(
+        fixture: &Fixture,
+        files: serde_json::Value,
+        history: serde_json::Value,
+    ) {
         mock_token_exchange(fixture).await;
+        mock_published_pull_history(fixture, history).await;
         Mock::given(method("GET"))
             .and(path("/repos/writer/notes/pulls"))
             .and(query_param("state", "open"))
@@ -762,6 +844,7 @@ mod tests {
 
     async fn mock_open_pull_list(fixture: &Fixture) {
         mock_token_exchange(fixture).await;
+        mock_published_pull_history(fixture, json!([])).await;
         Mock::given(method("GET"))
             .and(path("/repos/writer/notes/pulls"))
             .and(query_param("state", "open"))
@@ -982,8 +1065,13 @@ mod tests {
         assert_eq!(
             (result, user_agents),
             (
-                Ok(None),
+                Ok(super::ArticleFileSnapshot {
+                    path: None,
+                    file: None,
+                    published: None,
+                }),
                 vec![
+                    Some("blog-writer".to_owned()),
                     Some("blog-writer".to_owned()),
                     Some("blog-writer".to_owned()),
                     Some("blog-writer".to_owned())
@@ -1342,10 +1430,14 @@ mod tests {
 
         assert_eq!(
             actual,
-            Ok(Some(super::RemoteFile {
-                content: BODY.to_owned(),
-                sha: "current-file-sha".to_owned(),
-            }))
+            Ok(super::ArticleFileSnapshot {
+                path: Some(FILE_PATH.to_owned()),
+                file: Some(super::RemoteFile {
+                    content: BODY.to_owned(),
+                    sha: "current-file-sha".to_owned(),
+                }),
+                published: None,
+            })
         );
         fixture.github.verify().await;
         fixture.octo_sts.verify().await;
@@ -1378,10 +1470,486 @@ mod tests {
 
         assert_eq!(
             actual,
-            Ok(Some(super::RemoteFile {
-                content: OLD_BODY.to_owned(),
-                sha: "first-file-sha".to_owned(),
-            }))
+            Ok(super::ArticleFileSnapshot {
+                path: Some("posts/first-entry.mdx".to_owned()),
+                file: Some(super::RemoteFile {
+                    content: OLD_BODY.to_owned(),
+                    sha: "first-file-sha".to_owned(),
+                }),
+                published: None,
+            })
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn get_returns_the_published_path_and_date_when_request_values_differ() {
+        let fixture = fixture().await;
+        let published_path = "posts/published-entry.mdx";
+        let published_content = indoc! {"
+            ---
+            title: Entry
+            date: '2030-12-31'
+            ---
+
+            # Existing entry
+        "};
+        mock_token_exchange(&fixture).await;
+        mock_open_pull_request_list(&fixture, json!([])).await;
+        mock_published_pull_history(
+            &fixture,
+            json!([
+                { "number": 45, "merged_at": null },
+                { "number": 43, "merged_at": "2031-01-03T00:00:00Z" },
+                { "number": 42, "merged_at": "2030-12-31T00:00:00Z" }
+            ]),
+        )
+        .await;
+        mock_published_pull_files(
+            &fixture,
+            43,
+            json!([{ "filename": "posts/stale-entry.mdx", "status": "added" }]),
+        )
+        .await;
+        mock_published_pull_files(
+            &fixture,
+            42,
+            json!([
+                { "filename": OGP_JSON_PATH, "status": "modified" },
+                { "filename": "posts/removed-entry.mdx", "status": "removed" },
+                { "filename": published_path, "status": "modified" }
+            ]),
+        )
+        .await;
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/repos/writer/notes/contents/{OGP_JSON_PATH}"
+            )))
+            .and(query_param("ref", "main"))
+            .and(github_auth())
+            .respond_with(ResponseTemplate::new(404))
+            .expect(0)
+            .mount(&fixture.github)
+            .await;
+        mock_article_contents_read(&fixture, "posts/stale-entry.mdx", "main", None, None).await;
+        mock_article_contents_read(
+            &fixture,
+            published_path,
+            "main",
+            Some(published_content),
+            Some("base-published-sha"),
+        )
+        .await;
+        mock_base_reference(&fixture).await;
+        mock_article_contents_read(
+            &fixture,
+            published_path,
+            BASE_HEAD_SHA,
+            Some(published_content),
+            Some("current-published-sha"),
+        )
+        .await;
+
+        let response = api_router(&fixture)
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!(
+                        "/api/export/site-one/articles/{ARTICLE_ID}?slug=changed-entry&date=2031-01-01"
+                    ))
+                    .header("host", "localhost:3000")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            response_json(response).await,
+            (
+                200,
+                json!({
+                    "path": published_path,
+                    "content": published_content,
+                    "sha": "current-published-sha",
+                    "published": {
+                        "path": published_path,
+                        "date": "2030-12-31"
+                    }
+                })
+            )
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn get_keeps_the_published_path_when_it_exists_on_an_open_pull_request() {
+        let fixture = fixture().await;
+        let published_path = "posts/published-entry.mdx";
+        let published_content = indoc! {"
+            ---
+            date: 2030-12-31
+            ---
+
+            # Updated entry
+        "};
+        mock_open_pull_with_files_and_history(
+            &fixture,
+            json!([{ "filename": "posts/extra-entry.mdx", "status": "added" }]),
+            json!([{ "number": 42, "merged_at": "2030-12-31T00:00:00Z" }]),
+        )
+        .await;
+        mock_published_pull_files(
+            &fixture,
+            42,
+            json!([{ "filename": published_path, "status": "modified" }]),
+        )
+        .await;
+        mock_article_contents_read(
+            &fixture,
+            published_path,
+            "main",
+            Some(indoc! {"
+                ---
+                date: 2030-12-31
+                ---
+
+                # Existing entry
+            "}),
+            Some("base-published-sha"),
+        )
+        .await;
+        mock_article_contents_read(
+            &fixture,
+            published_path,
+            BRANCH_HEAD_SHA,
+            Some(published_content),
+            Some("current-published-sha"),
+        )
+        .await;
+
+        let response = api_router(&fixture)
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!(
+                        "/api/export/site-one/articles/{ARTICLE_ID}?slug=changed-entry"
+                    ))
+                    .header("host", "localhost:3000")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            response_json(response).await,
+            (
+                200,
+                json!({
+                    "path": published_path,
+                    "content": published_content,
+                    "sha": "current-published-sha",
+                    "published": {
+                        "path": published_path,
+                        "date": "2030-12-31"
+                    }
+                })
+            )
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn get_uses_the_open_pull_request_candidate_when_the_published_path_is_missing() {
+        let fixture = fixture().await;
+        let published_path = "posts/published-entry.mdx";
+        let current_path = "posts/renamed-entry.mdx";
+        mock_open_pull_with_files_and_history(
+            &fixture,
+            json!([
+                { "filename": published_path, "status": "removed" },
+                { "filename": current_path, "status": "renamed" }
+            ]),
+            json!([{ "number": 42, "merged_at": "2030-12-31T00:00:00Z" }]),
+        )
+        .await;
+        mock_published_pull_files(
+            &fixture,
+            42,
+            json!([{ "filename": published_path, "status": "modified" }]),
+        )
+        .await;
+        mock_article_contents_read(
+            &fixture,
+            published_path,
+            "main",
+            Some(indoc! {"
+                ---
+                date: 2030-12-31
+                ---
+
+                # Existing entry
+            "}),
+            Some("base-published-sha"),
+        )
+        .await;
+        mock_article_contents_read(&fixture, published_path, BRANCH_HEAD_SHA, None, None).await;
+        mock_article_contents_read(
+            &fixture,
+            current_path,
+            BRANCH_HEAD_SHA,
+            Some(indoc! {"
+                # Renamed entry
+            "}),
+            Some("renamed-file-sha"),
+        )
+        .await;
+
+        let response = api_router(&fixture)
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!(
+                        "/api/export/site-one/articles/{ARTICLE_ID}?slug=changed-entry"
+                    ))
+                    .header("host", "localhost:3000")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            response_json(response).await,
+            (
+                200,
+                json!({
+                    "path": current_path,
+                    "content": indoc! {"
+                        # Renamed entry
+                    "},
+                    "sha": "renamed-file-sha",
+                    "published": {
+                        "path": published_path,
+                        "date": "2030-12-31"
+                    }
+                })
+            )
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[rstest]
+    #[case::path(
+        indoc! {"
+            ---
+            date: 2030-12-31
+            ---
+
+            # Existing entry
+        "},
+        "other-entry",
+        indoc! {"
+            ---
+            date: 2030-12-31
+            ---
+
+            # Updated entry
+        "},
+        "Published article is at `posts/published-entry.mdx` with date `2030-12-31`. Use that path and date to update it"
+    )]
+    #[case::date(
+        indoc! {"
+            ---
+            date: '2030-12-31'
+            ---
+
+            # Existing entry
+        "},
+        "published-entry",
+        indoc! {"
+            ---
+            date: 2031-01-01
+            ---
+
+            # Updated entry
+        "},
+        "Published article is at `posts/published-entry.mdx` with date `2030-12-31`. Use that path and date to update it"
+    )]
+    #[case::missing_submitted_date(
+        indoc! {"
+            ---
+            date: '2030-12-31'
+            ---
+
+            # Existing entry
+        "},
+        "published-entry",
+        indoc! {"
+            ---
+            title: Updated entry
+            ---
+
+            # Updated entry
+        "},
+        "Published article is at `posts/published-entry.mdx` with date `2030-12-31`. Use that path and date to update it"
+    )]
+    #[case::path_without_published_date(
+        indoc! {"
+            ---
+            title: Existing entry
+            ---
+
+            # Existing entry
+        "},
+        "other-entry",
+        BODY,
+        "Published article is at `posts/published-entry.mdx`. Use that path to update it"
+    )]
+    #[tokio::test]
+    async fn rejects_updates_that_change_a_published_path_or_date(
+        #[case] published_content: &str,
+        #[case] slug: &str,
+        #[case] content: &str,
+        #[case] expected_error: &str,
+    ) {
+        let fixture = fixture().await;
+        let published_path = "posts/published-entry.mdx";
+        mock_published_base_article(&fixture, 42, published_path, published_content).await;
+        mock_no_github_writes(&fixture).await;
+
+        let response = api_router(&fixture)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/export/site-one/articles/{ARTICLE_ID}"))
+                    .header("host", "localhost:3000")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "slug": slug,
+                            "content": content,
+                            "sha": null
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            response_json(response).await,
+            (400, json!({"error": expected_error}))
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[rstest]
+    #[case::preserves_existing_date(
+        indoc! {"
+            ---
+            date: 2030-12-31
+            ---
+
+            # Existing entry
+        "},
+        indoc! {"
+            ---
+            date: 2030-12-31
+            ---
+
+            # Updated entry
+        "}
+    )]
+    #[case::allows_new_date_when_published_date_is_missing(
+        indoc! {"
+            ---
+            title: Existing entry
+            ---
+
+            # Existing entry
+        "},
+        indoc! {"
+            ---
+            date: 2031-01-01
+            ---
+
+            # Updated entry
+        "}
+    )]
+    #[tokio::test]
+    async fn updates_a_published_article_at_its_existing_path_and_removes_extra_candidates(
+        #[case] published_content: &str,
+        #[case] updated_content: &str,
+    ) {
+        let fixture = fixture().await;
+        let published_path = "posts/published-entry.mdx";
+        let extra_path = "posts/extra-entry.mdx";
+        mock_open_pull_with_files_and_history(
+            &fixture,
+            json!([
+                { "filename": published_path, "status": "modified" },
+                { "filename": extra_path, "status": "added" }
+            ]),
+            json!([{ "number": 42, "merged_at": "2030-12-31T00:00:00Z" }]),
+        )
+        .await;
+        mock_published_pull_files(
+            &fixture,
+            42,
+            json!([{ "filename": published_path, "status": "modified" }]),
+        )
+        .await;
+        mock_article_contents_read(
+            &fixture,
+            published_path,
+            "main",
+            Some(published_content),
+            Some("base-published-sha"),
+        )
+        .await;
+        mock_article_contents_read(
+            &fixture,
+            published_path,
+            BRANCH_HEAD_SHA,
+            Some(OLD_BODY),
+            Some("current-published-sha"),
+        )
+        .await;
+        mock_exact_graphql_commit(
+            &fixture,
+            BRANCH_HEAD_SHA,
+            &[(published_path, updated_content)],
+            &[extra_path],
+            &format!("Publish {published_path}"),
+        )
+        .await;
+
+        let actual = fixture
+            .service
+            .publish_article(
+                &destination(),
+                ARTICLE_ID,
+                &ArticleContent {
+                    date: None,
+                    slug: "published-entry".to_owned(),
+                    content: updated_content.to_owned(),
+                    sha: Some("current-published-sha".to_owned()),
+                },
+                TestFetcher::unavailable(),
+            )
+            .await;
+
+        assert_eq!(
+            actual,
+            Ok("https://github.example/writer/notes/pull/12".to_owned())
         );
         fixture.github.verify().await;
         fixture.octo_sts.verify().await;
@@ -2707,7 +3275,10 @@ mod tests {
 
         assert_eq!(
             response_json(response).await,
-            (200, json!({ "content": null, "sha": null }))
+            (
+                200,
+                json!({ "path": null, "content": null, "sha": null, "published": null })
+            )
         );
         fixture.github.verify().await;
         fixture.octo_sts.verify().await;
@@ -2889,7 +3460,12 @@ mod tests {
             response_json(response).await,
             (
                 200,
-                json!({ "content": format!("![a]({draft_path})"), "sha": "file-sha" }),
+                json!({
+                    "path": FILE_PATH,
+                    "content": format!("![a]({draft_path})"),
+                    "sha": "file-sha",
+                    "published": null
+                }),
             ),
         );
         fixture.github.verify().await;
@@ -2934,10 +3510,14 @@ mod tests {
 
         assert_eq!(
             actual,
-            Ok(Some(super::RemoteFile {
-                content: "foo".to_owned(),
-                sha: expected_sha.to_owned(),
-            }))
+            Ok(super::ArticleFileSnapshot {
+                path: Some(FILE_PATH.to_owned()),
+                file: Some(super::RemoteFile {
+                    content: "foo".to_owned(),
+                    sha: expected_sha.to_owned(),
+                }),
+                published: None,
+            })
         );
         fixture.github.verify().await;
         fixture.octo_sts.verify().await;
@@ -2972,10 +3552,14 @@ mod tests {
 
         assert_eq!(
             actual,
-            Ok(Some(super::RemoteFile {
-                content: "foo".to_owned(),
-                sha: "dated-file-sha".to_owned(),
-            }))
+            Ok(super::ArticleFileSnapshot {
+                path: Some(DATED_FILE_PATH.to_owned()),
+                file: Some(super::RemoteFile {
+                    content: "foo".to_owned(),
+                    sha: "dated-file-sha".to_owned(),
+                }),
+                published: None,
+            })
         );
         fixture.github.verify().await;
         fixture.octo_sts.verify().await;
@@ -3216,19 +3800,22 @@ mod tests {
                             "article_id": "article-a",
                             "number": 14,
                             "state": "open",
-                            "url": "https://github.example/writer/notes/pull/14"
+                            "url": "https://github.example/writer/notes/pull/14",
+                            "published": true
                         },
                         {
                             "article_id": "article-b",
                             "number": 9,
                             "state": "merged",
-                            "url": "https://github.example/writer/notes/pull/9"
+                            "url": "https://github.example/writer/notes/pull/9",
+                            "published": true
                         },
                         {
                             "article_id": "article-c",
                             "number": 8,
                             "state": "closed",
-                            "url": "https://github.example/writer/notes/pull/8"
+                            "url": "https://github.example/writer/notes/pull/8",
+                            "published": false
                         }
                     ]
                 })

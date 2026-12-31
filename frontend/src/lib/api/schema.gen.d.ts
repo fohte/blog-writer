@@ -266,6 +266,9 @@ export interface components {
   schemas: {
     ArticleFileResponse: {
       content: string | null
+      /** @description Current article file path, or null when no file exists. */
+      path: string | null
+      published: components['schemas']['PublishedArticleResponse'] | null
       sha: string | null
     }
     ArticleFileSyncResponse: {
@@ -298,6 +301,8 @@ export interface components {
       article_id: string
       /** Format: int64 */
       number: number
+      /** @description Whether a merged pull request for the article appears among the 100 newest pull requests in the repository. */
+      published: boolean
       state: components['schemas']['ArticlePullState']
       url: string
     }
@@ -379,6 +384,12 @@ export interface components {
     }
     PublishArticleResponse: {
       url: string
+    }
+    PublishedArticleResponse: {
+      /** @description Frontmatter date with surrounding quotes removed, or null when it is absent. */
+      date: string | null
+      /** @description Path of the article file on the base branch. */
+      path: string
     }
     ResumeArticleFileSyncRequest: {
       hash: string
@@ -981,7 +992,7 @@ export interface operations {
     }
     requestBody?: never
     responses: {
-      /** @description Current article file contents, or null when the file does not exist */
+      /** @description Current article file path and contents, with the published path and frontmatter date when the article has been published */
       200: {
         headers: {
           [name: string]: unknown
@@ -1046,7 +1057,7 @@ export interface operations {
           'application/json': components['schemas']['PublishArticleResponse']
         }
       }
-      /** @description Invalid article ID, slug, or date; an occupied article path; no changes to publish; or more than 50 unregistered HTTP(S) CardLink hrefs */
+      /** @description Invalid article ID, slug, or date; an occupied article path; a change to a published article path or to its date when frontmatter has one; no changes to publish; or more than 50 unregistered HTTP(S) CardLink hrefs */
       400: {
         headers: {
           [name: string]: unknown
@@ -1180,7 +1191,7 @@ export interface operations {
     }
     requestBody?: never
     responses: {
-      /** @description Newest pull request of each article, among the 100 newest pull requests of the destination */
+      /** @description Newest pull request of each article among the 100 newest pull requests of the destination, with whether any pull request for the article among those 100 newest repository pull requests has been merged */
       200: {
         headers: {
           [name: string]: unknown

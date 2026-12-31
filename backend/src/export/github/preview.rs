@@ -65,7 +65,7 @@ impl ExportService {
             return Ok(None);
         };
         let target_path = destination.file_path(date, slug);
-        let (location, file) = self
+        let location = self
             .get_article_file_with_location(
                 destination,
                 ArticleLocationRequest {
@@ -78,7 +78,7 @@ impl ExportService {
                 },
             )
             .await?;
-        if file.is_none() {
+        if location.current_file.is_none() {
             return Ok(None);
         }
         let (article_date, article_slug) = destination
@@ -345,6 +345,19 @@ mod tests {
                     "html_url": "https://github.example/writer/notes/pull/12",
                     "state": "open"
                 }])))
+                .expect(1)
+                .mount(&self.github)
+                .await;
+            Mock::given(method("GET"))
+                .and(path("/repos/writer/notes/pulls"))
+                .and(query_param("state", "closed"))
+                .and(query_param("head", format!("writer:{ARTICLE_BRANCH}")))
+                .and(query_param("base", "main"))
+                .and(query_param("sort", "created"))
+                .and(query_param("direction", "desc"))
+                .and(query_param("per_page", "100"))
+                .and(github_auth())
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
                 .expect(1)
                 .mount(&self.github)
                 .await;

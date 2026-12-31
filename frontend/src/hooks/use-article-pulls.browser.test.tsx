@@ -23,6 +23,7 @@ function pull(number: number) {
     number,
     state: 'open',
     url: `https://github.com/example/site/pull/${String(number)}`,
+    published: false,
   }
 }
 
