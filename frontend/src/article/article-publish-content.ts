@@ -1,0 +1,92 @@
+import { formatLocalDate, formatLocalTime } from '#article/format-local-date'
+
+export function articleDateFromPathTemplate(
+  pathTemplate: string,
+  path: string,
+): string | undefined {
+  let pattern = '^'
+  let index = 0
+  let dateGroup: number | undefined
+  let group = 0
+
+  for (const match of pathTemplate.matchAll(/\{(date|slug)\}/g)) {
+    const placeholderIndex = match.index
+    const placeholder = match[1]
+    pattern += escapeRegularExpression(
+      pathTemplate.slice(index, placeholderIndex),
+    )
+    if (placeholder === 'date') {
+      group += 1
+      dateGroup = group
+      pattern += '(\\d{4}-\\d{2}-\\d{2})'
+    } else {
+      pattern += '[^/]+'
+    }
+    index = placeholderIndex + match[0].length
+  }
+
+  pattern += `${escapeRegularExpression(pathTemplate.slice(index))}$`
+  if (dateGroup === undefined) return undefined
+  const value = new RegExp(pattern).exec(path)?.[dateGroup]
+  return value !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? value
+    : undefined
+}
+
+export function frontmatterWithRemoteArticleDate(
+  frontmatter: string,
+  remoteContent: string | null,
+  pathDate: string | undefined,
+): string {
+  const dateLine =
+    remoteContent === null
+      ? undefined
+      : (articleDateLine(remoteContent) ??
+        (pathDate === undefined ? undefined : `date: ${pathDate}`))
+  if (dateLine === undefined) return frontmatter
+
+  const lines = frontmatter.split('\n')
+  const dateIndex = lines.findIndex((line) => /^date:/.test(line))
+  if (dateIndex >= 0) {
+    lines[dateIndex] = dateLine
+    return lines.join('\n')
+  }
+  if (frontmatter === '') return dateLine
+  return `${frontmatter}${frontmatter.endsWith('\n') ? '' : '\n'}${dateLine}`
+}
+
+export function articlePublishHasChanges(
+  currentPath: string | null,
+  targetPath: string,
+  currentContent: string,
+  nextContent: string,
+): boolean {
+  return currentPath !== targetPath || currentContent !== nextContent
+}
+
+export function formatArticleFileUpdatedAt(
+  updatedAt: string | null,
+  now = Date.now(),
+): string | undefined {
+  if (updatedAt === null) return undefined
+  const timestamp = Date.parse(updatedAt)
+  if (!Number.isFinite(timestamp)) return undefined
+  const date = formatLocalDate(timestamp)
+  return date === formatLocalDate(now)
+    ? formatLocalTime(timestamp)
+    : `${date} ${formatLocalTime(timestamp)}`
+}
+
+function articleDateLine(content: string): string | undefined {
+  const lines = content.split(/\r?\n/)
+  if (lines[0]?.trim() !== '---') return undefined
+  for (const line of lines.slice(1)) {
+    if (line.trim() === '---') return undefined
+    if (line.startsWith('date:')) return line
+  }
+  return undefined
+}
+
+function escapeRegularExpression(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}

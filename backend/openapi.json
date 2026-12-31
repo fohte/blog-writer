@@ -738,7 +738,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Current article file path and contents, with the published path and frontmatter date when the article has been published",
+            "description": "Current article file path and contents, its last update time and pull request, with the published path and frontmatter date when the article has been published",
             "content": {
               "application/json": {
                 "schema": {
@@ -1246,9 +1246,37 @@
   },
   "components": {
     "schemas": {
+      "ArticleFilePullRequest": {
+        "type": "object",
+        "required": ["number", "url", "state"],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "state": {
+            "$ref": "#/components/schemas/ArticleFilePullRequestState"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "ArticleFilePullRequestState": {
+        "type": "string",
+        "enum": ["open", "merged"]
+      },
       "ArticleFileResponse": {
         "type": "object",
-        "required": ["path", "content", "sha", "published"],
+        "required": [
+          "path",
+          "content",
+          "sha",
+          "updated_at",
+          "pull_request",
+          "published"
+        ],
         "properties": {
           "content": {
             "type": ["string", "null"]
@@ -1268,8 +1296,24 @@
               }
             ]
           },
+          "pull_request": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ArticleFilePullRequest",
+                "description": "Open pull request, or the merged pull request that published this article."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sha": {
             "type": ["string", "null"]
+          },
+          "updated_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "Timestamp of the latest commit that changed this article file, or null when no file exists."
           }
         }
       },

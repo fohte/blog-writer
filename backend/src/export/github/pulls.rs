@@ -10,6 +10,38 @@ use super::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
+pub enum ArticleFilePullRequestState {
+    Open,
+    Merged,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ArticleFilePullRequest {
+    pub number: u64,
+    pub url: String,
+    pub state: ArticleFilePullRequestState,
+}
+
+impl ArticleFilePullRequest {
+    pub(crate) fn open(number: u64, url: String) -> Self {
+        Self {
+            number,
+            url,
+            state: ArticleFilePullRequestState::Open,
+        }
+    }
+
+    pub(crate) fn merged(number: u64, url: String) -> Self {
+        Self {
+            number,
+            url,
+            state: ArticleFilePullRequestState::Merged,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
 pub enum ArticlePullState {
     Open,
     Closed,

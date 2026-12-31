@@ -1,4 +1,4 @@
-import { err, errAsync, ok, okAsync } from 'neverthrow'
+import { ok, okAsync } from 'neverthrow'
 import { act, type Dispatch, type SetStateAction, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -6,76 +6,92 @@ import { page, userEvent } from 'vitest/browser'
 import * as Y from 'yjs'
 
 import { setBody } from '#article/body'
-import { exportArticleBody } from '#article/export'
+import { prependArticleFrontmatter } from '#article/export'
 import { ArticlePublishContainer } from '#components/article-publish-container'
-import type { ArticlePull, ExportDestination } from '#lib/article-export-api'
+import type { ArticlePulls } from '#hooks/use-article-pulls'
+import type {
+  ArticleFileResponse,
+  ExportDestination,
+} from '#lib/article-export-api'
 import type { Article, SyncClientApi } from '#lib/sync-client'
-import { SyncClientError } from '#lib/sync-client-errors'
-
-vi.mock('#article/export', { spy: true })
-
-vi.mock('#components/text-diff-view', () => ({
-  TextDiffView: ({
-    original,
-    modified,
-  }: {
-    original: string
-    modified: string
-  }) => (
-    <div data-testid="text-diff">
-      <output data-testid="diff-original">{original}</output>
-      <output data-testid="diff-modified">{modified}</output>
-    </div>
-  ),
-}))
 
 type ArticleExportSettings = Parameters<
   SyncClientApi['updateArticleExportSettings']
 >[1]
 
+type MockResponse = { status: number; payload: unknown } | { error: Error }
+
 let root: Root | undefined
 let doc: Y.Doc | undefined
 let requests: Array<{ method: string; url: string; body: unknown }> = []
-let getResponses: Array<{ status: number; payload: unknown }> = []
-let postResponses: Array<{ status: number; payload: unknown }> = []
+let fileResponses: MockResponse[] = []
+let previewResponses: MockResponse[] = []
+let postResponses: MockResponse[] = []
 let settingsUpdates: Array<{ id: string; settings: ArticleExportSettings }> = []
-let pendingGetResponse: Promise<Response> | undefined
-let settingsUpdateError: SyncClientError | undefined
+let pendingFileResponse: Promise<Response> | undefined
 let setArticleState: Dispatch<SetStateAction<Article>> | undefined
 
 const article: Article = {
-  id: 'article-one',
-  createdAt: new Date(2026, 0, 15).getTime(),
+  id: 'sample-article',
+  createdAt: new Date(2032, 3, 9).getTime(),
   title: 'Sample article',
   exportDestinationId: 'sample-site',
-  exportSlug: 'sample-post',
-  exportFrontmatter: 'title: "Sample article"\ndate: "2026-01-15"',
+  exportSlug: 'sample-entry',
+  exportFrontmatter: 'title: "Sample article"\ndate: "2032-04-09"',
 }
+const articleFrontmatter = article.exportFrontmatter ?? ''
 
 const destination: ExportDestination = {
   id: 'sample-site',
-  repository: 'example/site',
+  repository: 'example/blog',
   base_branch: 'main',
   path_template: 'posts/{slug}.md',
   article_url_template: null,
   format: 'markdown',
   frontmatter_template: 'title: {{ title }}\ndate: {{ date }}',
 }
+
 const destinations: ExportDestination[] = [destination]
-
+const localTimeUpdate = new Date(2026, 0, 15, 8, 16).toISOString()
+const openPull = {
+  number: 14,
+  url: 'https://github.com/example/blog/pull/14',
+  state: 'open',
+} as const
+const mergedPull = {
+  number: 14,
+  url: 'https://github.com/example/blog/pull/14',
+  state: 'merged',
+} as const
 const reloadPulls = vi.fn<() => void>()
+const readPulls = vi.fn<ArticlePulls['read']>(() => ({
+  article_id: 'sample-article',
+  number: 999,
+  state: 'open',
+  url: 'https://github.com/example/blog/pull/999',
+  published: false,
+}))
 
-const destinationFacts = [
-  'リポジトリexample/site',
-  '取り込み先main',
-  'パスposts/{slug}.md',
-  '形式Markdown',
-]
+function contentFor(body: string, frontmatter = article.exportFrontmatter) {
+  return prependArticleFrontmatter(frontmatter ?? '', body)
+}
 
-function articleWithoutFrontmatter(overrides: Partial<Article> = {}): Article {
-  const nextArticle = { ...article, ...overrides }
-  delete nextArticle.exportFrontmatter
-  return nextArticle
+function fileResponse(
+  overrides: Partial<ArticleFileResponse> = {},
+): ArticleFileResponse {
+  return {
+    path: 'posts/sample-entry.md',
+    content: contentFor('Old body'),
+    sha: 'fictional-old-sha',
+    updated_at: localTimeUpdate,
+    pull_request: openPull,
+    published: null,
+    ...overrides,
+  }
+}
+
+function response(payload: unknown, status = 200) {
+  return { status, payload }
 }
 
 function renderPublish(
@@ -84,7 +100,6 @@ function renderPublish(
     article?: Article
     destinations?: ExportDestination[]
     body?: string
-    pull?: ArticlePull
   } = {},
 ) {
   const host = document.createElement('div')
@@ -106,7 +121,6 @@ function renderPublish(
     updateArticleTitle: () => ok(undefined),
     updateArticleExportSettings: (id, nextSettings) => {
       settingsUpdates.push({ id, settings: nextSettings })
-      if (settingsUpdateError !== undefined) return err(settingsUpdateError)
       setArticleState?.((currentArticle) => {
         const nextArticle = { ...currentArticle }
         if (nextSettings.exportDestinationId !== undefined) {
@@ -135,13 +149,14 @@ function renderPublish(
     subscribe: () => () => {},
     destroy: () => {},
   }
+
   function Harness() {
     const [currentArticle, setCurrentArticle] = useState(initialArticle)
     setArticleState = setCurrentArticle
     return (
       <ArticlePublishContainer
         article={currentArticle}
-        articlePulls={{ read: () => options.pull, reload: reloadPulls }}
+        articlePulls={{ read: readPulls, reload: reloadPulls }}
         client={client}
         destinations={currentDestinations}
         doc={currentDoc}
@@ -149,354 +164,87 @@ function renderPublish(
     )
   }
 
-  act(() => {
-    root?.render(<Harness />)
-  })
-  return (nextArticle: Article) => {
-    act(() => {
-      setArticleState?.(nextArticle)
-    })
-  }
-}
-
-function isButtonDisabled(label: string) {
-  return [...document.querySelectorAll('button')].find(
-    (button) => button.textContent === label,
-  )?.disabled
-}
-
-function hasButton(label: string) {
-  return [...document.querySelectorAll('button')].some(
-    (button) => button.textContent === label,
-  )
-}
-
-function readDiffContents() {
-  return [
-    document.querySelector('[data-testid="diff-original"]')?.textContent ?? '',
-    document.querySelector('[data-testid="diff-modified"]')?.textContent ?? '',
-  ]
-}
-
-async function waitForDiff() {
-  await vi.waitFor(() => {
-    if (!document.querySelector('[data-testid="text-diff"]'))
-      throw new Error('Waiting for the prepared diff')
-  })
-}
-
-async function clickAndWait(label: string, waitForState: () => Promise<void>) {
-  await act(async () => {
-    await page.getByRole('button', { name: label }).click()
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
-  })
-  await waitForState()
-}
-
-async function selectDestination(name: string) {
-  await act(async () => {
-    await page.getByRole('combobox', { name: '公開先' }).click()
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
-  })
-  await vi.waitFor(() => {
-    if (
-      document
-        .querySelector('[aria-label="公開先"]')
-        ?.getAttribute('aria-expanded') !== 'true' ||
-      !document.querySelector('[role="listbox"]') ||
-      ![...document.querySelectorAll('[role="option"]')].some(
-        (option) => option.textContent.trim() === name,
-      )
-    )
-      throw new Error('Waiting for the publishing destination options')
-  })
-  await act(async () => {
-    await page.getByRole('option', { name }).click()
-  })
-}
-
-async function waitForFrontmatter(expected: string, errorMessage: string) {
-  await vi.waitFor(() => {
-    if (readDestinationState().frontmatter !== expected)
-      throw new Error(errorMessage)
-  })
-}
-
-async function fillTextbox(label: string, value: string) {
-  await act(async () => {
-    await userEvent.fill(page.getByRole('textbox', { name: label }), value)
-  })
-}
-
-async function waitForPublishedLink() {
-  await vi.waitFor(() => {
-    if (
-      !document.querySelector(
-        'a[href="https://github.com/example/site/pull/12"]',
-      )
-    )
-      throw new Error('Waiting for the pull request link')
-  })
-}
-
-function readPublishActionState(
-  disabledAfterSlugChange: boolean | undefined,
-  disabledAfterFrontmatterChange: boolean | undefined,
-  disabledAfterBodyChange: boolean | undefined,
-) {
+  act(() => root?.render(<Harness />))
   return {
-    disabledAfterSlugChange,
-    disabledAfterFrontmatterChange,
-    disabledAfterBodyChange,
-    requests,
-  }
-}
-
-function readInvalidSlugState(disabled: boolean | undefined) {
-  return { disabled, requests }
-}
-
-function readPublishedState(
-  diffContents: string[],
-  publishedHref: string | null | undefined,
-) {
-  return { diffContents, publishedHref, settingsUpdates, requests }
-}
-
-function readPublishSaveFailureState() {
-  return {
-    error: document.querySelector('[role="alert"]')?.textContent,
-    settingsUpdates: [...settingsUpdates],
-    requests,
-  }
-}
-
-function readPreparedTitleChangeState() {
-  return {
-    frontmatter: readDestinationState().frontmatter,
-    diffContents: readDiffContents(),
-    publishButtonDisabled: isButtonDisabled('PR を作成') ?? null,
-    requests,
-  }
-}
-
-function readReopenedFrontmatter(firstOpen: string | null) {
-  return [firstOpen, readDestinationState().frontmatter]
-}
-
-function readConflictState(publishButtonAfterConflict: boolean) {
-  return {
-    publishButtonAfterConflict,
-    error: document.querySelector('[role="alert"]')?.textContent ?? null,
-    status: document.querySelector('[role="status"]')?.textContent ?? null,
-    diffContents: document.querySelector('[data-testid="text-diff"]')
-      ? readDiffContents()
-      : null,
-    publishButtonDisabled: isButtonDisabled('PR を作成') ?? null,
-    requests,
-  }
-}
-
-async function exerciseConflictRefresh() {
-  renderPublish()
-  getResponses.push({
-    status: 200,
-    payload: {
-      path: 'posts/sample-post.md',
-      content: 'Old body',
-      sha: 'base-sha',
-      published: null,
+    updateBody(value: string) {
+      act(() => {
+        setBody(currentDoc, value)
+      })
     },
-  })
-  postResponses.push({ status: 409, payload: { error: 'The file changed.' } })
-  await clickAndWait('差分を見る', waitForDiff)
-  let resolvePendingGet: ((response: Response) => void) | undefined
-  const pendingRefresh = new Promise<Response>((resolve) => {
-    resolvePendingGet = resolve
-  })
-  pendingGetResponse = pendingRefresh
-  await clickAndWait('PR を作成', async () => {
-    await vi.waitFor(() => {
-      if (
-        requests.length !== 3 ||
-        document.querySelector('[role="status"]')?.textContent !==
-          '公開先を確認しています…' ||
-        document.querySelector('[role="alert"]')?.textContent !==
-          '公開先のファイルが変更されています。'
-      )
-        throw new Error('Waiting for the automatic diff refresh')
-    })
-  })
-  const refreshingState = readConflictState(hasButton('PR を作成'))
-  await act(async () => {
-    resolvePendingGet?.(
-      Response.json({
-        path: 'posts/sample-post.md',
-        content: 'Latest body',
-        sha: 'latest-sha',
-        published: null,
-      }),
-    )
-    await pendingRefresh
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
-  })
-  await vi.waitFor(() => {
-    if (
-      document.querySelector('[role="status"]') ||
-      document.querySelector('[role="alert"]')?.textContent !==
-        '公開先のファイルが変更されています。最新の差分を取り直しました。'
-    )
-      throw new Error('Waiting for the refreshed diff')
-  })
-
-  return {
-    refreshingState,
-    refreshedState: readConflictState(hasButton('PR を作成')),
   }
 }
 
-function readPublishSummary() {
-  return {
-    facts: [...document.querySelectorAll('dl > div')].map(
-      ({ textContent }) => textContent,
+function makeFetchResponse(entry: MockResponse) {
+  if ('error' in entry) return Promise.reject(entry.error)
+  return Promise.resolve(Response.json(entry.payload, { status: entry.status }))
+}
+
+function getFileRequestCount() {
+  return requests.filter(
+    ({ method, url }) => method === 'GET' && !url.includes('/preview?'),
+  ).length
+}
+
+function readDiffRows() {
+  return [
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="差分"] > div:nth-child(2) > div',
     ),
-    resolvedPath:
-      document.querySelector('[aria-label="解決後のパス"]')?.textContent ??
-      null,
-    diffSize: document.querySelector('h2 + span')?.textContent ?? null,
-  }
+  ].map(({ textContent }) => textContent)
 }
 
-function readSlugState() {
-  const input = document.querySelector<HTMLInputElement>(
-    'input[aria-label="slug"]',
-  )
-  const slugButton = document.querySelector<HTMLButtonElement>(
-    'button[aria-label="slug を変更"]',
-  )
-  const textarea = document.querySelector<HTMLTextAreaElement>('textarea')
-  const alerts = [...document.querySelectorAll('[role="alert"]')].map(
-    ({ textContent }) => textContent,
-  )
-  return {
-    input: input?.value ?? null,
-    inputFocused: input !== null && document.activeElement === input,
-    inputBorderColor:
-      input === null ? null : getComputedStyle(input).borderColor,
-    displayValue:
-      slugButton?.parentElement?.querySelector('span')?.textContent ?? null,
-    slugError:
-      alerts.find(
-        (message) => message.includes('slug') || message.includes('英数字と'),
-      ) ?? null,
-    dateError: alerts.find((message) => message.includes('date')) ?? null,
-    dateInputInvalid: textarea?.getAttribute('aria-invalid') ?? null,
-    path:
-      document.querySelector('[aria-label="解決後のパス"]')?.textContent ??
-      null,
-    showDiffDisabled: isButtonDisabled('差分を見る') ?? null,
-    publishDisabled: isButtonDisabled('PR を作成') ?? null,
-    settingsUpdates: [...settingsUpdates],
-  }
+function buttonState(label: string) {
+  const button = [
+    ...document.querySelectorAll<HTMLButtonElement>('button'),
+  ].find(({ textContent }) => textContent === label)
+  return button === undefined ? null : { label, disabled: button.disabled }
 }
 
-function readFrontmatterAccessibilityState() {
-  const textarea = document.querySelector<HTMLTextAreaElement>('textarea')
-  const label = [...document.querySelectorAll<HTMLLabelElement>('label')].find(
-    ({ htmlFor }) => htmlFor === textarea?.id,
-  )
-  const descriptionId = textarea?.getAttribute('aria-describedby')
-  const description =
-    descriptionId === undefined || descriptionId === null
-      ? null
-      : document.getElementById(descriptionId)
-
-  return {
-    label: label?.textContent.trim() ?? null,
-    description: description?.textContent.replace(/\s+/g, ' ').trim() ?? null,
-  }
-}
-
-function readSlugStateSequence(...states: ReturnType<typeof readSlugState>[]) {
-  return states
-}
-
-async function openSlugEditor() {
+async function clickButton(name: string) {
   await act(async () => {
-    await page.getByRole('button', { name: 'slug を変更' }).click()
-  })
-  await vi.waitFor(() => {
-    const input = document.querySelector<HTMLInputElement>(
-      'input[aria-label="slug"]',
-    )
-    if (input === null || document.activeElement !== input)
-      throw new Error('Waiting for the slug editor to focus')
+    await page.getByRole('button', { exact: true, name }).click()
   })
 }
 
-async function pressKey(key: string) {
+async function fillTextbox(name: string, value: string) {
   await act(async () => {
-    await userEvent.keyboard(key)
+    await userEvent.fill(page.getByRole('textbox', { name }), value)
   })
 }
 
-async function saveSlug(value: string) {
-  await openSlugEditor()
-  await fillTextbox('slug', value)
-  await pressKey('{Enter}')
-  await vi.waitFor(() => {
-    if (document.querySelector('input[aria-label="slug"]'))
-      throw new Error('Waiting for the slug editor to close')
+async function waitForReact(callback: () => void) {
+  await vi.waitFor(callback)
+}
+
+async function waitForButton(name: string) {
+  await waitForReact(() => {
+    if (buttonState(name) === null) throw new Error(`Waiting for ${name}`)
   })
 }
 
-function readPublishFooter() {
-  const footer = document.querySelector(
-    '[aria-label="PR を作成"] > div:last-child',
-  )
-  return {
-    text: footer?.querySelector('span')?.textContent ?? null,
-    buttons: [...(footer?.querySelectorAll('button') ?? [])].map(
-      ({ textContent }) => textContent,
-    ),
-  }
-}
-
-function readDestinationState() {
-  return {
-    selectedDestination:
-      document.querySelector('[aria-label="公開先"]')?.textContent ?? null,
-    frontmatter:
-      document.querySelector<HTMLTextAreaElement>('textarea')?.value ?? null,
-    unavailableMessage:
-      [...document.querySelectorAll('[role="status"]')]
-        .map(({ textContent }) => textContent)
-        .find((value) => value.includes('保存済みの公開先')) ?? null,
-    showDiffDisabled: isButtonDisabled('差分を見る') ?? null,
-    canCreatePullRequest: hasButton('PR を作成'),
-    settingsUpdates,
-    requests,
-  }
-}
-
-function readMdxConversionFailureState() {
-  return {
-    error: document.querySelector('[role="alert"]')?.textContent ?? null,
-    diff: document.querySelector('[data-testid="text-diff"]') !== null,
-    requests,
-  }
+async function waitForText(selector: string, expected: string) {
+  await waitForReact(() => {
+    if (document.querySelector(selector)?.textContent !== expected) {
+      throw new Error(`Waiting for ${expected}`)
+    }
+  })
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 0, 15, 9, 5) })
+  vi.useFakeTimers({
+    now: new Date(2026, 0, 15, 9, 5),
+    toFake: ['Date', 'setInterval', 'clearInterval'],
+  })
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   requests = []
-  getResponses = []
+  fileResponses = []
+  previewResponses = []
   postResponses = []
   settingsUpdates = []
-  pendingGetResponse = undefined
-  settingsUpdateError = undefined
+  pendingFileResponse = undefined
   setArticleState = undefined
+  reloadPulls.mockClear()
+  readPulls.mockClear()
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>((input, init) => {
@@ -512,28 +260,24 @@ beforeEach(() => {
           ? (JSON.parse(init.body) as unknown)
           : null
       requests.push({ method, url, body })
-      const response =
-        method === 'GET'
-          ? (getResponses.shift() ?? {
-              status: 200,
-              payload: {
-                path: 'posts/sample-post.md',
-                content: 'Old body',
-                sha: 'base-sha',
-                published: null,
-              },
-            })
-          : (postResponses.shift() ?? {
-              status: 200,
-              payload: { url: 'https://github.com/example/site/pull/12' },
-            })
-      if (method === 'GET' && pendingGetResponse !== undefined) {
-        const responsePromise = pendingGetResponse
-        pendingGetResponse = undefined
-        return responsePromise
+      if (method === 'POST') {
+        return makeFetchResponse(
+          postResponses.shift() ??
+            response({ url: 'https://github.com/example/blog/pull/14' }),
+        )
       }
-      return Promise.resolve(
-        Response.json(response.payload, { status: response.status }),
+      if (url.includes('/preview?')) {
+        return makeFetchResponse(
+          previewResponses.shift() ?? response({ preview: null }),
+        )
+      }
+      if (pendingFileResponse !== undefined) {
+        const pending = pendingFileResponse
+        pendingFileResponse = undefined
+        return pending
+      }
+      return makeFetchResponse(
+        fileResponses.shift() ?? response(fileResponse()),
       )
     }),
   )
@@ -550,1717 +294,603 @@ afterEach(() => {
 })
 
 describe('ArticlePublishContainer', () => {
-  it('shows where the article will be published before any diff is requested', () => {
+  it('checks the article automatically and shows only changed lines', async () => {
+    let resolveFileResponse: ((response: Response) => void) | undefined
+    pendingFileResponse = new Promise<Response>((resolve) => {
+      resolveFileResponse = resolve
+    })
     renderPublish()
-
-    expect(readPublishSummary()).toEqual({
-      facts: destinationFacts,
-      resolvedPath: '→ posts/sample-post.md',
-      diffSize: null,
-    })
-  })
-
-  it('shows the saved slug and saves a replacement only when confirmed', async () => {
-    renderPublish()
-    const savedState = readSlugState()
-    await openSlugEditor()
-    await fillTextbox('slug', 'changed-post')
-    const editingState = readSlugState()
-    await pressKey('{Enter}')
-    await vi.waitFor(() => {
-      if (readSlugState().displayValue !== 'changed-post')
-        throw new Error('Waiting for the saved slug to update')
-    })
-
-    expect(
-      readSlugStateSequence(savedState, editingState, readSlugState()),
-    ).toEqual([
-      {
-        input: null,
-        inputFocused: false,
-        inputBorderColor: null,
-        displayValue: 'sample-post',
-        slugError: null,
-        dateError: null,
-        dateInputInvalid: 'false',
-        path: '→ posts/sample-post.md',
-        showDiffDisabled: false,
-        publishDisabled: null,
-        settingsUpdates: [],
-      },
-      {
-        input: 'changed-post',
-        inputFocused: true,
-        inputBorderColor: 'rgb(250, 250, 250)',
-        displayValue: null,
-        slugError: null,
-        dateError: null,
-        dateInputInvalid: 'false',
-        path: null,
-        showDiffDisabled: true,
-        publishDisabled: null,
-        settingsUpdates: [],
-      },
-      {
-        input: null,
-        inputFocused: false,
-        inputBorderColor: null,
-        displayValue: 'changed-post',
-        slugError: null,
-        dateError: null,
-        dateInputInvalid: 'false',
-        path: '→ posts/changed-post.md',
-        showDiffDisabled: false,
-        publishDisabled: null,
-        settingsUpdates: [
-          {
-            id: 'article-one',
-            settings: { exportSlug: 'changed-post' },
-          },
-        ],
-      },
-    ])
-  })
-
-  it('opens an unset slug without focusing it and explains what is missing', () => {
-    renderPublish({ exportSlug: '' })
-
-    expect(readSlugState()).toEqual({
-      input: '',
-      inputFocused: false,
-      inputBorderColor: 'rgb(42, 42, 42)',
-      displayValue: null,
-      slugError: '! slug が未設定です。決めると PR を作れます。',
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: null,
-      showDiffDisabled: true,
-      publishDisabled: null,
-      settingsUpdates: [],
-    })
-  })
-
-  it('clears a saved slug when empty is confirmed and keeps the editor open', async () => {
-    renderPublish()
-    await openSlugEditor()
-    await fillTextbox('slug', '')
-    await pressKey('{Enter}')
-
-    expect(readSlugState()).toEqual({
-      input: '',
-      inputFocused: true,
-      inputBorderColor: 'rgb(250, 250, 250)',
-      displayValue: null,
-      slugError: '! slug が未設定です。決めると PR を作れます。',
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: null,
-      showDiffDisabled: true,
-      publishDisabled: null,
-      settingsUpdates: [
-        {
-          id: 'article-one',
-          settings: { exportSlug: undefined },
-        },
-      ],
-    })
-  })
-
-  it('can save the starting slug again after clearing it', async () => {
-    renderPublish()
-    await openSlugEditor()
-    await fillTextbox('slug', '')
-    await pressKey('{Enter}')
-    await fillTextbox('slug', 'sample-post')
-    await pressKey('{Enter}')
-    await vi.waitFor(() => {
-      if (readSlugState().displayValue !== 'sample-post')
-        throw new Error('Waiting for the slug to be restored')
-    })
-
-    expect(readSlugState()).toEqual({
-      input: null,
-      inputFocused: false,
-      inputBorderColor: null,
-      displayValue: 'sample-post',
-      slugError: null,
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: '→ posts/sample-post.md',
-      showDiffDisabled: false,
-      publishDisabled: null,
-      settingsUpdates: [
-        { id: 'article-one', settings: { exportSlug: undefined } },
-        { id: 'article-one', settings: { exportSlug: 'sample-post' } },
-      ],
-    })
-  })
-
-  it('keeps an unset slug open and empty when Escape is pressed', async () => {
-    renderPublish({ exportSlug: '' })
-    await fillTextbox('slug', 'temporary-post')
-    await pressKey('{Escape}')
-
-    expect(readSlugState()).toEqual({
-      input: '',
-      inputFocused: true,
-      inputBorderColor: 'rgb(250, 250, 250)',
-      displayValue: null,
-      slugError: '! slug が未設定です。決めると PR を作れます。',
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: null,
-      showDiffDisabled: true,
-      publishDisabled: null,
-      settingsUpdates: [],
-    })
-  })
-
-  it('keeps invalid input open until it is corrected', async () => {
-    renderPublish()
-    await openSlugEditor()
-    await fillTextbox('slug', 'sample post')
-    const invalidState = readSlugState()
-    await pressKey('{Enter}')
-    const afterInvalidConfirm = readSlugState()
-    await fillTextbox('slug', 'corrected-post')
-    await pressKey('{Enter}')
-    await vi.waitFor(() => {
-      if (readSlugState().displayValue !== 'corrected-post')
-        throw new Error('Waiting for the corrected slug to save')
-    })
-
-    expect(
-      readSlugStateSequence(invalidState, afterInvalidConfirm, readSlugState()),
-    ).toEqual([
-      {
-        input: 'sample post',
-        inputFocused: true,
-        inputBorderColor: 'rgb(239, 68, 68)',
-        displayValue: null,
-        slugError:
-          '! 英数字と . _ - だけを使えます。先頭は英数字にしてください。',
-        dateError: null,
-        dateInputInvalid: 'false',
-        path: null,
-        showDiffDisabled: true,
-        publishDisabled: null,
-        settingsUpdates: [],
-      },
-      {
-        input: 'sample post',
-        inputFocused: true,
-        inputBorderColor: 'rgb(239, 68, 68)',
-        displayValue: null,
-        slugError:
-          '! 英数字と . _ - だけを使えます。先頭は英数字にしてください。',
-        dateError: null,
-        dateInputInvalid: 'false',
-        path: null,
-        showDiffDisabled: true,
-        publishDisabled: null,
-        settingsUpdates: [],
-      },
-      {
-        input: null,
-        inputFocused: false,
-        inputBorderColor: null,
-        displayValue: 'corrected-post',
-        slugError: null,
-        dateError: null,
-        dateInputInvalid: 'false',
-        path: '→ posts/corrected-post.md',
-        showDiffDisabled: false,
-        publishDisabled: null,
-        settingsUpdates: [
-          {
-            id: 'article-one',
-            settings: { exportSlug: 'corrected-post' },
-          },
-        ],
-      },
-    ])
-  })
-
-  it('cancels an edit without changing the saved slug', async () => {
-    renderPublish()
-    await openSlugEditor()
-    await fillTextbox('slug', 'discarded-post')
-    await pressKey('{Escape}')
-
-    expect(readSlugState()).toEqual({
-      input: null,
-      inputFocused: false,
-      inputBorderColor: null,
-      displayValue: 'sample-post',
-      slugError: null,
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: '→ posts/sample-post.md',
-      showDiffDisabled: false,
-      publishDisabled: null,
-      settingsUpdates: [],
-    })
-  })
-
-  it('commits a valid slug when the field loses focus', async () => {
-    renderPublish()
-    await openSlugEditor()
-    await fillTextbox('slug', 'blurred-post')
-    await act(async () => {
-      await page.getByRole('textbox', { name: 'frontmatter' }).click()
-    })
-    await vi.waitFor(() => {
-      if (readSlugState().displayValue !== 'blurred-post')
-        throw new Error('Waiting for the blurred slug to save')
-    })
-
-    expect(readSlugState()).toEqual({
-      input: null,
-      inputFocused: false,
-      inputBorderColor: null,
-      displayValue: 'blurred-post',
-      slugError: null,
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: '→ posts/blurred-post.md',
-      showDiffDisabled: false,
-      publishDisabled: null,
-      settingsUpdates: [
-        {
-          id: 'article-one',
-          settings: { exportSlug: 'blurred-post' },
-        },
-      ],
-    })
-  })
-
-  it('ignores Enter while IME composition is ending', async () => {
-    renderPublish()
-    await openSlugEditor()
-    await fillTextbox('slug', 'composed-post')
+    await waitForText('[role="status"]', '公開先と本文を比べています…')
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(
+      '公開先と本文を比べています…',
+    )
+    expect(document.querySelector('[aria-label="公開先"]')).toBeNull()
+    expect(document.querySelector('section[aria-label="PR"] > div')).toBeNull()
     act(() => {
-      document
-        .querySelector<HTMLInputElement>('input[aria-label="slug"]')
-        ?.dispatchEvent(
-          new KeyboardEvent('keydown', {
-            bubbles: true,
-            isComposing: true,
-            key: 'Enter',
-          }),
-        )
+      resolveFileResponse?.(Response.json(fileResponse()))
     })
-    const composingState = readSlugState()
-    await pressKey('{Enter}')
-    await vi.waitFor(() => {
-      if (readSlugState().displayValue !== 'composed-post')
-        throw new Error('Waiting for the composed slug to save')
-    })
+    await waitForButton('PR #14 を更新')
 
-    expect(readSlugStateSequence(composingState, readSlugState())).toEqual([
-      {
-        input: 'composed-post',
-        inputFocused: true,
-        inputBorderColor: 'rgb(250, 250, 250)',
-        displayValue: null,
-        slugError: null,
-        dateError: null,
-        dateInputInvalid: 'false',
-        path: null,
-        showDiffDisabled: true,
-        publishDisabled: null,
-        settingsUpdates: [],
-      },
-      {
-        input: null,
-        inputFocused: false,
-        inputBorderColor: null,
-        displayValue: 'composed-post',
-        slugError: null,
-        dateError: null,
-        dateInputInvalid: 'false',
-        path: '→ posts/composed-post.md',
-        showDiffDisabled: false,
-        publishDisabled: null,
-        settingsUpdates: [
-          {
-            id: 'article-one',
-            settings: { exportSlug: 'composed-post' },
-          },
-        ],
-      },
-    ])
+    expect(getFileRequestCount()).toBe(1)
+    expect(readDiffRows()).toEqual(['-Old body', '+# Sample body'])
+    expect(buttonState('PR #14 を更新')).toEqual({
+      label: 'PR #14 を更新',
+      disabled: false,
+    })
+    expect(readPulls.mock.calls).toEqual([])
   })
 
-  it('disables diff and publish actions while the slug editor is open', async () => {
+  it('shows a matching open pull request with its file update time', async () => {
+    fileResponses.push(
+      response(fileResponse({ content: contentFor('# Sample body') })),
+    )
     renderPublish()
-    await clickAndWait('差分を見る', waitForDiff)
-    await openSlugEditor()
-    const editingState = readSlugState()
-    await pressKey('{Escape}')
-
-    expect(readSlugStateSequence(editingState, readSlugState())).toEqual([
-      {
-        input: 'sample-post',
-        inputFocused: true,
-        inputBorderColor: 'rgb(250, 250, 250)',
-        displayValue: null,
-        slugError: null,
-        dateError: null,
-        dateInputInvalid: 'false',
-        path: null,
-        showDiffDisabled: true,
-        publishDisabled: true,
-        settingsUpdates: [],
-      },
-      {
-        input: null,
-        inputFocused: false,
-        inputBorderColor: null,
-        displayValue: 'sample-post',
-        slugError: null,
-        dateError: null,
-        dateInputInvalid: 'false',
-        path: '→ posts/sample-post.md',
-        showDiffDisabled: false,
-        publishDisabled: false,
-        settingsUpdates: [],
-      },
-    ])
-  })
-
-  it('shows invalid saved slugs below their value', () => {
-    renderPublish({ exportSlug: 'sample post' })
-
-    expect(readSlugState()).toEqual({
-      input: null,
-      inputFocused: false,
-      inputBorderColor: null,
-      displayValue: 'sample post',
-      slugError:
-        '! 英数字と . _ - だけを使えます。先頭は英数字にしてください。',
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: null,
-      showDiffDisabled: true,
-      publishDisabled: null,
-      settingsUpdates: [],
-    })
-  })
-
-  it('shows a missing date below frontmatter for a date-based path', () => {
-    const datedDestination: ExportDestination = {
-      ...destination,
-      path_template: 'posts/{date}-{slug}.md',
-    }
-    renderPublish(
-      { exportFrontmatter: 'title: "Sample article"' },
-      { destinations: [datedDestination] },
+    await waitForText(
+      'section[aria-label="PR"] p',
+      'PR #14 は本文と同じ内容です (08:16 に更新)。 内容を見る',
     )
-
-    expect(readSlugState()).toEqual({
-      input: null,
-      inputFocused: false,
-      inputBorderColor: null,
-      displayValue: 'sample-post',
-      slugError: null,
-      dateError:
-        '! date を 2026-11-06 の形にしてください。パスの日付に使います。',
-      dateInputInvalid: 'true',
-      path: null,
-      showDiffDisabled: true,
-      publishDisabled: null,
-      settingsUpdates: [],
-    })
-  })
-
-  it('keeps the date guidance outside the frontmatter field label', () => {
-    renderPublish(
-      { exportFrontmatter: 'title: "Sample article"' },
-      {
-        destinations: [
-          { ...destination, path_template: 'posts/{date}-{slug}.md' },
-        ],
-      },
-    )
-
-    expect(readFrontmatterAccessibilityState()).toEqual({
-      label: 'frontmatter',
-      description:
-        '! date を 2026-11-06 の形にしてください。パスの日付に使います。',
-    })
-  })
-
-  it('does not show a date issue for a date-free path', () => {
-    renderPublish({ exportFrontmatter: 'title: "Sample article"' })
-
-    expect(readSlugState()).toEqual({
-      input: null,
-      inputFocused: false,
-      inputBorderColor: null,
-      displayValue: 'sample-post',
-      slugError: null,
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: '→ posts/sample-post.md',
-      showDiffDisabled: false,
-      publishDisabled: null,
-      settingsUpdates: [],
-    })
-  })
-
-  it('does not require frontmatter date when the slug has its own date prefix', () => {
-    renderPublish(
-      {
-        exportSlug: '2031-04-07-sample-post',
-        exportFrontmatter: 'title: "Sample article"',
-      },
-      {
-        destinations: [
-          { ...destination, path_template: 'posts/{date}-{slug}.md' },
-        ],
-      },
-    )
-
-    expect(readSlugState()).toEqual({
-      input: null,
-      inputFocused: false,
-      inputBorderColor: null,
-      displayValue: '2031-04-07-sample-post',
-      slugError: null,
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: '→ posts/2031-04-07-sample-post.md',
-      showDiffDisabled: false,
-      publishDisabled: null,
-      settingsUpdates: [],
-    })
-  })
-
-  it('shows a remote slug update instead of a stale container copy', () => {
-    const rerender = renderPublish()
-    rerender({ ...article, exportSlug: 'remote-post' })
-
-    expect(readSlugState()).toEqual({
-      input: null,
-      inputFocused: false,
-      inputBorderColor: null,
-      displayValue: 'remote-post',
-      slugError: null,
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: '→ posts/remote-post.md',
-      showDiffDisabled: false,
-      publishDisabled: null,
-      settingsUpdates: [],
-    })
-  })
-
-  it('syncs a remote slug update into an untouched open editor', async () => {
-    const rerender = renderPublish()
-    await openSlugEditor()
-    rerender({ ...article, exportSlug: 'remote-post' })
-    await act(async () => {
-      await page.getByRole('textbox', { name: 'frontmatter' }).click()
-    })
-
-    expect(readSlugState()).toEqual({
-      input: null,
-      inputFocused: false,
-      inputBorderColor: null,
-      displayValue: 'remote-post',
-      slugError: null,
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: '→ posts/remote-post.md',
-      showDiffDisabled: false,
-      publishDisabled: null,
-      settingsUpdates: [],
-    })
-  })
-
-  it('keeps a focused slug editor open when a remote update arrives', async () => {
-    const rerender = renderPublish()
-    await openSlugEditor()
-    rerender({ ...article, exportSlug: 'remote-post' })
-
-    expect(readSlugState()).toEqual({
-      input: 'remote-post',
-      inputFocused: true,
-      inputBorderColor: 'rgb(250, 250, 250)',
-      displayValue: null,
-      slugError: null,
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: null,
-      showDiffDisabled: true,
-      publishDisabled: null,
-      settingsUpdates: [],
-    })
-  })
-
-  it('shows a remote slug in display mode when the unset editor was untouched', () => {
-    const rerender = renderPublish({ exportSlug: '' })
-    rerender({ ...article, exportSlug: 'remote-post' })
-
-    expect(readSlugState()).toEqual({
-      input: null,
-      inputFocused: false,
-      inputBorderColor: null,
-      displayValue: 'remote-post',
-      slugError: null,
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: '→ posts/remote-post.md',
-      showDiffDisabled: false,
-      publishDisabled: null,
-      settingsUpdates: [],
-    })
-  })
-
-  it.each([
-    ['a saved slug', 'sample-post', 'edited-post', 'sample-post'],
-    ['an unset slug', '', 'temporary-post', ''],
-  ] as const)(
-    'keeps the remote value when editing %s back to its starting value',
-    async (_scenario, initialSlug, typedSlug, restoredSlug) => {
-      const rerender = renderPublish({ exportSlug: initialSlug })
-      if (initialSlug === '') {
-        await act(async () => {
-          await page.getByRole('textbox', { name: 'slug' }).click()
-        })
-      } else {
-        await openSlugEditor()
-      }
-      await fillTextbox('slug', typedSlug)
-      rerender({ ...article, exportSlug: 'remote-post' })
-      await fillTextbox('slug', restoredSlug)
-      await act(async () => {
-        await page.getByRole('textbox', { name: 'frontmatter' }).click()
-      })
-
-      expect(readSlugState()).toEqual({
-        input: null,
-        inputFocused: false,
-        inputBorderColor: null,
-        displayValue: 'remote-post',
-        slugError: null,
-        dateError: null,
-        dateInputInvalid: 'false',
-        path: '→ posts/remote-post.md',
-        showDiffDisabled: false,
-        publishDisabled: null,
-        settingsUpdates: [],
-      })
-    },
-  )
-
-  it('opens an empty editor when a remote update unsets the slug', () => {
-    const rerender = renderPublish()
-    rerender({ ...article, exportSlug: '' })
-
-    expect(readSlugState()).toEqual({
-      input: '',
-      inputFocused: false,
-      inputBorderColor: 'rgb(42, 42, 42)',
-      displayValue: null,
-      slugError: '! slug が未設定です。決めると PR を作れます。',
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: null,
-      showDiffDisabled: true,
-      publishDisabled: null,
-      settingsUpdates: [],
-    })
-  })
-
-  it('saves the starting slug again after a remote update unsets it', async () => {
-    const rerender = renderPublish()
-    rerender({ ...article, exportSlug: '' })
-    await fillTextbox('slug', 'sample-post')
-    await pressKey('{Enter}')
-    await vi.waitFor(() => {
-      if (readSlugState().displayValue !== 'sample-post')
-        throw new Error('Waiting for the slug to be restored')
-    })
-
-    expect(readSlugState()).toEqual({
-      input: null,
-      inputFocused: false,
-      inputBorderColor: null,
-      displayValue: 'sample-post',
-      slugError: null,
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: '→ posts/sample-post.md',
-      showDiffDisabled: false,
-      publishDisabled: null,
-      settingsUpdates: [
-        { id: 'article-one', settings: { exportSlug: 'sample-post' } },
-      ],
-    })
-  })
-
-  it('clears a cancelled draft when a remote update unsets the slug', async () => {
-    const rerender = renderPublish()
-    await openSlugEditor()
-    await fillTextbox('slug', 'discarded-post')
-    await pressKey('{Escape}')
-    rerender({ ...article, exportSlug: '' })
-
-    expect(readSlugState()).toEqual({
-      input: '',
-      inputFocused: false,
-      inputBorderColor: 'rgb(42, 42, 42)',
-      displayValue: null,
-      slugError: '! slug が未設定です。決めると PR を作れます。',
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: null,
-      showDiffDisabled: true,
-      publishDisabled: null,
-      settingsUpdates: [],
-    })
-  })
-
-  it('keeps an edited draft when a remote slug update arrives', async () => {
-    const rerender = renderPublish()
-    await openSlugEditor()
-    await fillTextbox('slug', 'typed-post')
-    rerender({ ...article, exportSlug: 'remote-post' })
-
-    expect(readSlugState()).toEqual({
-      input: 'typed-post',
-      inputFocused: true,
-      inputBorderColor: 'rgb(250, 250, 250)',
-      displayValue: null,
-      slugError: null,
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: null,
-      showDiffDisabled: true,
-      publishDisabled: null,
-      settingsUpdates: [],
-    })
-  })
-
-  it('keeps a remote unset slug when an edited draft returns to its starting value', async () => {
-    const rerender = renderPublish()
-    await openSlugEditor()
-    await fillTextbox('slug', 'typed-post')
-    rerender({ ...article, exportSlug: '' })
-    await fillTextbox('slug', 'sample-post')
-    await pressKey('{Enter}')
-
-    expect(readSlugState()).toEqual({
-      input: '',
-      inputFocused: true,
-      inputBorderColor: 'rgb(250, 250, 250)',
-      displayValue: null,
-      slugError: '! slug が未設定です。決めると PR を作れます。',
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: null,
-      showDiffDisabled: true,
-      publishDisabled: null,
-      settingsUpdates: [],
-    })
-  })
-
-  it('saves the starting slug when it is entered again after being discarded', async () => {
-    const rerender = renderPublish()
-    await openSlugEditor()
-    await fillTextbox('slug', 'typed-post')
-    rerender({ ...article, exportSlug: '' })
-    await fillTextbox('slug', 'sample-post')
-    await pressKey('{Enter}')
-    await fillTextbox('slug', 'sample-post')
-    await pressKey('{Enter}')
-    await vi.waitFor(() => {
-      if (readSlugState().displayValue !== 'sample-post')
-        throw new Error('Waiting for the slug to be saved again')
-    })
-
-    expect(readSlugState()).toEqual({
-      input: null,
-      inputFocused: false,
-      inputBorderColor: null,
-      displayValue: 'sample-post',
-      slugError: null,
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: '→ posts/sample-post.md',
-      showDiffDisabled: false,
-      publishDisabled: null,
-      settingsUpdates: [
-        { id: 'article-one', settings: { exportSlug: 'sample-post' } },
-      ],
-    })
-  })
-
-  it('saves the previous slug after syncing an untouched editor', async () => {
-    const rerender = renderPublish()
-    await openSlugEditor()
-    rerender({ ...article, exportSlug: 'remote-post' })
-    await fillTextbox('slug', 'sample-post')
-    await pressKey('{Enter}')
-    await vi.waitFor(() => {
-      if (readSlugState().displayValue !== 'sample-post')
-        throw new Error('Waiting for the previous slug to be saved')
-    })
-
-    expect(readSlugState()).toEqual({
-      input: null,
-      inputFocused: false,
-      inputBorderColor: null,
-      displayValue: 'sample-post',
-      slugError: null,
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: '→ posts/sample-post.md',
-      showDiffDisabled: false,
-      publishDisabled: null,
-      settingsUpdates: [
-        { id: 'article-one', settings: { exportSlug: 'sample-post' } },
-      ],
-    })
-  })
-
-  it('closes a freshly saved slug editor without stale focus after remote updates', async () => {
-    const rerender = renderPublish({ exportSlug: '' })
-    await fillTextbox('slug', 'sample-post')
-    await pressKey('{Enter}')
-    await vi.waitFor(() => {
-      if (readSlugState().displayValue !== 'sample-post')
-        throw new Error('Waiting for the new slug to be saved')
-    })
-    rerender({ ...article, exportSlug: '' })
-    const afterRemoteClear = readSlugState()
-    rerender({ ...article, exportSlug: 'remote-post' })
-    await vi.waitFor(() => {
-      if (readSlugState().displayValue !== 'remote-post')
-        throw new Error('Waiting for the remote slug to appear')
-    })
-
-    expect(readSlugStateSequence(afterRemoteClear, readSlugState())).toEqual([
-      {
-        input: '',
-        inputFocused: false,
-        inputBorderColor: 'rgb(42, 42, 42)',
-        displayValue: null,
-        slugError: '! slug が未設定です。決めると PR を作れます。',
-        dateError: null,
-        dateInputInvalid: 'false',
-        path: null,
-        showDiffDisabled: true,
-        publishDisabled: null,
-        settingsUpdates: [
-          { id: 'article-one', settings: { exportSlug: 'sample-post' } },
-        ],
-      },
-      {
-        input: null,
-        inputFocused: false,
-        inputBorderColor: null,
-        displayValue: 'remote-post',
-        slugError: null,
-        dateError: null,
-        dateInputInvalid: 'false',
-        path: '→ posts/remote-post.md',
-        showDiffDisabled: false,
-        publishDisabled: null,
-        settingsUpdates: [
-          { id: 'article-one', settings: { exportSlug: 'sample-post' } },
-        ],
-      },
-    ])
-  })
-
-  it('uses the visible date-prefixed path for diff and publish requests', async () => {
-    const datedDestination: ExportDestination = {
-      ...destination,
-      path_template: 'posts/{date}-{slug}.md',
-    }
-    renderPublish(
-      {
-        exportSlug: '2031-04-07-sample-post',
-        exportFrontmatter: 'title: "Sample article"\ndate: 2030-12-31',
-      },
-      { destinations: [datedDestination] },
-    )
-    getResponses.push({
-      status: 200,
-      payload: { path: null, content: null, sha: null, published: null },
-    })
-
-    expect(readPublishSummary()).toEqual({
-      facts: [
-        'リポジトリexample/site',
-        '取り込み先main',
-        'パスposts/{date}-{slug}.md',
-        '形式Markdown',
-      ],
-      resolvedPath: '→ posts/2031-04-07-sample-post.md',
-      diffSize: null,
-    })
-
-    await clickAndWait('差分を見る', waitForDiff)
-    const diffContents = readDiffContents()
-    await clickAndWait('PR を作成', waitForPublishedLink)
-    const publishedHref = document.querySelector('a')?.getAttribute('href')
-
-    expect(readPublishedState(diffContents, publishedHref)).toEqual({
-      diffContents: [
-        '',
-        "---\ntitle: 'Sample article'\ndate: 2030-12-31\n---\n\n# Sample body",
-      ],
-      publishedHref: 'https://github.com/example/site/pull/12',
-      settingsUpdates: [
-        {
-          id: 'article-one',
-          settings: {
-            exportFrontmatter: 'title: "Sample article"\ndate: 2030-12-31',
-          },
-        },
-      ],
-      requests: [
-        {
-          method: 'GET',
-          url: '/api/export/sample-site/articles/article-one?slug=sample-post&date=2031-04-07',
-          body: null,
-        },
-        {
-          method: 'POST',
-          url: '/api/export/sample-site/articles/article-one',
-          body: {
-            date: '2031-04-07',
-            slug: 'sample-post',
-            content:
-              "---\ntitle: 'Sample article'\ndate: 2030-12-31\n---\n\n# Sample body",
-            sha: null,
-          },
-        },
-      ],
-    })
-  })
-
-  it.each([
-    [
-      'missing frontmatter date',
-      {
-        exportSlug: 'sample-post',
-        exportFrontmatter: 'title: "Sample article"',
-      },
-    ],
-    [
-      'empty slug after the date prefix',
-      {
-        exportSlug: '2031-04-07-',
-        exportFrontmatter: 'title: "Sample article"\ndate: 2030-12-31',
-      },
-    ],
-    [
-      'invalid slug after the date prefix',
-      {
-        exportSlug: '2031-04-07-_sample-post',
-        exportFrontmatter: 'title: "Sample article"\ndate: 2030-12-31',
-      },
-    ],
-  ])('hides and disables the target for %s', (_name, settings) => {
-    renderPublish(settings, {
-      destinations: [
-        { ...destination, path_template: 'posts/{date}-{slug}.md' },
-      ],
-    })
-
-    expect(readPublishSummary()).toEqual({
-      facts: [
-        'リポジトリexample/site',
-        '取り込み先main',
-        'パスposts/{date}-{slug}.md',
-        '形式Markdown',
-      ],
-      resolvedPath: null,
-      diffSize: null,
-    })
-    expect(readInvalidSlugState(isButtonDisabled('差分を見る'))).toEqual({
-      disabled: true,
-      requests: [],
-    })
-  })
-
-  it.each([
-    ['an empty slug', ''],
-    ['an invalid slug', 'not a slug'],
-  ])('leaves out the resolved path for %s', (_name, exportSlug) => {
-    renderPublish({ exportSlug })
-
-    expect(readPublishSummary()).toEqual({
-      facts: destinationFacts,
-      resolvedPath: null,
-      diffSize: null,
-    })
-  })
-
-  it('shows the changed line counts and when the destination was read', async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 0, 15, 9, 5) })
-    renderPublish({}, { body: 'New line' })
-    getResponses.push({
-      status: 200,
-      payload: {
-        path: 'posts/sample-post.md',
-        content:
-          "---\ntitle: 'Sample article'\ndate: '2026-01-15'\n---\n\nOld line",
-        sha: 'base-sha',
-        published: null,
-      },
-    })
-
-    await clickAndWait('差分を見る', waitForDiff)
-
-    expect(readPublishSummary()).toEqual({
-      facts: destinationFacts,
-      resolvedPath: '→ posts/sample-post.md',
-      diffSize: '+1 −1 · 取得 09:05',
-    })
-  })
-
-  it('offers to add to an open pull request and rereads its state afterwards', async () => {
-    reloadPulls.mockClear()
-    renderPublish(
-      {},
-      {
-        pull: {
-          article_id: article.id,
-          number: 14,
-          state: 'open',
-          url: 'https://github.com/example/site/pull/14',
-          published: false,
-        },
-      },
-    )
-    await clickAndWait('差分を見る', waitForDiff)
-    const beforePublish = readPublishFooter()
-    await clickAndWait('PR #14 に追加する', waitForPublishedLink)
-    const readOutput = () => ({
-      beforePublish,
-      afterPublish: readPublishFooter(),
-      reloads: reloadPulls.mock.calls.length,
-    })
-
-    expect(readOutput()).toEqual({
-      beforePublish: {
-        text: 'open な PR #14 があるので、そこにコミットを追加します。差分の確認後に公開先が変わっていたら、差分の確認からやり直します。',
-        buttons: ['差分を見る', 'PR #14 に追加する'],
-      },
-      afterPublish: {
-        text: 'PR に反映しました。 PR を開く',
-        buttons: ['差分を見る'],
-      },
-      reloads: 1,
-    })
-  })
-
-  it('offers a new pull request when the last one is already merged', async () => {
-    renderPublish(
-      {},
-      {
-        pull: {
-          article_id: article.id,
-          number: 11,
-          state: 'merged',
-          url: 'https://github.com/example/site/pull/11',
-          published: true,
-        },
-      },
-    )
-    await clickAndWait('差分を見る', waitForDiff)
-
-    expect(readPublishFooter()).toEqual({
-      text: '差分の確認後に公開先が変わっていたら、差分の確認からやり直します。',
-      buttons: ['差分を見る', 'PR を作成'],
-    })
-  })
-
-  it('saves and posts the exact content shown in the diff', async () => {
-    renderPublish(
-      {},
-      {
-        article: articleWithoutFrontmatter({ title: 'Current title' }),
-      },
-    )
-    await clickAndWait('差分を見る', waitForDiff)
-    const diffContents = readDiffContents()
-    await clickAndWait('PR を作成', waitForPublishedLink)
-    const publishedHref = document.querySelector('a')?.getAttribute('href')
-
-    expect(readPublishedState(diffContents, publishedHref)).toEqual({
-      diffContents: [
-        'Old body',
-        "---\ntitle: 'Current title'\ndate: '2026-01-15'\n---\n\n# Sample body",
-      ],
-      publishedHref: 'https://github.com/example/site/pull/12',
-      settingsUpdates: [
-        {
-          id: 'article-one',
-          settings: {
-            exportFrontmatter: 'title: "Current title"\ndate: "2026-01-15"',
-          },
-        },
-      ],
-      requests: [
-        {
-          method: 'GET',
-          url: '/api/export/sample-site/articles/article-one?slug=sample-post',
-          body: null,
-        },
-        {
-          method: 'POST',
-          url: '/api/export/sample-site/articles/article-one',
-          body: {
-            slug: 'sample-post',
-            content:
-              "---\ntitle: 'Current title'\ndate: '2026-01-15'\n---\n\n# Sample body",
-            sha: 'base-sha',
-          },
-        },
-      ],
-    })
-  })
-
-  it('keeps published frontmatter after the title, date, and destination change', async () => {
-    const otherDestination: ExportDestination = {
-      id: 'another-site',
-      repository: 'example/another-site',
-      base_branch: 'main',
-      path_template: 'posts/{slug}.md',
-      article_url_template: null,
-      format: 'markdown',
-      frontmatter_template: 'title: {{ title }}',
-    }
-    const rerender = renderPublish(
-      {},
-      {
-        article: articleWithoutFrontmatter({ title: 'Current title' }),
-        destinations: [...destinations, otherDestination],
-      },
-    )
-    await clickAndWait('差分を見る', waitForDiff)
-    await clickAndWait('PR を作成', waitForPublishedLink)
-    vi.setSystemTime(new Date(2026, 0, 16, 9, 5))
-    rerender({
-      ...article,
-      title: 'Later title',
-      exportFrontmatter: 'title: "Current title"\ndate: "2026-01-15"',
-    })
-    await selectDestination('another-site')
-
-    expect(readDestinationState()).toEqual({
-      selectedDestination: 'another-site',
-      frontmatter: 'title: "Current title"\ndate: "2026-01-15"',
-      unavailableMessage: null,
-      showDiffDisabled: false,
-      canCreatePullRequest: false,
-      settingsUpdates: [
-        {
-          id: 'article-one',
-          settings: {
-            exportFrontmatter: 'title: "Current title"\ndate: "2026-01-15"',
-          },
-        },
-        {
-          id: 'article-one',
-          settings: { exportDestinationId: 'another-site' },
-        },
-      ],
-      requests: [
-        {
-          method: 'GET',
-          url: '/api/export/sample-site/articles/article-one?slug=sample-post',
-          body: null,
-        },
-        {
-          method: 'POST',
-          url: '/api/export/sample-site/articles/article-one',
-          body: {
-            slug: 'sample-post',
-            content:
-              "---\ntitle: 'Current title'\ndate: '2026-01-15'\n---\n\n# Sample body",
-            sha: 'base-sha',
-          },
-        },
-      ],
-    })
-  })
-
-  it('publishes a new file with a null sha', async () => {
-    renderPublish()
-    getResponses.push({
-      status: 200,
-      payload: { path: null, content: null, sha: null, published: null },
-    })
-    await clickAndWait('差分を見る', waitForDiff)
-    const diffContents = readDiffContents()
-    await clickAndWait('PR を作成', waitForPublishedLink)
-    const publishedHref = document.querySelector('a')?.getAttribute('href')
-
-    expect(readPublishedState(diffContents, publishedHref)).toEqual({
-      diffContents: [
-        '',
-        "---\ntitle: 'Sample article'\ndate: '2026-01-15'\n---\n\n# Sample body",
-      ],
-      publishedHref: 'https://github.com/example/site/pull/12',
-      settingsUpdates: [
-        {
-          id: 'article-one',
-          settings: {
-            exportFrontmatter: 'title: "Sample article"\ndate: "2026-01-15"',
-          },
-        },
-      ],
-      requests: [
-        {
-          method: 'GET',
-          url: '/api/export/sample-site/articles/article-one?slug=sample-post',
-          body: null,
-        },
-        {
-          method: 'POST',
-          url: '/api/export/sample-site/articles/article-one',
-          body: {
-            slug: 'sample-post',
-            content:
-              "---\ntitle: 'Sample article'\ndate: '2026-01-15'\n---\n\n# Sample body",
-            sha: null,
-          },
-        },
-      ],
-    })
-  })
-
-  it('requires a new diff after the slug or article body changes', async () => {
-    renderPublish()
-    await clickAndWait('差分を見る', waitForDiff)
-    await saveSlug('changed-post')
-    const disabledAfterSlugChange = isButtonDisabled('PR を作成')
-    await clickAndWait('差分を見る', waitForDiff)
-    await fillTextbox('frontmatter', 'title: "Changed article"')
-    const disabledAfterFrontmatterChange = isButtonDisabled('PR を作成')
-    await clickAndWait('差分を見る', waitForDiff)
-    act(() => doc?.getText('body').insert(0, 'Changed '))
-    const disabledAfterBodyChange = isButtonDisabled('PR を作成')
 
     expect(
-      readPublishActionState(
-        disabledAfterSlugChange,
-        disabledAfterFrontmatterChange,
-        disabledAfterBodyChange,
-      ),
-    ).toEqual({
-      disabledAfterSlugChange: true,
-      disabledAfterFrontmatterChange: true,
-      disabledAfterBodyChange: true,
-      requests: [
-        {
-          method: 'GET',
-          url: '/api/export/sample-site/articles/article-one?slug=sample-post',
-          body: null,
-        },
-        {
-          method: 'GET',
-          url: '/api/export/sample-site/articles/article-one?slug=changed-post',
-          body: null,
-        },
-        {
-          method: 'GET',
-          url: '/api/export/sample-site/articles/article-one?slug=changed-post',
-          body: null,
-        },
-      ],
+      document.querySelector('section[aria-label="PR"] p')?.textContent,
+    ).toBe('PR #14 は本文と同じ内容です (08:16 に更新)。 内容を見る')
+    expect(document.querySelector('[aria-label="差分"]')).toBeNull()
+    expect(buttonState('内容を見る')).toEqual({
+      label: '内容を見る',
+      disabled: false,
     })
   })
 
-  it('requires a new diff after the publishing destination changes', async () => {
-    const otherDestination: ExportDestination = {
-      id: 'another-site',
-      repository: 'example/another-site',
-      base_branch: 'main',
-      path_template: 'posts/{slug}.md',
-      article_url_template: null,
-      format: 'markdown',
-      frontmatter_template: 'title: {{ title }}',
+  it('opens matching pull request contents and keeps edited input focus across the state change', async () => {
+    fileResponses.push(
+      response(fileResponse({ content: contentFor('# Sample body') })),
+    )
+    renderPublish()
+    await waitForButton('内容を見る')
+    await clickButton('内容を見る')
+
+    const input = document.querySelector<HTMLTextAreaElement>('textarea')
+    if (input === null) throw new Error('The frontmatter input is missing')
+    input.focus()
+    input.setSelectionRange(input.value.length, input.value.length)
+    await act(async () => {
+      await userEvent.type(input, '\nsummary: edited locally')
+    })
+
+    expect(document.activeElement).toBe(input)
+    expect(input.selectionStart).toBe(input.value.length)
+    expect(readDiffRows()).toEqual(['+summary: edited locally'])
+    expect(buttonState('PR #14 を更新')).toEqual({
+      label: 'PR #14 を更新',
+      disabled: false,
+    })
+    expect(getFileRequestCount()).toBe(1)
+  })
+
+  it('uses the GitHub date for comparison while keeping the edited frontmatter value', async () => {
+    fileResponses.push(
+      response(
+        fileResponse({
+          content: contentFor(
+            '# Sample body',
+            'title: "Sample article"\ndate: "2031-01-02"',
+          ),
+        }),
+      ),
+    )
+    renderPublish()
+    await waitForButton('内容を見る')
+    await clickButton('内容を見る')
+    const input = document.querySelector<HTMLTextAreaElement>('textarea')
+    if (input === null) throw new Error('The frontmatter input is missing')
+    await fillTextbox(
+      'frontmatter',
+      'title: "Sample article"\ndate: "2026-01-15"\nsummary: "Local change"',
+    )
+    await waitForButton('PR #14 を更新')
+
+    const expectedFrontmatter =
+      'title: "Sample article"\ndate: "2026-01-15"\nsummary: "Local change"'
+    expect(input.value).toBe(expectedFrontmatter)
+    expect(readDiffRows()).toEqual(["+summary: 'Local change'"])
+    expect(getFileRequestCount()).toBe(1)
+    expect(settingsUpdates.at(-1)?.settings.exportFrontmatter).toBe(
+      expectedFrontmatter,
+    )
+  })
+
+  it('treats a date-only difference as the same content', async () => {
+    fileResponses.push(
+      response(
+        fileResponse({
+          content: contentFor(
+            '# Sample body',
+            'title: "Sample article"\ndate: 2031-01-02',
+          ),
+        }),
+      ),
+    )
+    renderPublish()
+    await waitForButton('内容を見る')
+
+    expect(
+      document.querySelector('section[aria-label="PR"] p')?.textContent,
+    ).toBe('PR #14 は本文と同じ内容です (08:16 に更新)。 内容を見る')
+    expect(readDiffRows()).toEqual([])
+    expect(buttonState('PR #14 を更新')).toBeNull()
+  })
+
+  it('shows a publish action without a diff when only the slug differs', async () => {
+    fileResponses.push(
+      response(
+        fileResponse({
+          path: 'posts/older-entry.md',
+          content: contentFor('# Sample body'),
+        }),
+      ),
+    )
+    renderPublish()
+    await waitForButton('PR #14 を更新')
+
+    expect(document.querySelector('[aria-label="差分"]')).toBeNull()
+    expect(buttonState('PR #14 を更新')).toEqual({
+      label: 'PR #14 を更新',
+      disabled: false,
+    })
+  })
+
+  it('does not fetch GitHub again while the article body or frontmatter changes', async () => {
+    const rendered = renderPublish()
+    await waitForButton('PR #14 を更新')
+    const textarea = document.querySelector<HTMLTextAreaElement>('textarea')
+    if (textarea === null) throw new Error('The frontmatter input is missing')
+    await fillTextbox('frontmatter', `${articleFrontmatter}\nsummary: changed`)
+    rendered.updateBody('# Updated body')
+    await waitForReact(() => {
+      if (readDiffRows().length < 2)
+        throw new Error('Waiting for local comparison')
+    })
+
+    expect(getFileRequestCount()).toBe(1)
+    expect(textarea.value).toBe(`${articleFrontmatter}\nsummary: changed`)
+    expect(readDiffRows()).toEqual([
+      '+summary: changed',
+      '-Old body',
+      '+# Updated body',
+    ])
+  })
+
+  it('reads the selected destination when the publishing destination changes', async () => {
+    const alternateDestination: ExportDestination = {
+      ...destination,
+      id: 'alternate-site',
+      repository: 'example/notes',
+      path_template: 'content/{slug}.md',
     }
-    renderPublish({}, { destinations: [...destinations, otherDestination] })
-    await clickAndWait('差分を見る', waitForDiff)
+    renderPublish({}, { destinations: [destination, alternateDestination] })
+    await waitForButton('PR #14 を更新')
+    await clickButton('変更')
     await act(async () => {
       await page.getByRole('combobox', { name: '公開先' }).click()
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
-    })
-    await vi.waitFor(() => {
-      if (
-        document
-          .querySelector('[aria-label="公開先"]')
-          ?.getAttribute('aria-expanded') !== 'true' ||
-        !document.querySelector('[role="listbox"]') ||
-        ![...document.querySelectorAll('[role="option"]')].some(
-          (option) => option.textContent.trim() === 'another-site',
-        )
-      )
-        throw new Error('Waiting for the publishing destination options')
     })
     await act(async () => {
-      await page.getByRole('option', { name: 'another-site' }).click()
+      await page.getByRole('option', { name: 'alternate-site' }).click()
+    })
+    await waitForReact(() => {
+      if (getFileRequestCount() !== 2) {
+        throw new Error('Waiting for the selected destination')
+      }
     })
 
-    expect(readDestinationState()).toEqual({
-      selectedDestination: 'another-site',
-      frontmatter: 'title: "Sample article"\ndate: "2026-01-15"',
-      unavailableMessage: null,
-      showDiffDisabled: false,
-      canCreatePullRequest: false,
-      settingsUpdates: [
-        {
-          id: 'article-one',
-          settings: { exportDestinationId: 'another-site' },
+    expect(
+      requests.filter(
+        ({ method, url }) => method === 'GET' && !url.includes('/preview?'),
+      ),
+    ).toEqual([
+      {
+        method: 'GET',
+        url: '/api/export/sample-site/articles/sample-article?slug=sample-entry',
+        body: null,
+      },
+      {
+        method: 'GET',
+        url: '/api/export/alternate-site/articles/sample-article?slug=sample-entry',
+        body: null,
+      },
+    ])
+    expect(settingsUpdates.at(-1)?.settings.exportDestinationId).toBe(
+      'alternate-site',
+    )
+  })
+
+  it('sends the same content shown in the diff and refreshes GitHub after publishing', async () => {
+    const sentContent = contentFor('# Sample body')
+    const previewDestination: ExportDestination = {
+      ...destination,
+      article_url_template: 'https://blog.example.test/posts/{slug}',
+    }
+    fileResponses.push(
+      response(fileResponse()),
+      response(
+        fileResponse({ content: sentContent, sha: 'fictional-new-sha' }),
+      ),
+    )
+    previewResponses.push(
+      response({ preview: { status: 'building' } }),
+      response({
+        preview: {
+          status: 'ready',
+          url: 'https://preview.example.test/sample-entry',
         },
-      ],
-      requests: [
-        {
-          method: 'GET',
-          url: '/api/export/sample-site/articles/article-one?slug=sample-post',
-          body: null,
+      }),
+    )
+    renderPublish({}, { destinations: [previewDestination] })
+    await waitForButton('PR #14 を更新')
+    await clickButton('PR #14 を更新')
+    await waitForReact(() => {
+      if (
+        document.querySelector('section[aria-label="PR"] p')?.textContent !==
+          'PR #14 は本文と同じ内容です (08:16 に更新)。 内容を見る' ||
+        document.querySelector(
+          'a[href="https://preview.example.test/sample-entry"]',
+        ) === null
+      ) {
+        throw new Error('Waiting for the refreshed pull request state')
+      }
+    })
+
+    expect(requests).toEqual([
+      {
+        method: 'GET',
+        url: '/api/export/sample-site/articles/sample-article?slug=sample-entry',
+        body: null,
+      },
+      {
+        method: 'GET',
+        url: '/api/export/sample-site/articles/sample-article/preview?slug=sample-entry',
+        body: null,
+      },
+      {
+        method: 'POST',
+        url: '/api/export/sample-site/articles/sample-article',
+        body: {
+          slug: 'sample-entry',
+          content: sentContent,
+          sha: 'fictional-old-sha',
         },
-      ],
+      },
+      {
+        method: 'GET',
+        url: '/api/export/sample-site/articles/sample-article?slug=sample-entry',
+        body: null,
+      },
+      {
+        method: 'GET',
+        url: '/api/export/sample-site/articles/sample-article/preview?slug=sample-entry',
+        body: null,
+      },
+    ])
+    expect(reloadPulls.mock.calls).toEqual([[]])
+    expect(settingsUpdates.map(({ settings }) => settings)).toEqual([])
+  })
+
+  it('refreshes the latest file after a 409 and shows the new difference', async () => {
+    fileResponses.push(
+      response(fileResponse()),
+      response(fileResponse({ content: contentFor('Concurrent body') })),
+    )
+    postResponses.push(response({ error: 'The file changed.' }, 409))
+    renderPublish()
+    await waitForButton('PR #14 を更新')
+    await clickButton('PR #14 を更新')
+    await waitForText(
+      '[role="alert"]',
+      '公開先のファイルが変更されています。最新の差分を取り直しました。',
+    )
+
+    expect(getFileRequestCount()).toBe(2)
+    expect(requests.filter(({ method }) => method === 'POST')).toHaveLength(1)
+    expect(readDiffRows()).toEqual(['-Concurrent body', '+# Sample body'])
+    expect(buttonState('PR #14 を更新')).toEqual({
+      label: 'PR #14 を更新',
+      disabled: false,
+    })
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      '公開先のファイルが変更されています。最新の差分を取り直しました。',
+    )
+  })
+
+  it('clears the 409 message when the refreshed file already matches', async () => {
+    const sentContent = contentFor('# Sample body')
+    fileResponses.push(
+      response(fileResponse()),
+      response(fileResponse({ content: sentContent })),
+    )
+    postResponses.push(response({ error: 'The file changed.' }, 409))
+    renderPublish()
+    await waitForButton('PR #14 を更新')
+    await clickButton('PR #14 を更新')
+    await waitForReact(() => {
+      if (getFileRequestCount() !== 2)
+        throw new Error('Waiting for the refreshed file')
+    })
+
+    expect(
+      document.querySelector('[role="alert"]')?.textContent ?? null,
+    ).toBeNull()
+    expect(
+      document.querySelector('section[aria-label="PR"] p')?.textContent,
+    ).toBe('PR #14 は本文と同じ内容です (08:16 に更新)。 内容を見る')
+    expect(getFileRequestCount()).toBe(2)
+  })
+
+  it('preserves the date in the existing path when the slug changes', async () => {
+    const datedDestination: ExportDestination = {
+      ...destination,
+      path_template: 'posts/{date}-{slug}.md',
+    }
+    fileResponses.push(
+      response(
+        fileResponse({
+          path: 'posts/2031-01-02-sample-entry.md',
+          content: contentFor(
+            '# Sample body',
+            'title: "Sample article"\ndate: 2031-01-02',
+          ),
+        }),
+      ),
+      response(
+        fileResponse({
+          path: 'posts/2031-01-02-other-entry.md',
+          content: contentFor(
+            '# Sample body',
+            'title: "Sample article"\ndate: 2031-01-02',
+          ),
+        }),
+      ),
+    )
+    renderPublish({}, { destinations: [datedDestination] })
+    await waitForButton('内容を見る')
+    await clickButton('内容を見る')
+    await clickButton('slug を変更')
+    await fillTextbox('slug', 'other-entry')
+    await act(async () => userEvent.keyboard('{Enter}'))
+    await waitForReact(() => {
+      if (getFileRequestCount() !== 2)
+        throw new Error('Waiting for the slug refresh')
+    })
+
+    expect(
+      requests.filter(
+        ({ method, url }) => method === 'GET' && !url.includes('/preview?'),
+      ),
+    ).toEqual([
+      {
+        method: 'GET',
+        url: '/api/export/sample-site/articles/sample-article?slug=sample-entry&date=2032-04-09',
+        body: null,
+      },
+      {
+        method: 'GET',
+        url: '/api/export/sample-site/articles/sample-article?slug=other-entry&date=2031-01-02',
+        body: null,
+      },
+    ])
+    expect(settingsUpdates.at(-1)?.settings).toEqual({
+      exportSlug: 'other-entry',
     })
   })
 
-  it('regenerates unsaved frontmatter when the publishing destination changes', async () => {
-    const otherDestination: ExportDestination = {
-      id: 'another-site',
-      repository: 'example/another-site',
-      base_branch: 'main',
-      path_template: 'posts/{slug}.md',
-      article_url_template: null,
-      format: 'markdown',
-      frontmatter_template: 'title: {{ title }}',
+  it('shows the initial server error and retries the article read', async () => {
+    fileResponses.push(
+      response({ error: 'server failed' }, 500),
+      response(fileResponse()),
+    )
+    renderPublish()
+    await waitForText('[role="alert"]', '! 公開先を読み込めませんでした。')
+    const failed = document.querySelector('[aria-label="PR"]')?.textContent
+    await clickButton('もう一度確認する')
+    await waitForButton('PR #14 を更新')
+
+    expect(failed).toBe('! 公開先を読み込めませんでした。もう一度確認する')
+    expect(getFileRequestCount()).toBe(2)
+    expect(
+      document.querySelector('[role="alert"]')?.textContent ?? null,
+    ).toBeNull()
+  })
+
+  it('uses the generic check error when GitHub cannot be reached', async () => {
+    fileResponses.push({ error: new Error('network unavailable') })
+    renderPublish()
+    await waitForText('[role="alert"]', '! 公開先を確認できませんでした。')
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      '! 公開先を確認できませんでした。',
+    )
+    expect(buttonState('もう一度確認する')).toEqual({
+      label: 'もう一度確認する',
+      disabled: false,
+    })
+    expect(
+      document.querySelector('section[aria-label="PR"] > div > span'),
+    ).toBeNull()
+  })
+
+  it('disables publishing while the slug is invalid', async () => {
+    renderPublish({ exportSlug: 'invalid slug' })
+    await waitForButton('PR を作成')
+
+    expect(getFileRequestCount()).toBe(0)
+    expect(
+      [...document.querySelectorAll('[role="alert"]')].map(
+        ({ textContent }) => textContent,
+      ),
+    ).toEqual(['! 英数字と . _ - だけを使えます。先頭は英数字にしてください。'])
+    expect(buttonState('PR を作成')).toEqual({
+      label: 'PR を作成',
+      disabled: true,
+    })
+  })
+
+  it('disables publishing when a date-based path has no readable date', async () => {
+    const datedDestination: ExportDestination = {
+      ...destination,
+      path_template: 'posts/{date}-{slug}.md',
     }
     renderPublish(
-      {},
-      {
-        article: articleWithoutFrontmatter(),
-        destinations: [...destinations, otherDestination],
-      },
+      { exportFrontmatter: 'title: "Sample article"' },
+      { destinations: [datedDestination] },
     )
-    await clickAndWait('差分を見る', waitForDiff)
-    await selectDestination('another-site')
+    await waitForButton('PR を作成')
 
-    expect(readDestinationState()).toEqual({
-      selectedDestination: 'another-site',
-      frontmatter: 'title: "Sample article"',
-      unavailableMessage: null,
-      showDiffDisabled: false,
-      canCreatePullRequest: false,
-      settingsUpdates: [
-        {
-          id: 'article-one',
-          settings: { exportDestinationId: 'another-site' },
-        },
-      ],
-      requests: [
-        {
-          method: 'GET',
-          url: '/api/export/sample-site/articles/article-one?slug=sample-post',
-          body: null,
-        },
-      ],
+    expect(getFileRequestCount()).toBe(0)
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      '! date を 2026-11-06 の形にしてください。ファイル名の日付に使います。',
+    )
+    expect(buttonState('PR を作成')).toEqual({
+      label: 'PR を作成',
+      disabled: true,
     })
   })
 
-  it('auto-selects one destination without saving generated frontmatter', async () => {
-    renderPublish(
-      {},
-      {
-        article: {
-          id: article.id,
-          createdAt: article.createdAt,
-          title: article.title,
-          exportSlug: 'sample-post',
+  it('polls preview builds every fifteen seconds and stops after the screen closes', async () => {
+    const previewDestination: ExportDestination = {
+      ...destination,
+      article_url_template: 'https://blog.example.test/posts/{slug}',
+    }
+    previewResponses.push(
+      response({ preview: { status: 'building' } }),
+      response({
+        preview: {
+          status: 'ready',
+          url: 'https://preview.example.test/sample-entry',
         },
-        destinations,
-      },
+      }),
     )
-    await vi.waitFor(() => {
-      if (settingsUpdates.length === 0)
-        throw new Error('Waiting for the initial export settings')
+    renderPublish({}, { destinations: [previewDestination] })
+    await waitForButton('PR #14 を更新')
+    await waitForButton('◐ preview を作成中')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000)
     })
-    await saveSlug('revised-post')
-    await fillTextbox('frontmatter', 'title: "Edited article"')
-
-    expect(readDestinationState()).toEqual({
-      selectedDestination: 'sample-site',
-      frontmatter: 'title: "Edited article"',
-      unavailableMessage: null,
-      showDiffDisabled: false,
-      canCreatePullRequest: false,
-      settingsUpdates: [
-        {
-          id: 'article-one',
-          settings: { exportDestinationId: 'sample-site' },
-        },
-        { id: 'article-one', settings: { exportSlug: 'revised-post' } },
-        {
-          id: 'article-one',
-          settings: { exportFrontmatter: 'title: "Edited article"' },
-        },
-      ],
-      requests: [],
+    await waitForReact(() => {
+      if (
+        !document.querySelector(
+          'a[href="https://preview.example.test/sample-entry"]',
+        )
+      ) {
+        throw new Error('Waiting for the preview link')
+      }
     })
-  })
-
-  it('uses the local date and current title until frontmatter is saved', async () => {
-    const rerender = renderPublish(
-      {},
-      {
-        article: articleWithoutFrontmatter(),
-      },
-    )
-    vi.setSystemTime(new Date(2026, 1, 16, 9, 5))
-    rerender(articleWithoutFrontmatter({ title: 'Updated article' }))
-    await waitForFrontmatter(
-      'title: "Updated article"\ndate: "2026-02-16"',
-      'Waiting for the generated frontmatter to update',
-    )
-
-    expect(readDestinationState()).toEqual({
-      selectedDestination: 'sample-site',
-      frontmatter: 'title: "Updated article"\ndate: "2026-02-16"',
-      unavailableMessage: null,
-      showDiffDisabled: false,
-      canCreatePullRequest: false,
-      settingsUpdates: [],
-      requests: [],
-    })
-  })
-
-  it('generates a fresh date when the publish screen is reopened', () => {
-    renderPublish(
-      {},
-      {
-        article: articleWithoutFrontmatter(),
-      },
-    )
-    const firstOpenFrontmatter = readDestinationState().frontmatter
-
+    const previewLinkTarget = document.querySelector<HTMLAnchorElement>(
+      'a[href="https://preview.example.test/sample-entry"]',
+    )?.target
+    const successCopy = [...document.querySelectorAll('p')]
+      .map(({ textContent }) => textContent)
+      .find((text) =>
+        text.includes('preview は、いま PR に入っている内容です。'),
+      )
+    const requestsBeforeClose = requests.length
     act(() => root?.unmount())
     root = undefined
-    doc?.destroy()
-    doc = undefined
-    vi.setSystemTime(new Date(2026, 0, 16, 9, 5))
-    renderPublish(
-      {},
-      {
-        article: articleWithoutFrontmatter(),
-      },
-    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
 
-    expect(readReopenedFrontmatter(firstOpenFrontmatter)).toEqual([
-      'title: "Sample article"\ndate: "2026-01-15"',
-      'title: "Sample article"\ndate: "2026-01-16"',
-    ])
+    expect(
+      requests.filter(({ url }) => url.includes('/preview?')),
+    ).toHaveLength(2)
+    expect(previewLinkTarget).toBe('_blank')
+    expect(successCopy).toBe('preview は、いま PR に入っている内容です。')
+    expect(requests.length).toBe(requestsBeforeClose)
+    expect(requestsBeforeClose).toBe(3)
   })
 
-  it('keeps manually edited frontmatter when the article title changes', async () => {
-    const rerender = renderPublish(
-      {},
-      {
-        article: articleWithoutFrontmatter(),
-      },
-    )
-    await fillTextbox('frontmatter', 'title: "Edited article"')
-    rerender(articleWithoutFrontmatter({ title: 'Updated article' }))
-
-    expect(readDestinationState()).toEqual({
-      selectedDestination: 'sample-site',
-      frontmatter: 'title: "Edited article"',
-      unavailableMessage: null,
-      showDiffDisabled: false,
-      canCreatePullRequest: false,
-      settingsUpdates: [
-        {
-          id: 'article-one',
-          settings: { exportFrontmatter: 'title: "Edited article"' },
-        },
-      ],
-      requests: [],
+  it('shows no preview controls when the preview API returns null', async () => {
+    const previewDestination: ExportDestination = {
+      ...destination,
+      article_url_template: 'https://blog.example.test/posts/{slug}',
+    }
+    previewResponses.push(response({ preview: null }))
+    renderPublish({}, { destinations: [previewDestination] })
+    await waitForButton('PR #14 を更新')
+    await waitForReact(() => {
+      if (
+        requests.filter(({ url }) => url.includes('/preview?')).length !== 1
+      ) {
+        throw new Error('Waiting for the preview response')
+      }
     })
+
+    expect(
+      requests.filter(({ url }) => url.includes('/preview?')),
+    ).toHaveLength(1)
+    expect(
+      [...document.querySelectorAll('button, a, p')]
+        .map(({ textContent }) => textContent)
+        .filter((text) => text.includes('preview')),
+    ).toEqual([])
   })
 
-  it('adopts frontmatter received from sync after opening the publish screen', async () => {
-    const rerender = renderPublish(
-      {},
-      {
-        article: articleWithoutFrontmatter(),
-      },
+  it('keeps the last preview state when a preview refresh fails', async () => {
+    const previewDestination: ExportDestination = {
+      ...destination,
+      article_url_template: 'https://blog.example.test/posts/{slug}',
+    }
+    previewResponses.push(
+      response({ preview: { status: 'building' } }),
+      response({ error: 'preview check failed' }, 500),
     )
-    rerender({
-      ...article,
-      exportFrontmatter: 'title: "Synced title"\ndate: "2026-01-14"',
+    renderPublish({}, { destinations: [previewDestination] })
+    await waitForButton('◐ preview を作成中')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000)
     })
-    await waitForFrontmatter(
-      'title: "Synced title"\ndate: "2026-01-14"',
-      'Waiting for synced frontmatter',
-    )
-
-    expect(readDestinationState()).toEqual({
-      selectedDestination: 'sample-site',
-      frontmatter: 'title: "Synced title"\ndate: "2026-01-14"',
-      unavailableMessage: null,
-      showDiffDisabled: false,
-      canCreatePullRequest: false,
-      settingsUpdates: [],
-      requests: [],
-    })
-  })
-
-  it('does not post when saving frontmatter fails', async () => {
-    renderPublish(
-      {},
-      {
-        article: articleWithoutFrontmatter(),
-      },
-    )
-    await clickAndWait('差分を見る', waitForDiff)
-    settingsUpdateError = new SyncClientError(
-      '設定を保存できませんでした。',
-      undefined,
-    )
-    await clickAndWait('PR を作成', async () => {
-      await vi.waitFor(() => {
-        if (
-          document.querySelector('[role="alert"]')?.textContent !==
-          '設定を保存できませんでした。'
-        )
-          throw new Error('Waiting for the frontmatter save error')
-      })
+    await waitForReact(() => {
+      if (
+        requests.filter(({ url }) => url.includes('/preview?')).length !== 2
+      ) {
+        throw new Error('Waiting for the failed preview refresh')
+      }
     })
 
-    expect(readPublishSaveFailureState()).toEqual({
-      error: '設定を保存できませんでした。',
-      settingsUpdates: [
-        {
-          id: 'article-one',
-          settings: {
-            exportFrontmatter: 'title: "Sample article"\ndate: "2026-01-15"',
-          },
-        },
-      ],
-      requests: [
-        {
-          method: 'GET',
-          url: '/api/export/sample-site/articles/article-one?slug=sample-post',
-          body: null,
-        },
-      ],
-    })
-  })
-
-  it('keeps saved frontmatter after the day and title change before reopening', () => {
-    vi.setSystemTime(new Date(2026, 0, 16, 9, 5))
-    renderPublish(
-      {},
-      {
-        article: {
-          ...article,
-          title: 'Updated title',
-          exportFrontmatter: 'title: "Saved title"\ndate: "2026-01-13"',
-        },
-      },
-    )
-
-    expect(readDestinationState()).toEqual({
-      selectedDestination: 'sample-site',
-      frontmatter: 'title: "Saved title"\ndate: "2026-01-13"',
-      unavailableMessage: null,
-      showDiffDisabled: false,
-      canCreatePullRequest: false,
-      settingsUpdates: [],
-      requests: [],
-    })
-  })
-
-  it('requires a new diff after the article title changes', async () => {
-    const rerender = renderPublish(
-      {},
-      {
-        article: articleWithoutFrontmatter(),
-      },
-    )
-    await clickAndWait('差分を見る', waitForDiff)
-    rerender(articleWithoutFrontmatter({ title: 'Updated title' }))
-    await waitForFrontmatter(
-      'title: "Updated title"\ndate: "2026-01-15"',
-      'Waiting for the updated title in frontmatter',
-    )
-
-    expect(readPreparedTitleChangeState()).toEqual({
-      frontmatter: 'title: "Updated title"\ndate: "2026-01-15"',
-      diffContents: [
-        'Old body',
-        "---\ntitle: 'Sample article'\ndate: '2026-01-15'\n---\n\n# Sample body",
-      ],
-      publishButtonDisabled: true,
-      requests: [
-        {
-          method: 'GET',
-          url: '/api/export/sample-site/articles/article-one?slug=sample-post',
-          body: null,
-        },
-      ],
-    })
-  })
-
-  it('prompts to replace a saved destination that is no longer configured', () => {
-    renderPublish({ exportDestinationId: 'removed-site' })
-
-    expect(readDestinationState()).toEqual({
-      selectedDestination: '公開先を選択',
-      frontmatter: 'title: "Sample article"\ndate: "2026-01-15"',
-      unavailableMessage:
-        '保存済みの公開先は利用できません。公開先を選び直してください。',
-      showDiffDisabled: true,
-      canCreatePullRequest: false,
-      settingsUpdates: [],
-      requests: [],
-    })
-  })
-
-  it('does not show a resolved path when no destination is selected', () => {
-    renderPublish({ exportDestinationId: 'removed-site' })
-
-    expect(readSlugState()).toEqual({
-      input: null,
-      inputFocused: false,
-      inputBorderColor: null,
-      displayValue: 'sample-post',
-      slugError: null,
-      dateError: null,
-      dateInputInvalid: 'false',
-      path: null,
-      showDiffDisabled: true,
-      publishDisabled: null,
-      settingsUpdates: [],
-    })
-  })
-
-  it('does not request a file or publish when MDX conversion fails', async () => {
-    // The real converter downloads remark-mdx on demand, which can outlast vi.waitFor's timeout.
-    vi.mocked(exportArticleBody).mockReturnValueOnce(
-      errAsync(new Error('MDX 形式に変換できませんでした。')),
-    )
-    renderPublish(
-      {},
-      {
-        destinations: [
-          {
-            id: 'sample-site',
-            repository: 'example/site',
-            base_branch: 'main',
-            path_template: 'posts/{slug}.mdx',
-            article_url_template: null,
-            format: 'mdx',
-            frontmatter_template: 'title: {{ title }}\ndate: {{ date }}',
-          },
-        ],
-      },
-    )
-    await clickAndWait('差分を見る', async () => {
-      await vi.waitFor(() => {
-        if (!document.querySelector('[role="alert"]'))
-          throw new Error('Waiting for the MDX conversion error')
-      })
-    })
-
-    expect(readMdxConversionFailureState()).toEqual({
-      error: 'MDX 形式に変換できませんでした。',
-      diff: false,
-      requests: [],
-    })
-  })
-
-  it('reports the automatic refresh only after the latest diff is ready', async () => {
-    expect(await exerciseConflictRefresh()).toEqual({
-      refreshingState: {
-        publishButtonAfterConflict: false,
-        error: '公開先のファイルが変更されています。',
-        status: '公開先を確認しています…',
-        diffContents: null,
-        publishButtonDisabled: null,
-        requests: [
-          {
-            method: 'GET',
-            url: '/api/export/sample-site/articles/article-one?slug=sample-post',
-            body: null,
-          },
-          {
-            method: 'POST',
-            url: '/api/export/sample-site/articles/article-one',
-            body: {
-              slug: 'sample-post',
-              content:
-                "---\ntitle: 'Sample article'\ndate: '2026-01-15'\n---\n\n# Sample body",
-              sha: 'base-sha',
-            },
-          },
-          {
-            method: 'GET',
-            url: '/api/export/sample-site/articles/article-one?slug=sample-post',
-            body: null,
-          },
-        ],
-      },
-      refreshedState: {
-        publishButtonAfterConflict: true,
-        error:
-          '公開先のファイルが変更されています。最新の差分を取り直しました。',
-        status: null,
-        diffContents: [
-          'Latest body',
-          "---\ntitle: 'Sample article'\ndate: '2026-01-15'\n---\n\n# Sample body",
-        ],
-        publishButtonDisabled: false,
-        requests: [
-          {
-            method: 'GET',
-            url: '/api/export/sample-site/articles/article-one?slug=sample-post',
-            body: null,
-          },
-          {
-            method: 'POST',
-            url: '/api/export/sample-site/articles/article-one',
-            body: {
-              slug: 'sample-post',
-              content:
-                "---\ntitle: 'Sample article'\ndate: '2026-01-15'\n---\n\n# Sample body",
-              sha: 'base-sha',
-            },
-          },
-          {
-            method: 'GET',
-            url: '/api/export/sample-site/articles/article-one?slug=sample-post',
-            body: null,
-          },
-        ],
-      },
-    })
-  })
-
-  it('does not request a file for an invalid slug', () => {
-    renderPublish({ exportSlug: '../invalid' })
-    const disabled = isButtonDisabled('差分を見る')
-
-    expect(readInvalidSlugState(disabled)).toEqual({
+    expect(
+      requests.filter(({ url }) => url.includes('/preview?')),
+    ).toHaveLength(2)
+    expect(buttonState('◐ preview を作成中')).toEqual({
+      label: '◐ preview を作成中',
       disabled: true,
-      requests: [],
     })
+    expect(
+      document.querySelector('[role="alert"]')?.textContent ?? null,
+    ).toBeNull()
+  })
+
+  it('uses the merged pull request from the article file response', async () => {
+    fileResponses.push(
+      response(
+        fileResponse({
+          content: contentFor('# Sample body'),
+          pull_request: mergedPull,
+        }),
+      ),
+    )
+    renderPublish()
+    await waitForReact(() => {
+      if (
+        document.querySelector('section[aria-label="PR"] p')?.textContent !==
+        'PR #14 をマージしました。'
+      ) {
+        throw new Error('Waiting for the merged article PR')
+      }
+    })
+
+    expect(
+      document.querySelector('section[aria-label="PR"] p')?.textContent,
+    ).toBe('PR #14 をマージしました。')
+    expect(readPulls.mock.calls).toEqual([])
+    expect(
+      document.querySelector('section[aria-label="PR"] > div > span')
+        ?.textContent,
+    ).toBe('✓')
   })
 })

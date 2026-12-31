@@ -1,5 +1,3 @@
-import { useEffect } from 'react'
-
 import type { ArticlePublishContext } from '#components/article-editor-types'
 import { ArticlePublishContainer } from '#components/article-publish-container'
 import { ArticlePublishPage } from '#components/article-publish-page'
@@ -26,14 +24,8 @@ export function ArticlePublishScreen({
   destinationError,
   onRetryDestinations,
 }: ArticlePublishScreenProps) {
-  const { reload } = articlePulls
-  useEffect(reload, [reload])
-
   const canPublish =
-    article !== undefined &&
-    client !== undefined &&
-    destinations !== undefined &&
-    destinations.length > 0
+    article !== undefined && client !== undefined && destinations !== undefined
 
   return (
     <ArticlePublishPage

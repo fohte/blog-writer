@@ -5,20 +5,17 @@ import { ArticlePublishView } from '#components/article-publish-view'
 const destinations = [
   {
     id: 'sample-site',
-    repository: 'example/site',
+    repository: 'example/blog',
     base_branch: 'main',
     path_template: 'posts/{slug}.md',
-    article_url_template: null,
+    article_url_template: 'https://blog.example.test/posts/{slug}',
     format: 'markdown',
     frontmatter_template: 'title: {{ title }}\ndate: {{ date }}',
   },
-] as const
-const multipleDestinations = [
-  ...destinations,
   {
-    id: 'another-site',
-    repository: 'example/another-site',
-    base_branch: 'release',
+    id: 'alternate-site',
+    repository: 'example/notes',
+    base_branch: 'stable',
     path_template: 'content/{slug}.md',
     article_url_template: null,
     format: 'markdown',
@@ -26,17 +23,40 @@ const multipleDestinations = [
   },
 ] as const
 
+const openFile = {
+  path: 'posts/sample-entry.md',
+  content: '---\ntitle: "Sample entry"\ndate: 2032-04-09\n---\n\nOld body',
+  sha: 'fictional-file-sha',
+  updated_at: '2032-04-09T05:16:00Z',
+  pull_request: {
+    number: 14,
+    url: 'https://github.com/example/blog/pull/14',
+    state: 'open',
+  },
+  published: null,
+} as const
+
 const meta = {
   component: ArticlePublishView,
   args: {
     destinations: [...destinations],
     selectedDestinationId: 'sample-site',
-    slug: 'sample-post',
-    frontmatter: 'title: "Sample article"\ndate: "2026-01-15"',
+    slug: 'sample-entry',
+    frontmatter: 'title: "Sample entry"\ndate: 2032-04-09',
+    targetFrontmatter: 'title: "Sample entry"\ndate: 2032-04-09',
+    response: openFile,
+    changeLines: [
+      { kind: 'removed', text: 'Old body' },
+      { kind: 'added', text: 'Updated body' },
+    ],
+    hasChanges: true,
+    remoteStatus: 'ready',
+    canPublish: true,
     onDestinationChange: () => {},
     onSlugChange: () => true,
     onFrontmatterChange: () => {},
-    onShowDiff: () => {},
+    onRetry: () => {},
+    onContentOpenChange: () => {},
     onPublish: () => {},
   },
 } satisfies Meta<typeof ArticlePublishView>
@@ -44,164 +64,159 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-export const Incomplete: Story = {
-  name: 'the article has no publishing details yet',
+export const Different: Story = {
+  name: 'the article differs from the open pull request',
+}
+
+export const SlugOnlyDifference: Story = {
+  name: 'the slug differs while the article lines stay the same',
+  args: { changeLines: [], hasChanges: true },
+}
+
+export const SameAsOpenPull: Story = {
+  name: 'the open pull request already matches the article',
+  args: { changeLines: [], hasChanges: false },
+}
+
+export const OpenPullContents: Story = {
+  name: 'the matching pull request contents are open for review',
+  args: { changeLines: [], contentOpen: true, hasChanges: false },
+}
+
+export const MergedPull: Story = {
+  name: 'the published article pull request is merged',
   args: {
-    destinations: [...multipleDestinations],
-    selectedDestinationId: undefined,
-    slug: '',
-    frontmatter: '',
+    changeLines: [],
+    hasChanges: false,
+    response: {
+      ...openFile,
+      pull_request: { ...openFile.pull_request, state: 'merged' },
+    },
   },
 }
 
-export const MissingDestination: Story = {
-  name: 'the saved publishing destination is no longer available',
+export const NoDestination: Story = {
+  name: 'no publishing destination has been selected',
   args: {
+    destinations: [...destinations],
+    selectedDestinationId: undefined,
+    response: undefined,
+    hasChanges: undefined,
+    remoteStatus: 'idle',
+    canPublish: false,
+  },
+}
+
+export const UnavailableDestination: Story = {
+  name: 'the saved publishing destination is unavailable',
+  args: {
+    selectedDestinationId: undefined,
     destinationUnavailable: true,
-    selectedDestinationId: undefined,
+    response: undefined,
+    hasChanges: undefined,
+    remoteStatus: 'idle',
+    canPublish: false,
   },
 }
 
-export const DiffReady: Story = {
-  name: 'the existing file is ready to publish after review',
+export const CheckingOnOpen: Story = {
+  name: 'the article comparison starts when the screen opens',
   args: {
-    canPublish: true,
-    diff: {
-      original: 'title: "Sample article"\n\nOld body',
-      modified: 'title: "Sample article"\n\nUpdated body',
-      added: 1,
-      removed: 1,
-      fetchedAt: Date.UTC(2026, 0, 15, 7, 16),
+    response: undefined,
+    hasChanges: undefined,
+    remoteStatus: 'checking',
+    initialCheck: true,
+  },
+}
+
+export const CheckingAfterSlugChange: Story = {
+  name: 'the changed slug is checked against the destination',
+  args: {
+    response: undefined,
+    hasChanges: undefined,
+    remoteStatus: 'checking',
+  },
+}
+
+export const InitialCheckFailed: Story = {
+  name: 'the initial destination check could not be completed',
+  args: {
+    response: undefined,
+    hasChanges: undefined,
+    remoteStatus: 'failed',
+    initialCheck: true,
+    checkError: '公開先を読み込めませんでした。',
+  },
+}
+
+export const CheckFailed: Story = {
+  name: 'the destination check can be retried',
+  args: {
+    response: undefined,
+    hasChanges: undefined,
+    remoteStatus: 'failed',
+    checkError: '公開先を確認できませんでした。',
+  },
+}
+
+export const PreviewBuilding: Story = {
+  name: 'the pull request preview is building',
+  args: {
+    preview: { status: 'building' },
+  },
+}
+
+export const PreviewReady: Story = {
+  name: 'the pull request preview is ready to open',
+  args: {
+    preview: {
+      status: 'ready',
+      url: 'https://preview.example.test/sample-entry',
     },
   },
 }
 
-export const NewFile: Story = {
-  name: 'the new file has no original content',
+export const PreviewFailed: Story = {
+  name: 'the failed preview includes its CI log link',
   args: {
-    canPublish: true,
-    diff: {
-      original: '',
-      modified: 'title: "Sample article"\n\nNew body',
-      added: 3,
-      removed: 0,
-      fetchedAt: Date.UTC(2026, 0, 15, 7, 16),
+    preview: {
+      status: 'failed',
+      log_url: 'https://ci.example.test/logs/fictional-run',
     },
   },
 }
 
-export const DateBasedPath: Story = {
-  name: 'the path uses the publication date from frontmatter',
-  args: {
-    destinations: [
-      {
-        ...destinations[0],
-        path_template: 'posts/{date}-{slug}.md',
-      },
-    ],
-    slug: 'sample-post',
-    frontmatter: 'title: "Sample article"\ndate: 2031-04-07',
-  },
-}
-
-export const UnsetSlug: Story = {
-  name: 'the unset slug stays open for its first value',
-  args: {
-    slug: '',
-  },
-}
-
-export const InvalidSlug: Story = {
-  name: 'the saved slug explains which characters are allowed',
-  args: {
-    slug: 'sample post',
-  },
-}
-
-export const MissingDate: Story = {
-  name: 'the frontmatter explains when its date cannot be read',
-  args: {
-    destinations: [
-      {
-        ...destinations[0],
-        path_template: 'posts/{date}-{slug}.md',
-      },
-    ],
-    frontmatter: 'title: "Sample article"',
-  },
-}
-
-export const SlugDateWithoutFrontmatterDate: Story = {
-  name: 'a date-prefixed slug supplies the path date',
-  args: {
-    destinations: [
-      {
-        ...destinations[0],
-        path_template: 'posts/{date}-{slug}.md',
-      },
-    ],
-    frontmatter: 'title: "Sample article"',
-    slug: '2031-04-07-sample-post',
-  },
-}
-
-export const OpenPullRequest: Story = {
-  name: 'the reviewed diff will be added to the open pull request',
-  args: {
-    canPublish: true,
-    diff: {
-      original: 'title: "Sample article"\n\nOld body',
-      modified: 'title: "Sample article"\n\nUpdated body',
-      added: 1,
-      removed: 1,
-      fetchedAt: Date.UTC(2026, 0, 15, 7, 16),
-    },
-    openPull: {
-      article_id: 'sample-article',
-      number: 14,
-      state: 'open',
-      url: 'https://github.com/example/site/pull/14',
-      published: false,
-    },
-  },
-}
-
-export const RequestingDiff: Story = {
-  name: 'the destination comparison is in progress',
-  args: { busyAction: 'diff' },
+export const PreviewFailedWithoutLog: Story = {
+  name: 'the failed preview has no CI log link',
+  args: { preview: { status: 'failed', log_url: null } },
 }
 
 export const Publishing: Story = {
-  name: 'the pull request is being created',
-  args: { busyAction: 'publish' },
+  name: 'the pull request update is in progress',
+  args: { actionBusy: true, canPublish: false },
 }
 
-export const Published: Story = {
-  name: 'the published pull request link is available',
-  args: {
-    canPublish: false,
-    publishedUrl: 'https://github.com/example/site/pull/12',
-  },
+export const PublishFailed: Story = {
+  name: 'the pull request update shows its existing error',
+  args: { actionError: 'PR を作成できませんでした: HTTP 500' },
 }
 
-export const Error: Story = {
-  name: 'the publish request shows an error',
-  args: {
-    error: 'PR を作成できませんでした: HTTP 500',
-  },
+export const BodyConversionFailed: Story = {
+  name: 'the article body conversion shows its existing error',
+  args: { bodyError: 'MDX に変換できませんでした。' },
 }
 
-export const Conflict: Story = {
-  name: 'the updated destination file is ready for review again',
+export const MissingDate: Story = {
+  name: 'the frontmatter explains the required path date',
   args: {
-    canPublish: true,
-    diff: {
-      original: 'title: "Sample article"\n\nNew destination body',
-      modified: 'title: "Sample article"\n\nUpdated body',
-      added: 1,
-      removed: 1,
-      fetchedAt: Date.UTC(2026, 0, 15, 7, 16),
-    },
-    error: '公開先のファイルが変更されています。最新の差分を取り直しました。',
+    destinations: [
+      {
+        ...destinations[0],
+        path_template: 'posts/{date}-{slug}.md',
+      },
+    ],
+    frontmatter: 'title: "Sample entry"',
+    targetFrontmatter: 'title: "Sample entry"',
+    changeLines: [],
   },
 }

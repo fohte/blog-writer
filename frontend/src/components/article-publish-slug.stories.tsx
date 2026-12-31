@@ -5,6 +5,7 @@ import { ArticlePublishSlug } from '#components/article-publish-slug'
 const meta = {
   component: ArticlePublishSlug,
   args: {
+    compact: true,
     editing: false,
     frontmatter: 'title: "Sample article"\ndate: "2031-04-07"',
     onEditingChange: () => {},

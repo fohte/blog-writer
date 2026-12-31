@@ -2,6 +2,7 @@ mod article_location;
 mod commit;
 mod compare;
 mod contents;
+mod file_updated_at;
 mod ogp_json;
 mod preview;
 mod publication;
@@ -26,7 +27,7 @@ const GITHUB_ACCEPT: &str = "application/vnd.github+json";
 const ARTICLE_BRANCH_PREFIX: &str = "blog-writer/";
 
 pub(crate) use published_article::PublishedArticle;
-pub use pulls::ArticlePull;
+pub use pulls::{ArticleFilePullRequest, ArticlePull};
 
 #[derive(Clone)]
 pub struct ExportService {
@@ -46,6 +47,8 @@ pub(crate) struct ArticleFileSnapshot {
     pub path: Option<String>,
     pub file: Option<RemoteFile>,
     pub published: Option<PublishedArticle>,
+    pub updated_at: Option<String>,
+    pub pull_request: Option<ArticleFilePullRequest>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,6 +100,7 @@ struct TokenResponse {
 
 #[derive(Debug, Deserialize)]
 struct PullResponse {
+    number: u64,
     html_url: String,
 }
 
@@ -193,6 +197,27 @@ impl ExportService {
             },
         )
         .await?;
+        let updated_at = if location.current_file.is_some() {
+            Some(
+                self.get_article_file_updated_at(
+                    owner,
+                    repo,
+                    &location.current_path,
+                    &location.head_oid,
+                    &token,
+                )
+                .await?,
+            )
+        } else {
+            None
+        };
+        let pull_request = pull
+            .map(|pull| ArticleFilePullRequest::open(pull.number, pull.html_url))
+            .or_else(|| {
+                location.published.as_ref().map(|published| {
+                    ArticleFilePullRequest::merged(published.number, published.url.clone())
+                })
+            });
         Ok(ArticleFileSnapshot {
             path: location
                 .current_file
@@ -200,6 +225,8 @@ impl ExportService {
                 .map(|_| location.current_path.clone()),
             file: location.current_file,
             published: location.published,
+            updated_at,
+            pull_request,
         })
     }
 
@@ -461,6 +488,7 @@ mod tests {
 
     const ARTICLE_ID: &str = "01f00000-0000-7000-8000-000000000001";
     const ARTICLE_BRANCH: &str = "blog-writer/01f00000-0000-7000-8000-000000000001";
+    const ARTICLE_FILE_UPDATED_AT: &str = "2031-02-03T04:05:06Z";
     const SLUG: &str = "sample-entry";
     const BODY: &str = indoc! {"
         ---
@@ -717,7 +745,11 @@ mod tests {
         mock_open_pull_request_list(fixture, json!([])).await;
         mock_published_pull_history(
             fixture,
-            json!([{ "number": number, "merged_at": "2030-12-31T00:00:00Z" }]),
+            json!([{
+                "number": number,
+                "html_url": format!("https://github.example/writer/notes/pull/{number}"),
+                "merged_at": "2030-12-31T00:00:00Z"
+            }]),
         )
         .await;
         mock_published_pull_files(
@@ -735,6 +767,21 @@ mod tests {
         )
         .await;
         mock_base_reference(fixture).await;
+    }
+
+    async fn mock_article_file_commit(fixture: &Fixture, file_path: &str, reference: &str) {
+        Mock::given(method("GET"))
+            .and(path("/repos/writer/notes/commits"))
+            .and(query_param("sha", reference))
+            .and(query_param("path", file_path))
+            .and(query_param("per_page", "1"))
+            .and(github_auth())
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
+                "commit": { "committer": { "date": "2031-02-03T04:05:06Z" } }
+            }])))
+            .expect(1)
+            .mount(&fixture.github)
+            .await;
     }
 
     async fn mock_graphql_http_error(fixture: &Fixture, status: u16) {
@@ -794,6 +841,7 @@ mod tests {
             ))
             .and(github_auth())
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
+                "number": 12,
                 "html_url": "https://github.example/writer/notes/pull/12",
                 "state": "open"
             }])))
@@ -826,6 +874,7 @@ mod tests {
             ))
             .and(github_auth())
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
+                "number": 12,
                 "html_url": "https://github.example/writer/notes/pull/12",
                 "state": "open"
             }])))
@@ -1041,6 +1090,8 @@ mod tests {
                     path: None,
                     file: None,
                     published: None,
+                    updated_at: None,
+                    pull_request: None,
                 }),
                 vec![
                     Some("blog-writer".to_owned()),
@@ -1050,6 +1101,34 @@ mod tests {
                 ]
             )
         );
+    }
+
+    #[tokio::test]
+    async fn returns_open_pull_request_metadata_without_a_file_timestamp() {
+        let fixture = fixture().await;
+        mock_open_pull_with_files(&fixture, json!([])).await;
+        mock_article_contents_read(&fixture, FILE_PATH, BRANCH_HEAD_SHA, None, None).await;
+
+        let actual = fixture
+            .service
+            .get_article_file(&destination(), ARTICLE_ID, None, SLUG)
+            .await;
+
+        assert_eq!(
+            actual,
+            Ok(super::ArticleFileSnapshot {
+                path: None,
+                file: None,
+                published: None,
+                updated_at: None,
+                pull_request: Some(super::ArticleFilePullRequest::open(
+                    12,
+                    "https://github.example/writer/notes/pull/12".to_owned(),
+                )),
+            })
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
     }
 
     #[tokio::test]
@@ -1095,6 +1174,7 @@ mod tests {
             })))
             .and(github_auth())
             .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+                "number": 12,
                 "html_url": "https://github.example/writer/notes/pull/12",
                 "state": "open"
             })))
@@ -1394,6 +1474,7 @@ mod tests {
             Some("current-file-sha"),
         )
         .await;
+        mock_article_file_commit(&fixture, FILE_PATH, BRANCH_HEAD_SHA).await;
 
         let actual = fixture
             .service
@@ -1409,6 +1490,11 @@ mod tests {
                     sha: "current-file-sha".to_owned(),
                 }),
                 published: None,
+                updated_at: Some(ARTICLE_FILE_UPDATED_AT.to_owned()),
+                pull_request: Some(super::ArticleFilePullRequest::open(
+                    12,
+                    "https://github.example/writer/notes/pull/12".to_owned(),
+                )),
             })
         );
         fixture.github.verify().await;
@@ -1434,6 +1520,7 @@ mod tests {
             Some("first-file-sha"),
         )
         .await;
+        mock_article_file_commit(&fixture, "posts/first-entry.mdx", BRANCH_HEAD_SHA).await;
 
         let actual = fixture
             .service
@@ -1449,6 +1536,11 @@ mod tests {
                     sha: "first-file-sha".to_owned(),
                 }),
                 published: None,
+                updated_at: Some(ARTICLE_FILE_UPDATED_AT.to_owned()),
+                pull_request: Some(super::ArticleFilePullRequest::open(
+                    12,
+                    "https://github.example/writer/notes/pull/12".to_owned(),
+                )),
             })
         );
         fixture.github.verify().await;
@@ -1472,9 +1564,9 @@ mod tests {
         mock_published_pull_history(
             &fixture,
             json!([
-                { "number": 45, "merged_at": null },
-                { "number": 43, "merged_at": "2031-01-03T00:00:00Z" },
-                { "number": 42, "merged_at": "2030-12-31T00:00:00Z" }
+                { "number": 45, "html_url": "https://github.example/writer/notes/pull/45", "merged_at": null },
+                { "number": 43, "html_url": "https://github.example/writer/notes/pull/43", "merged_at": "2031-01-03T00:00:00Z" },
+                { "number": 42, "html_url": "https://github.example/writer/notes/pull/42", "merged_at": "2030-12-31T00:00:00Z" }
             ]),
         )
         .await;
@@ -1522,6 +1614,7 @@ mod tests {
             Some("current-published-sha"),
         )
         .await;
+        mock_article_file_commit(&fixture, published_path, BASE_HEAD_SHA).await;
 
         let response = api_router(&fixture)
             .oneshot(
@@ -1548,6 +1641,12 @@ mod tests {
                     "published": {
                         "path": published_path,
                         "date": "2030-12-31"
+                    },
+                    "updated_at": ARTICLE_FILE_UPDATED_AT,
+                    "pull_request": {
+                        "number": 42,
+                        "url": "https://github.example/writer/notes/pull/42",
+                        "state": "merged"
                     }
                 })
             )
@@ -1570,7 +1669,11 @@ mod tests {
         mock_open_pull_with_files_and_history(
             &fixture,
             json!([{ "filename": "posts/extra-entry.mdx", "status": "added" }]),
-            json!([{ "number": 42, "merged_at": "2030-12-31T00:00:00Z" }]),
+            json!([{
+                "number": 42,
+                "html_url": "https://github.example/writer/notes/pull/42",
+                "merged_at": "2030-12-31T00:00:00Z"
+            }]),
         )
         .await;
         mock_published_pull_files(
@@ -1601,6 +1704,7 @@ mod tests {
             Some("current-published-sha"),
         )
         .await;
+        mock_article_file_commit(&fixture, published_path, BRANCH_HEAD_SHA).await;
 
         let response = api_router(&fixture)
             .oneshot(
@@ -1627,6 +1731,12 @@ mod tests {
                     "published": {
                         "path": published_path,
                         "date": "2030-12-31"
+                    },
+                    "updated_at": ARTICLE_FILE_UPDATED_AT,
+                    "pull_request": {
+                        "number": 12,
+                        "url": "https://github.example/writer/notes/pull/12",
+                        "state": "open"
                     }
                 })
             )
@@ -1646,7 +1756,11 @@ mod tests {
                 { "filename": published_path, "status": "removed" },
                 { "filename": current_path, "status": "renamed" }
             ]),
-            json!([{ "number": 42, "merged_at": "2030-12-31T00:00:00Z" }]),
+            json!([{
+                "number": 42,
+                "html_url": "https://github.example/writer/notes/pull/42",
+                "merged_at": "2030-12-31T00:00:00Z"
+            }]),
         )
         .await;
         mock_published_pull_files(
@@ -1680,6 +1794,7 @@ mod tests {
             Some("renamed-file-sha"),
         )
         .await;
+        mock_article_file_commit(&fixture, current_path, BRANCH_HEAD_SHA).await;
 
         let response = api_router(&fixture)
             .oneshot(
@@ -1708,6 +1823,12 @@ mod tests {
                     "published": {
                         "path": published_path,
                         "date": "2030-12-31"
+                    },
+                    "updated_at": ARTICLE_FILE_UPDATED_AT,
+                    "pull_request": {
+                        "number": 12,
+                        "url": "https://github.example/writer/notes/pull/12",
+                        "state": "open"
                     }
                 })
             )
@@ -1870,7 +1991,11 @@ mod tests {
                 { "filename": published_path, "status": "modified" },
                 { "filename": extra_path, "status": "added" }
             ]),
-            json!([{ "number": 42, "merged_at": "2030-12-31T00:00:00Z" }]),
+            json!([{
+                "number": 42,
+                "html_url": "https://github.example/writer/notes/pull/42",
+                "merged_at": "2030-12-31T00:00:00Z"
+            }]),
         )
         .await;
         mock_published_pull_files(
@@ -2615,6 +2740,7 @@ mod tests {
         mock_pulls(
             &fixture,
             json!([{
+                "number": 12,
                 "html_url": "https://github.example/writer/notes/pull/12",
                 "state": "open"
             }]),
@@ -2965,6 +3091,7 @@ mod tests {
             .and(path("/repos/writer/notes/pulls"))
             .and(github_auth())
             .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+                "number": 13,
                 "html_url": "https://github.example/writer/notes/pull/13",
                 "state": "open"
             })))
@@ -3036,6 +3163,7 @@ mod tests {
             .and(path("/repos/writer/notes/pulls"))
             .and(github_auth())
             .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+                "number": 13,
                 "html_url": "https://github.example/writer/notes/pull/13",
                 "state": "open"
             })))
@@ -3249,7 +3377,14 @@ mod tests {
             response_json(response).await,
             (
                 200,
-                json!({ "path": null, "content": null, "sha": null, "published": null })
+                json!({
+                    "path": null,
+                    "content": null,
+                    "sha": null,
+                    "updated_at": null,
+                    "pull_request": null,
+                    "published": null
+                })
             )
         );
         fixture.github.verify().await;
@@ -3413,6 +3548,7 @@ mod tests {
             Some("file-sha"),
         )
         .await;
+        mock_article_file_commit(&fixture, FILE_PATH, BRANCH_HEAD_SHA).await;
 
         let response = router
             .oneshot(
@@ -3436,7 +3572,13 @@ mod tests {
                     "path": FILE_PATH,
                     "content": format!("![a]({draft_path})"),
                     "sha": "file-sha",
-                    "published": null
+                    "published": null,
+                    "updated_at": ARTICLE_FILE_UPDATED_AT,
+                    "pull_request": {
+                        "number": 12,
+                        "url": "https://github.example/writer/notes/pull/12",
+                        "state": "open"
+                    }
                 }),
             ),
         );
@@ -3447,6 +3589,7 @@ mod tests {
     #[rstest]
     #[case::base_branch(json!([]), BASE_HEAD_SHA, "file-sha")]
     #[case::open_pull_request_branch(json!([{
+        "number": 12,
         "html_url": "https://github.example/writer/notes/pull/12",
         "state": "open"
     }]), BRANCH_HEAD_SHA, "branch-file-sha")]
@@ -3474,6 +3617,7 @@ mod tests {
             .expect(1)
             .mount(&fixture.github)
             .await;
+        mock_article_file_commit(&fixture, FILE_PATH, reference).await;
 
         let actual = fixture
             .service
@@ -3489,6 +3633,13 @@ mod tests {
                     sha: expected_sha.to_owned(),
                 }),
                 published: None,
+                updated_at: Some(ARTICLE_FILE_UPDATED_AT.to_owned()),
+                pull_request: (reference == BRANCH_HEAD_SHA).then(|| {
+                    super::ArticleFilePullRequest::open(
+                        12,
+                        "https://github.example/writer/notes/pull/12".to_owned(),
+                    )
+                }),
             })
         );
         fixture.github.verify().await;
@@ -3516,6 +3667,7 @@ mod tests {
             .expect(1)
             .mount(&fixture.github)
             .await;
+        mock_article_file_commit(&fixture, DATED_FILE_PATH, BASE_HEAD_SHA).await;
 
         let actual = fixture
             .service
@@ -3531,6 +3683,8 @@ mod tests {
                     sha: "dated-file-sha".to_owned(),
                 }),
                 published: None,
+                updated_at: Some(ARTICLE_FILE_UPDATED_AT.to_owned()),
+                pull_request: None,
             })
         );
         fixture.github.verify().await;
