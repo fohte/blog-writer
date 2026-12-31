@@ -169,12 +169,14 @@ impl ExportService {
         let location = article_location::resolve_article_location(
             self,
             destination,
-            owner,
-            repo,
-            &branch,
-            pull.as_ref(),
-            &target_path,
-            &token,
+            article_location::ArticleLocationRequest {
+                owner,
+                repo,
+                branch: &branch,
+                pull: pull.as_ref(),
+                target_path: &target_path,
+                token: &token,
+            },
         )
         .await?;
         self.get_contents_file(

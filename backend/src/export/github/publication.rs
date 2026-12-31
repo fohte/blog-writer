@@ -4,7 +4,8 @@ use crate::{config::ExportDestination, safe_fetch::SafeFetchService};
 
 use super::{
     ArticleContent, CreatePullRequest, ExportError, ExportService, PullResponse, article_branch,
-    article_location, compare, ogp_json, successful_response, validate_article_target,
+    article_location, commit::BranchCommitRequest, compare, ogp_json, successful_response,
+    validate_article_target,
 };
 
 pub(super) async fn publish_article(
@@ -30,12 +31,14 @@ pub(super) async fn publish_article(
     let location = article_location::resolve_article_location(
         service,
         destination,
-        owner,
-        repo,
-        &branch,
-        pull.as_ref(),
-        &target_path,
-        &token,
+        article_location::ArticleLocationRequest {
+            owner,
+            repo,
+            branch: &branch,
+            pull: pull.as_ref(),
+            target_path: &target_path,
+            token: &token,
+        },
     )
     .await?;
     let current_file = service
@@ -108,16 +111,16 @@ pub(super) async fn publish_article(
             .await?;
     }
     service
-        .create_commit_on_branch(
+        .create_commit_on_branch(BranchCommitRequest {
             owner,
             repo,
-            &branch,
-            &location.head_oid,
+            branch: &branch,
+            expected_head_oid: &location.head_oid,
             additions,
             deletions,
-            &format!("Publish {target_path}"),
-            &token,
-        )
+            message: format!("Publish {target_path}"),
+            token: &token,
+        })
         .await?;
 
     match pull {

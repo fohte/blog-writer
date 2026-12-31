@@ -8,16 +8,28 @@ pub(super) struct ArticleLocation {
     pub candidate_paths: Vec<String>,
 }
 
+pub(super) struct ArticleLocationRequest<'a> {
+    pub owner: &'a str,
+    pub repo: &'a str,
+    pub branch: &'a str,
+    pub pull: Option<&'a PullResponse>,
+    pub target_path: &'a str,
+    pub token: &'a str,
+}
+
 pub(super) async fn resolve_article_location(
     service: &ExportService,
     destination: &ExportDestination,
-    owner: &str,
-    repo: &str,
-    branch: &str,
-    pull: Option<&PullResponse>,
-    target_path: &str,
-    token: &str,
+    request: ArticleLocationRequest<'_>,
 ) -> Result<ArticleLocation, ExportError> {
+    let ArticleLocationRequest {
+        owner,
+        repo,
+        branch,
+        pull,
+        target_path,
+        token,
+    } = request;
     let reference_branch = pull.map_or(destination.base_branch.as_str(), |_| branch);
     let head_oid = service
         .get_reference_sha(owner, repo, reference_branch, token)

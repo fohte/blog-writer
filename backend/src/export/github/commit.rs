@@ -79,18 +79,32 @@ struct CreatedCommit {
     oid: String,
 }
 
+pub(super) struct BranchCommitRequest<'a> {
+    pub owner: &'a str,
+    pub repo: &'a str,
+    pub branch: &'a str,
+    pub expected_head_oid: &'a str,
+    pub additions: Vec<(String, String)>,
+    pub deletions: Vec<String>,
+    pub message: String,
+    pub token: &'a str,
+}
+
 impl ExportService {
     pub(super) async fn create_commit_on_branch(
         &self,
-        owner: &str,
-        repo: &str,
-        branch: &str,
-        expected_head_oid: &str,
-        additions: Vec<(String, String)>,
-        deletions: Vec<String>,
-        message: &str,
-        token: &str,
+        request: BranchCommitRequest<'_>,
     ) -> Result<(), ExportError> {
+        let BranchCommitRequest {
+            owner,
+            repo,
+            branch,
+            expected_head_oid,
+            additions,
+            deletions,
+            message,
+            token,
+        } = request;
         let input = CreateCommitInput {
             branch: CommittableBranch {
                 repository_name_with_owner: format!("{owner}/{repo}"),
@@ -111,7 +125,7 @@ impl ExportService {
                     .collect(),
             },
             message: CommitMessage {
-                headline: message.to_owned(),
+                headline: message,
                 body: String::new(),
             },
         };
