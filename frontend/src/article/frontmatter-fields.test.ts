@@ -400,9 +400,27 @@ describe('updateFrontmatterField', () => {
   })
 
   it.each([
-    { name: 'a comment only', source: '# memo\n' },
-    { name: 'a document start marker only', source: '---\n' },
-  ])('adds a field to $name without rewriting it', ({ source }) => {
+    {
+      name: 'a comment only',
+      source: '# memo\n',
+      expected: "# memo\nsample-text: 'new'\n",
+    },
+    {
+      name: 'a document start marker only',
+      source: '---\n',
+      expected: "---\nsample-text: 'new'\n",
+    },
+    {
+      name: 'a comment without a terminal newline',
+      source: '# memo',
+      expected: "# memo\nsample-text: 'new'\n",
+    },
+    {
+      name: 'a document start marker without a terminal newline',
+      source: '---',
+      expected: "---\nsample-text: 'new'\n",
+    },
+  ])('adds a field to $name without rewriting it', ({ source, expected }) => {
     const next = updateFrontmatterField(source, textField, 'new')
 
     expect(
@@ -416,10 +434,27 @@ describe('updateFrontmatterField', () => {
         }),
         (error) => ({ error: error.message }),
       ),
-    ).toEqual({
-      source: `${source}${source.endsWith('\n') ? '' : '\n'}sample-text: 'new'\n`,
-      value: 'new',
-    })
+    ).toEqual({ source: expected, value: 'new' })
+  })
+
+  it.each([
+    {
+      name: 'a block sequence',
+      source: 'sample-collection:\n  - first',
+      expected: "sample-collection:\n  - first\nsample-text: 'new'\n",
+    },
+    {
+      name: 'a block map',
+      source: 'sample-map:\n  nested: value',
+      expected: "sample-map:\n  nested: value\nsample-text: 'new'\n",
+    },
+  ])('appends a field after $name without changing the collection', (test) => {
+    expect(
+      updateFrontmatterField(test.source, textField, 'new').match(
+        (source) => source,
+        (error) => error.message,
+      ),
+    ).toEqual(test.expected)
   })
 
   it('allows adding a field after deleting the last key and keeping its comment', () => {

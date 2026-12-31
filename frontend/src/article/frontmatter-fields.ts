@@ -234,9 +234,13 @@ function nodeKind(node: unknown) {
 
 function nodeSource(node: unknown, source: string) {
   const range = nodeRange(node)
-  return range === undefined
-    ? undefined
-    : `${nodeKind(node)}\0${source.slice(range[0], range[1])}`
+  if (range === undefined) return undefined
+  const raw = source.slice(range[0], range[1])
+  const valueSource =
+    (isMap(node) && node.flow !== true) || (isSeq(node) && node.flow !== true)
+      ? raw.replace(/[\r\n]+$/u, '')
+      : raw
+  return `${nodeKind(node)}\0${valueSource}`
 }
 
 function unchangedPairsMatch(
@@ -307,6 +311,23 @@ function validateUpdatedSource(
   return ok(source)
 }
 
+function appendField(
+  source: string,
+  field: FrontmatterField,
+  value: string | string[],
+  previousMap: YAMLMap | undefined,
+) {
+  const separator = source === '' || source.endsWith('\n') ? '' : '\n'
+  const valueSeparator = field.type === 'list' ? ':' : ': '
+  return validateUpdatedSource(
+    `${source}${separator}${field.key}${valueSeparator}${renderValue(value, field.type)}\n`,
+    field,
+    value,
+    source,
+    previousMap,
+  )
+}
+
 export function updateFrontmatterField(
   source: string,
   field: FrontmatterField,
@@ -318,13 +339,7 @@ export function updateFrontmatterField(
   if (parsed.value === undefined) {
     return value === undefined
       ? ok(source)
-      : validateUpdatedSource(
-          `${source}${source.endsWith('\n') || source === '' ? '' : '\n'}${field.key}${field.type === 'list' ? ':' : ': '}${renderValue(value, field.type)}\n`,
-          field,
-          value,
-          source,
-          undefined,
-        )
+      : appendField(source, field, value, undefined)
   }
 
   const pairResult = findPair(parsed.value.map, field.key)
@@ -341,13 +356,7 @@ export function updateFrontmatterField(
 
   if (pair === undefined) {
     if (value === undefined) return ok(source)
-    return validateUpdatedSource(
-      `${source}${source.endsWith('\n') ? '' : '\n'}${field.key}${field.type === 'list' ? ':' : ': '}${renderValue(value, field.type)}\n`,
-      field,
-      value,
-      source,
-      parsed.value.map,
-    )
+    return appendField(source, field, value, parsed.value.map)
   }
 
   if (value === undefined) {
