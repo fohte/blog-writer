@@ -442,6 +442,103 @@ describe('createSyncClient', () => {
     client.destroy()
   })
 
+  it('records shared content by destination and pull request without marking an edit', () => {
+    const { client } = createFixture()
+    const article = client.createArticle()._unsafeUnwrap()
+    const doc = client.openDocument(article.id)._unsafeUnwrap()
+    const sharedContent = 'title: Sample article\n\nShared body'
+    const record = (destinationId: string, pullRequestUrl: string | null) => {
+      client
+        .recordSharedArticle(
+          article.id,
+          destinationId,
+          pullRequestUrl,
+          sharedContent,
+        )
+        ._unsafeUnwrap()
+    }
+
+    record('destination-a', 'https://example.test/pull/12')
+    const replacementContent = 'title: Sample article\n\nRevised body'
+    client
+      .recordSharedArticle(
+        article.id,
+        'destination-a',
+        'https://example.test/pull/12',
+        replacementContent,
+      )
+      ._unsafeUnwrap()
+    const stateAfterFirstRecord = Array.from(Y.encodeStateVector(doc))
+    client
+      .recordSharedArticle(
+        article.id,
+        'destination-a',
+        'https://example.test/pull/12',
+        replacementContent,
+      )
+      ._unsafeUnwrap()
+    const stateAfterRepeatedRecord = Array.from(Y.encodeStateVector(doc))
+    record('destination-a', null)
+    record('destination-b', 'https://example.test/pull/12')
+    const records = doc.getMap<Y.Map<string>>('lastSharedArticles')
+    const peer = new Y.Doc()
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc))
+
+    const readOutput = () => ({
+      stateAfterFirstRecord,
+      stateAfterRepeatedRecord,
+      updatedAt: client.listArticles()[0]?.updatedAt,
+      destinations: Object.fromEntries(
+        [...records]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([destinationId, pullRequests]) => [
+            destinationId,
+            Object.fromEntries(
+              [...pullRequests].sort(([a], [b]) => a.localeCompare(b)),
+            ),
+          ]),
+      ),
+      peerDestinations: Object.fromEntries(
+        [...peer.getMap<Y.Map<string>>('lastSharedArticles')]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([destinationId, pullRequests]) => [
+            destinationId,
+            Object.fromEntries(
+              [...pullRequests].sort(([a], [b]) => a.localeCompare(b)),
+            ),
+          ]),
+      ),
+    })
+    expect(readOutput()).toEqual({
+      stateAfterFirstRecord,
+      stateAfterRepeatedRecord: stateAfterFirstRecord,
+      updatedAt: undefined,
+      destinations: {
+        'destination-a': {
+          '': sharedContent,
+          'https://example.test/pull/12': replacementContent,
+        },
+        'destination-b': {
+          'https://example.test/pull/12': sharedContent,
+        },
+      },
+      peerDestinations: {
+        'destination-a': {
+          '': sharedContent,
+          'https://example.test/pull/12': replacementContent,
+        },
+        'destination-b': {
+          'https://example.test/pull/12': sharedContent,
+        },
+      },
+    })
+
+    doc.getText('body').insert(0, 'Edited ')
+    expect(client.listArticles()[0]?.updatedAt).toBe(article.createdAt)
+    peer.destroy()
+    client.destroy()
+  })
+
   it('duplicates an article without its research, proposals, or publishing targets', async () => {
     const { client, providers, setArticleId, setNow } = createFixture()
     const sourceId = '018f0000-0000-7000-8000-000000000002'
@@ -511,6 +608,14 @@ describe('createSyncClient', () => {
     client
       .updateArticleExportSettings(sourceId, { exportSlug: 'a-garden-article' })
       ._unsafeUnwrap()
+    client
+      .recordSharedArticle(
+        sourceId,
+        'destination-a',
+        'https://example.test/pull/12',
+        'title: A garden article\n\nA paragraph.',
+      )
+      ._unsafeUnwrap()
     setArticleId(copyId)
     setNow(1_800_000_100_000)
 
@@ -525,6 +630,9 @@ describe('createSyncClient', () => {
     const copiedProposalIds = [...copyDoc.getMap('proposals').keys()]
     const copiedTitleProposalIds = [...copyDoc.getMap('titleProposals').keys()]
     const copiedSlugProposalIds = [...copyDoc.getMap('slugProposals').keys()]
+    const copiedSharedArticles = Object.fromEntries(
+      copyDoc.getMap('lastSharedArticles'),
+    )
     setBody(copyDoc, 'An edited copy.\n')
 
     const readOutput = () => ({
@@ -538,6 +646,7 @@ describe('createSyncClient', () => {
       copiedProposalIds,
       copiedTitleProposalIds,
       copiedSlugProposalIds,
+      copiedSharedArticles,
       sourceBodyAfterEditingCopy: readBody(sourceDoc),
     })
     expect(readOutput()).toEqual({
@@ -568,6 +677,7 @@ describe('createSyncClient', () => {
       copiedProposalIds: [],
       copiedTitleProposalIds: [],
       copiedSlugProposalIds: [],
+      copiedSharedArticles: {},
       sourceBodyAfterEditingCopy: 'A paragraph.\n',
     })
     client.destroy()

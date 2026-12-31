@@ -51,6 +51,7 @@ function renderWorkspace(listedArticles = articles) {
     restoreArticle: () => ok(undefined),
     updateArticleTitle: () => ok(undefined),
     updateArticleExportSettings: () => ok(undefined),
+    recordSharedArticle: () => ok(undefined),
     listArticles: () => articles,
     getArticleSummary: () => undefined,
     getStatus: () => 'synced',

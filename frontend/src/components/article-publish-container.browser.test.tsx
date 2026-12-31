@@ -72,7 +72,15 @@ let previewResponses: MockResponse[] = []
 let postResponses: MockResponse[] = []
 let ogpResponses: MockResponse[] = []
 let settingsUpdates: Array<{ id: string; settings: ArticleExportSettings }> = []
+let sharedArticleRecords: Array<{
+  id: string
+  destinationId: string
+  pullRequestUrl: string | null
+  content: string
+}> = []
 let pendingFileResponse: Promise<Response> | undefined
+let pendingPostResponse: Promise<Response> | undefined
+let resolvePostResponse: ((response: Response) => void) | undefined
 let pendingPreviewResponse: Promise<Response> | undefined
 let pendingOgpResponse: Promise<Response> | undefined
 let settingsUpdateError: SyncClientError | undefined
@@ -241,6 +249,10 @@ function renderPublish(
       })
       return ok(undefined)
     },
+    recordSharedArticle: (id, destinationId, pullRequestUrl, content) => {
+      sharedArticleRecords.push({ id, destinationId, pullRequestUrl, content })
+      return ok(undefined)
+    },
     listArticles: () => [article],
     getArticleSummary: () => undefined,
     getStatus: () => undefined,
@@ -392,7 +404,10 @@ beforeEach(() => {
   postResponses = []
   ogpResponses = []
   settingsUpdates = []
+  sharedArticleRecords = []
   pendingFileResponse = undefined
+  pendingPostResponse = undefined
+  resolvePostResponse = undefined
   pendingPreviewResponse = undefined
   pendingOgpResponse = undefined
   settingsUpdateError = undefined
@@ -422,6 +437,11 @@ beforeEach(() => {
             return pending
           }
           return makeFetchResponse(ogpResponses.shift() ?? ogpResponse(null))
+        }
+        if (pendingPostResponse !== undefined) {
+          const pending = pendingPostResponse
+          pendingPostResponse = undefined
+          return pending
         }
         return makeFetchResponse(
           postResponses.shift() ??
@@ -543,6 +563,36 @@ describe('ArticlePublishContainer', () => {
         contentButton: { label: '内容を見る', disabled: false },
       },
     )
+    expect(sharedArticleRecords).toEqual([
+      {
+        id: 'sample-article',
+        destinationId: 'sample-site',
+        pullRequestUrl: openPull.url,
+        content: contentFor('# Sample body'),
+      },
+    ])
+  })
+
+  it('records matching content when the file has no pull request', async () => {
+    const sharedContent = contentFor('# Sample body')
+    fileResponses.push(
+      response(fileResponse({ content: sharedContent, pull_request: null })),
+    )
+    renderPublish()
+    await waitForReact(() => {
+      if (getFileRequestCount() !== 1 || sharedArticleRecords.length !== 1) {
+        throw new Error('Waiting for the shared file record')
+      }
+    })
+
+    expect(sharedArticleRecords).toEqual([
+      {
+        id: 'sample-article',
+        destinationId: 'sample-site',
+        pullRequestUrl: null,
+        content: sharedContent,
+      },
+    ])
   })
 
   it('keeps matching contents open after frontmatter is edited back to the PR value', async () => {
@@ -1530,7 +1580,12 @@ describe('ArticlePublishContainer', () => {
     })
 
     expectState(
-      { requests, reloadPulls: reloadPulls.mock.calls, settingsUpdates },
+      {
+        requests,
+        reloadPulls: reloadPulls.mock.calls,
+        settingsUpdates,
+        sharedArticleRecords,
+      },
       {
         requests: [
           {
@@ -1570,8 +1625,57 @@ describe('ArticlePublishContainer', () => {
         ],
         reloadPulls: [[]],
         settingsUpdates: [],
+        sharedArticleRecords: [
+          {
+            id: 'sample-article',
+            destinationId: 'sample-site',
+            pullRequestUrl: openPull.url,
+            content: sentContent,
+          },
+          {
+            id: 'sample-article',
+            destinationId: 'sample-site',
+            pullRequestUrl: openPull.url,
+            content:
+              "---\ntitle: 'Sample article'\ndate: '2032-04-09'\n---\n\n# Sample body",
+          },
+        ],
       },
     )
+  })
+
+  it('records a successful publish after the publish screen closes', async () => {
+    const sentContent = contentFor('# Sample body')
+    pendingPostResponse = new Promise((resolve) => {
+      resolvePostResponse = resolve
+    })
+    renderPublish()
+    await waitForButton('PR #14 を更新')
+    await clickButton('PR #14 を更新')
+    await waitForReact(() => {
+      if (getPublishRequestCount() !== 1) {
+        throw new Error('Waiting for the publish request')
+      }
+    })
+    act(() => root?.unmount())
+    const resolve = resolvePostResponse
+    if (resolve === undefined) {
+      throw new Error('The publish response resolver is missing')
+    }
+    await act(async () => {
+      resolve(Response.json({ url: 'https://example.test/pull/12' }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(sharedArticleRecords).toEqual([
+      {
+        id: 'sample-article',
+        destinationId: 'sample-site',
+        pullRequestUrl: 'https://example.test/pull/12',
+        content: sentContent,
+      },
+    ])
   })
 
   it('shows and publishes the MDX spelling preserved from unchanged blocks', async () => {
@@ -1876,6 +1980,7 @@ describe('ArticlePublishContainer', () => {
         alert: document.querySelector('[role="alert"]')?.textContent,
         publishButton: buttonState('PR #14 を更新'),
         posts: requests.filter(({ method }) => method === 'POST'),
+        sharedArticleRecords,
       },
       {
         alert: 'PR を作成できませんでした: server failed',
@@ -1891,6 +1996,7 @@ describe('ArticlePublishContainer', () => {
             },
           },
         ],
+        sharedArticleRecords: [],
       },
     )
   })

@@ -307,6 +307,37 @@ export function ArticlePublishContainer({
       : getArticleFileSyncChangedLines(remote.response.content ?? '', content)
   const hasChanges =
     remote.status === 'ready' ? publishComparison.hasChanges : undefined
+
+  useEffect(() => {
+    const sharedResponse = remote.response
+    if (
+      remote.status !== 'ready' ||
+      sharedResponse === undefined ||
+      hasChanges !== false ||
+      selectedDestinationId === undefined ||
+      sharedResponse.content === null
+    ) {
+      return
+    }
+    client
+      .recordSharedArticle(
+        article.id,
+        selectedDestinationId,
+        sharedResponse.pull_request?.url ?? null,
+        sharedResponse.content,
+      )
+      .match(
+        () => undefined,
+        () => undefined,
+      )
+  }, [
+    article.id,
+    client,
+    hasChanges,
+    remote.response,
+    remote.status,
+    selectedDestinationId,
+  ])
   const initialCheck =
     !initialPublishComparisonComplete &&
     remote.isInitialCheck &&
@@ -390,6 +421,19 @@ export function ArticlePublishContainer({
       (response) => ({ response }) as const,
       (requestError) => ({ requestError }) as const,
     )
+    if ('response' in result) {
+      client
+        .recordSharedArticle(
+          article.id,
+          sentDestinationId,
+          result.response.url,
+          sentContent,
+        )
+        .match(
+          () => undefined,
+          () => undefined,
+        )
+    }
     if (actionRequestId.current !== currentActionRequestId) {
       return
     }

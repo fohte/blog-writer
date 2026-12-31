@@ -27,6 +27,7 @@ import { SyncClientError, toSyncClientError } from '#lib/sync-client-errors'
 
 const ARTICLE_INDEX_DOC_ID = 'article-index'
 const EDIT_TIME_RESOLUTION_MS = 60_000
+const LAST_SHARED_ARTICLE_ORIGIN = { type: 'last-shared-article' }
 
 export type SyncState = 'saved' | 'unsynced' | 'syncing' | 'synced'
 type AccessCheckResult = 'redirected' | 'reachable' | 'unreachable'
@@ -92,6 +93,12 @@ export interface SyncClientApi {
   updateArticleExportSettings(
     id: string,
     settings: ArticleExportSettings,
+  ): Result<void, SyncClientError>
+  recordSharedArticle(
+    id: string,
+    destinationId: string,
+    pullRequestUrl: string | null,
+    content: string,
   ): Result<void, SyncClientError>
   listArticles(): Article[]
   getStatus(docId: string): SyncState | undefined
@@ -222,6 +229,7 @@ class SyncClient implements SyncClientApi {
       clearProposals(copy)
       clearTitleProposals(copy)
       clearSlugProposals(copy)
+      copy.getMap('lastSharedArticles').clear()
     })
   }
 
@@ -251,6 +259,31 @@ class SyncClient implements SyncClientApi {
         else entry.set(key, value)
       }
     })
+  }
+
+  recordSharedArticle(
+    id: string,
+    destinationId: string,
+    pullRequestUrl: string | null,
+    content: string,
+  ) {
+    return this.openDocument(id).andThen((doc) =>
+      Result.fromThrowable(() => {
+        const records = doc.getMap<Y.Map<string>>('lastSharedArticles')
+        const destinationRecords = records.get(destinationId)
+        const pullRequestKey = pullRequestUrl ?? ''
+        if (destinationRecords?.get(pullRequestKey) === content) return
+
+        doc.transact(() => {
+          let nextDestinationRecords = destinationRecords
+          if (nextDestinationRecords === undefined) {
+            nextDestinationRecords = new Y.Map<string>()
+            records.set(destinationId, nextDestinationRecords)
+          }
+          nextDestinationRecords.set(pullRequestKey, content)
+        }, LAST_SHARED_ARTICLE_ORIGIN)
+      }, toSyncClientError)(),
+    )
   }
 
   listArticles(): Article[] {
@@ -401,7 +434,11 @@ class SyncClient implements SyncClientApi {
   private observeArticleEdits(id: string, doc: Y.Doc) {
     // shortcut: move-conflict housekeeping is also local and counts as an edit, tag it with an origin if it reorders the list noticeably.
     doc.on('update', (_update, _origin, _doc, transaction) => {
-      if (!transaction.local) return
+      if (
+        !transaction.local ||
+        transaction.origin === LAST_SHARED_ARTICLE_ORIGIN
+      )
+        return
       const entry = this.index.doc.getMap<Y.Map<unknown>>('articles').get(id)
       if (entry) this.markEdited(entry)
     })

@@ -170,6 +170,7 @@ async function renderApp(
     restoreArticle: () => ok(undefined),
     updateArticleTitle: () => ok(undefined),
     updateArticleExportSettings: () => ok(undefined),
+    recordSharedArticle: () => ok(undefined),
     listArticles: () => syncState.articles,
     getArticleSummary: () => undefined,
     getStatus: () => 'synced' as const,
