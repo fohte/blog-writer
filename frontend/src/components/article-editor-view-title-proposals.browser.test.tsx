@@ -96,6 +96,7 @@ function writeSlugProposal(
 function render({
   title = 'Old title',
   slug,
+  published = false,
   layout = 'desktop',
   saves = true,
   titleSaves = saves,
@@ -103,6 +104,7 @@ function render({
 }: {
   title?: string
   slug?: string
+  published?: boolean
   layout?: 'desktop' | 'mobile'
   saves?: boolean
   titleSaves?: boolean
@@ -123,6 +125,7 @@ function render({
         doc={doc}
         editorExtensions={() => [storedProposalExtension(doc)]}
         layout={layout}
+        published={published}
         onBack={() => {}}
         onSlugChange={(nextSlug) => {
           if (slugSaves) {
@@ -1831,6 +1834,82 @@ describe('slug and paired metadata suggestions in the article editor', () => {
       slug: 'old-slug',
       titleStatuses: { title: 'accepted' },
       slugStatuses: { slug: 'pending' },
+    })
+  })
+
+  it('accepts only the title from a paired proposal and rejects its slug for a published article', async () => {
+    writeTitleProposal('pair', { replacement: 'new-title' })
+    writeSlugProposal('pair', { replacement: 'new-slug' })
+    writeSlugProposal('slug-only', { replacement: 'other-slug' })
+    render({ slug: 'old-slug', published: true })
+
+    const slugRow = host.querySelector('.editor-slug-text')?.textContent
+    await openFromInput()
+    await press('{Tab}')
+
+    const readPublishedProposalState = () => ({
+      slugRow,
+      editButton:
+        host.querySelector('button[aria-label="slug を変更"]') !== null,
+      title: currentTitle,
+      slug: currentSlug,
+      titleStatuses: statuses('titleProposals'),
+      slugStatuses: statuses('slugProposals'),
+    })
+    expect(readPublishedProposalState()).toEqual({
+      slugRow: 'slugold-slug公開済み',
+      editButton: false,
+      title: 'new-title',
+      slug: 'old-slug',
+      titleStatuses: { pair: 'accepted' },
+      slugStatuses: { pair: 'rejected', 'slug-only': 'pending' },
+    })
+  })
+
+  it('keeps both parts of a published pair pending when saving the title fails', async () => {
+    writeTitleProposal('pair', { replacement: 'new-title' })
+    writeSlugProposal('pair', { replacement: 'new-slug' })
+    render({ saves: false, slug: 'old-slug', published: true })
+
+    await openFromInput()
+    await press('{Tab}')
+
+    const readPendingPublishedPair = () => ({
+      title: currentTitle,
+      slug: currentSlug,
+      titleStatuses: statuses('titleProposals'),
+      slugStatuses: statuses('slugProposals'),
+    })
+    expect(readPendingPublishedPair()).toEqual({
+      title: 'Old title',
+      slug: 'old-slug',
+      titleStatuses: { pair: 'pending' },
+      slugStatuses: { pair: 'pending' },
+    })
+  })
+
+  it('rejects the hidden slug when a published title and slug pair is rejected', async () => {
+    writeTitleProposal('pair', { replacement: 'new-title' })
+    writeSlugProposal('pair', { replacement: 'new-slug' })
+    render({ slug: 'old-slug', published: true })
+
+    await openFromInput()
+    await vi.waitFor(() => {
+      expect(host.querySelector('[aria-label="提案の操作"]')).not.toBeNull()
+    })
+    await click('却下 Esc')
+
+    const readRejectedPublishedPair = () => ({
+      title: currentTitle,
+      slug: currentSlug,
+      titleStatuses: statuses('titleProposals'),
+      slugStatuses: statuses('slugProposals'),
+    })
+    expect(readRejectedPublishedPair()).toEqual({
+      title: 'Old title',
+      slug: 'old-slug',
+      titleStatuses: { pair: 'rejected' },
+      slugStatuses: { pair: 'rejected' },
     })
   })
 

@@ -192,7 +192,7 @@ impl ArticleMcpServer {
 
     #[tool(
         name = "propose_article_metadata",
-        description = "Propose an article title, slug, or both. Title and slug proposals can be reviewed, accepted, or rejected in the editor. The article remains unchanged until a proposal is accepted. Slugs must not include a publication date.",
+        description = "Propose an article title, slug, or both. Title and slug proposals can be reviewed, accepted, or rejected in the editor. The article remains unchanged until a proposal is accepted. Published article slugs are locked, so the editor hides slug proposals for published articles. Slugs must not include a publication date.",
         annotations(
             read_only_hint = false,
             idempotent_hint = true,

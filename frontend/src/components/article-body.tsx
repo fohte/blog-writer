@@ -10,6 +10,7 @@ import { writeMemoKeyLabel } from '#lib/key-labels'
 type ArticleBodyProps = {
   title: string
   slug?: string | undefined
+  published?: boolean | undefined
   mobile?: boolean | undefined
   onSlugChange: (slug: string | undefined) => boolean
   titleProposal?: ArticleMetadataProposalView | undefined
@@ -29,6 +30,7 @@ const skeletonLineWidths = ['w-3/5', 'w-full', 'w-11/12', 'w-4/5', 'w-2/3']
 export function ArticleBody({
   title,
   slug,
+  published = false,
   mobile = false,
   onSlugChange,
   titleProposal,
@@ -50,6 +52,7 @@ export function ArticleBody({
         belowTitle={
           <ArticleSlug
             mobile={mobile}
+            published={published}
             onSlugChange={onSlugChange}
             onNextSuggestion={onNextSlugSuggestion}
             proposal={slugProposal}
