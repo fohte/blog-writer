@@ -1,6 +1,5 @@
 import {
   type ArticleExportTargetState,
-  type ExportFormat,
   getArticleExportTargetState,
   prependArticleFrontmatter,
 } from '#article/export'
@@ -59,16 +58,14 @@ export function getArticlePublishTargetState({
 
 export function compareArticlePublish({
   body,
-  format,
   frontmatter,
-  bodySpelling,
+  preservedBody,
   pathTemplate,
   response,
   slug,
 }: {
   body: string | undefined
-  bodySpelling?: string | undefined
-  format: ExportFormat
+  preservedBody?: string | undefined
   frontmatter: string
   pathTemplate: string
   response: Pick<ArticleFileResponse, 'content' | 'path'> | undefined
@@ -98,8 +95,7 @@ export function compareArticlePublish({
       : preserveDestinationSpelling(
           defaultContent,
           response.content,
-          format,
-          bodySpelling,
+          preservedBody,
         )
 
   return {

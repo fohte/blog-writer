@@ -8,7 +8,7 @@ import {
   createArticleFrontmatterForPublish,
   exportArticleBody,
 } from '#article/export'
-import { preserveDestinationBodySpelling } from '#article/preserve-destination-spelling'
+import { preserveMdxBodySpelling } from '#article/preserve-destination-spelling'
 import { ArticlePublishView } from '#components/article-publish-view'
 import { useArticlePublishRemote } from '#hooks/use-article-publish-remote'
 import type { ArticlePulls } from '#hooks/use-article-pulls'
@@ -45,7 +45,6 @@ type BodyExportState =
 
 type BodySpellingState = {
   body: string
-  format: ExportDestination['format']
   remoteContent: string
   content: string
 }
@@ -95,7 +94,6 @@ export function ArticlePublishContainer({
   const [actionError, setActionError] = useState<string>()
   const [contentOpen, setContentOpen] = useState(false)
   const bodyExportId = useRef(0)
-  const bodySpellingRequestId = useRef(0)
   const actionRequestId = useRef(0)
   const resolvedFrontmatter = createArticleFrontmatter(
     frontmatter,
@@ -118,7 +116,6 @@ export function ArticlePublishContainer({
   useEffect(() => {
     return () => {
       bodyExportId.current += 1
-      bodySpellingRequestId.current += 1
       actionRequestId.current += 1
     }
   }, [])
@@ -176,7 +173,6 @@ export function ArticlePublishContainer({
     bodyExportIsCurrent &&
     bodyExport.status === 'ready' &&
     bodySpellingState?.body === bodyExport.content &&
-    bodySpellingState.format === destinationFormat &&
     bodySpellingState.remoteContent === remoteContent
   const bodySpellingIsCurrent =
     destinationFormat !== 'mdx' ||
@@ -195,8 +191,7 @@ export function ArticlePublishContainer({
   const publishComparisonInput = useMemo<PublishComparisonInput>(
     () => ({
       body: comparisonBodyIsReady ? bodyExport.content : undefined,
-      format: destinationFormat ?? 'markdown',
-      bodySpelling,
+      preservedBody: bodySpelling,
       frontmatter: resolvedFrontmatter,
       pathTemplate: selectedDestination?.path_template ?? '',
       response: remote.response,
@@ -267,8 +262,6 @@ export function ArticlePublishContainer({
   }, [body, destinationFormat])
 
   useEffect(() => {
-    const currentRequestId = bodySpellingRequestId.current + 1
-    bodySpellingRequestId.current = currentRequestId
     if (
       destinationFormat !== 'mdx' ||
       remoteContent == null ||
@@ -279,25 +272,21 @@ export function ArticlePublishContainer({
       return
     }
 
+    let cancelled = false
     const exportedBody = bodyExport.content
-    void preserveDestinationBodySpelling(
-      `\n${exportedBody}`,
-      remoteContent,
-      destinationFormat,
-    ).then((content) => {
-      if (bodySpellingRequestId.current === currentRequestId) {
-        setBodySpellingState({
-          body: exportedBody,
-          format: destinationFormat,
-          remoteContent,
-          content,
-        })
-      }
-    })
+    void preserveMdxBodySpelling(exportedBody, remoteContent).then(
+      (content) => {
+        if (!cancelled) {
+          setBodySpellingState({
+            body: exportedBody,
+            remoteContent,
+            content,
+          })
+        }
+      },
+    )
     return () => {
-      if (bodySpellingRequestId.current === currentRequestId) {
-        bodySpellingRequestId.current += 1
-      }
+      cancelled = true
     }
   }, [bodyExport, bodyExportIsCurrent, destinationFormat, remoteContent])
 
@@ -407,15 +396,14 @@ export function ArticlePublishContainer({
           refreshed.response.content != null &&
           bodyExportIsCurrent &&
           bodyExport.status === 'ready'
-            ? await preserveDestinationBodySpelling(
-                `\n${bodyExport.content}`,
+            ? await preserveMdxBodySpelling(
+                bodyExport.content,
                 refreshed.response.content,
-                destinationFormat,
               )
             : undefined
         const refreshedComparison = compareArticlePublish({
           ...publishComparisonInput,
-          bodySpelling: refreshedBodySpelling,
+          preservedBody: refreshedBodySpelling,
           response: refreshed.response,
         })
         setActionError(

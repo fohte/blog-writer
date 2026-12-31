@@ -1469,6 +1469,51 @@ describe('ArticlePublishContainer', () => {
     )
   })
 
+  it('shows and publishes the MDX spelling preserved from unchanged blocks', async () => {
+    const mdxDestination: ExportDestination = {
+      ...destination,
+      format: 'mdx',
+    }
+    const body = 'Updated body\n\nhttps://example.test/path'
+    const remoteContent = contentFor('Prior body\n\nhttps://example.test/path')
+    const sentContent = contentFor(body)
+    fileResponses.push(
+      response(fileResponse({ content: remoteContent })),
+      response(
+        fileResponse({ content: sentContent, sha: 'fictional-new-sha' }),
+      ),
+    )
+    renderPublish({}, { destinations: [mdxDestination], body })
+    await waitForButton('PR #14 を更新')
+    const difference = readDiffRows()
+    await clickButton('PR #14 を更新')
+    await waitForText(
+      'section[aria-label="PR"] p',
+      'PR #14 は本文と同じ内容です (08:16 に更新)。 内容を見る',
+    )
+
+    expectState(
+      {
+        difference,
+        posts: requests.filter(({ method }) => method === 'POST'),
+      },
+      {
+        difference: ['-Prior body', '+Updated body'],
+        posts: [
+          {
+            method: 'POST',
+            url: '/api/export/sample-site/articles/sample-article',
+            body: {
+              slug: 'sample-entry',
+              content: sentContent,
+              sha: 'fictional-old-sha',
+            },
+          },
+        ],
+      },
+    )
+  })
+
   it('finishes the PR update while preview status is still loading', async () => {
     const previewDestination: ExportDestination = {
       ...destination,
@@ -2021,6 +2066,57 @@ describe('ArticlePublishContainer', () => {
         alert: null,
         message: 'PR #14 は本文と同じ内容です (08:16 に更新)。 内容を見る',
         fileRequests: 2,
+      },
+    )
+  })
+
+  it('clears a 409 message when only the MDX URL spelling differs after refresh', async () => {
+    const mdxDestination: ExportDestination = {
+      ...destination,
+      format: 'mdx',
+    }
+    const body = 'Sample body\n\nhttps://example.test/path'
+    const exportedBody = await exportArticleBody(body, 'mdx').match(
+      (content) => content,
+      (error) => {
+        throw error
+      },
+    )
+    fileResponses.push(
+      response(fileResponse({ content: contentFor('Prior body') })),
+      response(fileResponse({ content: contentFor(body) })),
+    )
+    postResponses.push(response({ error: 'The file changed.' }, 409))
+    renderPublish({}, { destinations: [mdxDestination], body })
+    await waitForButton('PR #14 を更新')
+    await clickButton('PR #14 を更新')
+    await waitForText(
+      'section[aria-label="PR"] p',
+      'PR #14 は本文と同じ内容です (08:16 に更新)。 内容を見る',
+    )
+
+    expectState(
+      {
+        alert: document.querySelector('[role="alert"]')?.textContent ?? null,
+        difference: readDiffRows(),
+        fileRequests: getFileRequestCount(),
+        posts: requests.filter(({ method }) => method === 'POST'),
+      },
+      {
+        alert: null,
+        difference: [],
+        fileRequests: 2,
+        posts: [
+          {
+            method: 'POST',
+            url: '/api/export/sample-site/articles/sample-article',
+            body: {
+              slug: 'sample-entry',
+              content: contentFor(exportedBody),
+              sha: 'fictional-old-sha',
+            },
+          },
+        ],
       },
     )
   })

@@ -1,6 +1,6 @@
 import { isMap, isScalar, parseDocument } from 'yaml'
 
-import { exportArticleBody, type ExportFormat } from '#article/export'
+import { exportArticleBody } from '#article/export'
 import { markdownParser } from '#markdown/parser'
 
 type Block = {
@@ -132,11 +132,8 @@ function hasSameBlockContent(left: string, right: string): boolean {
   )
 }
 
-function normalizeBodyForComparison(
-  body: string,
-  format: ExportFormat,
-): Promise<string | undefined> {
-  return exportArticleBody(body, format, { restoreMdxComments: true }).match(
+function normalizeBodyForComparison(body: string): Promise<string | undefined> {
+  return exportArticleBody(body, 'mdx', { restoreMdxComments: true }).match(
     (value) => value,
     (error) => {
       console.warn('Could not export a body for destination comparison', error)
@@ -145,30 +142,25 @@ function normalizeBodyForComparison(
   )
 }
 
-export async function preserveDestinationBodySpelling(
+export async function preserveMdxBodySpelling(
   exportedBody: string,
   remoteContent: string,
-  format: ExportFormat,
 ): Promise<string> {
-  if (format === 'markdown') return exportedBody
-
+  const bodyWithSeparator = `\n${exportedBody}`
   const remoteBody = splitContent(remoteContent).body
-  const convertedRemoteBody = await normalizeBodyForComparison(
-    remoteBody,
-    format,
-  )
+  const convertedRemoteBody = await normalizeBodyForComparison(remoteBody)
   if (convertedRemoteBody === undefined) return exportedBody
 
   const preservedBody = preserveMatchingBlockSpelling(
-    exportedBody,
+    bodyWithSeparator,
     convertedRemoteBody,
     remoteBody,
   )
   if (preservedBody === undefined) return exportedBody
 
   const [roundTrip, normalizedExport] = await Promise.all([
-    normalizeBodyForComparison(preservedBody, format),
-    normalizeBodyForComparison(exportedBody, format),
+    normalizeBodyForComparison(preservedBody),
+    normalizeBodyForComparison(bodyWithSeparator),
   ])
   if (
     roundTrip === undefined ||
@@ -178,7 +170,7 @@ export async function preserveDestinationBodySpelling(
     return exportedBody
   }
 
-  return preservedBody
+  return preservedBody.startsWith('\n') ? preservedBody.slice(1) : preservedBody
 }
 
 function scalarValue(value: unknown): string | number | boolean | undefined {
@@ -267,15 +259,14 @@ function preserveFrontmatterValues(
 export function preserveDestinationSpelling(
   exportedContent: string,
   remoteContent: string,
-  format: ExportFormat,
-  bodySpelling?: string,
+  preservedBody?: string,
 ): string {
   const exportedParts = splitContent(exportedContent)
   const remoteParts = splitContent(remoteContent)
-  const preservedBody =
-    format === 'markdown'
+  const body =
+    preservedBody === undefined
       ? exportedParts.body
-      : (bodySpelling ?? exportedParts.body)
+      : `${exportedParts.body.startsWith('\n') ? '\n' : ''}${preservedBody}`
   const preservedFrontmatter =
     exportedParts.frontmatter === undefined ||
     remoteParts.frontmatter === undefined
@@ -284,5 +275,5 @@ export function preserveDestinationSpelling(
           exportedParts.frontmatter,
           remoteParts.frontmatter,
         )
-  return `${exportedParts.frontmatterPrefix}${preservedFrontmatter}${exportedParts.frontmatterSuffix}${preservedBody}`
+  return `${exportedParts.frontmatterPrefix}${preservedFrontmatter}${exportedParts.frontmatterSuffix}${body}`
 }

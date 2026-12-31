@@ -169,10 +169,6 @@ describe('exportArticleBody', () => {
       '{/* fenced */}',
       '```',
     ].join('\n')
-    const regularResult = await exportArticleBody(source, 'mdx').match(
-      (value) => value,
-      () => undefined,
-    )
     const restoredResult = await exportArticleBody(source, 'mdx', {
       restoreMdxComments: true,
     }).match(
@@ -180,7 +176,9 @@ describe('exportArticleBody', () => {
       () => undefined,
     )
 
-    expect(restoredResult).toEqual(regularResult)
+    expect(restoredResult).toEqual(
+      'Inline `{/* inline */}` remains code.\n\n```md\n{/* fenced */}\n```\n',
+    )
   })
 
   it('produces MDX accepted by the MDX compiler', async () => {

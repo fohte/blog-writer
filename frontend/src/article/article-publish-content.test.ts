@@ -6,7 +6,7 @@ import {
   getArticlePublishTargetState,
 } from '#article/article-publish-content'
 import { exportArticleBody } from '#article/export'
-import { preserveDestinationBodySpelling } from '#article/preserve-destination-spelling'
+import { preserveMdxBodySpelling } from '#article/preserve-destination-spelling'
 
 describe('getArticlePublishTargetState', () => {
   it.each([
@@ -131,13 +131,35 @@ describe('getArticlePublishTargetState', () => {
   })
 })
 
+async function compareMdxArticlePublish(
+  sourceBody: string,
+  remoteContent: string,
+  frontmatter = 'title: Example',
+  responsePath = 'posts/example.mdx',
+) {
+  const body = await exportArticleBody(sourceBody, 'mdx').match(
+    (value) => value,
+    (error) => {
+      throw error
+    },
+  )
+  const preservedBody = await preserveMdxBodySpelling(body, remoteContent)
+  return compareArticlePublish({
+    body,
+    preservedBody,
+    frontmatter,
+    pathTemplate: 'posts/{slug}.mdx',
+    response: { path: responsePath, content: remoteContent },
+    slug: 'example',
+  })
+}
+
 describe('compareArticlePublish', () => {
   it.each([
     {
       name: 'detects a path change',
       input: {
         body: 'Body',
-        format: 'markdown' as const,
         frontmatter: 'date: 2031-01-02',
         pathTemplate: 'posts/{slug}.md',
         response: {
@@ -162,7 +184,6 @@ describe('compareArticlePublish', () => {
       name: 'matches when path and content are unchanged',
       input: {
         body: 'Body',
-        format: 'markdown' as const,
         frontmatter: 'date: 2031-01-02',
         pathTemplate: 'posts/{slug}.md',
         response: {
@@ -187,7 +208,6 @@ describe('compareArticlePublish', () => {
       name: 'detects a content change',
       input: {
         body: 'Edited body',
-        format: 'markdown' as const,
         frontmatter: 'date: 2031-01-02',
         pathTemplate: 'posts/{slug}.md',
         response: {
@@ -212,7 +232,6 @@ describe('compareArticlePublish', () => {
       name: 'keeps the remote date when local frontmatter has no date',
       input: {
         body: 'Body',
-        format: 'markdown' as const,
         frontmatter: 'title: Entry',
         pathTemplate: 'posts/{date}-{slug}.md',
         response: {
@@ -241,7 +260,6 @@ describe('compareArticlePublish', () => {
       name: 'preserves the remote date quote in the exported content',
       input: {
         body: 'Body',
-        format: 'markdown' as const,
         frontmatter: 'title: Entry\ndate: 2029-02-03',
         pathTemplate: 'posts/{date}-{slug}.md',
         response: {
@@ -270,7 +288,6 @@ describe('compareArticlePublish', () => {
       name: 'keeps Markdown body text when the destination has a final newline',
       input: {
         body: 'A paragraph without a final newline',
-        format: 'markdown' as const,
         frontmatter: 'title: "Example title"',
         pathTemplate: 'posts/{slug}.md',
         response: {
@@ -297,7 +314,6 @@ describe('compareArticlePublish', () => {
       name: 'keeps a valid destination scalar spelling after a block scalar',
       input: {
         body: 'Body',
-        format: 'markdown' as const,
         frontmatter: 'description: |-\n  hello\ntags: example',
         pathTemplate: 'posts/{slug}.md',
         response: {
@@ -322,7 +338,6 @@ describe('compareArticlePublish', () => {
       name: 'does not add an empty line after a preserved block scalar',
       input: {
         body: 'Body',
-        format: 'markdown' as const,
         frontmatter: 'd: "x\\ny\\n"\ntitle: "a"',
         pathTemplate: 'posts/{slug}.md',
         response: {
@@ -347,7 +362,6 @@ describe('compareArticlePublish', () => {
       name: 'uses exported frontmatter when scalar YAML values differ by type',
       input: {
         body: 'Body',
-        format: 'markdown' as const,
         frontmatter: 'title: "Example title"\ncount: "2"',
         pathTemplate: 'posts/{slug}.md',
         response: {
@@ -372,7 +386,6 @@ describe('compareArticlePublish', () => {
       name: 'keeps Markdown indentation changes',
       input: {
         body: 'Intro\n\n    npm test',
-        format: 'markdown' as const,
         frontmatter: 'title: Example',
         pathTemplate: 'posts/{slug}.md',
         response: {
@@ -397,7 +410,6 @@ describe('compareArticlePublish', () => {
       name: 'keeps Markdown block spacing changes',
       input: {
         body: 'Intro\n\n\nnpm test',
-        format: 'markdown' as const,
         frontmatter: 'title: Example',
         pathTemplate: 'posts/{slug}.md',
         response: {
@@ -422,7 +434,6 @@ describe('compareArticlePublish', () => {
       name: 'keeps the existing frontmatter export when destination YAML is invalid',
       input: {
         body: 'Body',
-        format: 'markdown' as const,
         frontmatter: 'title: Example',
         pathTemplate: 'posts/{slug}.md',
         response: {
@@ -487,24 +498,14 @@ describe('compareArticlePublish', () => {
       '```',
       '',
     ].join('\n')
-    const input = {
-      body: await exportArticleBody(body, 'mdx').match(
-        (value) => value,
-        () => '',
+    expect(
+      await compareMdxArticlePublish(
+        body,
+        remoteContent,
+        'title: "Example title"\ncount: 2\nenabled: true',
+        'posts/example.md',
       ),
-      format: 'mdx' as const,
-      frontmatter: 'title: "Example title"\ncount: 2\nenabled: true',
-      pathTemplate: 'posts/{slug}.mdx',
-      response: { path: 'posts/example.md', content: remoteContent },
-      slug: 'example',
-    }
-    const bodySpelling = await preserveDestinationBodySpelling(
-      `\n${input.body}`,
-      remoteContent,
-      'mdx',
-    )
-
-    expect(compareArticlePublish({ ...input, bodySpelling })).toEqual({
+    ).toEqual({
       pathDate: undefined,
       targetFrontmatter: 'title: "Example title"\ncount: 2\nenabled: true',
       targetState: {
@@ -570,27 +571,9 @@ describe('compareArticlePublish', () => {
       },
     },
   ])('$name', async ({ sourceBody, remoteContent, expected }) => {
-    const body = await exportArticleBody(sourceBody, 'mdx').match(
-      (value) => value,
-      () => '',
+    expect(await compareMdxArticlePublish(sourceBody, remoteContent)).toEqual(
+      expected,
     )
-    const bodySpelling = await preserveDestinationBodySpelling(
-      `\n${body}`,
-      remoteContent,
-      'mdx',
-    )
-
-    expect(
-      compareArticlePublish({
-        body,
-        bodySpelling,
-        format: 'mdx',
-        frontmatter: 'title: Example',
-        pathTemplate: 'posts/{slug}.mdx',
-        response: { path: 'posts/example.mdx', content: remoteContent },
-        slug: 'example',
-      }),
-    ).toEqual(expected)
   })
 
   it.each([
@@ -622,28 +605,9 @@ describe('compareArticlePublish', () => {
       expectedBody: '',
     },
   ])('$name', async ({ sourceBody, remoteBody, expectedBody }) => {
-    const body = await exportArticleBody(sourceBody, 'mdx').match(
-      (value) => value,
-      () => '',
-    )
     const remoteContent = `---\ntitle: Example\n---\n\n${remoteBody}`
-    const bodySpelling = await preserveDestinationBodySpelling(
-      `\n${body}`,
-      remoteContent,
-      'mdx',
-    )
 
-    expect(
-      compareArticlePublish({
-        body,
-        bodySpelling,
-        format: 'mdx',
-        frontmatter: 'title: Example',
-        pathTemplate: 'posts/{slug}.mdx',
-        response: { path: 'posts/example.mdx', content: remoteContent },
-        slug: 'example',
-      }),
-    ).toEqual({
+    expect(await compareMdxArticlePublish(sourceBody, remoteContent)).toEqual({
       pathDate: undefined,
       targetFrontmatter: 'title: Example',
       targetState: {
