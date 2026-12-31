@@ -2,12 +2,14 @@ mod article_location;
 mod commit;
 mod compare;
 mod contents;
+mod frontmatter_images;
 mod ogp_json;
 mod preview;
 mod publication;
 mod published_article;
 mod pulls;
 
+pub(crate) use frontmatter_images::FrontmatterFieldImage;
 pub(crate) use preview::ArticlePreview;
 
 use std::{fs, sync::Arc, time::Duration};
@@ -450,7 +452,10 @@ mod tests {
 
     use crate::{
         app::{self, AppState},
-        config::{ExportConfig, ExportDestination, ExportFormat, ExportImageConfig},
+        config::{
+            ExportConfig, ExportDestination, ExportFormat, ExportImageConfig, FrontmatterField,
+            FrontmatterFieldType,
+        },
         db::initialize,
         host_origin::HostOriginPolicy,
         images::ImagePublisher,
@@ -588,6 +593,28 @@ mod tests {
             frontmatter_template: "title: {{ title }}".to_owned(),
             frontmatter_fields: Vec::new(),
             ogp_json_path: None,
+        }
+    }
+
+    fn image_destination() -> ExportDestination {
+        ExportDestination {
+            id: "sample-destination".to_owned(),
+            base_branch: "sample-branch".to_owned(),
+            frontmatter_fields: vec![
+                FrontmatterField {
+                    key: "image-key".to_owned(),
+                    label: "Image".to_owned(),
+                    field_type: FrontmatterFieldType::Image,
+                    directory: Some("sample/images".to_owned()),
+                },
+                FrontmatterField {
+                    key: "text-key".to_owned(),
+                    label: "Text".to_owned(),
+                    field_type: FrontmatterFieldType::Text,
+                    directory: None,
+                },
+            ],
+            ..destination()
         }
     }
 
@@ -3822,5 +3849,164 @@ mod tests {
         );
 
         assert_eq!(actual, (Err(ExportError::InvalidInput), 0, 0));
+    }
+
+    #[tokio::test]
+    async fn frontmatter_image_list_preserves_github_order_and_uses_the_configured_branch() {
+        let fixture = fixture_with_destination(image_destination()).await;
+        mock_token_exchange(&fixture).await;
+        Mock::given(method("GET"))
+            .and(path("/repos/writer/notes/contents/sample/images"))
+            .and(query_param("ref", "sample-branch"))
+            .and(github_auth())
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+                { "type": "file", "name": "first.AVIF", "download_url": "https://assets.example.test/first.AVIF" },
+                { "type": "file", "name": "second.gif", "download_url": "https://assets.example.test/second.gif" },
+                { "type": "file", "name": "third.jpg", "download_url": "https://assets.example.test/third.jpg" },
+                { "type": "file", "name": "fourth.JPEG", "download_url": "https://assets.example.test/fourth.JPEG" },
+                { "type": "file", "name": "fifth.png", "download_url": "https://assets.example.test/fifth.png" },
+                { "type": "file", "name": "sixth.SvG", "download_url": "https://assets.example.test/sixth.SvG" },
+                { "type": "file", "name": "seventh.webp", "download_url": "https://assets.example.test/seventh.webp" },
+                { "type": "file", "name": "notes.txt", "download_url": "https://assets.example.test/notes.txt" },
+                { "type": "dir", "name": "nested.svg", "download_url": null },
+                { "type": "symlink", "name": "linked.png", "download_url": null },
+                { "type": "submodule", "name": "module.webp", "download_url": null }
+            ])))
+            .expect(1)
+            .mount(&fixture.github)
+            .await;
+
+        let response = api_router(&fixture)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/export/sample-destination/frontmatter-fields/image-key/images")
+                    .header("host", "localhost:3000")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            response_json(response).await,
+            (
+                200,
+                json!({
+                    "images": [
+                        { "name": "first.AVIF", "url": "https://assets.example.test/first.AVIF" },
+                        { "name": "second.gif", "url": "https://assets.example.test/second.gif" },
+                        { "name": "third.jpg", "url": "https://assets.example.test/third.jpg" },
+                        { "name": "fourth.JPEG", "url": "https://assets.example.test/fourth.JPEG" },
+                        { "name": "fifth.png", "url": "https://assets.example.test/fifth.png" },
+                        { "name": "sixth.SvG", "url": "https://assets.example.test/sixth.SvG" },
+                        { "name": "seventh.webp", "url": "https://assets.example.test/seventh.webp" }
+                    ]
+                })
+            )
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn frontmatter_image_list_is_empty_when_the_directory_has_no_images() {
+        let fixture = fixture_with_destination(image_destination()).await;
+        mock_token_exchange(&fixture).await;
+        Mock::given(method("GET"))
+            .and(path("/repos/writer/notes/contents/sample/images"))
+            .and(query_param("ref", "sample-branch"))
+            .and(github_auth())
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+            .expect(1)
+            .mount(&fixture.github)
+            .await;
+
+        let response = api_router(&fixture)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/export/sample-destination/frontmatter-fields/image-key/images")
+                    .header("host", "localhost:3000")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response_json(response).await, (200, json!({"images": []})));
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[rstest]
+    #[case::unknown_destination(
+        "/api/export/missing-destination/frontmatter-fields/image-key/images"
+    )]
+    #[case::unknown_key("/api/export/sample-destination/frontmatter-fields/missing-key/images")]
+    #[case::non_image_field("/api/export/sample-destination/frontmatter-fields/text-key/images")]
+    #[tokio::test]
+    async fn frontmatter_image_list_returns_not_found_for_unknown_destinations_or_fields(
+        #[case] uri: &str,
+    ) {
+        let fixture = fixture_with_destination(image_destination()).await;
+        let response = api_router(&fixture)
+            .oneshot(
+                Request::builder()
+                    .uri(uri)
+                    .header("host", "localhost:3000")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let actual = (
+            response_json(response).await,
+            fixture.github.received_requests().await.unwrap().len(),
+            fixture.octo_sts.received_requests().await.unwrap().len(),
+        );
+
+        assert_eq!(actual, ((404, json!({"error": "Not Found"})), 0, 0));
+    }
+
+    #[rstest]
+    #[case::directory_not_found(404, json!({"message": "Not Found"}))]
+    #[case::github_failure(502, json!({"message": "Bad Gateway"}))]
+    #[case::non_array_response(200, json!({"type": "file", "name": "sample.svg"}))]
+    #[case::image_without_download_url(
+        200,
+        json!([{ "type": "file", "name": "sample.svg", "download_url": null }])
+    )]
+    #[tokio::test]
+    async fn frontmatter_image_list_returns_500_when_github_listing_fails(
+        #[case] status: u16,
+        #[case] body: Value,
+    ) {
+        let fixture = fixture_with_destination(image_destination()).await;
+        mock_token_exchange(&fixture).await;
+        Mock::given(method("GET"))
+            .and(path("/repos/writer/notes/contents/sample/images"))
+            .and(query_param("ref", "sample-branch"))
+            .and(github_auth())
+            .respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&fixture.github)
+            .await;
+
+        let response = api_router(&fixture)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/export/sample-destination/frontmatter-fields/image-key/images")
+                    .header("host", "localhost:3000")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            response_json(response).await,
+            (500, json!({"error": "Internal server error"}))
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
     }
 }
