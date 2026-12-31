@@ -322,9 +322,7 @@ function readPublishedSlugState() {
 }
 
 function buttonState(label: string) {
-  const button = [
-    ...document.querySelectorAll<HTMLButtonElement>('button'),
-  ].find(({ textContent }) => textContent === label)
+  const button = buttonElement(label)
   return button === undefined ? null : { label, disabled: button.disabled }
 }
 
