@@ -12,9 +12,8 @@ export function ArticlePublishPreviewAction({
     return (
       <div className="flex flex-col gap-1.5">
         <Button
-          className="h-12 w-full md:h-9 md:w-auto"
+          className="article-publish-action-text h-12 w-full md:article-publish-action-text-desktop md:h-9 md:w-auto"
           disabled
-          style={{ fontSize: 15 }}
           type="button"
           variant="outline"
         >
@@ -29,10 +28,9 @@ export function ArticlePublishPreviewAction({
   if (preview.status === 'ready') {
     return (
       <a
-        className="inline-flex h-12 w-full items-center justify-center border border-muted-foreground-strong px-4 text-foreground hover:bg-muted md:h-9 md:w-auto"
+        className="article-publish-action-text inline-flex h-12 w-full items-center justify-center border border-muted-foreground-strong px-4 text-foreground hover:bg-muted md:article-publish-action-text-desktop md:h-9 md:w-auto"
         href={preview.url}
         rel="noreferrer"
-        style={{ fontSize: 15 }}
         target="_blank"
       >
         preview を開く ↗
@@ -47,10 +45,9 @@ export function ArticlePublishPreviewAction({
       </p>
       {preview.log_url === null ? null : (
         <a
-          className="inline-flex h-12 w-full items-center justify-center border border-muted-foreground-strong px-4 text-foreground hover:bg-muted md:h-9 md:w-auto"
+          className="article-publish-action-text inline-flex h-12 w-full items-center justify-center border border-muted-foreground-strong px-4 text-foreground hover:bg-muted md:article-publish-action-text-desktop md:h-9 md:w-auto"
           href={preview.log_url}
           rel="noreferrer"
-          style={{ fontSize: 15 }}
           target="_blank"
         >
           CI のログを見る ↗

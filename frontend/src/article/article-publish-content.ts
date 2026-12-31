@@ -76,10 +76,17 @@ export function compareArticlePublish({
     slug,
   })
   const target = targetState.targetState.target
+  const remoteDateLine =
+    response?.content === null || response === undefined
+      ? undefined
+      : articleDateLine(response.content)
   const content =
     body === undefined || target === undefined
       ? undefined
-      : prependArticleFrontmatter(targetState.targetFrontmatter, body)
+      : restoreRemoteArticleDateLine(
+          prependArticleFrontmatter(targetState.targetFrontmatter, body),
+          remoteDateLine,
+        )
 
   return {
     ...targetState,
@@ -94,6 +101,22 @@ export function compareArticlePublish({
             content,
           ),
   }
+}
+
+function restoreRemoteArticleDateLine(
+  content: string,
+  remoteDateLine: string | undefined,
+): string {
+  if (remoteDateLine === undefined) return content
+  const lines = content.split('\n')
+  const frontmatterEnd = lines.indexOf('---', 1)
+  if (frontmatterEnd < 0) return content
+  const dateIndex = lines.findIndex(
+    (line, index) => index > 0 && index < frontmatterEnd && /^date:/.test(line),
+  )
+  if (dateIndex < 0) return content
+  lines[dateIndex] = remoteDateLine
+  return lines.join('\n')
 }
 
 function articleDateFromPathTemplate(
@@ -150,7 +173,7 @@ function frontmatterWithRemoteArticleDate(
   return `${frontmatter}${frontmatter.endsWith('\n') ? '' : '\n'}${dateLine}`
 }
 
-export function articlePublishHasChanges(
+function articlePublishHasChanges(
   currentPath: string | null,
   targetPath: string,
   currentContent: string,

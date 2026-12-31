@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  articlePublishHasChanges,
+  compareArticlePublish,
   formatArticleFileUpdatedAt,
   getArticlePublishTargetState,
 } from '#article/article-publish-content'
@@ -129,48 +129,150 @@ describe('getArticlePublishTargetState', () => {
   })
 })
 
-describe('articlePublishHasChanges', () => {
+describe('compareArticlePublish', () => {
   it.each([
-    [
-      'posts/old-entry.md',
-      'posts/new-entry.md',
-      'date: 2031-01-02\n\nBody',
-      'date: 2031-01-02\n\nBody',
-      true,
-    ],
-    [
-      'posts/entry.md',
-      'posts/entry.md',
-      'date: 2031-01-02\n\nBody',
-      'date: 2031-01-02\n\nBody',
-      false,
-    ],
-    [
-      'posts/entry.md',
-      'posts/entry.md',
-      'date: 2031-01-02\n\nBody',
-      'date: 2031-01-02\n\nEdited body',
-      true,
-    ],
-  ])(
-    'compares file path and content',
-    (currentPath, targetPath, current, next, expected) => {
-      expect(
-        articlePublishHasChanges(currentPath, targetPath, current, next),
-      ).toEqual(expected)
+    {
+      name: 'detects a path change',
+      input: {
+        body: 'Body',
+        frontmatter: 'date: 2031-01-02',
+        pathTemplate: 'posts/{slug}.md',
+        response: {
+          path: 'posts/old-entry.md',
+          content: '---\ndate: 2031-01-02\n---\n\nBody',
+        },
+        slug: 'new-entry',
+      },
+      expected: {
+        pathDate: undefined,
+        targetFrontmatter: 'date: 2031-01-02',
+        targetState: {
+          target: { slug: 'new-entry', path: 'posts/new-entry.md' },
+          slugIssue: undefined,
+          dateIssue: undefined,
+        },
+        content: '---\ndate: 2031-01-02\n---\n\nBody',
+        hasChanges: true,
+      },
     },
-  )
+    {
+      name: 'matches when path and content are unchanged',
+      input: {
+        body: 'Body',
+        frontmatter: 'date: 2031-01-02',
+        pathTemplate: 'posts/{slug}.md',
+        response: {
+          path: 'posts/entry.md',
+          content: '---\ndate: 2031-01-02\n---\n\nBody',
+        },
+        slug: 'entry',
+      },
+      expected: {
+        pathDate: undefined,
+        targetFrontmatter: 'date: 2031-01-02',
+        targetState: {
+          target: { slug: 'entry', path: 'posts/entry.md' },
+          slugIssue: undefined,
+          dateIssue: undefined,
+        },
+        content: '---\ndate: 2031-01-02\n---\n\nBody',
+        hasChanges: false,
+      },
+    },
+    {
+      name: 'detects a content change',
+      input: {
+        body: 'Edited body',
+        frontmatter: 'date: 2031-01-02',
+        pathTemplate: 'posts/{slug}.md',
+        response: {
+          path: 'posts/entry.md',
+          content: '---\ndate: 2031-01-02\n---\n\nBody',
+        },
+        slug: 'entry',
+      },
+      expected: {
+        pathDate: undefined,
+        targetFrontmatter: 'date: 2031-01-02',
+        targetState: {
+          target: { slug: 'entry', path: 'posts/entry.md' },
+          slugIssue: undefined,
+          dateIssue: undefined,
+        },
+        content: '---\ndate: 2031-01-02\n---\n\nEdited body',
+        hasChanges: true,
+      },
+    },
+    {
+      name: 'keeps the remote date when local frontmatter has no date',
+      input: {
+        body: 'Body',
+        frontmatter: 'title: Entry',
+        pathTemplate: 'posts/{date}-{slug}.md',
+        response: {
+          path: 'posts/2031-01-02-entry.md',
+          content: '---\ntitle: Entry\ndate: 2031-01-02\n---\n\nBody',
+        },
+        slug: 'entry',
+      },
+      expected: {
+        pathDate: '2031-01-02',
+        targetFrontmatter: 'title: Entry\ndate: 2031-01-02',
+        targetState: {
+          target: {
+            date: '2031-01-02',
+            slug: 'entry',
+            path: 'posts/2031-01-02-entry.md',
+          },
+          slugIssue: undefined,
+          dateIssue: undefined,
+        },
+        content: '---\ntitle: Entry\ndate: 2031-01-02\n---\n\nBody',
+        hasChanges: false,
+      },
+    },
+    {
+      name: 'preserves the remote date quote in the exported content',
+      input: {
+        body: 'Body',
+        frontmatter: 'title: Entry\ndate: 2029-02-03',
+        pathTemplate: 'posts/{date}-{slug}.md',
+        response: {
+          path: 'posts/2031-01-02-entry.md',
+          content: '---\ntitle: Remote title\ndate: "2031-01-02"\n---\n\nBody',
+        },
+        slug: 'entry',
+      },
+      expected: {
+        pathDate: '2031-01-02',
+        targetFrontmatter: 'title: Entry\ndate: "2031-01-02"',
+        targetState: {
+          target: {
+            date: '2031-01-02',
+            slug: 'entry',
+            path: 'posts/2031-01-02-entry.md',
+          },
+          slugIssue: undefined,
+          dateIssue: undefined,
+        },
+        content: '---\ntitle: Entry\ndate: "2031-01-02"\n---\n\nBody',
+        hasChanges: true,
+      },
+    },
+  ])('$name', ({ input, expected }) => {
+    expect(compareArticlePublish(input)).toEqual(expected)
+  })
 })
 
 describe('formatArticleFileUpdatedAt', () => {
   it.each([
     [
-      '2032-04-09T05:16:00.000Z',
+      new Date(2032, 3, 9, 14, 16).toISOString(),
       new Date(2032, 3, 9, 16, 2).getTime(),
       '14:16',
     ],
     [
-      '2032-04-08T05:16:00.000Z',
+      new Date(2032, 3, 8, 14, 16).toISOString(),
       new Date(2032, 3, 9, 16, 2).getTime(),
       '2032-04-08 14:16',
     ],

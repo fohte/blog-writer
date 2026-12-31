@@ -9,7 +9,7 @@ export function isValidArticleSlug(slug: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(slug)
 }
 
-export type ArticleExportTarget = {
+type ArticleExportTarget = {
   date?: string
   slug: string
   path: string

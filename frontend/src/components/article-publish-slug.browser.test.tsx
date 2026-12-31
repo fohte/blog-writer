@@ -271,4 +271,71 @@ describe('ArticlePublishSlug', () => {
       },
     })
   })
+
+  it('syncs remote updates into an untouched open editor', async () => {
+    renderSlug('sample-post')
+    await openEditor()
+    act(() => {
+      updateRemoteSlug('remote-post')
+    })
+
+    expect(readState()).toEqual({
+      displayedSlug: undefined,
+      inputValue: 'remote-post',
+      error: undefined,
+      changes: [],
+    })
+  })
+
+  it('opens the editor when a remote update unsets the slug', () => {
+    renderSlug('sample-post')
+    act(() => {
+      updateRemoteSlug('')
+    })
+
+    expect(readState()).toEqual({
+      displayedSlug: undefined,
+      inputValue: '',
+      error: '! slug が未設定です。決めると PR を作れます。',
+      changes: [],
+    })
+  })
+
+  it('keeps the remote value when the edited draft returns to its starting value', async () => {
+    renderSlug('sample-post')
+    await openEditor()
+    await fillSlug('edited-post')
+    act(() => {
+      updateRemoteSlug('remote-post')
+    })
+    await fillSlug('sample-post')
+    await press('{Enter}')
+
+    expect(readState()).toEqual({
+      displayedSlug: 'remote-post',
+      inputValue: undefined,
+      error: undefined,
+      changes: [],
+    })
+  })
+
+  it('saves the original slug after a remote update unsets it', async () => {
+    renderSlug('sample-post')
+    await openEditor()
+    await fillSlug('edited-post')
+    act(() => {
+      updateRemoteSlug('')
+    })
+    await fillSlug('sample-post')
+    await press('{Enter}')
+    await fillSlug('sample-post')
+    await press('{Enter}')
+
+    expect(readState()).toEqual({
+      displayedSlug: 'sample-post',
+      inputValue: undefined,
+      error: undefined,
+      changes: ['sample-post'],
+    })
+  })
 })

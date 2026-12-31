@@ -7,7 +7,7 @@ import {
   SelectValue,
 } from '@fohte/ui/select'
 import { Textarea } from '@fohte/ui/textarea'
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import { formatArticleFileUpdatedAt } from '#article/article-publish-content'
 import {
@@ -83,6 +83,8 @@ export function ArticlePublishView({
   const [destinationSelectorOpen, setDestinationSelectorOpen] = useState(
     destinationSelectionOpen,
   )
+  const restoreDestinationFocus = useRef(false)
+  const destinationChangeButtonRef = useRef<HTMLButtonElement>(null)
   const frontmatterInputId = useId()
   const dateErrorId = `${frontmatterInputId}-date-error`
   const templateNoteId = `${frontmatterInputId}-template-note`
@@ -125,6 +127,8 @@ export function ArticlePublishView({
   const noPullAndNoChanges =
     remoteStatus === 'ready' && hasChanges === false && pull === undefined
   const isDifferent = remoteStatus === 'ready' && hasChanges === true
+  const showPrIntroduction =
+    sameOpenPull === undefined && sameMergedPull === undefined
   const showInvalidPublishAction =
     remoteStatus !== 'checking' && (slugUnavailable || dateUnavailable)
   const showDetails =
@@ -136,6 +140,13 @@ export function ArticlePublishView({
     ((remoteStatus === 'checking' || remoteStatus === 'failed') &&
       !initialCheck) ||
     remoteStatus === 'idle'
+
+  useEffect(() => {
+    if (!destinationSelectorOpen && restoreDestinationFocus.current) {
+      restoreDestinationFocus.current = false
+      destinationChangeButtonRef.current?.focus()
+    }
+  }, [destinationSelectorOpen, selectedDestinationId])
 
   if (
     initialCheck &&
@@ -165,7 +176,7 @@ export function ArticlePublishView({
 
   return (
     <section aria-label="PR" className="flex flex-col gap-5">
-      <div className="flex gap-4 md:gap-4">
+      <div className="flex gap-3 md:gap-4">
         <span
           aria-hidden="true"
           className={`flex size-6 shrink-0 items-center justify-center border font-mono text-xs font-bold ${sameOpenPull !== undefined || sameMergedPull !== undefined ? 'border-muted-foreground-strong text-foreground' : 'border-foreground bg-foreground text-background'}`}
@@ -177,7 +188,7 @@ export function ArticlePublishView({
         <div className="flex min-w-0 flex-1 flex-col gap-3.5">
           <div className="flex flex-col gap-1">
             <h2 className="text-base font-bold leading-6">PR</h2>
-            {isDifferent ? (
+            {showPrIntroduction ? (
               <p className="text-sm leading-relaxed text-muted-foreground-strong">
                 記事の PR を GitHub に作り、更新します。読者にはまだ見えません。
               </p>
@@ -231,6 +242,7 @@ export function ArticlePublishView({
                       onClick={() => {
                         setDestinationSelectorOpen(true)
                       }}
+                      ref={destinationChangeButtonRef}
                       type="button"
                     >
                       変更
@@ -240,9 +252,15 @@ export function ArticlePublishView({
                   <div className="flex flex-col gap-1">
                     <Select
                       disabled={actionBusy || destinations.length === 0}
-                      onOpenChange={setDestinationSelectorOpen}
+                      onOpenChange={(open) => {
+                        if (!open && selectedDestinationId !== undefined) {
+                          restoreDestinationFocus.current = true
+                        }
+                        setDestinationSelectorOpen(open)
+                      }}
                       onValueChange={(value) => {
                         if (value === null) return
+                        restoreDestinationFocus.current = true
                         setDestinationSelectorOpen(false)
                         onDestinationChange(value)
                       }}
@@ -378,7 +396,7 @@ export function ArticlePublishView({
           {isDifferent ||
           showInvalidPublishAction ||
           sameOpenPull !== undefined ? (
-            <div className="flex w-full flex-col items-stretch gap-3 md:w-auto md:flex-row md:flex-wrap md:items-center">
+            <div className="flex w-full flex-col items-stretch gap-3 md:w-auto md:flex-row md:flex-wrap md:items-start">
               {isDifferent || showInvalidPublishAction ? (
                 <Button
                   disabled={
@@ -388,9 +406,8 @@ export function ArticlePublishView({
                     dateUnavailable ||
                     !canPublish
                   }
-                  className="h-12 w-full md:h-9 md:w-auto"
+                  className="article-publish-action-text h-12 w-full md:article-publish-action-text-desktop md:h-9 md:w-auto"
                   onClick={onPublish}
-                  style={{ fontSize: 15 }}
                   type="button"
                   variant="solid"
                 >

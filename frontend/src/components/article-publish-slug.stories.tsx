@@ -4,6 +4,16 @@ import { ArticlePublishSlug } from '#components/article-publish-slug'
 
 const meta = {
   component: ArticlePublishSlug,
+  decorators: [
+    (Story) => (
+      <div
+        className="grid min-w-0 gap-x-4"
+        style={{ gridTemplateColumns: 'max-content minmax(0, 1fr)' }}
+      >
+        <Story />
+      </div>
+    ),
+  ],
   args: {
     editing: false,
     frontmatter: 'title: "Sample article"\ndate: "2031-04-07"',

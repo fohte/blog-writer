@@ -144,9 +144,7 @@ export function ArticlePublishSlug({
 
   return (
     <div className="col-span-2 grid min-w-0 grid-cols-subgrid gap-x-4 gap-y-1.5">
-      <span className="pt-1 text-xs font-bold text-muted-foreground-strong">
-        slug
-      </span>
+      <span className="pt-1 text-xs text-muted-foreground-strong">slug</span>
       <div className="min-w-0">
         {showEditor ? (
           <>
@@ -205,7 +203,7 @@ export function ArticlePublishSlug({
           </>
         ) : (
           <>
-            <div className="flex min-h-7 items-center gap-3 font-mono text-sm">
+            <div className="flex min-h-7 items-center gap-3 font-mono text-xs">
               <span className="min-w-0 wrap-anywhere text-foreground">
                 {slug}
               </span>

@@ -25,7 +25,10 @@ export function ArticlePublishScreen({
   onRetryDestinations,
 }: ArticlePublishScreenProps) {
   const canPublish =
-    article !== undefined && client !== undefined && destinations !== undefined
+    article !== undefined &&
+    client !== undefined &&
+    destinations !== undefined &&
+    destinations.length > 0
 
   return (
     <ArticlePublishPage

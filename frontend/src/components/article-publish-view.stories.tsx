@@ -144,6 +144,21 @@ export const NoChangeWithoutPull: Story = {
   },
 }
 
+export const NewPullRequest: Story = {
+  name: 'the new article is ready for its first pull request',
+  args: {
+    response: {
+      ...openFile,
+      path: null,
+      content: null,
+      sha: null,
+      pull_request: null,
+    },
+    hasChanges: true,
+    changeLines: [{ kind: 'added', text: 'Updated article body' }],
+  },
+}
+
 export const NoDestination: Story = {
   name: 'no publishing destination has been selected',
   args: {

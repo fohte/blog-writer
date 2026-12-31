@@ -342,6 +342,9 @@ export function ArticlePublishContainer({
       destinationUnavailable={
         destinationUnavailable && selectedDestinationId === undefined
       }
+      destinationSelectionOpen={
+        destinationUnavailable && destinations.length > 0
+      }
       destinations={destinations}
       frontmatter={frontmatter}
       initialCheck={remote.isInitialCheck}
