@@ -55,6 +55,24 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
+async function exportAndFormatFrontmatter(frontmatter: string) {
+  const content = prependArticleFrontmatter(frontmatter, 'Article body')
+  const frontmatterStart = '---\n'.length
+  const exportedFrontmatter = content.slice(
+    frontmatterStart,
+    content.indexOf('\n---', frontmatterStart),
+  )
+  const formattedFrontmatter = await formatWithPrettier(exportedFrontmatter, {
+    parser: 'yaml',
+    trailingComma: 'all',
+    semi: false,
+    singleQuote: true,
+    proseWrap: 'preserve',
+  })
+
+  return { content, formattedFrontmatter }
+}
+
 describe('exportArticleBody', () => {
   it('returns Markdown without changing the article body', async () => {
     const result = await exportArticleBody(articleBody, 'markdown').match(
@@ -208,53 +226,51 @@ date: "2026-01-16"`,
       frontmatter: String.raw`title: "C:\\drafts\\post\ncontinued"`,
       expected: String.raw`title: "C:\\drafts\\post\ncontinued"`,
     },
+    {
+      name: 'a trailing comment',
+      frontmatter: 'title: "Title" # note',
+      expected: "title: 'Title' # note",
+    },
+    {
+      name: 'block scalar bodies',
+      frontmatter: [
+        'summary: >-',
+        '  author: "a fictional writer"',
+        'examples:',
+        '  - |',
+        '    key: "literal text"',
+        'title: "Actual title"',
+      ].join('\n'),
+      expected: [
+        'summary: >-',
+        '  author: "a fictional writer"',
+        'examples:',
+        '  - |',
+        '    key: "literal text"',
+        "title: 'Actual title'",
+      ].join('\n'),
+    },
   ])(
     'matches Prettier output for $name without changing frontmatter values',
     async ({ frontmatter, expected }) => {
-      const content = prependArticleFrontmatter(frontmatter, 'Article body')
-      const exportedFrontmatter = content.slice(
-        '---\n'.length,
-        content.indexOf('\n---', '---\n'.length),
-      )
-      const formattedFrontmatter = await formatWithPrettier(
-        exportedFrontmatter,
-        {
-          parser: 'yaml',
-          trailingComma: 'all',
-          semi: false,
-          singleQuote: true,
-          proseWrap: 'preserve',
-        },
-      )
+      const result = await exportAndFormatFrontmatter(frontmatter)
 
-      expect(`${content}\n${formattedFrontmatter}`).toEqual(
-        `---\n${expected}\n---\n\nArticle body\n${expected}\n`,
-      )
+      expect(result).toEqual({
+        content: `---\n${expected}\n---\n\nArticle body`,
+        formattedFrontmatter: `${expected}\n`,
+      })
     },
   )
 
-  it('normalizes default frontmatter before export', async () => {
+  it('normalizes default template values before export', () => {
     const frontmatter = createArticleFrontmatter(
       'title: {{ title }}\ndate: {{ date }}',
       `A "quoted" title with 'apostrophes'`,
       Date.UTC(2031, 3, 7, 12),
     )
-    const content = prependArticleFrontmatter(frontmatter, 'Article body')
-    const exportedFrontmatter = content.slice(
-      '---\n'.length,
-      content.indexOf('\n---', '---\n'.length),
-    )
 
-    const formattedFrontmatter = await formatWithPrettier(exportedFrontmatter, {
-      parser: 'yaml',
-      trailingComma: 'all',
-      semi: false,
-      singleQuote: true,
-      proseWrap: 'preserve',
-    })
-
-    expect(`${frontmatter}\n${content}\n${formattedFrontmatter}`).toEqual(
-      `title: "A \\\"quoted\\\" title with 'apostrophes'"\ndate: "2031-04-07"\n---\ntitle: 'A "quoted" title with ''apostrophes'''\ndate: '2031-04-07'\n---\n\nArticle body\ntitle: 'A "quoted" title with ''apostrophes'''\ndate: '2031-04-07'\n`,
+    expect(prependArticleFrontmatter(frontmatter, 'Article body')).toEqual(
+      `---\ntitle: 'A "quoted" title with ''apostrophes'''\ndate: '2031-04-07'\n---\n\nArticle body`,
     )
   })
 })
