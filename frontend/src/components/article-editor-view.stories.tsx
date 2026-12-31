@@ -28,6 +28,7 @@ type StoryArgs = {
   outlineMode: boolean
   phoneTypography: boolean
   showArticleInfo: boolean
+  published: boolean
 }
 
 const articleInfoDestination: ExportDestination = {
@@ -70,6 +71,7 @@ function ArticleEditorPreview({
   outlineMode,
   phoneTypography,
   showArticleInfo,
+  published,
 }: StoryArgs) {
   const doc = useMemo(() => {
     if (status !== 'ready') return undefined
@@ -191,6 +193,7 @@ function ArticleEditorPreview({
           onOpen: () => {},
           screen: () => null,
         }}
+        published={published}
         initialOutlineMode={outlineMode}
         initialPanel={initialPanel}
         layout={layout}
@@ -250,6 +253,7 @@ const meta = {
     outlineMode: false,
     phoneTypography: false,
     showArticleInfo: false,
+    published: false,
   },
   parameters: {
     msw: [
@@ -275,6 +279,12 @@ export const Desktop: Story = {
 export const DesktopWithArticleInfo: Story = {
   name: 'the desktop editor shows article information below the slug.',
   args: { showArticleInfo: true },
+  tags: ['desktop-only'],
+}
+
+export const DesktopPublishedWithArticleInfo: Story = {
+  name: 'the desktop editor keeps article information below a published slug.',
+  args: { published: true, showArticleInfo: true },
   tags: ['desktop-only'],
 }
 
@@ -323,6 +333,17 @@ export const MobileArticle: Story = {
 export const MobileArticleWithInfo: Story = {
   name: 'the phone editor shows article information below the slug.',
   args: { layout: 'mobile', initialPanel: 'body', showArticleInfo: true },
+  tags: ['mobile-only'],
+}
+
+export const MobilePublishedWithArticleInfo: Story = {
+  name: 'the phone editor keeps article information below a published slug.',
+  args: {
+    initialPanel: 'body',
+    layout: 'mobile',
+    published: true,
+    showArticleInfo: true,
+  },
   tags: ['mobile-only'],
 }
 
