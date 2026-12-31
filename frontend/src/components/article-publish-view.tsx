@@ -15,6 +15,7 @@ import {
   hasArticleFrontmatterTemplateValue,
 } from '#article/export'
 import { ArticlePublishDiffView } from '#components/article-publish-diff-view'
+import { ArticlePublishPreviewAction } from '#components/article-publish-preview-action'
 import { ArticlePublishSlug } from '#components/article-publish-slug'
 import type {
   ArticleFileResponse,
@@ -79,9 +80,6 @@ export function ArticlePublishView({
   onPublish,
 }: ArticlePublishViewProps) {
   const [slugEditing, setSlugEditing] = useState(slug === '')
-  const [destinationEditing, setDestinationEditing] = useState(
-    selectedDestinationId === undefined || destinationSelectionOpen,
-  )
   const [destinationSelectorOpen, setDestinationSelectorOpen] = useState(
     destinationSelectionOpen,
   )
@@ -128,7 +126,7 @@ export function ArticlePublishView({
     remoteStatus === 'ready' && hasChanges === false && pull === undefined
   const isDifferent = remoteStatus === 'ready' && hasChanges === true
   const showInvalidPublishAction =
-    remoteStatus === 'idle' && (slugUnavailable || dateUnavailable)
+    remoteStatus !== 'checking' && (slugUnavailable || dateUnavailable)
   const showDetails =
     isDifferent ||
     (contentOpen &&
@@ -139,7 +137,12 @@ export function ArticlePublishView({
       !initialCheck) ||
     remoteStatus === 'idle'
 
-  if (initialCheck && remoteStatus === 'checking') {
+  if (
+    initialCheck &&
+    selectedDestinationId !== undefined &&
+    bodyError === undefined &&
+    (remoteStatus === 'idle' || remoteStatus === 'checking')
+  ) {
     return (
       <section aria-label="PR" className="flex flex-col gap-5">
         <p
@@ -215,7 +218,8 @@ export function ArticlePublishView({
             >
               <dt className="pt-1">公開先</dt>
               <dd className="min-w-0 font-mono text-foreground">
-                {selectedDestination !== undefined && !destinationEditing ? (
+                {selectedDestination !== undefined &&
+                !destinationSelectorOpen ? (
                   <div className="flex min-h-7 min-w-0 items-center gap-3">
                     <span className="min-w-0 wrap-anywhere">
                       {selectedDestination.repository} ·{' '}
@@ -225,7 +229,6 @@ export function ArticlePublishView({
                       className="shrink-0 cursor-pointer whitespace-nowrap text-xs text-muted-foreground-strong underline underline-offset-4 disabled:cursor-not-allowed"
                       disabled={actionBusy}
                       onClick={() => {
-                        setDestinationEditing(true)
                         setDestinationSelectorOpen(true)
                       }}
                       type="button"
@@ -235,39 +238,31 @@ export function ArticlePublishView({
                   </div>
                 ) : (
                   <div className="flex flex-col gap-1">
-                    <div className="flex items-center gap-3">
-                      <Select
-                        disabled={actionBusy || destinations.length === 0}
-                        onOpenChange={(open) => {
-                          setDestinationSelectorOpen(open)
-                          if (!open && selectedDestination !== undefined) {
-                            setDestinationEditing(false)
-                          }
-                        }}
-                        onValueChange={(value) => {
-                          if (value === null) return
-                          setDestinationSelectorOpen(false)
-                          setDestinationEditing(false)
-                          onDestinationChange(value)
-                        }}
-                        open={destinationSelectorOpen}
-                        value={selectedDestinationId ?? null}
+                    <Select
+                      disabled={actionBusy || destinations.length === 0}
+                      onOpenChange={setDestinationSelectorOpen}
+                      onValueChange={(value) => {
+                        if (value === null) return
+                        setDestinationSelectorOpen(false)
+                        onDestinationChange(value)
+                      }}
+                      open={destinationSelectorOpen}
+                      value={selectedDestinationId ?? null}
+                    >
+                      <SelectTrigger
+                        aria-label="公開先"
+                        className="h-8 w-fit min-w-48"
                       >
-                        <SelectTrigger
-                          aria-label="公開先"
-                          className="h-8 w-fit min-w-48"
-                        >
-                          <SelectValue placeholder="公開先を選択" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {destinations.map(({ id }) => (
-                            <SelectItem key={id} value={id}>
-                              {id}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
+                        <SelectValue placeholder="公開先を選択" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {destinations.map(({ id }) => (
+                          <SelectItem key={id} value={id}>
+                            {id}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                     {destinationUnavailable ? (
                       <p className="text-xs text-foreground" role="status">
                         保存済みの公開先は利用できません。公開先を選び直してください。
@@ -404,7 +399,7 @@ export function ArticlePublishView({
                     : `${pullLabel} を更新`}
                 </Button>
               ) : null}
-              <PreviewAction preview={preview} />
+              <ArticlePublishPreviewAction preview={preview} />
             </div>
           ) : null}
 
@@ -429,60 +424,6 @@ function PullLink({ number, url }: { number: number; url: string }) {
     >
       PR #{String(number)}
     </a>
-  )
-}
-
-function PreviewAction({ preview }: { preview: ArticlePreview | undefined }) {
-  if (preview === undefined) return null
-  if (preview.status === 'building') {
-    return (
-      <div className="flex flex-col gap-1.5">
-        <Button
-          className="h-12 w-full md:h-9 md:w-auto"
-          disabled
-          style={{ fontSize: 15 }}
-          type="button"
-          variant="outline"
-        >
-          ◐ preview を作成中
-        </Button>
-        <p className="text-sm leading-relaxed text-muted-foreground-strong">
-          1 分ほどかかります。
-        </p>
-      </div>
-    )
-  }
-  if (preview.status === 'ready') {
-    return (
-      <a
-        className="inline-flex h-12 w-full items-center justify-center border border-muted-foreground-strong px-4 text-foreground hover:bg-muted md:h-9 md:w-auto"
-        href={preview.url}
-        rel="noreferrer"
-        style={{ fontSize: 15 }}
-        target="_blank"
-      >
-        preview を開く ↗
-      </a>
-    )
-  }
-  return (
-    <div className="flex flex-col items-start gap-2">
-      <p className="text-sm leading-relaxed text-foreground" role="status">
-        <span className="font-mono text-destructive">!</span> preview
-        を作れませんでした。
-      </p>
-      {preview.log_url === null ? null : (
-        <a
-          className="inline-flex h-12 w-full items-center justify-center border border-muted-foreground-strong px-4 text-foreground hover:bg-muted md:h-9 md:w-auto"
-          href={preview.log_url}
-          rel="noreferrer"
-          style={{ fontSize: 15 }}
-          target="_blank"
-        >
-          CI のログを見る ↗
-        </a>
-      )}
-    </div>
   )
 }
 

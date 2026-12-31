@@ -12,15 +12,16 @@ export class ExportApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    options?: ErrorOptions,
   ) {
-    super(message)
+    super(message, options)
     this.name = 'ExportApiError'
   }
 }
 
 export class ExportConflictError extends ExportApiError {
-  constructor() {
-    super('公開先のファイルが変更されています。', 409)
+  constructor(options?: ErrorOptions) {
+    super('公開先のファイルが変更されています。', 409, options)
     this.name = 'ExportConflictError'
   }
 }
@@ -124,13 +125,16 @@ function parseResponse<T>(
   isExpected: (value: unknown) => value is T,
   label: string,
 ): ResultAsync<T, Error> {
-  return ResultAsync.fromPromise(response.json() as Promise<unknown>, () =>
-    response.status === 409
-      ? new ExportConflictError()
-      : new ExportApiError(
-          `${label}: 応答を読み取れませんでした。`,
-          response.status,
-        ),
+  return ResultAsync.fromPromise(
+    response.json() as Promise<unknown>,
+    (cause) =>
+      response.status === 409
+        ? new ExportConflictError({ cause })
+        : new ExportApiError(
+            `${label}: 応答を読み取れませんでした。`,
+            response.status,
+            { cause },
+          ),
   ).andThen((value) => {
     if (!response.ok) {
       const message =

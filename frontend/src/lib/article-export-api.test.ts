@@ -163,12 +163,14 @@ describe('article export requests', () => {
     ).match(
       () => ({ status: null, message: null }),
       (error) => ({
+        cause: error.cause instanceof Error ? error.cause.name : null,
         status: error instanceof ExportApiError ? error.status : null,
         message: error.message,
       }),
     )
 
     expect(actual).toEqual({
+      cause: 'SyntaxError',
       status: 503,
       message:
         '公開先のファイルを読み込めませんでした: 応答を読み取れませんでした。',

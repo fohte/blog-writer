@@ -175,8 +175,20 @@ export function useArticlePublishRemote({
   }, [articleId, destinationId, previewEnabled, readPreview])
 
   useEffect(() => {
-    if (!comparisonReady || target === undefined || destinationId === undefined)
+    if (!comparisonReady || destinationId === undefined) return
+    if (target === undefined) {
+      requestId.current += 1
+      previewRequestId.current += 1
+      previewReadInProgress.current = false
+      if (status === 'checking') {
+        autoReadKey.current = undefined
+        setStatus('idle')
+      }
+      setError(undefined)
+      hasCheckedRef.current = true
+      setIsInitialCheck(false)
       return
+    }
     const key = JSON.stringify([articleId, destinationId, slug])
     if (autoReadKey.current === key) return
     autoReadKey.current = key
@@ -187,6 +199,7 @@ export function useArticlePublishRemote({
     destinationId,
     refresh,
     slug,
+    status,
     target !== undefined,
   ])
 

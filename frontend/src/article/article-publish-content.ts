@@ -1,8 +1,10 @@
 import {
   type ArticleExportTargetState,
   getArticleExportTargetState,
+  prependArticleFrontmatter,
 } from '#article/export'
 import { formatLocalDate, formatLocalTime } from '#article/format-local-date'
+import type { ArticleFileResponse } from '#lib/article-export-api'
 
 export function getArticlePublishTargetState({
   frontmatter,
@@ -50,6 +52,47 @@ export function getArticlePublishTargetState({
                 .replace('{slug}', target.slug),
             },
           },
+  }
+}
+
+export function compareArticlePublish({
+  body,
+  frontmatter,
+  pathTemplate,
+  response,
+  slug,
+}: {
+  body: string | undefined
+  frontmatter: string
+  pathTemplate: string
+  response: Pick<ArticleFileResponse, 'content' | 'path'> | undefined
+  slug: string
+}) {
+  const targetState = getArticlePublishTargetState({
+    frontmatter,
+    path: response?.path ?? null,
+    pathTemplate,
+    remoteContent: response?.content ?? null,
+    slug,
+  })
+  const target = targetState.targetState.target
+  const content =
+    body === undefined || target === undefined
+      ? undefined
+      : prependArticleFrontmatter(targetState.targetFrontmatter, body)
+
+  return {
+    ...targetState,
+    content,
+    hasChanges:
+      response === undefined || target === undefined || content === undefined
+        ? undefined
+        : articlePublishHasChanges(
+            response.path,
+            target.path,
+            response.content ?? '',
+            content,
+          ),
   }
 }
 

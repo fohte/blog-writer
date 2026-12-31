@@ -523,7 +523,7 @@ describe('ArticlePublishContainer', () => {
     )
   })
 
-  it('keeps matching merged pull request details open after a frontmatter edit', async () => {
+  it('keeps matching merged pull request details open after a slug change', async () => {
     fileResponses.push(
       response(
         fileResponse({
@@ -813,6 +813,9 @@ describe('ArticlePublishContainer', () => {
       { destinations: [datedDestination] },
     )
     await waitForButton('PR を作成')
+    const input = document.querySelector<HTMLTextAreaElement>('textarea')
+    if (input === null) throw new Error('The frontmatter input is missing')
+    input.focus()
     await fillTextbox(
       'frontmatter',
       'title: "Sample article"\ndate: "2026-01-15"',
@@ -825,6 +828,8 @@ describe('ArticlePublishContainer', () => {
           ({ method, url }) => method === 'GET' && !url.includes('/preview?'),
         ),
         button: buttonState('PR #14 を更新'),
+        editorFocused: document.activeElement === input,
+        editorMounted: document.querySelector('textarea') === input,
       },
       {
         fileRequests: [
@@ -835,6 +840,8 @@ describe('ArticlePublishContainer', () => {
           },
         ],
         button: { label: 'PR #14 を更新', disabled: false },
+        editorFocused: true,
+        editorMounted: true,
       },
     )
   })
@@ -1883,6 +1890,32 @@ describe('ArticlePublishContainer', () => {
           '! 英数字と . _ - だけを使えます。先頭は英数字にしてください。',
         ],
         publishButton: { label: 'PR を作成', disabled: true },
+      },
+    )
+  })
+
+  it('shows the disabled publish action when the slug is cleared after a check', async () => {
+    fileResponses.push(
+      response(fileResponse({ content: contentFor('# Sample body') })),
+    )
+    renderPublish()
+    await waitForButton('内容を見る')
+    await clickButton('内容を見る')
+    await clickButton('slug を変更')
+    await fillTextbox('slug', '')
+    await act(async () => userEvent.keyboard('{Enter}'))
+    await waitForButton('PR #14 を更新')
+
+    expectState(
+      {
+        requestCount: getFileRequestCount(),
+        publishButton: buttonState('PR #14 を更新'),
+        slugError: document.querySelector('[role="alert"]')?.textContent,
+      },
+      {
+        requestCount: 1,
+        publishButton: { label: 'PR #14 を更新', disabled: true },
+        slugError: '! slug が未設定です。決めると PR を作れます。',
       },
     )
   })

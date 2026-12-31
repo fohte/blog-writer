@@ -11,7 +11,7 @@ describe('getArticlePublishTargetState', () => {
     {
       name: 'keeps the remote date when a path date exists',
       input: {
-        frontmatter: 'title: Entry\ndate: 2032-04-09',
+        frontmatter: 'title: Entry\ndate: 2029-02-03',
         path: 'posts/2031-01-02-entry.md',
         pathTemplate: 'posts/{date}-{slug}.md',
         remoteContent: '---\ntitle: Old title\ndate: 2032-04-09\n---\n\nBody',
@@ -25,6 +25,30 @@ describe('getArticlePublishTargetState', () => {
             date: '2031-01-02',
             slug: 'entry',
             path: 'posts/2031-01-02-entry.md',
+          },
+          slugIssue: undefined,
+          dateIssue: undefined,
+        },
+      },
+    },
+    {
+      name: 'appends the remote date when local frontmatter has no date',
+      input: {
+        frontmatter: 'title: Entry',
+        path: 'posts/2030-07-11-entry.md',
+        pathTemplate: 'posts/{date}-{slug}.md',
+        remoteContent:
+          '---\ntitle: Old title\ndate: 2030-07-11T09:30:00+09:00\n---\n\nBody',
+        slug: 'entry',
+      },
+      expected: {
+        pathDate: '2030-07-11',
+        targetFrontmatter: 'title: Entry\ndate: 2030-07-11T09:30:00+09:00',
+        targetState: {
+          target: {
+            date: '2030-07-11',
+            slug: 'entry',
+            path: 'posts/2030-07-11-entry.md',
           },
           slugIssue: undefined,
           dateIssue: undefined,

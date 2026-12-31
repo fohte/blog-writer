@@ -1,16 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type * as Y from 'yjs'
 
-import {
-  articlePublishHasChanges,
-  getArticlePublishTargetState,
-} from '#article/article-publish-content'
+import { compareArticlePublish } from '#article/article-publish-content'
 import { readBody } from '#article/body'
 import {
   createArticleFrontmatter,
   createArticleFrontmatterForPublish,
   exportArticleBody,
-  prependArticleFrontmatter,
 } from '#article/export'
 import { ArticlePublishView } from '#components/article-publish-view'
 import { useArticlePublishRemote } from '#hooks/use-article-publish-remote'
@@ -155,14 +151,21 @@ export function ArticlePublishContainer({
     frontmatter: resolvedFrontmatter,
     slug,
   })
-  const { targetFrontmatter, targetState: exportTargetState } =
-    getArticlePublishTargetState({
-      frontmatter: resolvedFrontmatter,
-      path: remote.response?.path ?? null,
-      pathTemplate: selectedDestination?.path_template ?? '',
-      remoteContent: remote.response?.content ?? null,
-      slug,
-    })
+  const publishComparison = compareArticlePublish({
+    body:
+      bodyExportIsCurrent && bodyExport.status === 'ready'
+        ? bodyExport.content
+        : undefined,
+    frontmatter: resolvedFrontmatter,
+    pathTemplate: selectedDestination?.path_template ?? '',
+    response: remote.response,
+    slug,
+  })
+  const {
+    content,
+    targetFrontmatter,
+    targetState: exportTargetState,
+  } = publishComparison
   const target = exportTargetState.target
 
   useEffect(() => {
@@ -201,26 +204,12 @@ export function ArticlePublishContainer({
     bodyExportIsCurrent && bodyExport.status === 'failed'
       ? bodyExport.error
       : undefined
-  const content =
-    bodyExportIsCurrent && bodyExport.status === 'ready'
-      ? prependArticleFrontmatter(targetFrontmatter, bodyExport.content)
-      : undefined
   const changeLines =
     content === undefined || remote.response === undefined
       ? []
       : getArticleFileSyncChangedLines(remote.response.content ?? '', content)
   const hasChanges =
-    content === undefined ||
-    target === undefined ||
-    remote.response === undefined ||
-    remote.status !== 'ready'
-      ? undefined
-      : articlePublishHasChanges(
-          remote.response.path,
-          target.path,
-          remote.response.content ?? '',
-          content,
-        )
+    remote.status === 'ready' ? publishComparison.hasChanges : undefined
 
   function updateSettings(next: {
     destinationId?: string
@@ -312,34 +301,18 @@ export function ArticlePublishContainer({
         ) {
           return
         }
-        const refreshedTargetState = getArticlePublishTargetState({
+        const refreshedComparison = compareArticlePublish({
+          body:
+            bodyExport?.status === 'ready' && bodyExportIsCurrent
+              ? bodyExport.content
+              : undefined,
           frontmatter: resolvedFrontmatter,
-          path: refreshed.response.path,
           pathTemplate: selectedDestination?.path_template ?? '',
-          remoteContent: refreshed.response.content,
+          response: refreshed.response,
           slug,
         })
-        const refreshedTarget = refreshedTargetState.targetState.target
-        const refreshedContent =
-          refreshedTarget === undefined ||
-          bodyExport?.status !== 'ready' ||
-          !bodyExportIsCurrent
-            ? undefined
-            : prependArticleFrontmatter(
-                refreshedTargetState.targetFrontmatter,
-                bodyExport.content,
-              )
-        const changed =
-          refreshedTarget !== undefined &&
-          refreshedContent !== undefined &&
-          articlePublishHasChanges(
-            refreshed.response.path,
-            refreshedTarget.path,
-            refreshed.response.content ?? '',
-            refreshedContent,
-          )
         setActionError(
-          changed
+          refreshedComparison.hasChanges === true
             ? `${result.requestError.message}最新の差分を取り直しました。`
             : undefined,
         )
