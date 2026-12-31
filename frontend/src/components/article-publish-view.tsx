@@ -15,8 +15,10 @@ import {
   hasArticleFrontmatterTemplateValue,
 } from '#article/export'
 import { ArticlePublishDiffView } from '#components/article-publish-diff-view'
+import { ArticlePublishOgpImage } from '#components/article-publish-ogp-image'
 import { ArticlePublishPreviewAction } from '#components/article-publish-preview-action'
 import { ArticlePublishSlug } from '#components/article-publish-slug'
+import type { ArticlePreviewOgpState } from '#hooks/use-article-preview-ogp'
 import type {
   ArticleFileResponse,
   ArticlePreview,
@@ -44,6 +46,10 @@ export type ArticlePublishViewProps = {
   canPublish?: boolean | undefined
   contentOpen?: boolean | undefined
   preview?: ArticlePreview | undefined
+  previewOgpState?: ArticlePreviewOgpState | undefined
+  onPreviewOgpRetry: () => void
+  onPreviewOgpImageLoad: (imageUrl: string) => void
+  onPreviewOgpImageError: (imageUrl: string) => void
   onDestinationChange: (destinationId: string) => void
   onSlugChange: (slug: string | undefined) => boolean
   onFrontmatterChange: (frontmatter: string) => void
@@ -72,6 +78,10 @@ export function ArticlePublishView({
   canPublish = false,
   contentOpen = false,
   preview,
+  previewOgpState,
+  onPreviewOgpRetry,
+  onPreviewOgpImageLoad,
+  onPreviewOgpImageError,
   onDestinationChange,
   onSlugChange,
   onFrontmatterChange,
@@ -424,9 +434,16 @@ export function ArticlePublishView({
 
           {isDifferent && preview?.status === 'ready' ? (
             <p className="text-sm leading-relaxed text-muted-foreground-strong">
-              preview は、いま PR に入っている内容です。
+              preview と OG 画像は、いま PR に入っている内容です。
             </p>
           ) : null}
+          <ArticlePublishOgpImage
+            onRetry={onPreviewOgpRetry}
+            preview={preview}
+            state={previewOgpState}
+            onImageLoad={onPreviewOgpImageLoad}
+            onImageError={onPreviewOgpImageError}
+          />
         </div>
       </div>
     </section>

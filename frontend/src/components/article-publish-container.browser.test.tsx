@@ -46,9 +46,11 @@ let requests: Array<{ method: string; url: string; body: unknown }> = []
 let fileResponses: MockResponse[] = []
 let previewResponses: MockResponse[] = []
 let postResponses: MockResponse[] = []
+let ogpResponses: MockResponse[] = []
 let settingsUpdates: Array<{ id: string; settings: ArticleExportSettings }> = []
 let pendingFileResponse: Promise<Response> | undefined
 let pendingPreviewResponse: Promise<Response> | undefined
+let pendingOgpResponse: Promise<Response> | undefined
 let settingsUpdateError: SyncClientError | undefined
 let setArticleState: Dispatch<SetStateAction<Article>> | undefined
 
@@ -114,6 +116,16 @@ function fileResponse(
 
 function response(payload: unknown, status = 200) {
   return { status, payload }
+}
+
+function ogpResponse(image: string | null, available = true) {
+  return response({
+    available,
+    description: null,
+    final_url: 'https://preview.example.test/sample-entry',
+    image,
+    title: null,
+  })
 }
 
 function renderPublish(
@@ -274,7 +286,9 @@ async function fillTextbox(name: string, value: string) {
 }
 
 async function waitForReact(callback: () => void) {
-  await vi.waitFor(callback)
+  await act(async () => {
+    await vi.waitFor(callback)
+  })
 }
 
 async function waitForButton(name: string) {
@@ -302,9 +316,11 @@ beforeEach(() => {
   fileResponses = []
   previewResponses = []
   postResponses = []
+  ogpResponses = []
   settingsUpdates = []
   pendingFileResponse = undefined
   pendingPreviewResponse = undefined
+  pendingOgpResponse = undefined
   settingsUpdateError = undefined
   setArticleState = undefined
   reloadPulls.mockClear()
@@ -325,6 +341,14 @@ beforeEach(() => {
           : null
       requests.push({ method, url, body })
       if (method === 'POST') {
+        if (url === '/api/ogp') {
+          if (pendingOgpResponse !== undefined) {
+            const pending = pendingOgpResponse
+            pendingOgpResponse = undefined
+            return pending
+          }
+          return makeFetchResponse(ogpResponses.shift() ?? ogpResponse(null))
+        }
         return makeFetchResponse(
           postResponses.shift() ??
             response({ url: 'https://github.com/example/blog/pull/14' }),
@@ -2326,6 +2350,221 @@ describe('ArticlePublishContainer', () => {
         previewLinkTarget: '_blank',
         successCopy: 'preview は、いま PR に入っている内容です。',
         totalRequests: 3,
+      },
+    )
+  })
+
+  it('fetches the OG image again when a ready preview is refreshed unchanged', async () => {
+    const previewDestination: ExportDestination = {
+      ...destination,
+      article_url_template: 'https://blog.example.test/posts/{slug}',
+    }
+    const preview = {
+      status: 'ready',
+      url: 'https://preview.example.test/sample-entry',
+    }
+    previewResponses.push(
+      response({ preview }),
+      response({ preview: { ...preview } }),
+    )
+    ogpResponses.push(
+      ogpResponse('https://assets.example.test/sample.png?rev=old'),
+      ogpResponse('https://assets.example.test/sample.png?rev=new'),
+    )
+    renderPublish({}, { destinations: [previewDestination] })
+    await waitForButton('PR #14 を更新')
+    await waitForReact(() => {
+      if (requests.filter(({ url }) => url === '/api/ogp').length !== 1) {
+        throw new Error('Waiting for the first OG image request')
+      }
+    })
+    await clickButton('PR #14 を更新')
+    await waitForReact(() => {
+      if (requests.filter(({ url }) => url === '/api/ogp').length !== 2) {
+        throw new Error('Waiting for the refreshed OG image request')
+      }
+    })
+
+    expectState(
+      requests
+        .filter(({ url }) => url === '/api/ogp')
+        .map(({ method, body }) => ({ method, body })),
+      [
+        {
+          method: 'POST',
+          body: { url: 'https://preview.example.test/sample-entry' },
+        },
+        {
+          method: 'POST',
+          body: { url: 'https://preview.example.test/sample-entry' },
+        },
+      ],
+    )
+  })
+
+  it('shows the no-image notice without affecting publish controls', async () => {
+    const previewDestination: ExportDestination = {
+      ...destination,
+      article_url_template: 'https://blog.example.test/posts/{slug}',
+    }
+    previewResponses.push(
+      response({
+        preview: {
+          status: 'ready',
+          url: 'https://preview.example.test/sample-entry',
+        },
+      }),
+    )
+    ogpResponses.push(ogpResponse(null))
+    renderPublish({}, { destinations: [previewDestination] })
+    await waitForButton('PR #14 を更新')
+    await waitForReact(() => {
+      if (
+        ![...document.querySelectorAll('p')].some(
+          ({ textContent }) =>
+            textContent === 'この記事には OG 画像がありません。',
+        )
+      ) {
+        throw new Error('Waiting for the no-image notice')
+      }
+    })
+
+    expectState(
+      {
+        ogpHeading: [...document.querySelectorAll('span')]
+          .map(({ textContent }) => textContent)
+          .includes('OG 画像'),
+        notice:
+          [...document.querySelectorAll('p')]
+            .map(({ textContent }) => textContent)
+            .find((text) => text === 'この記事には OG 画像がありません。') ??
+          null,
+        publishButton: buttonState('PR #14 を更新'),
+        alert: document.querySelector('[role="alert"]')?.textContent ?? null,
+      },
+      {
+        ogpHeading: false,
+        notice: 'この記事には OG 画像がありません。',
+        publishButton: { label: 'PR #14 を更新', disabled: false },
+        alert: null,
+      },
+    )
+  })
+
+  it('allows retry after an OG API failure and keeps other publish actions available', async () => {
+    const previewDestination: ExportDestination = {
+      ...destination,
+      article_url_template: 'https://blog.example.test/posts/{slug}',
+    }
+    previewResponses.push(
+      response({
+        preview: {
+          status: 'ready',
+          url: 'https://preview.example.test/sample-entry',
+        },
+      }),
+    )
+    ogpResponses.push(ogpResponse(null, false), ogpResponse(null))
+    renderPublish({}, { destinations: [previewDestination] })
+    await waitForButton('もう一度読み込む')
+    await clickButton('もう一度読み込む')
+    await waitForReact(() => {
+      if (requests.filter(({ url }) => url === '/api/ogp').length !== 2) {
+        throw new Error('Waiting for the OG image retry')
+      }
+    })
+
+    expectState(
+      {
+        ogpRequests: requests.filter(({ url }) => url === '/api/ogp').length,
+        publishButton: buttonState('PR #14 を更新'),
+        retryButton: buttonState('もう一度読み込む'),
+        missingNotice:
+          [...document.querySelectorAll('p')]
+            .map(({ textContent }) => textContent)
+            .find((text) => text === 'この記事には OG 画像がありません。') ??
+          null,
+        pageAlert:
+          document.querySelector('[role="alert"]')?.textContent ?? null,
+      },
+      {
+        ogpRequests: 2,
+        publishButton: { label: 'PR #14 を更新', disabled: false },
+        retryButton: null,
+        missingNotice: 'この記事には OG 画像がありません。',
+        pageAlert: null,
+      },
+    )
+  })
+
+  it('ignores a stale OG response after switching to another article', async () => {
+    const previewDestination: ExportDestination = {
+      ...destination,
+      article_url_template: 'https://blog.example.test/posts/{slug}',
+    }
+    let resolveStaleOgp: ((response: Response) => void) | undefined
+    pendingOgpResponse = new Promise<Response>((resolve) => {
+      resolveStaleOgp = resolve
+    })
+    previewResponses.push(
+      response({
+        preview: {
+          status: 'ready',
+          url: 'https://preview.example.test/first',
+        },
+      }),
+      response({
+        preview: {
+          status: 'ready',
+          url: 'https://preview.example.test/second',
+        },
+      }),
+    )
+    ogpResponses.push(ogpResponse('https://assets.example.test/current.png'))
+    renderPublish({}, { destinations: [previewDestination] })
+    await waitForReact(() => {
+      if (requests.filter(({ url }) => url === '/api/ogp').length !== 1) {
+        throw new Error('Waiting for the stale OG request')
+      }
+    })
+    act(() => {
+      setArticleState?.({ ...article, id: 'another-article' })
+    })
+    await waitForReact(() => {
+      if (requests.filter(({ url }) => url === '/api/ogp').length !== 2) {
+        throw new Error('Waiting for the current OG request')
+      }
+    })
+    await waitForReact(() => {
+      if (document.querySelector('img[alt=""]') === null) {
+        throw new Error('Waiting for the current image request')
+      }
+    })
+    act(() => {
+      document.querySelector('img[alt=""]')?.dispatchEvent(new Event('error'))
+    })
+    await waitForButton('もう一度読み込む')
+    await act(async () => {
+      resolveStaleOgp?.(
+        Response.json({
+          available: true,
+          description: null,
+          final_url: 'https://preview.example.test/first',
+          image: 'https://assets.example.test/stale.png',
+          title: null,
+        }),
+      )
+      await Promise.resolve()
+    })
+
+    expectState(
+      {
+        retryButton: buttonState('もう一度読み込む'),
+        ogpRequests: requests.filter(({ url }) => url === '/api/ogp').length,
+      },
+      {
+        retryButton: { label: 'もう一度読み込む', disabled: false },
+        ogpRequests: 2,
       },
     )
   })

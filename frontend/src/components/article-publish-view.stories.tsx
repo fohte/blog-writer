@@ -61,6 +61,9 @@ const meta = {
     onRetry: () => {},
     onContentOpenChange: () => {},
     onPublish: () => {},
+    onPreviewOgpRetry: () => {},
+    onPreviewOgpImageLoad: () => {},
+    onPreviewOgpImageError: () => {},
   },
 } satisfies Meta<typeof ArticlePublishView>
 
@@ -242,6 +245,23 @@ export const PreviewReady: Story = {
     preview: {
       status: 'ready',
       url: 'https://preview.example.test/sample-entry',
+    },
+  },
+}
+
+export const PreviewReadyWithOgp: Story = {
+  name: 'the preview and its OG image are ready',
+  args: {
+    changeLines: [],
+    hasChanges: false,
+    preview: {
+      status: 'ready',
+      url: 'https://preview.example.test/sample-entry',
+    },
+    previewOgpState: {
+      status: 'ready',
+      imageUrl:
+        'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221200%22 height=%22630%22 viewBox=%220 0 1200 630%22%3E%3Crect width=%221200%22 height=%22630%22 fill=%22%23141414%22/%3E%3Ctext x=%2260%22 y=%22320%22 fill=%22%23fafafa%22 font-size=%2252%22%3EExample OG image%3C/text%3E%3C/svg%3E',
     },
   },
 }
