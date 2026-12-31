@@ -1811,12 +1811,12 @@ describe('ArticlePublishContainer', () => {
       { article: templatedArticle, destinations: [datedDestination] },
     )
     await waitForButton('PR を作成')
+    vi.setSystemTime(new Date(2026, 0, 16, 9, 5))
     await clickButton('PR を作成')
     await waitForText(
       '[role="alert"]',
       '公開先のファイルが変更されています。最新の差分を取り直しました。',
     )
-    vi.setSystemTime(new Date(2026, 0, 16, 9, 5))
     await clickButton('PR #14 を更新')
     await waitForText(
       'section[aria-label="PR"] p',
