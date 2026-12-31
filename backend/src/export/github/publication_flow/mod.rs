@@ -32,6 +32,8 @@ pub(super) struct CheckSuiteList {
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub(super) struct CheckSuite {
     pub id: u64,
+    #[serde(default)]
+    pub latest_check_runs_count: usize,
     pub status: String,
     pub conclusion: Option<String>,
     pub app: CheckApp,
@@ -115,14 +117,12 @@ impl ExportService {
 
 #[cfg(test)]
 mod tests {
-    use std::{error::Error, fs};
+    use std::{error::Error, fs, time::Duration};
 
-    use axum::{
-        body::{Body, to_bytes},
-        http::Request,
-    };
+    use axum::{body::Body, http::Request};
     use base64::{Engine, engine::general_purpose::STANDARD};
     use indoc::indoc;
+    use rstest::rstest;
     use serde_json::json;
     use tower::ServiceExt;
     use wiremock::{
@@ -135,12 +135,12 @@ mod tests {
         app::{self, AppState},
         config::{ExportConfig, ExportDestination, ExportFormat},
         db,
-        export::{ExportService, publication::PublicationService},
+        export::{ExportError, ExportService, publication::PublicationService},
         host_origin::HostOriginPolicy,
         sync::SyncService,
     };
 
-    use super::{ChangeValidation, MergeRequestResult, MergeResult};
+    use super::{ChangeValidation, CheckSnapshot, MergeRequestResult, MergeResult};
 
     const ARTICLE_ID: &str = "article-example";
     const ARTICLE_PATH: &str = "posts/example-article.mdx";
@@ -225,6 +225,7 @@ mod tests {
                     article_url_template: None,
                     format: ExportFormat::Mdx,
                     frontmatter_template: String::new(),
+                    frontmatter_fields: Vec::new(),
                     ogp_json_path: None,
                     generated_paths: Vec::new(),
                 }],
@@ -294,7 +295,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn accepts_publication_and_locks_article_writes_until_it_finishes() -> TestResult {
+    async fn prepares_the_open_pr_article_for_publication() -> TestResult {
         let fixture = fixture("article-sha").await?;
         let destination = fixture
             .export
@@ -311,22 +312,33 @@ mod tests {
                 "article-sha",
             )
             .await?;
+        let expected_content = crate::export::publication::frontmatter::set_frontmatter_date(
+            ARTICLE_CONTENT,
+            "2030-07-11T09:30:00+09:00",
+        )
+        .ok_or("article frontmatter was not updated")?;
+
         assert_eq!(
-            (
-                prepared.pull_number,
-                prepared.slug.as_str(),
-                prepared.path.as_str(),
-                prepared.date_to_apply.as_deref(),
-                prepared.is_update,
-            ),
-            (
-                7,
-                "example-article",
-                ARTICLE_PATH,
-                Some("2030-07-11T09:30:00+09:00"),
-                false
-            )
+            prepared,
+            super::prepare::PreparedPublication {
+                pull_number: 7,
+                pull_url: "https://example.test/pull/7".to_owned(),
+                head_oid: "head-sha".to_owned(),
+                slug: "example-article".to_owned(),
+                path: ARTICLE_PATH.to_owned(),
+                article_paths: vec![ARTICLE_PATH.to_owned()],
+                date_to_apply: Some("2030-07-11T09:30:00+09:00".to_owned()),
+                is_update: false,
+                source_sha: "article-sha".to_owned(),
+                desired_content_sha256: super::prepare::content_sha256(&expected_content),
+            }
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn accepts_publication_and_locks_article_writes_while_it_runs() -> TestResult {
+        let fixture = fixture("article-sha").await?;
         let app = app(&fixture);
         let publication = post(
             app.clone(),
@@ -339,11 +351,6 @@ mod tests {
         )
         .await?;
         let publication_status = publication.status();
-        let publication_body = String::from_utf8(
-            to_bytes(publication.into_body(), usize::MAX)
-                .await?
-                .to_vec(),
-        )?;
         let duplicate = post(
             app.clone(),
             "/api/export/site-example/articles/article-example/publication",
@@ -376,8 +383,7 @@ mod tests {
                 axum::http::StatusCode::ACCEPTED,
                 axum::http::StatusCode::LOCKED,
                 axum::http::StatusCode::LOCKED
-            ),
-            "publication response: {publication_body}"
+            )
         );
         Ok(())
     }
@@ -415,13 +421,21 @@ mod tests {
                     ResponseTemplate::new(403)
                 } else {
                     ResponseTemplate::new(200).set_body_json(json!({
-                        "total_count":1,
+                        "total_count":2,
                         "check_suites":[{
                             "id":11,
+                            "latest_check_runs_count":1,
                             "status":"completed",
                             "conclusion":"success",
                             "app":{"slug":"github-actions"},
                             "url":"https://example.test/suite/11"
+                        },{
+                            "id":12,
+                            "latest_check_runs_count":0,
+                            "status":"queued",
+                            "conclusion":null,
+                            "app":{"slug":"netlify"},
+                            "url":"https://example.test/suite/12"
                         }]
                     }))
                 }
@@ -454,13 +468,9 @@ mod tests {
                     ResponseTemplate::new(403)
                 } else {
                     ResponseTemplate::new(200).set_body_json(json!({
-                        "state":"success",
-                        "total_count":1,
-                        "statuses":[{
-                            "context":"vrt",
-                            "state":"success",
-                            "target_url":"https://example.test/status/11"
-                        }]
+                        "state":"pending",
+                        "total_count":0,
+                        "statuses":[]
                     }))
                 }
             })
@@ -477,15 +487,212 @@ mod tests {
             .publication_check_snapshot(destination, "head-sha")
             .await?;
 
+        let expected: CheckSnapshot = serde_json::from_value(json!({
+            "ready":true,
+            "total":1,
+            "completed":1,
+            "failures":[],
+            "suites":[
+                {
+                    "app_slug":"github-actions",
+                    "status":"completed",
+                    "conclusion":"success",
+                    "run_count":1
+                },
+                {
+                    "app_slug":"netlify",
+                    "status":"queued",
+                    "conclusion":null,
+                    "run_count":0
+                }
+            ],
+            "runs":[{
+                "name":"verify",
+                "url":"https://example.test/check/11",
+                "status":"completed",
+                "conclusion":"success"
+            }],
+            "statuses":[],
+            "status_count":0,
+            "status_state":"pending",
+            "anonymous_requests":3
+        }))?;
+        assert_eq!(snapshot, expected);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn reports_public_check_api_rate_limits_with_the_retry_delay() -> TestResult {
+        let fixture = fixture("article-sha").await?;
+        Mock::given(method("GET"))
+            .and(path("/repos/writer/notes/commits/head-sha/check-suites"))
+            .respond_with(|request: &MockRequest| {
+                if request.headers.contains_key("authorization") {
+                    ResponseTemplate::new(403)
+                } else {
+                    ResponseTemplate::new(403)
+                        .insert_header("x-ratelimit-remaining", "0")
+                        .insert_header("retry-after", "7")
+                }
+            })
+            .mount(&fixture._github)
+            .await;
+        let destination = fixture
+            .export
+            .destinations()
+            .first()
+            .ok_or("missing export destination")?;
+
+        let result = fixture
+            .export
+            .publication_check_snapshot(destination, "head-sha")
+            .await;
+
         assert_eq!(
-            (
-                snapshot.ready,
-                snapshot.total,
-                snapshot.completed,
-                snapshot.failures
-            ),
-            (true, 1, 1, Vec::new())
+            result,
+            Err(ExportError::RateLimited(Duration::from_secs(7)))
         );
+        Ok(())
+    }
+
+    #[rstest]
+    #[case::running_check("in_progress", None, "success", false, 0, None, "")]
+    #[case::failed_check(
+        "completed",
+        Some("failure"),
+        "success",
+        true,
+        1,
+        Some("verify"),
+        "https://example.test/check/11"
+    )]
+    #[case::pending_status("completed", Some("success"), "pending", false, 1, None, "")]
+    #[case::failed_status(
+        "completed",
+        Some("success"),
+        "failure",
+        true,
+        1,
+        Some("vrt"),
+        "https://example.test/status/11"
+    )]
+    #[tokio::test]
+    async fn tracks_finished_and_failed_check_results(
+        #[case] run_status: &str,
+        #[case] run_conclusion: Option<&str>,
+        #[case] status_state: &str,
+        #[case] ready: bool,
+        #[case] completed: usize,
+        #[case] failure_name: Option<&str>,
+        #[case] failure_url: &str,
+    ) -> TestResult {
+        let fixture = fixture("article-sha").await?;
+        Mock::given(method("GET"))
+            .and(path("/repos/writer/notes/commits/head-sha/check-suites"))
+            .respond_with(|request: &MockRequest| {
+                if request.headers.contains_key("authorization") {
+                    ResponseTemplate::new(403)
+                } else {
+                    ResponseTemplate::new(200).set_body_json(json!({
+                        "total_count":1,
+                        "check_suites":[{
+                            "id":11,
+                            "latest_check_runs_count":1,
+                            "status":"completed",
+                            "conclusion":"success",
+                            "app":{"slug":"github-actions"},
+                            "url":"https://example.test/suite/11"
+                        }]
+                    }))
+                }
+            })
+            .mount(&fixture._github)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/repos/writer/notes/check-suites/11/check-runs"))
+            .respond_with({
+                let run_status = run_status.to_owned();
+                let run_conclusion = run_conclusion.map(str::to_owned);
+                move |request: &MockRequest| {
+                    if request.headers.contains_key("authorization") {
+                        ResponseTemplate::new(403)
+                    } else {
+                        ResponseTemplate::new(200).set_body_json(json!({
+                            "total_count":1,
+                            "check_runs":[{
+                                "name":"verify",
+                                "html_url":"https://example.test/check/11",
+                                "status":run_status,
+                                "conclusion":run_conclusion
+                            }]
+                        }))
+                    }
+                }
+            })
+            .mount(&fixture._github)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/repos/writer/notes/commits/head-sha/status"))
+            .respond_with({
+                let status_state = status_state.to_owned();
+                move |request: &MockRequest| {
+                    if request.headers.contains_key("authorization") {
+                        ResponseTemplate::new(403)
+                    } else {
+                        ResponseTemplate::new(200).set_body_json(json!({
+                            "state":status_state,
+                            "total_count":1,
+                            "statuses":[{
+                                "context":"vrt",
+                                "state":status_state,
+                                "target_url":"https://example.test/status/11"
+                            }]
+                        }))
+                    }
+                }
+            })
+            .mount(&fixture._github)
+            .await;
+        let destination = fixture
+            .export
+            .destinations()
+            .first()
+            .ok_or("missing export destination")?;
+        let snapshot = fixture
+            .export
+            .publication_check_snapshot(destination, "head-sha")
+            .await?;
+        let failures = failure_name.map_or_else(Vec::new, |name| {
+            vec![json!({"name":name,"url":failure_url})]
+        });
+        let expected: CheckSnapshot = serde_json::from_value(json!({
+            "ready":ready,
+            "total":1,
+            "completed":completed,
+            "failures":failures,
+            "suites":[{
+                "app_slug":"github-actions",
+                "status":"completed",
+                "conclusion":"success",
+                "run_count":1
+            }],
+            "runs":[{
+                "name":"verify",
+                "url":"https://example.test/check/11",
+                "status":run_status,
+                "conclusion":run_conclusion
+            }],
+            "statuses":[{
+                "context":"vrt",
+                "state":status_state,
+                "target_url":"https://example.test/status/11"
+            }],
+            "status_count":1,
+            "status_state":status_state,
+            "anonymous_requests":3
+        }))?;
+
+        assert_eq!(snapshot, expected);
         Ok(())
     }
 

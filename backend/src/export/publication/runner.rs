@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tokio::time::sleep;
 
@@ -21,12 +21,14 @@ use super::{
 
 enum Tick {
     Continue,
+    ContinueAfter(Duration),
     Published,
     Failed(PublicationFailure),
 }
 
 enum StepError {
     Connection(String),
+    RateLimited(Duration),
 }
 
 struct MergeReconciliation<'a> {
@@ -49,6 +51,7 @@ pub(super) async fn run(
     }
 
     loop {
+        let mut delay = service.inner.timing.poll_interval;
         if timed_out(&progress, service.inner.timing.timeout) {
             finish(
                 &service,
@@ -76,6 +79,10 @@ pub(super) async fn run(
         {
             Ok(Tick::Continue) => {
                 connection_failed_at = None;
+            }
+            Ok(Tick::ContinueAfter(wait)) => {
+                connection_failed_at = None;
+                delay = wait;
             }
             Ok(Tick::Published) => {
                 finish(
@@ -119,8 +126,18 @@ pub(super) async fn run(
                     return;
                 }
             }
+            Err(StepError::RateLimited(wait)) => {
+                stable_snapshot = None;
+                connection_failed_at = None;
+                let elapsed = Duration::from_secs(
+                    unix_seconds().saturating_sub(progress.started_at).max(0) as u64,
+                );
+                delay = wait
+                    .max(service.inner.timing.poll_interval)
+                    .min(service.inner.timing.timeout.saturating_sub(elapsed));
+            }
         }
-        sleep(service.inner.timing.poll_interval).await;
+        sleep(delay).await;
     }
 }
 
@@ -291,17 +308,30 @@ async fn tick(
         .export
         .publication_check_snapshot(&destination, &pull.head_oid)
         .await
-        .map_err(|error| StepError::Connection(error.to_string()))?;
+        .map_err(|error| match error {
+            crate::export::ExportError::RateLimited(wait) => StepError::RateLimited(wait),
+            error => StepError::Connection(error.to_string()),
+        })?;
+    let poll_interval = anonymous_poll_interval(
+        snapshot.anonymous_requests,
+        service
+            .inner
+            .active_articles
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len(),
+        service.inner.timing.poll_interval,
+    );
     progress.checks_done = snapshot.completed;
     progress.checks_total = snapshot.total;
     persist(service, article_id, progress).await;
     if !snapshot.ready {
         *stable_snapshot = None;
-        return Ok(Tick::Continue);
+        return Ok(Tick::ContinueAfter(poll_interval));
     }
     if stable_snapshot.as_ref() != Some(&(pull.head_oid.clone(), snapshot.clone())) {
         *stable_snapshot = Some((pull.head_oid.clone(), snapshot));
-        return Ok(Tick::Continue);
+        return Ok(Tick::ContinueAfter(poll_interval));
     }
     if !snapshot.failures.is_empty() {
         return Ok(Tick::Failed(failure(
@@ -408,6 +438,22 @@ async fn tick(
     }
 }
 
+fn anonymous_poll_interval(
+    requests_per_snapshot: usize,
+    active_publications: usize,
+    minimum: Duration,
+) -> Duration {
+    if requests_per_snapshot == 0 {
+        return minimum;
+    }
+    let requests_per_hour = 50_u64;
+    let requests = (requests_per_snapshot as u64).saturating_mul(active_publications.max(1) as u64);
+    let seconds = 3_600_u64
+        .saturating_mul(requests)
+        .div_ceil(requests_per_hour);
+    minimum.max(Duration::from_secs(seconds))
+}
+
 async fn reconcile_merge_result(
     service: &PublicationService,
     article_id: &str,
@@ -462,9 +508,17 @@ async fn reconcile_merge_result(
     )))
 }
 
-async fn persist(service: &PublicationService, article_id: &str, progress: &PublicationProgress) {
-    if let Err(error) = super::state::put(&service.inner.sync, article_id, progress).await {
-        tracing::error!(article_id, %error, "failed to save publication progress");
+async fn persist(
+    service: &PublicationService,
+    article_id: &str,
+    progress: &PublicationProgress,
+) -> bool {
+    match super::state::put(&service.inner.sync, article_id, progress).await {
+        Ok(()) => true,
+        Err(error) => {
+            tracing::error!(article_id, %error, "failed to save publication progress");
+            false
+        }
     }
 }
 
@@ -477,7 +531,9 @@ async fn finish(
 ) {
     progress.status = status;
     progress.failure = failure;
-    persist(service, article_id, progress).await;
+    while !persist(service, article_id, progress).await {
+        sleep(Duration::from_secs(1)).await;
+    }
 }
 
 fn failure(
@@ -497,4 +553,33 @@ fn failure(
 fn timed_out(progress: &PublicationProgress, timeout: std::time::Duration) -> bool {
     let elapsed = unix_seconds().saturating_sub(progress.started_at).max(0) as u64;
     std::time::Duration::from_secs(elapsed) >= timeout
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use rstest::rstest;
+
+    use super::anonymous_poll_interval;
+
+    #[rstest]
+    #[case::token_permissions(0, 1, 10, 10)]
+    #[case::public_reads(3, 1, 10, 216)]
+    #[case::parallel_publications(3, 2, 10, 432)]
+    fn paces_public_check_reads_within_the_anonymous_budget(
+        #[case] requests_per_snapshot: usize,
+        #[case] active_publications: usize,
+        #[case] minimum_seconds: u64,
+        #[case] expected_seconds: u64,
+    ) {
+        assert_eq!(
+            anonymous_poll_interval(
+                requests_per_snapshot,
+                active_publications,
+                Duration::from_secs(minimum_seconds),
+            ),
+            Duration::from_secs(expected_seconds)
+        );
+    }
 }

@@ -255,6 +255,7 @@ pub async fn get_article_preview(
         (status = 400, description = "Invalid article ID, slug, or date; an occupied article path; a change to a published article path or to its date when frontmatter has one; no changes to publish; or more than 50 unregistered HTTP(S) CardLink hrefs", body = ErrorResponse),
         (status = 404, description = "Destination not found", body = ErrorResponse),
         (status = 409, description = "Remote file changed; fetch its current version before retrying", body = ErrorResponse),
+        (status = 423, description = "Article publication is already running", body = ErrorResponse),
         (status = 422, description = "The article links to an image that is not stored", body = ErrorResponse),
         (status = 500, description = "Export failed, including a GitHub API or image upload failure", body = ErrorResponse),
         (status = 503, description = "Export publishing or, for an article with images, image publishing is not configured", body = ErrorResponse)

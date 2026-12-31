@@ -90,41 +90,7 @@ async fn pull_request_files(
 }
 
 pub(super) fn frontmatter_date(content: &str) -> Option<String> {
-    let mut lines = content.lines();
-    if lines.next()?.trim() != "---" {
-        return None;
-    }
-
-    for line in lines {
-        if line.trim() == "---" {
-            return None;
-        }
-        let Some(value) = line.strip_prefix("date:") else {
-            continue;
-        };
-        let value = value.trim();
-        if let Some(quote @ ('\'' | '"')) = value.chars().next() {
-            let closing_quote = value[1..].find(quote)? + 1;
-            let trailing = value[closing_quote + 1..].trim_start();
-            if trailing.is_empty() || trailing.starts_with('#') {
-                return Some(value[1..closing_quote].to_owned());
-            }
-        }
-        let value_end = value
-            .char_indices()
-            .find_map(|(index, character)| {
-                (character == '#'
-                    && value[..index]
-                        .chars()
-                        .next_back()
-                        .is_some_and(char::is_whitespace))
-                .then(|| value[..index].trim_end_matches(char::is_whitespace).len())
-            })
-            .unwrap_or(value.len());
-        return Some(value[..value_end].trim_end().to_owned());
-    }
-
-    None
+    crate::export::publication::frontmatter::frontmatter_date(content)
 }
 
 #[cfg(test)]

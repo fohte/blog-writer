@@ -7,7 +7,7 @@ use crate::{config::ExportDestination, export::publication::state::FailedCheck};
 
 use super::{CheckRun, CheckRunList, CheckSuite, CheckSuiteList, ExportError, ExportService};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub(crate) struct CheckSnapshot {
     pub ready: bool,
     pub total: usize,
@@ -18,9 +18,10 @@ pub(crate) struct CheckSnapshot {
     statuses: Vec<StatusSnapshot>,
     status_count: usize,
     status_state: String,
+    pub anonymous_requests: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 struct SuiteSnapshot {
     app_slug: String,
     status: String,
@@ -28,7 +29,7 @@ struct SuiteSnapshot {
     run_count: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 struct RunSnapshot {
     name: String,
     url: String,
@@ -60,7 +61,8 @@ impl ExportService {
             .repository_parts()
             .ok_or(ExportError::InvalidConfiguration)?;
         let token = self.exchange_token(owner, repo).await?;
-        let suites = self.check_suites(owner, repo, head_oid, &token).await?;
+        let (suites, mut anonymous_requests) =
+            self.check_suites(owner, repo, head_oid, &token).await?;
         let mut suite_snapshots = Vec::with_capacity(suites.len());
         let mut run_snapshots = Vec::new();
         let mut failed_checks = Vec::new();
@@ -70,22 +72,23 @@ impl ExportService {
         let mut completed = 0;
 
         for suite in suites {
-            let runs = self.check_runs(owner, repo, suite.id, &token).await?;
+            let runs = if suite.latest_check_runs_count == 0 {
+                Vec::new()
+            } else {
+                let (runs, requests) = self.check_runs(owner, repo, suite.id, &token).await?;
+                anonymous_requests += requests;
+                runs
+            };
             let run_count = runs.len();
             let has_checks = run_count > 0;
             if suite.app.slug == "github-actions" {
                 github_actions_completed |= suite.status == "completed";
-                if suite.status != "completed" {
-                    relevant_suites_completed = false;
-                }
-            } else if has_checks && suite.status != "completed" {
+            }
+            if (suite.app.slug == "github-actions" || has_checks) && suite.status != "completed" {
                 relevant_suites_completed = false;
             }
             if has_checks {
                 total += run_count;
-                if suite.status != "completed" {
-                    relevant_suites_completed = false;
-                }
             }
             suite_snapshots.push(SuiteSnapshot {
                 app_slug: suite.app.slug,
@@ -123,10 +126,11 @@ impl ExportService {
             }
         }
 
-        let status_response = self.commit_status(owner, repo, head_oid, &token).await?;
+        let (status_response, status_requests) =
+            self.commit_status(owner, repo, head_oid, &token).await?;
+        anonymous_requests += status_requests;
         let statuses = latest_statuses(status_response.statuses);
-        let has_pending_status = status_response.state == "pending"
-            || statuses.iter().any(|status| status.state == "pending");
+        let has_pending_status = statuses.iter().any(|status| status.state == "pending");
         for status in &statuses {
             if status.state != "success" && status.state != "pending" {
                 failed_checks.push(FailedCheck {
@@ -157,6 +161,7 @@ impl ExportService {
             status_count: status_response.total_count,
             status_state: status_response.state,
             statuses,
+            anonymous_requests,
         })
     }
 
@@ -166,16 +171,18 @@ impl ExportService {
         repo: &str,
         head_oid: &str,
         token: &str,
-    ) -> Result<Vec<CheckSuite>, ExportError> {
+    ) -> Result<(Vec<CheckSuite>, usize), ExportError> {
         let mut suites = Vec::new();
+        let mut anonymous_requests = 0;
         let mut page = 1;
         loop {
             let mut url = self.github_url(owner, repo, &["commits", head_oid, "check-suites"])?;
             url.query_pairs_mut()
                 .append_pair("per_page", "100")
                 .append_pair("page", &page.to_string());
-            let response = self.public_read_github(Method::GET, url, token).await?;
-            let response = super::super::successful_response(response).await?;
+            let read = self.public_read_github(Method::GET, url, token).await?;
+            anonymous_requests += usize::from(read.anonymous);
+            let response = super::super::successful_response(read.response).await?;
             let result = response
                 .json::<CheckSuiteList>()
                 .await
@@ -187,7 +194,7 @@ impl ExportService {
             }
             page += 1;
         }
-        Ok(suites)
+        Ok((suites, anonymous_requests))
     }
 
     async fn check_runs(
@@ -196,9 +203,10 @@ impl ExportService {
         repo: &str,
         suite_id: u64,
         token: &str,
-    ) -> Result<Vec<CheckRun>, ExportError> {
+    ) -> Result<(Vec<CheckRun>, usize), ExportError> {
         let suite_id = suite_id.to_string();
         let mut runs = Vec::new();
+        let mut anonymous_requests = 0;
         let mut page = 1;
         loop {
             let mut url =
@@ -206,8 +214,9 @@ impl ExportService {
             url.query_pairs_mut()
                 .append_pair("per_page", "100")
                 .append_pair("page", &page.to_string());
-            let response = self.public_read_github(Method::GET, url, token).await?;
-            let response = super::super::successful_response(response).await?;
+            let read = self.public_read_github(Method::GET, url, token).await?;
+            anonymous_requests += usize::from(read.anonymous);
+            let response = super::super::successful_response(read.response).await?;
             let result = response
                 .json::<CheckRunList>()
                 .await
@@ -219,7 +228,7 @@ impl ExportService {
             }
             page += 1;
         }
-        Ok(runs)
+        Ok((runs, anonymous_requests))
     }
 
     async fn commit_status(
@@ -228,8 +237,9 @@ impl ExportService {
         repo: &str,
         head_oid: &str,
         token: &str,
-    ) -> Result<StatusResponse, ExportError> {
+    ) -> Result<(StatusResponse, usize), ExportError> {
         let mut statuses = Vec::new();
+        let mut anonymous_requests = 0;
         let mut total_count = 0;
         let mut state = String::new();
         let mut page = 1;
@@ -238,8 +248,9 @@ impl ExportService {
             url.query_pairs_mut()
                 .append_pair("per_page", "100")
                 .append_pair("page", &page.to_string());
-            let response = self.public_read_github(Method::GET, url, token).await?;
-            let result = super::super::successful_response(response)
+            let read = self.public_read_github(Method::GET, url, token).await?;
+            anonymous_requests += usize::from(read.anonymous);
+            let result = super::super::successful_response(read.response)
                 .await?
                 .json::<StatusResponse>()
                 .await
@@ -255,11 +266,14 @@ impl ExportService {
             }
             page += 1;
         }
-        Ok(StatusResponse {
-            state,
-            total_count,
-            statuses,
-        })
+        Ok((
+            StatusResponse {
+                state,
+                total_count,
+                statuses,
+            },
+            anonymous_requests,
+        ))
     }
 }
 
@@ -277,7 +291,7 @@ fn latest_statuses(statuses: Vec<CommitStatus>) -> Vec<StatusSnapshot> {
     latest.into_values().collect()
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 struct StatusSnapshot {
     context: String,
     state: String,

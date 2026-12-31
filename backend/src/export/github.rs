@@ -11,7 +11,11 @@ mod pulls;
 
 pub(crate) use preview::ArticlePreview;
 
-use std::{fs, sync::Arc, time::Duration};
+use std::{
+    fs,
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use reqwest::{Client, Method, RequestBuilder, Response, StatusCode, Url};
 use serde::{Deserialize, Serialize};
@@ -34,6 +38,11 @@ pub struct ExportService {
     config: ExportConfig,
     client: Client,
     github_api_url: String,
+}
+
+pub(super) struct PublicReadResponse {
+    pub response: Response,
+    pub anonymous: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +82,8 @@ pub enum ExportError {
     TokenExchangeStatus(u16),
     #[error("remote API returned HTTP status {0}")]
     HttpStatus(u16),
+    #[error("GitHub's public API rate limit is active")]
+    RateLimited(Duration),
     #[error("HTTP client initialization failed")]
     HttpClient,
     #[error("GitHub API request failed")]
@@ -388,22 +399,36 @@ impl ExportService {
         method: Method,
         url: Url,
         token: &str,
-    ) -> Result<Response, ExportError> {
+    ) -> Result<PublicReadResponse, ExportError> {
         let response = self
             .send_github(self.github_request(method.clone(), url.clone(), token))
             .await?;
+        if is_rate_limited(&response) {
+            return Err(ExportError::RateLimited(rate_limit_delay(&response)));
+        }
         if !matches!(
             response.status(),
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
         ) {
-            return Ok(response);
+            return Ok(PublicReadResponse {
+                response,
+                anonymous: false,
+            });
         }
-        self.send_github(
-            self.client
-                .request(method, url)
-                .header("Accept", GITHUB_ACCEPT),
-        )
-        .await
+        let response = self
+            .send_github(
+                self.client
+                    .request(method, url)
+                    .header("Accept", GITHUB_ACCEPT),
+            )
+            .await?;
+        if is_rate_limited(&response) {
+            return Err(ExportError::RateLimited(rate_limit_delay(&response)));
+        }
+        Ok(PublicReadResponse {
+            response,
+            anonymous: true,
+        })
     }
 
     async fn send_github(&self, request: RequestBuilder) -> Result<Response, ExportError> {
@@ -460,6 +485,39 @@ async fn successful_response(response: Response) -> Result<Response, ExportError
     } else {
         Err(ExportError::HttpStatus(response.status().as_u16()))
     }
+}
+
+fn is_rate_limited(response: &Response) -> bool {
+    response.status() == StatusCode::TOO_MANY_REQUESTS
+        || (response.status() == StatusCode::FORBIDDEN
+            && response
+                .headers()
+                .get("x-ratelimit-remaining")
+                .is_some_and(|remaining| remaining == "0"))
+}
+
+fn rate_limit_delay(response: &Response) -> Duration {
+    if let Some(seconds) = response
+        .headers()
+        .get("retry-after")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok())
+    {
+        return Duration::from_secs(seconds.max(1));
+    }
+    if let Some(seconds) = response
+        .headers()
+        .get("x-ratelimit-reset")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok())
+    {
+        let reset_at = UNIX_EPOCH + Duration::from_secs(seconds);
+        return reset_at
+            .duration_since(SystemTime::now())
+            .unwrap_or_default()
+            .max(Duration::from_secs(1));
+    }
+    Duration::from_secs(60)
 }
 
 #[cfg(test)]

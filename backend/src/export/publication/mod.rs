@@ -226,6 +226,7 @@ mod tests {
     use base64::{Engine, engine::general_purpose::STANDARD};
     use indoc::indoc;
     use serde_json::json;
+    use sha2::{Digest, Sha256};
     use tokio::time::{sleep, timeout};
     use wiremock::{
         Mock, MockServer, ResponseTemplate,
@@ -360,6 +361,7 @@ mod tests {
                 "total_count":1,
                 "check_suites":[{
                     "id":11,
+                    "latest_check_runs_count":1,
                     "status":"completed",
                     "conclusion":"success",
                     "app":{"slug":"github-actions"},
@@ -418,6 +420,7 @@ mod tests {
             article_url_template: None,
             format: ExportFormat::Mdx,
             frontmatter_template: String::new(),
+            frontmatter_fields: Vec::new(),
             ogp_json_path: None,
             generated_paths: Vec::new(),
         };
@@ -465,24 +468,37 @@ mod tests {
         })
         .await??;
 
+        let expected_content =
+            super::frontmatter::set_frontmatter_date(ARTICLE_CONTENT, "2030-07-11T09:30:00+09:00")
+                .ok_or("article frontmatter was not updated")?;
+        let mut actual = completed;
+        actual.started_at = 0;
+
         assert_eq!(
+            (actual, commit_created.load(Ordering::SeqCst)),
             (
-                completed.status,
-                completed.stage,
-                completed.confirmed_commit,
-                completed.checks_done,
-                completed.checks_total,
-                completed.failure,
-                commit_created.load(Ordering::SeqCst)
-            ),
-            (
-                PublicationStatus::Published,
-                PublicationStage::Merge,
-                Some("confirmed-sha".to_owned()),
-                1,
-                1,
-                None,
-                true
+                super::state::PublicationProgress {
+                    destination_id: "site-example".to_owned(),
+                    pull_number: 7,
+                    pull_url: "https://example.test/pull/7".to_owned(),
+                    slug: "example-article".to_owned(),
+                    published_at: "2030-07-11T09:30:00+09:00".to_owned(),
+                    date_to_apply: Some("2030-07-11T09:30:00+09:00".to_owned()),
+                    path: ARTICLE_PATH.to_owned(),
+                    article_paths: vec![ARTICLE_PATH.to_owned()],
+                    is_update: false,
+                    source_sha: "article-sha".to_owned(),
+                    desired_content_sha256: content_sha256(&expected_content),
+                    started_at: 0,
+                    confirmed_commit: Some("confirmed-sha".to_owned()),
+                    status: PublicationStatus::Published,
+                    stage: PublicationStage::Merge,
+                    checks_done: 1,
+                    checks_total: 1,
+                    waiting_for_generated_commits: false,
+                    failure: None,
+                },
+                true,
             )
         );
         github.verify().await;
@@ -502,5 +518,12 @@ mod tests {
             .apply_update(&update)
             .await?;
         Ok(())
+    }
+
+    fn content_sha256(content: &str) -> String {
+        Sha256::digest(content.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
     }
 }

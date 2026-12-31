@@ -71,6 +71,17 @@ pub(crate) fn set_frontmatter_date(content: &str, value: &str) -> Option<String>
             .map(str::trim_start)
             .map(|trimmed| line.len() - trimmed.len())?;
         let raw_value = line.get(value_start..)?;
+        let separator = if raw_value.is_empty()
+            && !line[..value_start]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_whitespace)
+        {
+            " "
+        } else {
+            ""
+        };
+        let trailing_comment_separator = if raw_value.starts_with('#') { " " } else { "" };
         let quote = match raw_value.as_bytes().first() {
             Some(b'\'') => Some('\''),
             Some(b'"') => Some('"'),
@@ -87,25 +98,31 @@ pub(crate) fn set_frontmatter_date(content: &str, value: &str) -> Option<String>
                 &raw_value[closing_quote + 1..]
             )
         } else {
-            let suffix_start = raw_value
-                .char_indices()
-                .find_map(|(index, character)| {
-                    (character == '#'
-                        && raw_value[..index]
-                            .chars()
-                            .next_back()
-                            .is_some_and(char::is_whitespace))
-                    .then(|| {
-                        raw_value[..index]
-                            .trim_end_matches(char::is_whitespace)
-                            .len()
+            let suffix_start = if raw_value.starts_with('#') {
+                0
+            } else {
+                raw_value
+                    .char_indices()
+                    .find_map(|(index, character)| {
+                        (character == '#'
+                            && raw_value[..index]
+                                .chars()
+                                .next_back()
+                                .is_some_and(char::is_whitespace))
+                        .then(|| {
+                            raw_value[..index]
+                                .trim_end_matches(char::is_whitespace)
+                                .len()
+                        })
                     })
-                })
-                .unwrap_or_else(|| raw_value.trim_end_matches(char::is_whitespace).len());
+                    .unwrap_or_else(|| raw_value.trim_end_matches(char::is_whitespace).len())
+            };
             format!(
-                "{}{}{}",
+                "{}{}{}{}{}",
                 &line[..value_start],
+                separator,
                 value,
+                trailing_comment_separator,
                 &raw_value[suffix_start..]
             )
         };
@@ -136,6 +153,44 @@ pub(crate) fn has_frontmatter(content: &str) -> bool {
         return false;
     };
     line_content(opening).trim() == "---" && lines.any(|line| line_content(line).trim() == "---")
+}
+
+pub(crate) fn frontmatter_date(content: &str) -> Option<String> {
+    let mut lines = content.lines();
+    if lines.next()?.trim() != "---" {
+        return None;
+    }
+
+    for line in lines {
+        if line.trim() == "---" {
+            return None;
+        }
+        let Some(value) = line.strip_prefix("date:") else {
+            continue;
+        };
+        let value = value.trim();
+        if let Some(quote @ ('\'' | '"')) = value.chars().next() {
+            let closing_quote = value[1..].find(quote)? + 1;
+            let trailing = value[closing_quote + 1..].trim_start();
+            if trailing.is_empty() || trailing.starts_with('#') {
+                return Some(value[1..closing_quote].to_owned());
+            }
+        }
+        let value_end = value
+            .char_indices()
+            .find_map(|(index, character)| {
+                (character == '#'
+                    && value[..index]
+                        .chars()
+                        .next_back()
+                        .is_some_and(char::is_whitespace))
+                .then(|| value[..index].trim_end_matches(char::is_whitespace).len())
+            })
+            .unwrap_or(value.len());
+        return Some(value[..value_end].trim_end().to_owned());
+    }
+
+    None
 }
 
 fn line_content(line: &str) -> &str {
@@ -270,6 +325,38 @@ mod tests {
             ---
             title: Entry
             date: 2030-07-11T09:30:00+09:00
+            ---
+            Body
+        "}
+    )]
+    #[case::empty_date(
+        indoc! {"
+            ---
+            title: Entry
+            date:
+            ---
+            Body
+        "},
+        indoc! {"
+            ---
+            title: Entry
+            date: 2030-07-11T09:30:00+09:00
+            ---
+            Body
+        "}
+    )]
+    #[case::empty_date_with_comment(
+        indoc! {"
+            ---
+            title: Entry
+            date: # publication date
+            ---
+            Body
+        "},
+        indoc! {"
+            ---
+            title: Entry
+            date: 2030-07-11T09:30:00+09:00 # publication date
             ---
             Body
         "}

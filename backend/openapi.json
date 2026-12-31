@@ -862,6 +862,16 @@
               }
             }
           },
+          "423": {
+            "description": "Article publication is already running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Export failed, including a GitHub API or image upload failure",
             "content": {

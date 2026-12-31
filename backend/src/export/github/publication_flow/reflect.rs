@@ -69,9 +69,6 @@ impl ExportService {
             return Err(ReflectionError::ArticleChanged);
         }
         let current_is_expected = content_sha256(&file.content) == progress.desired_content_sha256;
-        if location.current_path == target && current_is_expected {
-            return Ok(ReflectionResult::AlreadyReflected(location.head_oid));
-        }
         if file.sha != progress.source_sha && !current_is_expected {
             return Err(ReflectionError::ArticleChanged);
         }
