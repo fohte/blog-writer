@@ -982,6 +982,73 @@
         }
       }
     },
+    "/api/export/{destination_id}/frontmatter-fields/{key}/images": {
+      "get": {
+        "operationId": "list_frontmatter_field_images",
+        "parameters": [
+          {
+            "name": "destination_id",
+            "in": "path",
+            "description": "Configured export destination ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "description": "Configured image frontmatter field key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Image files in the configured field directory on the destination base branch; limited to 1,000 directory entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrontmatterFieldImageListResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Destination or image frontmatter field not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "GitHub image list request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Export publishing is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/export/{destination_id}/pulls": {
       "get": {
         "operationId": "list_article_pulls",
@@ -1534,6 +1601,30 @@
           "file": {
             "type": "string",
             "format": "binary"
+          }
+        }
+      },
+      "FrontmatterFieldImage": {
+        "type": "object",
+        "required": ["name", "url"],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "FrontmatterFieldImageListResponse": {
+        "type": "object",
+        "required": ["images"],
+        "properties": {
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FrontmatterFieldImage"
+            }
           }
         }
       },
