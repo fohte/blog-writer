@@ -3,7 +3,7 @@ import { v7 } from 'uuid'
 import * as Y from 'yjs'
 
 import { readBody } from '#article/body'
-import { DEFAULT_ARTICLE_TITLE, TRASH_RETENTION_MS } from '#article/constants'
+import { DEFAULT_ARTICLE_TITLE } from '#article/constants'
 import { listMemos } from '#article/memos'
 import { listPendingArticleMetadataProposals } from '#article/metadata-proposals'
 import {
@@ -15,6 +15,7 @@ import { clearResearch } from '#article/sources'
 import { clearTitleProposals } from '#article/title-proposals'
 import { withoutOverlaps } from '#editor/suggestion-layer-range'
 import type { ArticleFileSyncStatus } from '#lib/file-sync-api'
+import { listIndexedArticles } from '#lib/sync-client-article-index'
 import {
   buildSyncDocument,
   createLocalPersistence,
@@ -24,18 +25,16 @@ import {
   type WebsocketConnection,
 } from '#lib/sync-client-document'
 import { SyncClientError, toSyncClientError } from '#lib/sync-client-errors'
+import {
+  lastSharedArticleOrigin,
+  recordSharedArticle as recordSharedArticleInDocument,
+} from '#lib/sync-client-shared-article'
 
 const ARTICLE_INDEX_DOC_ID = 'article-index'
 const EDIT_TIME_RESOLUTION_MS = 60_000
 
 export type SyncState = 'saved' | 'unsynced' | 'syncing' | 'synced'
 type AccessCheckResult = 'redirected' | 'reachable' | 'unreachable'
-
-function isArticleFileSyncStatus(
-  value: unknown,
-): value is ArticleFileSyncStatus {
-  return value === 'unset' || value === 'synced' || value === 'external_changed'
-}
 
 export type Article = {
   id: string
@@ -92,6 +91,12 @@ export interface SyncClientApi {
   updateArticleExportSettings(
     id: string,
     settings: ArticleExportSettings,
+  ): Result<void, SyncClientError>
+  recordSharedArticle(
+    id: string,
+    destinationId: string,
+    pullRequestUrl: string | null,
+    content: string,
   ): Result<void, SyncClientError>
   listArticles(): Article[]
   getStatus(docId: string): SyncState | undefined
@@ -222,6 +227,7 @@ class SyncClient implements SyncClientApi {
       clearProposals(copy)
       clearTitleProposals(copy)
       clearSlugProposals(copy)
+      copy.getMap('lastSharedArticles').clear()
     })
   }
 
@@ -253,48 +259,30 @@ class SyncClient implements SyncClientApi {
     })
   }
 
+  recordSharedArticle(
+    id: string,
+    destinationId: string,
+    pullRequestUrl: string | null,
+    content: string,
+  ) {
+    return this.openDocument(id)
+      .andThen((doc) =>
+        recordSharedArticleInDocument(
+          doc,
+          destinationId,
+          pullRequestUrl,
+          content,
+        ),
+      )
+      .mapErr((error) => {
+        this.syncError = error
+        this.emitChange()
+        return error
+      })
+  }
+
   listArticles(): Article[] {
-    const now = this.options.now()
-    return [...this.index.doc.getMap<Y.Map<unknown>>('articles')]
-      .filter(([, entry]) => {
-        const trashedAt = entry.get('trashedAt')
-        // shortcut: expired articles only stop being listed and opened, their data stays on the server, purge it if storage becomes a concern.
-        return (
-          typeof trashedAt !== 'number' || now - trashedAt < TRASH_RETENTION_MS
-        )
-      })
-      .map(([id, entry]) => {
-        const createdAt = entry.get('createdAt')
-        const updatedAt = entry.get('updatedAt')
-        const trashedAt = entry.get('trashedAt')
-        const title = entry.get('title')
-        const syncFilePath = entry.get('syncFilePath')
-        const syncFileHash = entry.get('syncFileHash')
-        const syncFileStatus = entry.get('syncFileStatus')
-        const exportDestinationId = entry.get('exportDestinationId')
-        const exportSlug = entry.get('exportSlug')
-        const exportFrontmatter = entry.get('exportFrontmatter')
-        return {
-          id,
-          createdAt: typeof createdAt === 'number' ? createdAt : 0,
-          ...(typeof updatedAt === 'number' ? { updatedAt } : {}),
-          ...(typeof trashedAt === 'number' ? { trashedAt } : {}),
-          title: typeof title === 'string' ? title : DEFAULT_ARTICLE_TITLE,
-          ...(typeof syncFilePath === 'string' ? { syncFilePath } : {}),
-          ...(typeof syncFileHash === 'string' ? { syncFileHash } : {}),
-          ...(isArticleFileSyncStatus(syncFileStatus)
-            ? { syncFileStatus }
-            : {}),
-          ...(typeof exportDestinationId === 'string'
-            ? { exportDestinationId }
-            : {}),
-          ...(typeof exportSlug === 'string' ? { exportSlug } : {}),
-          ...(typeof exportFrontmatter === 'string'
-            ? { exportFrontmatter }
-            : {}),
-        }
-      })
-      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+    return listIndexedArticles(this.index.doc, this.options.now())
   }
 
   getStatus(docId: string) {
@@ -402,7 +390,8 @@ class SyncClient implements SyncClientApi {
   private observeArticleEdits(id: string, doc: Y.Doc) {
     // shortcut: move-conflict housekeeping is also local and counts as an edit, tag it with an origin if it reorders the list noticeably.
     doc.on('update', (_update, _origin, _doc, transaction) => {
-      if (!transaction.local) return
+      if (!transaction.local || transaction.origin === lastSharedArticleOrigin)
+        return
       const entry = this.index.doc.getMap<Y.Map<unknown>>('articles').get(id)
       if (entry) this.markEdited(entry)
     })

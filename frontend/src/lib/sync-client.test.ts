@@ -442,6 +442,149 @@ describe('createSyncClient', () => {
     client.destroy()
   })
 
+  it('replaces shared content for one destination and pull request', () => {
+    const { client } = createFixture()
+    const article = client.createArticle()._unsafeUnwrap()
+    const doc = client.openDocument(article.id)._unsafeUnwrap()
+    const originalContent = 'title: Sample article\n\nShared body'
+    const replacementContent = 'title: Sample article\n\nRevised body'
+    client
+      .recordSharedArticle(
+        article.id,
+        'destination-a',
+        'https://example.test/pull/12',
+        originalContent,
+      )
+      ._unsafeUnwrap()
+    client
+      .recordSharedArticle(
+        article.id,
+        'destination-a',
+        null,
+        'title: Sample article\n\nMerged body',
+      )
+      ._unsafeUnwrap()
+    client
+      .recordSharedArticle(
+        article.id,
+        'destination-b',
+        'https://example.test/pull/12',
+        'title: Sample article\n\nAnother destination',
+      )
+      ._unsafeUnwrap()
+    client
+      .recordSharedArticle(
+        article.id,
+        'destination-a',
+        'https://example.test/pull/12',
+        replacementContent,
+      )
+      ._unsafeUnwrap()
+
+    const readOutput = () => ({
+      records: Object.fromEntries(doc.getMap<string>('lastSharedArticles')),
+    })
+    expect(readOutput()).toEqual({
+      records: {
+        '["destination-a",null]': 'title: Sample article\n\nMerged body',
+        '["destination-a","https://example.test/pull/12"]': replacementContent,
+        '["destination-b","https://example.test/pull/12"]':
+          'title: Sample article\n\nAnother destination',
+      },
+    })
+    client.destroy()
+  })
+
+  it('does not change the document when shared content is recorded twice', () => {
+    const { client } = createFixture()
+    const article = client.createArticle()._unsafeUnwrap()
+    const doc = client.openDocument(article.id)._unsafeUnwrap()
+    let updateCount = 0
+    doc.on('update', () => {
+      updateCount += 1
+    })
+    const record = () => {
+      client
+        .recordSharedArticle(
+          article.id,
+          'destination-a',
+          'https://example.test/pull/12',
+          'title: Sample article\n\nShared body',
+        )
+        ._unsafeUnwrap()
+    }
+
+    record()
+    record()
+
+    const readOutput = () => ({
+      updateCount,
+      record: Object.fromEntries(doc.getMap<string>('lastSharedArticles')),
+    })
+    expect(readOutput()).toEqual({
+      updateCount: 1,
+      record: {
+        '["destination-a","https://example.test/pull/12"]':
+          'title: Sample article\n\nShared body',
+      },
+    })
+    client.destroy()
+  })
+
+  it('keeps shared content out of the article edit time', () => {
+    const { client, setNow } = createFixture()
+    const article = client.createArticle()._unsafeUnwrap()
+    const doc = client.openDocument(article.id)._unsafeUnwrap()
+    const editedAt = article.createdAt + 5_000
+    setNow(editedAt)
+    client
+      .recordSharedArticle(
+        article.id,
+        'destination-a',
+        null,
+        'title: Sample article\n\nShared body',
+      )
+      ._unsafeUnwrap()
+    const updatedAtAfterRecord = client.listArticles()[0]?.updatedAt
+    doc.getText('body').insert(0, 'Edited ')
+
+    const readOutput = () => ({
+      updatedAtAfterRecord,
+      updatedAtAfterBodyEdit: client.listArticles()[0]?.updatedAt,
+    })
+    expect(readOutput()).toEqual({
+      updatedAtAfterRecord: undefined,
+      updatedAtAfterBodyEdit: editedAt,
+    })
+    client.destroy()
+  })
+
+  it('restores shared content in another sync client', async () => {
+    const storage = new Map<string, Uint8Array>()
+    const original = createFixture(storage)
+    const article = original.client.createArticle()._unsafeUnwrap()
+    original.client
+      .recordSharedArticle(
+        article.id,
+        'destination-a',
+        'https://example.test/pull/12',
+        'title: Sample article\n\nShared body',
+      )
+      ._unsafeUnwrap()
+    const restored = createFixture(storage)
+    await restored.client.start()
+    const doc = restored.client.openDocument(article.id)._unsafeUnwrap()
+
+    expect(
+      Object.fromEntries(doc.getMap<string>('lastSharedArticles')),
+    ).toEqual({
+      '["destination-a","https://example.test/pull/12"]':
+        'title: Sample article\n\nShared body',
+    })
+    original.client.destroy()
+    restored.client.destroy()
+  })
+
   it('duplicates an article without its research, proposals, or publishing targets', async () => {
     const { client, providers, setArticleId, setNow } = createFixture()
     const sourceId = '018f0000-0000-7000-8000-000000000002'
@@ -511,6 +654,14 @@ describe('createSyncClient', () => {
     client
       .updateArticleExportSettings(sourceId, { exportSlug: 'a-garden-article' })
       ._unsafeUnwrap()
+    client
+      .recordSharedArticle(
+        sourceId,
+        'destination-a',
+        'https://example.test/pull/12',
+        'title: A garden article\n\nA paragraph.',
+      )
+      ._unsafeUnwrap()
     setArticleId(copyId)
     setNow(1_800_000_100_000)
 
@@ -525,6 +676,9 @@ describe('createSyncClient', () => {
     const copiedProposalIds = [...copyDoc.getMap('proposals').keys()]
     const copiedTitleProposalIds = [...copyDoc.getMap('titleProposals').keys()]
     const copiedSlugProposalIds = [...copyDoc.getMap('slugProposals').keys()]
+    const copiedSharedArticles = Object.fromEntries(
+      copyDoc.getMap('lastSharedArticles'),
+    )
     setBody(copyDoc, 'An edited copy.\n')
 
     const readOutput = () => ({
@@ -538,6 +692,7 @@ describe('createSyncClient', () => {
       copiedProposalIds,
       copiedTitleProposalIds,
       copiedSlugProposalIds,
+      copiedSharedArticles,
       sourceBodyAfterEditingCopy: readBody(sourceDoc),
     })
     expect(readOutput()).toEqual({
@@ -568,6 +723,7 @@ describe('createSyncClient', () => {
       copiedProposalIds: [],
       copiedTitleProposalIds: [],
       copiedSlugProposalIds: [],
+      copiedSharedArticles: {},
       sourceBodyAfterEditingCopy: 'A paragraph.\n',
     })
     client.destroy()
