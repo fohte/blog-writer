@@ -95,7 +95,7 @@ export function ArticleFileSyncView({
         <div className="flex gap-2">
           <Input
             autoComplete="off"
-            className="article-file-sync-path-input h-11 bg-background font-mono text-base md:article-file-sync-path-input-desktop sm:h-9"
+            className="article-file-sync-path-input h-11 bg-background font-mono text-base dark:bg-background md:article-file-sync-path-input-desktop sm:h-9"
             disabled={busy}
             id={pathId}
             onChange={(event) => {
@@ -105,7 +105,7 @@ export function ArticleFileSyncView({
             value={path}
           />
           <Button
-            className="article-file-sync-control h-11 rounded-none border-border-strong px-4 sm:h-9"
+            className="article-file-sync-control h-11 rounded-none !border-muted-foreground-strong !bg-transparent px-4 !font-normal sm:h-9"
             disabled={busy || path.trim().length === 0}
             onClick={onSetPath}
             type="button"
@@ -158,7 +158,7 @@ export function ArticleFileSyncView({
         }
       >
         <Button
-          className="article-file-sync-control h-11 rounded-none border-border-strong px-4 sm:h-9"
+          className="article-file-sync-control h-11 rounded-none !border-muted-foreground-strong !bg-transparent px-4 !font-normal sm:h-9"
           onClick={onClose}
           type="button"
           variant="outline"
@@ -168,7 +168,7 @@ export function ArticleFileSyncView({
         {showDiff ? (
           <>
             <Button
-              className="article-file-sync-control h-11 rounded-none border-border-strong px-4 sm:h-9"
+              className="article-file-sync-control h-11 rounded-none !border-muted-foreground-strong !bg-transparent px-4 !font-normal sm:h-9"
               disabled={busy}
               onClick={onOverwrite}
               type="button"

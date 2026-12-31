@@ -116,7 +116,7 @@ export function ArticleEditorActionsMenu({
       className={
         mobile
           ? 'h-11 shrink-0 rounded-none px-1.5 font-sans text-sm font-bold'
-          : 'article-actions-menu-publish-desktop shrink-0 rounded-none border-foreground px-3.5 py-1.5 font-sans font-bold'
+          : 'article-actions-menu-publish-desktop h-8 shrink-0 rounded-none border-foreground px-3.5 py-1.5 font-sans font-bold'
       }
       onClick={onOpenPublish}
       size={mobile ? 'default' : 'sm'}
@@ -133,15 +133,16 @@ export function ArticleEditorActionsMenu({
       fileSyncAvailable &&
       (syncFileStatus !== 'unset' ||
         fileSyncConfigurationError !== undefined) ? (
-        <span className="whitespace-nowrap text-xs text-muted-foreground-strong">
-          ファイル{' '}
+        <span className="inline-flex min-w-0 items-center whitespace-nowrap text-xs text-muted-foreground-strong">
+          <span className="shrink-0">ファイル</span>{' '}
           {fileSyncConfigurationError !== undefined ||
           syncFileStatus === 'external_changed' ? (
-            <span className="text-foreground">
-              <span className="text-destructive">!</span> {headerFileSyncDetail}
+            <span className="min-w-0 truncate text-foreground">
+              <span className="font-mono text-destructive">!</span>{' '}
+              {headerFileSyncDetail}
             </span>
           ) : (
-            <span className="font-mono text-foreground">
+            <span className="article-actions-menu-sync-path min-w-0 truncate font-mono text-muted-foreground-strong">
               {headerFileSyncDetail}
             </span>
           )}
@@ -191,7 +192,7 @@ export function ArticleEditorActionsMenu({
             {error !== undefined && error.length > 0 ? (
               <p
                 aria-live="assertive"
-                className="px-2.5 pb-1 text-xs leading-relaxed text-foreground"
+                className="article-actions-menu-error px-2.5 pb-1 text-xs text-foreground font-sans"
                 role="alert"
               >
                 <span className="font-mono text-destructive">!</span> {error}

@@ -37,6 +37,14 @@
   font-size: 11px;
 }
 
+@utility article-actions-menu-error {
+  line-height: 1.7;
+}
+
+@utility article-actions-menu-sync-path {
+  max-width: clamp(7rem, 22vw, 20rem);
+}
+
 @utility article-actions-menu-publish-desktop {
   font-size: 13px;
 }
@@ -48,9 +56,9 @@
 }
 
 @utility article-file-sync-dialog-title {
-  font-size: 17px;
-  font-weight: 700;
-  line-height: normal;
+  font-size: 17px !important;
+  font-weight: 700 !important;
+  line-height: normal !important;
 }
 
 @utility article-file-sync-copy {
@@ -68,6 +76,10 @@
 
 @utility article-file-sync-control {
   font-size: 13px;
+}
+
+@utility article-file-sync-diff-lines {
+  line-height: 1.8;
 }
 
 @utility article-file-sync-diff-legend {
@@ -96,10 +108,13 @@
   font-size: 13px;
   line-height: 1.8;
   padding: 12px 14px;
+  width: 100%;
 }
 
 @utility article-publish-retry-button {
   font-size: 13px;
+  font-weight: 400;
+  padding: 8px 15px;
 }
 
 @utility editor-slug-edit-grid {

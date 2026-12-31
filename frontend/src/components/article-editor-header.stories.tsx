@@ -6,7 +6,11 @@ import { ArticleEditorHeader } from '#components/article-editor-header'
 
 const articleDoc = new Y.Doc()
 
-function renderActions(mobile: boolean, publishAvailable: boolean) {
+function renderActions(
+  mobile: boolean,
+  publishAvailable: boolean,
+  syncFilePath = 'notes/example.md',
+) {
   return (
     <ArticleEditorActionsMenu
       articleId="sample-article"
@@ -17,7 +21,7 @@ function renderActions(mobile: boolean, publishAvailable: boolean) {
       onOpenFileSyncDialog={() => {}}
       onOpenPublish={() => {}}
       publishAvailable={publishAvailable}
-      syncFilePath="notes/example.md"
+      syncFilePath={syncFilePath}
       syncFileStatus="synced"
     />
   )
@@ -41,6 +45,25 @@ type Story = StoryObj<typeof meta>
 export const Desktop: Story = {
   name: 'the desktop header shows the article path, sync status, and publishing actions.',
   tags: ['desktop-only'],
+}
+
+export const DesktopNarrowWithLongSyncPath: Story = {
+  name: 'the narrow desktop header truncates a long sync path before its actions.',
+  args: {
+    actions: renderActions(
+      false,
+      true,
+      'notes/technical-writing/long-folder-name/another-folder-name/article.md',
+    ),
+  },
+  tags: ['desktop-only'],
+  decorators: [
+    (Story) => (
+      <div className="w-full max-w-3xl">
+        <Story />
+      </div>
+    ),
+  ],
 }
 
 export const MobileArticle: Story = {

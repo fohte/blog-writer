@@ -94,7 +94,7 @@ export const Busy: Story = {
     children: (
       <ArticleFileSyncView
         {...commonViewProps}
-        body="# A short article\n\nText in the app.\n"
+        body={'# A short article\n\nText in the app.\n'}
         busy
         content={'# A short article\n\nText from the file.\n'}
         contentHash="sample-hash"
