@@ -505,21 +505,18 @@ mod tests {
     #[case::dated_path(
         "posts/{date}-{slug}.mdx",
         "posts/2031-04-07-actual-entry.mdx",
-        Some("2031-04-07".to_owned()),
-        "actual-entry".to_owned()
+        Some((Some("2031-04-07".to_owned()), "actual-entry".to_owned()))
     )]
     #[case::undated_path(
         "posts/{slug}.mdx",
         "posts/actual-entry.mdx",
-        None,
-        "actual-entry".to_owned()
+        Some((None, "actual-entry".to_owned()))
     )]
-    #[case::nonmatching_path("posts/{slug}.mdx", "posts/.mdx", None, String::new())]
+    #[case::nonmatching_path("posts/{slug}.mdx", "posts/.mdx", None)]
     fn extracts_article_path_parameters(
         #[case] path_template: &str,
         #[case] file_path: &str,
-        #[case] date: Option<String>,
-        #[case] slug: String,
+        #[case] expected: Option<(Option<String>, String)>,
     ) {
         let destination = super::ExportDestination {
             id: "site-one".to_owned(),
@@ -531,8 +528,6 @@ mod tests {
             frontmatter_template: String::new(),
             ogp_json_path: None,
         };
-        let expected = (!slug.is_empty()).then_some((date, slug));
-
         assert_eq!(destination.file_path_parameters(file_path), expected);
     }
 }

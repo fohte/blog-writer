@@ -1,20 +1,27 @@
 use reqwest::{Method, Url};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::config::ExportDestination;
 
 use super::{
-    ExportError, ExportService, article_branch,
-    article_location::{self, ArticleLocationRequest},
+    ExportError, ExportService, article_branch, article_location::ArticleLocationRequest,
     successful_response, validate_article_target,
 };
 
 const DEPLOYMENT_STATUSES_PER_PAGE: usize = 100;
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum ArticlePreviewState {
+#[derive(Debug, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub(crate) enum ArticlePreview {
+    /// The preview deployment has not succeeded yet, or no deployment exists.
     Building,
-    Failed { log_url: Option<String> },
+    /// The newest status failed and includes its log URL when available.
+    Failed {
+        #[schema(required = true)]
+        log_url: Option<String>,
+    },
+    /// A successful deployment status includes an environment URL.
     Ready { url: String },
 }
 
@@ -37,7 +44,7 @@ impl ExportService {
         article_id: &str,
         date: Option<&str>,
         slug: &str,
-    ) -> Result<Option<ArticlePreviewState>, ExportError> {
+    ) -> Result<Option<ArticlePreview>, ExportError> {
         validate_article_target(destination, article_id, date, slug)?;
         let Some(article_url_template) = destination.article_url_template.as_deref() else {
             return Ok(None);
@@ -52,25 +59,17 @@ impl ExportService {
             return Ok(None);
         };
         let target_path = destination.file_path(date, slug);
-        let location = article_location::resolve_article_location(
-            self,
-            destination,
-            ArticleLocationRequest {
-                owner,
-                repo,
-                branch: &branch,
-                pull: Some(pull),
-                target_path: &target_path,
-                token: &token,
-            },
-        )
-        .await?;
-        let file = self
-            .get_contents_file(
+        let (location, file) = self
+            .get_article_file_with_location(
                 destination,
-                &location.current_path,
-                &location.head_oid,
-                &token,
+                ArticleLocationRequest {
+                    owner,
+                    repo,
+                    branch: &branch,
+                    pull: Some(pull),
+                    target_path: &target_path,
+                    token: &token,
+                },
             )
             .await?;
         if file.is_none() {
@@ -80,14 +79,36 @@ impl ExportService {
             .file_path_parameters(&location.current_path)
             .ok_or(ExportError::InvalidConfiguration)?;
 
-        let Some(deployment) = self
-            .newest_deployment(owner, repo, &location.head_oid, &token)
-            .await?
-        else {
-            return Ok(Some(ArticlePreviewState::Building));
+        let preview = self
+            .preview_state_for_commit(
+                owner,
+                repo,
+                &location.head_oid,
+                &token,
+                article_url_template,
+                article_date.as_deref(),
+                &article_slug,
+            )
+            .await?;
+
+        Ok(Some(preview))
+    }
+
+    async fn preview_state_for_commit(
+        &self,
+        owner: &str,
+        repo: &str,
+        head_oid: &str,
+        token: &str,
+        article_url_template: &str,
+        article_date: Option<&str>,
+        article_slug: &str,
+    ) -> Result<ArticlePreview, ExportError> {
+        let Some(deployment) = self.newest_deployment(owner, repo, head_oid, token).await? else {
+            return Ok(ArticlePreview::Building);
         };
         let statuses = self
-            .deployment_statuses(owner, repo, deployment.id, &token)
+            .deployment_statuses(owner, repo, deployment.id, token)
             .await?;
 
         // A later deployment can append an inactive status without an environment URL.
@@ -97,19 +118,19 @@ impl ExportService {
             .filter_map(|status| status.environment_url.as_deref())
             .find(|url| !url.trim().is_empty())
         {
-            return Ok(Some(ArticlePreviewState::Ready {
+            return Ok(ArticlePreview::Ready {
                 url: article_preview_url(
                     article_url_template,
                     environment_url,
-                    article_date.as_deref(),
-                    &article_slug,
+                    article_date,
+                    article_slug,
                 )?,
-            }));
+            });
         }
 
         let preview = match statuses.first() {
             Some(status) if matches!(status.state.as_str(), "failure" | "error") => {
-                ArticlePreviewState::Failed {
+                ArticlePreview::Failed {
                     log_url: status
                         .log_url
                         .as_deref()
@@ -117,10 +138,10 @@ impl ExportService {
                         .map(str::to_owned),
                 }
             }
-            _ => ArticlePreviewState::Building,
+            _ => ArticlePreview::Building,
         };
 
-        Ok(Some(preview))
+        Ok(preview)
     }
 
     async fn newest_deployment(
@@ -301,7 +322,7 @@ mod tests {
             (status, body)
         }
 
-        async fn mock_open_pull_and_article_file(&self) {
+        async fn mock_open_pull(&self) {
             self.mock_token_exchange().await;
             Mock::given(method("GET"))
                 .and(path("/repos/writer/notes/pulls"))
@@ -326,6 +347,10 @@ mod tests {
                 .expect(1)
                 .mount(&self.github)
                 .await;
+        }
+
+        async fn mock_open_pull_and_article_file(&self) {
+            self.mock_open_pull().await;
             Mock::given(method("GET"))
                 .and(path(format!(
                     "/repos/writer/notes/compare/main...{BRANCH_HEAD_SHA}"
@@ -368,6 +393,10 @@ mod tests {
         }
 
         async fn mock_deployment_statuses(&self, statuses: Value) {
+            self.mock_deployment_status_pages(vec![statuses]).await;
+        }
+
+        async fn mock_deployment_status_pages(&self, pages: Vec<Value>) {
             Mock::given(method("GET"))
                 .and(path("/repos/writer/notes/deployments"))
                 .and(query_param("sha", BRANCH_HEAD_SHA))
@@ -377,15 +406,18 @@ mod tests {
                 .expect(1)
                 .mount(&self.github)
                 .await;
-            Mock::given(method("GET"))
-                .and(path("/repos/writer/notes/deployments/12/statuses"))
-                .and(query_param("per_page", "100"))
-                .and(query_param("page", "1"))
-                .and(github_auth())
-                .respond_with(ResponseTemplate::new(200).set_body_json(statuses))
-                .expect(1)
-                .mount(&self.github)
-                .await;
+            for (index, statuses) in pages.into_iter().enumerate() {
+                let page = (index + 1).to_string();
+                Mock::given(method("GET"))
+                    .and(path("/repos/writer/notes/deployments/12/statuses"))
+                    .and(query_param("per_page", "100"))
+                    .and(query_param("page", page))
+                    .and(github_auth())
+                    .respond_with(ResponseTemplate::new(200).set_body_json(statuses))
+                    .expect(1)
+                    .mount(&self.github)
+                    .await;
+            }
         }
 
         async fn mock_no_deployment(&self) {
@@ -463,6 +495,46 @@ mod tests {
 
     #[rstest]
     #[tokio::test]
+    async fn returns_ready_when_success_is_on_a_later_status_page(
+        #[future] preview_fixture: Fixture,
+    ) {
+        let fixture = preview_fixture.await;
+        fixture.mock_open_pull_and_article_file().await;
+        let first_page = Value::Array(
+            (0..100)
+                .map(|_| json!({ "state": "in_progress", "environment_url": "" }))
+                .collect(),
+        );
+        fixture
+            .mock_deployment_status_pages(vec![
+                first_page,
+                json!([{
+                    "state": "success",
+                    "environment_url": "https://branch-preview.example/"
+                }]),
+            ])
+            .await;
+
+        let actual = fixture.get_preview().await;
+
+        assert_eq!(
+            actual,
+            (
+                200,
+                json!({
+                    "preview": {
+                        "status": "ready",
+                        "url": "https://branch-preview.example/posts/2031-04-08/actual-entry"
+                    }
+                })
+            )
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[rstest]
+    #[tokio::test]
     async fn returns_null_when_the_article_pull_request_is_not_open(
         #[future] preview_fixture: Fixture,
     ) {
@@ -489,30 +561,7 @@ mod tests {
     #[tokio::test]
     async fn returns_null_when_the_article_file_is_missing(#[future] preview_fixture: Fixture) {
         let fixture = preview_fixture.await;
-        fixture.mock_token_exchange().await;
-        Mock::given(method("GET"))
-            .and(path("/repos/writer/notes/pulls"))
-            .and(query_param("state", "open"))
-            .and(query_param("head", format!("writer:{ARTICLE_BRANCH}")))
-            .and(github_auth())
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
-                "html_url": "https://github.example/writer/notes/pull/12",
-                "state": "open"
-            }])))
-            .expect(1)
-            .mount(&fixture.github)
-            .await;
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/repos/writer/notes/git/ref/heads/{ARTICLE_BRANCH}"
-            )))
-            .and(github_auth())
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "object": { "sha": BRANCH_HEAD_SHA }
-            })))
-            .expect(1)
-            .mount(&fixture.github)
-            .await;
+        fixture.mock_open_pull().await;
         Mock::given(method("GET"))
             .and(path(format!(
                 "/repos/writer/notes/compare/main...{BRANCH_HEAD_SHA}"

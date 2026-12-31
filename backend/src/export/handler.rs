@@ -12,7 +12,7 @@ use crate::{
     config::{ExportDestination, ExportFormat},
     error::{ApiJson, AppError, ErrorResponse},
     export::github::{
-        ArticleContent, ArticlePreviewState, ArticlePull, ExportError, validate_article_target,
+        ArticleContent, ArticlePreview, ArticlePull, ExportError, validate_article_target,
     },
     images,
 };
@@ -58,20 +58,6 @@ pub struct ArticleFileResponse {
     pub content: Option<String>,
     #[schema(required = true)]
     pub sha: Option<String>,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-#[serde(tag = "status", rename_all = "snake_case")]
-pub enum ArticlePreview {
-    /// The preview deployment has not succeeded yet, or no deployment exists.
-    Building,
-    /// The newest status failed and includes its log URL when available.
-    Failed {
-        #[schema(required = true)]
-        log_url: Option<String>,
-    },
-    /// A successful deployment status includes an environment URL.
-    Ready { url: String },
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -209,12 +195,7 @@ pub async fn get_article_preview(
     let preview = export
         .article_preview(destination, &article_id, query.date.as_deref(), &query.slug)
         .await
-        .map_err(map_export_error)?
-        .map(|preview| match preview {
-            ArticlePreviewState::Building => ArticlePreview::Building,
-            ArticlePreviewState::Failed { log_url } => ArticlePreview::Failed { log_url },
-            ArticlePreviewState::Ready { url } => ArticlePreview::Ready { url },
-        });
+        .map_err(map_export_error)?;
 
     Ok(Json(ArticlePreviewResponse { preview }))
 }

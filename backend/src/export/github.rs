@@ -7,7 +7,7 @@ mod preview;
 mod publication;
 mod pulls;
 
-pub(crate) use preview::ArticlePreviewState;
+pub(crate) use preview::ArticlePreview;
 
 use std::{fs, sync::Arc, time::Duration};
 
@@ -169,26 +169,58 @@ impl ExportService {
         let branch = article_branch(article_id);
         let pull = self.find_open_pull(owner, repo, &branch, &token).await?;
         let target_path = destination.file_path(date, slug);
+        let (_, file) = self
+            .get_article_file_with_location(
+                destination,
+                article_location::ArticleLocationRequest {
+                    owner,
+                    repo,
+                    branch: &branch,
+                    pull: pull.as_ref(),
+                    target_path: &target_path,
+                    token: &token,
+                },
+            )
+            .await?;
+        Ok(file)
+    }
+
+    async fn get_article_file_with_location(
+        &self,
+        destination: &ExportDestination,
+        request: article_location::ArticleLocationRequest<'_>,
+    ) -> Result<(article_location::ArticleLocation, Option<RemoteFile>), ExportError> {
+        let article_location::ArticleLocationRequest {
+            owner,
+            repo,
+            branch,
+            pull,
+            target_path,
+            token,
+        } = request;
         let location = article_location::resolve_article_location(
             self,
             destination,
             article_location::ArticleLocationRequest {
                 owner,
                 repo,
-                branch: &branch,
-                pull: pull.as_ref(),
-                target_path: &target_path,
-                token: &token,
+                branch,
+                pull,
+                target_path,
+                token,
             },
         )
         .await?;
-        self.get_contents_file(
-            destination,
-            &location.current_path,
-            &location.head_oid,
-            &token,
-        )
-        .await
+        let file = self
+            .get_contents_file(
+                destination,
+                &location.current_path,
+                &location.head_oid,
+                token,
+            )
+            .await?;
+
+        Ok((location, file))
     }
 
     pub(crate) async fn publish_article(
