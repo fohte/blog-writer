@@ -16,7 +16,8 @@ export function ArticleFileSyncBanner({
   initialPath,
   initialStatus,
 }: ArticleFileSyncBannerProps) {
-  const { articleId, doc, history, view, replaceBody, openExport } = context
+  const { articleId, doc, history, view, replaceBody, openFileSyncDialog } =
+    context
   const sync = useArticleFileSync({
     articleId,
     initialPath,
@@ -54,7 +55,7 @@ export function ArticleFileSyncBanner({
       canImport={sync.contentHash != null}
       error={sync.error}
       onChangePath={() => {
-        openExport('sync')
+        openFileSyncDialog()
       }}
       onImport={() => {
         const body = doc.getText('body')
@@ -74,7 +75,7 @@ export function ArticleFileSyncBanner({
         void sync.overwrite()
       }}
       onShowDiff={() => {
-        openExport('sync')
+        openFileSyncDialog()
       }}
       onUndo={() => {
         if (view)

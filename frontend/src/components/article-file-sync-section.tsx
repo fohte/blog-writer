@@ -14,6 +14,7 @@ type ArticleFileSyncSectionProps = {
   initialPath?: string | undefined
   initialStatus: ArticleFileSyncStatus
   replaceBody: ArticleEditorContext['replaceBody']
+  onClose: () => void
 }
 
 export function ArticleFileSyncSection({
@@ -23,6 +24,7 @@ export function ArticleFileSyncSection({
   initialPath,
   initialStatus,
   replaceBody,
+  onClose,
 }: ArticleFileSyncSectionProps) {
   const sync = useArticleFileSync({
     articleId,
@@ -56,6 +58,7 @@ export function ArticleFileSyncSection({
       onImport={() => {
         void sync.importFile()
       }}
+      onClose={onClose}
       onOverwrite={() => {
         void sync.overwrite()
       }}

@@ -327,6 +327,11 @@ export interface components {
     }
     /** @enum {string} */
     ArticlePullState: 'open' | 'closed' | 'merged'
+    DestinationFrontmatterFieldResponse: {
+      key: string
+      label: string
+      type: components['schemas']['FrontmatterFieldType']
+    }
     DestinationListResponse: {
       destinations: components['schemas']['DestinationResponse'][]
     }
@@ -335,6 +340,7 @@ export interface components {
       article_url_template: string | null
       base_branch: string
       format: components['schemas']['ExportFormat']
+      frontmatter_fields: components['schemas']['DestinationFrontmatterFieldResponse'][]
       frontmatter_template: string
       id: string
       /** @description Path inside the repository, where `{slug}` stands for the article slug and optional `{date}` stands for the publication date. */
@@ -367,6 +373,8 @@ export interface components {
       /** Format: binary */
       file: string
     }
+    /** @enum {string} */
+    FrontmatterFieldType: 'text' | 'list' | 'image'
     HealthResponse: {
       status: string
     }

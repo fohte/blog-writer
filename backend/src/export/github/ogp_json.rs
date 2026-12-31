@@ -595,6 +595,7 @@ mod tests {
             article_url_template: None,
             format: ExportFormat::Mdx,
             frontmatter_template: String::new(),
+            frontmatter_fields: Vec::new(),
             ogp_json_path: Some("data/card-links.json".to_owned()),
             generated_paths: Vec::new(),
         };

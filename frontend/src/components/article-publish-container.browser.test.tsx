@@ -60,6 +60,7 @@ const destination: ExportDestination = {
   article_url_template: null,
   format: 'markdown',
   frontmatter_template: 'title: {{ title }}\ndate: {{ date }}',
+  frontmatter_fields: [],
 }
 const destinations: ExportDestination[] = [destination]
 
@@ -1637,6 +1638,7 @@ describe('ArticlePublishContainer', () => {
       article_url_template: null,
       format: 'markdown',
       frontmatter_template: 'title: {{ title }}',
+      frontmatter_fields: [],
     }
     const rerender = renderPublish(
       {},
@@ -1789,6 +1791,7 @@ describe('ArticlePublishContainer', () => {
       article_url_template: null,
       format: 'markdown',
       frontmatter_template: 'title: {{ title }}',
+      frontmatter_fields: [],
     }
     renderPublish({}, { destinations: [...destinations, otherDestination] })
     await clickAndWait('差分を見る', waitForDiff)
@@ -1843,6 +1846,7 @@ describe('ArticlePublishContainer', () => {
       article_url_template: null,
       format: 'markdown',
       frontmatter_template: 'title: {{ title }}',
+      frontmatter_fields: [],
     }
     renderPublish(
       {},
@@ -2169,6 +2173,7 @@ describe('ArticlePublishContainer', () => {
             article_url_template: null,
             format: 'mdx',
             frontmatter_template: 'title: {{ title }}\ndate: {{ date }}',
+            frontmatter_fields: [],
           },
         ],
       },

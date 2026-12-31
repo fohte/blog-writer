@@ -16,12 +16,7 @@ const precache = (cache) =>
   )
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then(precache)
-      .then(() => self.skipWaiting()),
-  )
+  event.waitUntil(caches.open(CACHE_NAME).then(precache))
 })
 
 self.addEventListener('activate', (event) => {
@@ -82,5 +77,14 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  event.respondWith(fetch(request).catch(() => caches.match(request)))
+  event.respondWith(
+    fetch(request)
+      .then((response) => {
+        if (response.ok) return response
+        return caches
+          .match(request)
+          .then((cachedResponse) => cachedResponse ?? response)
+      })
+      .catch(() => caches.match(request)),
+  )
 })

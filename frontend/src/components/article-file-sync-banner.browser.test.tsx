@@ -7,7 +7,6 @@ import { page } from 'vitest/browser'
 import * as Y from 'yjs'
 
 import { getBody, setBody } from '#article/body'
-import type { ArticleExportSection } from '#components/article-export-screen'
 import { ArticleFileSyncBanner } from '#components/article-file-sync-banner'
 import { MarkdownEditor } from '#components/markdown-editor'
 import { replaceBody as replaceEditorBody } from '#editor/replace-body'
@@ -21,7 +20,7 @@ let doc: Y.Doc | undefined
 let history: MoveHistory | undefined
 let requests: Array<{ url: string; method: string }> = []
 let fileResponse: unknown
-let openedSections: Array<ArticleExportSection | undefined> = []
+let openDialogCount = 0
 let editorView: EditorView | null = null
 let holdResume = false
 let releaseResume: (() => void) | undefined
@@ -96,9 +95,10 @@ function BannerHarness({
           sourcesVisible: false,
           isMobile: false,
           closePanel: () => {},
-          openExport: (section) => {
-            openedSections.push(section)
+          openFileSyncDialog: () => {
+            openDialogCount += 1
           },
+          closeFileSyncDialog: () => {},
         }}
         initialPath="notes/example.md"
         initialStatus={initialStatus}
@@ -136,7 +136,7 @@ function readBanner() {
     ),
     body: doc === undefined ? null : getBody(doc).toJSON(),
     requests: [...requests],
-    openedSections: [...openedSections],
+    openDialogCount,
   }
 }
 
@@ -159,7 +159,7 @@ async function clickButton(name: string) {
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   requests = []
-  openedSections = []
+  openDialogCount = 0
   holdResume = false
   releaseResume = undefined
   fileResponse = {
@@ -194,11 +194,11 @@ describe('ArticleFileSyncBanner', () => {
       actions: [],
       body: originalBody,
       requests: [],
-      openedSections: [],
+      openDialogCount: 0,
     })
   })
 
-  it('opens the file sync form to compare the changed file', async () => {
+  it('opens the file sync dialog to compare the changed file', async () => {
     mount('external_changed')
     await clickButton('差分を見る')
 
@@ -214,7 +214,7 @@ describe('ArticleFileSyncBanner', () => {
       requests: [
         { url: '/api/articles/sample-article/file-sync', method: 'GET' },
       ],
-      openedSections: ['sync'],
+      openDialogCount: 1,
     })
   })
 
@@ -233,7 +233,7 @@ describe('ArticleFileSyncBanner', () => {
           method: 'POST',
         },
       ],
-      openedSections: [],
+      openDialogCount: 0,
     })
   })
 
@@ -253,7 +253,7 @@ describe('ArticleFileSyncBanner', () => {
           method: 'POST',
         },
       ],
-      openedSections: [],
+      openDialogCount: 0,
     })
   })
 
@@ -287,7 +287,7 @@ describe('ArticleFileSyncBanner', () => {
           method: 'POST',
         },
       ],
-      openedSections: [],
+      openDialogCount: 0,
     })
   })
 
@@ -313,7 +313,7 @@ describe('ArticleFileSyncBanner', () => {
         requests: [
           { url: '/api/articles/sample-article/file-sync', method: 'GET' },
         ],
-        openedSections: [],
+        openDialogCount: 0,
       },
       after: {
         message: null,
@@ -326,7 +326,7 @@ describe('ArticleFileSyncBanner', () => {
             method: 'POST',
           },
         ],
-        openedSections: [],
+        openDialogCount: 0,
       },
     })
   })

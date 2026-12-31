@@ -1494,6 +1494,21 @@
         "type": "string",
         "enum": ["open", "closed", "merged"]
       },
+      "DestinationFrontmatterFieldResponse": {
+        "type": "object",
+        "required": ["key", "label", "type"],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/FrontmatterFieldType"
+          }
+        }
+      },
       "DestinationListResponse": {
         "type": "object",
         "required": ["destinations"],
@@ -1515,7 +1530,8 @@
           "path_template",
           "article_url_template",
           "format",
-          "frontmatter_template"
+          "frontmatter_template",
+          "frontmatter_fields"
         ],
         "properties": {
           "article_url_template": {
@@ -1527,6 +1543,12 @@
           },
           "format": {
             "$ref": "#/components/schemas/ExportFormat"
+          },
+          "frontmatter_fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DestinationFrontmatterFieldResponse"
+            }
           },
           "frontmatter_template": {
             "type": "string"
@@ -1614,6 +1636,10 @@
             "format": "binary"
           }
         }
+      },
+      "FrontmatterFieldType": {
+        "type": "string",
+        "enum": ["text", "list", "image"]
       },
       "HealthResponse": {
         "type": "object",

@@ -70,9 +70,6 @@ function renderWorkspace(listedArticles = articles) {
         readArticlePull={() => undefined}
         articles={listedArticles}
         client={client}
-        exportActive={false}
-        onCloseExport={() => {}}
-        onOpenExport={() => {}}
         onCreateArticle={() => olderArticle}
         onDuplicateArticle={handlers.onDuplicateArticle}
         onOpenArticle={(id) => {

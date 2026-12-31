@@ -29,6 +29,7 @@ const destination: ExportDestination = {
   article_url_template: null,
   format: 'markdown',
   frontmatter_template: 'title: {{ title }}',
+  frontmatter_fields: [],
 }
 
 const articlePulls: ArticlePulls = {
@@ -47,7 +48,7 @@ async function renderEditorAndPublish() {
   function Harness() {
     const [article, setArticle] = useState(initialArticle)
     const articleRef = useRef(article)
-    const [exportActive, setExportActive] = useState(false)
+    const [publishActive, setPublishActive] = useState(false)
     const [client] = useState<SyncClientApi>(() => ({
       start: () => okAsync(undefined),
       getArticleIndexState: () => 'synced',
@@ -101,24 +102,27 @@ async function renderEditorAndPublish() {
       <ArticleEditorPage
         article={article}
         client={client}
-        exportActive={exportActive}
-        exportScreen={({ doc: articleDoc }) => (
-          <ArticlePublishContainer
-            article={article}
-            articlePulls={articlePulls}
-            client={client}
-            destinations={[destination]}
-            doc={articleDoc}
-          />
-        )}
+        publish={{
+          active: publishActive,
+          available: true,
+          onClose: () => {
+            setPublishActive(false)
+          },
+          onOpen: () => {
+            setPublishActive(true)
+          },
+          screen: ({ doc: articleDoc }) => (
+            <ArticlePublishContainer
+              article={article}
+              articlePulls={articlePulls}
+              client={client}
+              destinations={[destination]}
+              doc={articleDoc}
+            />
+          ),
+        }}
         onBack={() => {}}
-        onCloseExport={() => {
-          setExportActive(false)
-        }}
         onLoginAgain={() => {}}
-        onOpenExport={() => {
-          setExportActive(true)
-        }}
         requiresAuthentication={false}
       />
     )
@@ -187,7 +191,7 @@ describe('ArticleEditorPage slug', () => {
       )
     })
     await act(async () => {
-      await userEvent.click(page.getByRole('button', { name: '書き出し' }))
+      await userEvent.click(page.getByRole('button', { name: '公開' }))
     })
     await vi.waitFor(() => {
       if (readPublishedSlug() !== 'early-notes')
