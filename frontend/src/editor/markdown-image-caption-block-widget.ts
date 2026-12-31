@@ -48,7 +48,12 @@ export function createMarkdownImageCaptionBlockWidget(
   if (isBlockWidgetExcluded(range, exclusions)) return null
 
   const active = state.field(markdownImageCaptionStateField)
-  const activeForImage = active?.range.from === image.nodeFrom ? active : null
+  const activeForImage =
+    active &&
+    active.range.to > active.range.from &&
+    active.range.from === image.nodeFrom
+      ? active
+      : null
   const sourceVisible =
     activeForImage === null && selectionTouches(state, range.from, range.to)
   const baseId =

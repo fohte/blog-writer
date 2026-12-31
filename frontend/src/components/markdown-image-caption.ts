@@ -8,9 +8,11 @@ export interface MarkdownImageCaptionProps {
   onFinish: (returnFocus?: boolean, preserveSelection?: boolean) => void
   onFocus: () => void
   onHistory: (action: 'redo' | 'undo') => void
+  onSelectionChange?: (input: HTMLTextAreaElement) => void
 }
 
 type CaptionElementState = {
+  detachObserver: MutationObserver | null
   input: HTMLTextAreaElement
   props: MarkdownImageCaptionProps
 }
@@ -21,6 +23,10 @@ function updateCaption(element: HTMLElement, props: MarkdownImageCaptionProps) {
   const state = states.get(element)
   if (!state) return
   state.props = props
+  if (!props.editing) {
+    state.detachObserver?.disconnect()
+    state.detachObserver = null
+  }
   const { input } = state
   updateInputValue(input, props.caption)
   input.className = props.editing
@@ -31,6 +37,21 @@ function updateCaption(element: HTMLElement, props: MarkdownImageCaptionProps) {
   input.rows = 1
   input.spellcheck = true
   guide(element, props.editing)
+}
+
+function observeCaptionDetach(element: HTMLElement) {
+  const state = states.get(element)
+  if (!state || state.detachObserver) return
+  const editor = element.closest('.cm-editor')
+  if (!editor) return
+  const observer = new MutationObserver(() => {
+    if (element.isConnected) return
+    observer.disconnect()
+    state.detachObserver = null
+    state.props.onDetached()
+  })
+  observer.observe(editor, { childList: true, subtree: true })
+  state.detachObserver = observer
 }
 
 function updateInputValue(
@@ -83,11 +104,18 @@ export function createMarkdownImageCaption(
   help.innerHTML =
     '<span class="hidden sm:inline"><kbd class="rounded-[2px] border border-border bg-muted px-1 font-mono text-[11px]">⏎</kbd> 決定 <kbd class="rounded-[2px] border border-border bg-muted px-1 font-mono text-[11px]">Esc</kbd> 取り消し</span><span class="sm:hidden">改行で決定</span>'
   element.append(input, help)
-  states.set(element, { input, props })
-  input.addEventListener('focus', () => states.get(element)?.props.onFocus())
+  states.set(element, { detachObserver: null, input, props })
+  input.addEventListener('focus', () => {
+    observeCaptionDetach(element)
+    states.get(element)?.props.onFocus()
+  })
   input.addEventListener('input', () =>
     states.get(element)?.props.onChange(input.value),
   )
+  const rememberSelection = () =>
+    states.get(element)?.props.onSelectionChange?.(input)
+  input.addEventListener('select', rememberSelection)
+  input.addEventListener('keyup', rememberSelection)
   input.addEventListener('blur', () => {
     const deferFinish = states.get(element)?.props.onBlur(input) === true
     if (deferFinish) return

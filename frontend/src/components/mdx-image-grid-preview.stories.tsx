@@ -49,7 +49,12 @@ function ImageGridStory({ state }: StoryArgs) {
         }),
       )
     } else {
-      const secondCaption = state === 'one-empty' ? '' : '変更後: まとめて送る'
+      const secondCaption =
+        state === 'one-empty'
+          ? ''
+          : state === 'editing'
+            ? '変更後: '
+            : '変更後: まとめて送る'
       images.push(markdownImage(secondCaption, state))
     }
     element.replaceChildren(createMdxImageGridPreview({ images }))

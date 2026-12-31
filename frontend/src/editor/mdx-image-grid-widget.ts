@@ -1,4 +1,4 @@
-import type { EditorState } from '@codemirror/state'
+import { syntaxTree } from '@codemirror/language'
 import type { EditorView } from '@codemirror/view'
 
 import {
@@ -14,8 +14,8 @@ import {
   updateMarkdownImageCaptionFigure,
 } from '#editor/markdown-image-caption-widget'
 import type { MarkdownImageCaptionOccurrence } from '#markdown/image-caption-identity'
-import { markdownImageData } from '#markdown/image-data'
 import { imageGridImageData } from '#markdown/image-grid-pairs'
+import { parseMdxComponentTag } from '#markdown/mdx-component-tag'
 
 type BlockRange = Readonly<{ from: number; to: number }>
 
@@ -29,7 +29,12 @@ function activeIdForImage(
   occurrence: MarkdownImageCaptionOccurrence,
   activeCaption: ActiveMarkdownImageCaption | null,
 ) {
-  if (activeCaption?.range.from === node.from) return activeCaption.id
+  if (
+    activeCaption &&
+    activeCaption.range.to > activeCaption.range.from &&
+    activeCaption.range.from === node.from
+  )
+    return activeCaption.id
   return occurrence.id === activeCaption?.id
     ? `${occurrence.id}:node:${String(node.from)}`
     : occurrence.id
@@ -50,20 +55,39 @@ function gridCaptionIdentity(
     .join('\u0000')
 }
 
-function finishGridCaption(view: EditorView, activeRangeTo: number): number {
-  const closingFrom = view.state.doc
-    .toString()
-    .indexOf('</ImageGrid', activeRangeTo)
+function finishGridCaption(
+  view: EditorView,
+  activeRangeTo: number,
+  externalBlur: boolean,
+): number {
+  const { doc } = view.state
+  let openingFrom = -1
+  let closingFrom = -1
+  const cursor = syntaxTree(view.state).cursor()
+  while (cursor.next()) {
+    if (
+      cursor.name !== 'MdxComponentTag' ||
+      cursor.from !== doc.lineAt(cursor.from).from
+    )
+      continue
+    const tag = parseMdxComponentTag(doc.sliceString(cursor.from, cursor.to))
+    if (tag?.name !== 'ImageGrid') continue
+    if (!tag.closing && cursor.from <= activeRangeTo) openingFrom = cursor.from
+    if (tag.closing && cursor.from >= activeRangeTo) {
+      closingFrom = cursor.from
+      break
+    }
+  }
   if (closingFrom === -1) return activeRangeTo
-  const closingLine = view.state.doc.lineAt(closingFrom)
-  return closingLine.to < view.state.doc.length
-    ? closingLine.to + 1
-    : closingLine.to
+  const closingLine = doc.lineAt(closingFrom)
+  if (closingLine.number < doc.lines)
+    return doc.line(closingLine.number + 1).from
+  if (externalBlur && openingFrom > 0) return doc.lineAt(openingFrom - 1).to
+  return closingLine.to
 }
 
 function createGridImages(
   view: EditorView,
-  state: EditorState,
   grid: ImageGridWidgetSource,
   markdown: string,
   occurrences: ReadonlyMap<number, MarkdownImageCaptionOccurrence>,
@@ -78,11 +102,10 @@ function createGridImages(
         source: image.source,
         src: image.src,
       })
-      figure.dataset['gridImageKind'] = node.name
       return [figure]
     }
     const captionData = occurrences.get(node.from)
-    const captionImage = markdownImageData(state.doc, node)
+    const captionImage = captionData?.image
     if (!captionData || !captionImage) return []
     const figure = createMarkdownImageCaptionFigure(
       view,
@@ -91,7 +114,6 @@ function createGridImages(
       captionData.occurrence,
       finishGridCaption,
     )
-    figure.dataset['gridImageKind'] = node.name
     return [figure]
   })
 }
@@ -99,7 +121,6 @@ function createGridImages(
 function updateGridImages(
   preview: HTMLElement,
   view: EditorView,
-  state: EditorState,
   grid: ImageGridWidgetSource,
   markdown: string,
   occurrences: ReadonlyMap<number, MarkdownImageCaptionOccurrence>,
@@ -108,47 +129,6 @@ function updateGridImages(
   const children = [...preview.children].filter(
     (child): child is HTMLElement => child instanceof HTMLElement,
   )
-  const structureChanged =
-    children.length !== grid.images.length ||
-    children.some(
-      (child, index) =>
-        child.dataset['gridImageKind'] !== grid.images[index]?.name,
-    )
-  if (structureChanged) {
-    if (activeCaption) {
-      const node = grid.images.find(
-        (candidate) => candidate.from === activeCaption.range.from,
-      )
-      const child = children.find(
-        (candidate) =>
-          candidate.querySelector('figcaption')?.dataset['imageCaptionId'] ===
-          activeCaption.id,
-      )
-      const captionData = node ? occurrences.get(node.from) : undefined
-      const image = node ? markdownImageData(state.doc, node) : null
-      if (node && child && captionData && image)
-        updateMarkdownImageCaptionFigure(
-          child,
-          view,
-          image,
-          activeIdForImage(node, captionData, activeCaption),
-          captionData.occurrence,
-          finishGridCaption,
-        )
-    }
-    preview.replaceChildren(
-      ...createGridImages(
-        view,
-        state,
-        grid,
-        markdown,
-        occurrences,
-        activeCaption,
-      ),
-    )
-    return
-  }
-
   for (const [index, node] of grid.images.entries()) {
     const child = children[index]
     const image = imageGridImageData(markdown, node)
@@ -162,7 +142,7 @@ function updateGridImages(
       continue
     }
     const captionData = occurrences.get(node.from)
-    const captionImage = markdownImageData(state.doc, node)
+    const captionImage = captionData?.image
     if (!captionData || !captionImage) continue
     updateMarkdownImageCaptionFigure(
       child,
@@ -176,7 +156,6 @@ function updateGridImages(
 }
 
 export function createMdxImageGridBlockWidget(
-  state: EditorState,
   grid: ImageGridWidgetSource,
   markdown: string,
   gridSource: string,
@@ -189,7 +168,6 @@ export function createMdxImageGridBlockWidget(
       createMdxImageGridPreview({
         images: createGridImages(
           view,
-          state,
           grid,
           markdown,
           occurrences,
@@ -205,7 +183,6 @@ export function createMdxImageGridBlockWidget(
         updateGridImages(
           preview,
           view,
-          state,
           grid,
           markdown,
           occurrences,

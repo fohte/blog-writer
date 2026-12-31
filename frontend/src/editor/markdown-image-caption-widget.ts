@@ -32,6 +32,12 @@ type CaptionDraft = {
   start: number
 }
 
+type CaptionFinishPosition = (
+  view: EditorView,
+  activeRangeTo: number,
+  externalBlur: boolean,
+) => number
+
 const captionDraftByView = new WeakMap<EditorView, Map<string, CaptionDraft>>()
 
 function rememberCaptionDraft(
@@ -103,10 +109,11 @@ function currentImageForCaption(
   occurrence: number,
 ): MarkdownImageData | null {
   const active = view.state.field(markdownImageCaptionStateField)
-  return (
-    (active?.id === id ? currentImage(view, active.range.from) : null) ??
-    imageBySrcAndOccurrence(view, src, occurrence)
-  )
+  if (active?.id === id)
+    return active.range.to > active.range.from
+      ? currentImage(view, active.range.from)
+      : null
+  return imageBySrcAndOccurrence(view, src, occurrence)
 }
 
 function currentCaption(view: EditorView, id: string) {
@@ -152,7 +159,7 @@ export function syncMarkdownImageCaptionInput(
 
 function updateCaption(view: EditorView, id: string, value: string) {
   const active = view.state.field(markdownImageCaptionStateField)
-  if (active?.id !== id) return
+  if (active?.id !== id || active.range.to <= active.range.from) return
   const image = currentImage(view, active.range.from)
   const escaped = escapeMarkdownImageCaption(value)
   if (
@@ -173,6 +180,7 @@ function updateCaption(view: EditorView, id: string, value: string) {
       insert: escaped,
       to: active.altRange.to,
     },
+    scrollIntoView: false,
   })
   if (figure && image) {
     updateMarkdownImagePreview(figure, {
@@ -189,13 +197,17 @@ function finishCaption(
   cancel: boolean,
   returnFocus = false,
   preserveSelection = false,
-  finishPosition?: (view: EditorView, activeRangeTo: number) => number,
+  finishPosition?: CaptionFinishPosition,
 ) {
   const active = view.state.field(markdownImageCaptionStateField)
   if (active?.id !== id) return
-  const image = currentImage(view, active.range.from)
+  const image =
+    active.range.to > active.range.from
+      ? currentImage(view, active.range.from)
+      : null
   const changes =
     cancel &&
+    image !== null &&
     view.state.doc.sliceString(active.altRange.from, active.altRange.to) !==
       active.initialAlt
       ? {
@@ -213,9 +225,10 @@ function finishCaption(
   const changeDelta = changes
     ? changes.insert.length - (changes.to - changes.from)
     : 0
+  const externalBlur = !cancel && !returnFocus && !preserveSelection
   const lineTo = (image?.lineTo ?? active.range.to) + changeDelta
   const nextLine = finishPosition
-    ? finishPosition(view, active.range.to) + changeDelta
+    ? finishPosition(view, active.range.to, externalBlur) + changeDelta
     : lineTo < view.state.doc.length + changeDelta
       ? lineTo + 1
       : lineTo
@@ -259,7 +272,7 @@ function focusCaption(
       range: { from: current.nodeFrom, to: current.lineTo },
     }),
     ...(selected ? {} : { selection: { anchor: current.lineTo } }),
-    scrollIntoView: !selected,
+    scrollIntoView: false,
   })
 }
 
@@ -307,7 +320,7 @@ function captionProps(
   image: MarkdownImageData,
   id: string,
   occurrence: number,
-  finishPosition?: (view: EditorView, activeRangeTo: number) => number,
+  finishPosition?: CaptionFinishPosition,
 ) {
   const active = view.state.field(markdownImageCaptionStateField)
   return {
@@ -326,12 +339,26 @@ function captionProps(
     },
     onDetached: () => {
       const active = view.state.field(markdownImageCaptionStateField)
-      if (active?.id !== id) return
+      if (!view.dom.isConnected || active?.id !== id) return
       const captionIsMounted = [
         ...view.dom.querySelectorAll<HTMLElement>('figcaption'),
       ].some((element) => element.dataset['imageCaptionId'] === id)
-      if (!captionIsMounted && syntaxTree(view.state).length >= active.range.to)
-        finishCaption(view, id, false, true)
+      const imageStillExists =
+        active.range.to > active.range.from &&
+        currentImage(view, active.range.from) !== null
+      if (
+        !captionIsMounted &&
+        !imageStillExists &&
+        syntaxTree(view.state).length >= active.range.to
+      ) {
+        finishCaption(view, id, false, false, false, finishPosition)
+        view.contentDOM.blur()
+        // Safari can route the next keystroke through the editor's retained DOM selection.
+        view.dom.ownerDocument.getSelection()?.removeAllRanges()
+        requestAnimationFrame(() => {
+          view.contentDOM.blur()
+        })
+      }
     },
     onFinish: (returnFocus?: boolean, preserveSelection?: boolean) => {
       finishCaption(
@@ -349,6 +376,9 @@ function captionProps(
     onHistory: (action: 'redo' | 'undo') => {
       history(view, action)
     },
+    onSelectionChange: (input: HTMLTextAreaElement) => {
+      rememberCaptionDraft(view, id, input)
+    },
   }
 }
 
@@ -357,7 +387,7 @@ function captionPropsWithDraft(
   image: MarkdownImageData,
   id: string,
   occurrence: number,
-  finishPosition?: (view: EditorView, activeRangeTo: number) => number,
+  finishPosition?: CaptionFinishPosition,
 ) {
   return {
     draft: captionDraftByView.get(view)?.get(id),
@@ -370,7 +400,7 @@ export function createMarkdownImageCaptionFigure(
   image: MarkdownImageData,
   id: string,
   occurrence: number,
-  finishPosition?: (view: EditorView, activeRangeTo: number) => number,
+  finishPosition?: CaptionFinishPosition,
 ) {
   const { draft, props } = captionPropsWithDraft(
     view,
@@ -415,7 +445,7 @@ export function updateMarkdownImageCaptionFigure(
   image: MarkdownImageData,
   id: string,
   occurrence: number,
-  finishPosition?: (view: EditorView, activeRangeTo: number) => number,
+  finishPosition?: CaptionFinishPosition,
 ) {
   const active = view.state.field(markdownImageCaptionStateField)
   const input = figure.querySelector<HTMLTextAreaElement>('figcaption textarea')
@@ -448,7 +478,7 @@ export function createMarkdownImageCaptionWidget(
   id: string,
   occurrence: number,
   editing: boolean,
-  finishPosition?: (view: EditorView, activeRangeTo: number) => number,
+  finishPosition?: CaptionFinishPosition,
 ) {
   return createBlockWidget(
     (view) => {

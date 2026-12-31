@@ -219,6 +219,7 @@ export function buildMdxBlockWidgetDecorations(
     const activeCaption = state.field(markdownImageCaptionStateField)
     const editingCaptionInGrid =
       activeCaption !== null &&
+      activeCaption.range.to > activeCaption.range.from &&
       activeCaption.range.from > range.from &&
       activeCaption.range.from < range.to
     const imageExclusions = exclusions.filter(
@@ -237,7 +238,6 @@ export function buildMdxBlockWidgetDecorations(
 
     const source = state.doc.sliceString(range.from, range.to)
     const widget = createMdxImageGridBlockWidget(
-      state,
       grid,
       markdown,
       source,
