@@ -4,7 +4,7 @@ use crate::{config::ExportDestination, safe_fetch::SafeFetchService};
 
 use super::{
     ArticleContent, CreatePullRequest, CreatedPullResponse, ExportError, ExportService,
-    article_branch, article_location, ogp_json, pull_files, successful_response,
+    article_branch, article_location, compare, ogp_json, successful_response,
     validate_article_target,
 };
 
@@ -95,7 +95,7 @@ pub(super) async fn publish_article(
         }
     }
 
-    let deletions = pull_files::candidate_deletions(&target_path, &location.candidate_paths);
+    let deletions = compare::candidate_deletions(&target_path, &location.candidate_paths);
     if additions.is_empty() && deletions.is_empty() {
         return match pull {
             Some(pull) => Ok(pull.html_url),

@@ -1,6 +1,6 @@
 use crate::config::ExportDestination;
 
-use super::{ExportError, ExportService, PullResponse, pull_files};
+use super::{ExportError, ExportService, PullResponse, compare};
 
 pub(super) struct ArticleLocation {
     pub head_oid: String,
@@ -24,12 +24,12 @@ pub(super) async fn resolve_article_location(
         .await?
         .ok_or(ExportError::GitHubRequest)?;
     let candidate_paths = match pull {
-        Some(pull) => {
-            pull_files::article_paths(service, owner, repo, destination, pull, token).await?
+        Some(_) => {
+            compare::article_paths(service, owner, repo, destination, &head_oid, token).await?
         }
         None => Vec::new(),
     };
-    let current_path = pull_files::current_article_path(target_path, &candidate_paths);
+    let current_path = compare::current_article_path(target_path, &candidate_paths);
 
     Ok(ArticleLocation {
         head_oid,

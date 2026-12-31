@@ -3,12 +3,17 @@ use serde::Deserialize;
 
 use crate::config::ExportDestination;
 
-use super::{ExportError, ExportService, PullResponse, successful_response};
+use super::{ExportError, ExportService, successful_response};
 
 #[derive(Debug, Deserialize)]
-struct PullFile {
+struct ChangedFile {
     filename: String,
     status: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct CompareResponse {
+    files: Vec<ChangedFile>,
 }
 
 pub(super) async fn article_paths(
@@ -16,22 +21,22 @@ pub(super) async fn article_paths(
     owner: &str,
     repo: &str,
     destination: &ExportDestination,
-    pull: &PullResponse,
+    head_oid: &str,
     token: &str,
 ) -> Result<Vec<String>, ExportError> {
-    let number = pull.number.to_string();
-    let mut url = service.github_url(owner, repo, &["pulls", &number, "files"])?;
-    url.query_pairs_mut().append_pair("per_page", "100");
+    let base_head = format!("{}...{head_oid}", destination.base_branch);
+    let url = service.github_url(owner, repo, &["compare", &base_head])?;
     let response = service
         .send_github(service.github_request(Method::GET, url, token))
         .await?;
     let response = successful_response(response).await?;
-    let files = response
-        .json::<Vec<PullFile>>()
+    let compare = response
+        .json::<CompareResponse>()
         .await
         .map_err(|_| ExportError::InvalidResponse)?;
 
-    Ok(files
+    Ok(compare
+        .files
         .into_iter()
         .filter(|file| matches!(file.status.as_str(), "added" | "renamed" | "copied"))
         .filter(|file| destination.matches_file_path(&file.filename))
