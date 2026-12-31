@@ -120,11 +120,8 @@ function render({
         articleId="article-title-proposals"
         doc={doc}
         editorExtensions={() => [storedProposalExtension(doc)]}
-        exportActive={false}
         layout={layout}
         onBack={() => {}}
-        onCloseExport={() => {}}
-        onOpenExport={() => {}}
         onSlugChange={(nextSlug) => {
           if (slugSaves) {
             currentSlug = nextSlug

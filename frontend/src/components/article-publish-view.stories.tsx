@@ -1,20 +1,21 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
 import { ArticlePublishView } from '#components/article-publish-view'
+import type { ExportDestination } from '#lib/article-export-api'
 
-const destinations = [
-  {
-    id: 'sample-site',
-    repository: 'example/site',
-    base_branch: 'main',
-    path_template: 'posts/{slug}.md',
-    article_url_template: null,
-    format: 'markdown',
-    frontmatter_template: 'title: {{ title }}\ndate: {{ date }}',
-  },
-] as const
-const multipleDestinations = [
-  ...destinations,
+const destination: ExportDestination = {
+  id: 'sample-site',
+  repository: 'example/site',
+  base_branch: 'main',
+  path_template: 'posts/{slug}.md',
+  article_url_template: null,
+  format: 'markdown',
+  frontmatter_template: 'title: {{ title }}\ndate: {{ date }}',
+  frontmatter_fields: [],
+}
+const destinations = [destination]
+const multipleDestinations: ExportDestination[] = [
+  destination,
   {
     id: 'another-site',
     repository: 'example/another-site',
@@ -23,8 +24,9 @@ const multipleDestinations = [
     article_url_template: null,
     format: 'markdown',
     frontmatter_template: 'title: {{ title }}',
+    frontmatter_fields: [],
   },
-] as const
+]
 
 const meta = {
   component: ArticlePublishView,
@@ -109,7 +111,7 @@ export const DateBasedPath: Story = {
   args: {
     destinations: [
       {
-        ...destinations[0],
+        ...destination,
         path_template: 'posts/{date}-{slug}.md',
       },
     ],
@@ -138,7 +140,7 @@ export const MissingDate: Story = {
   args: {
     destinations: [
       {
-        ...destinations[0],
+        ...destination,
         path_template: 'posts/{date}-{slug}.md',
       },
     ],
@@ -152,7 +154,7 @@ export const SlugDateWithoutFrontmatterDate: Story = {
   args: {
     destinations: [
       {
-        ...destinations[0],
+        ...destination,
         path_template: 'posts/{date}-{slug}.md',
       },
     ],

@@ -4,7 +4,9 @@ use thiserror::Error;
 
 mod export;
 mod export_image;
-pub use export::{ExportConfig, ExportDestination, ExportFormat};
+pub use export::{
+    ExportConfig, ExportDestination, ExportFormat, FrontmatterField, FrontmatterFieldType,
+};
 pub(crate) use export::{valid_export_date, valid_export_slug};
 pub use export_image::ExportImageConfig;
 

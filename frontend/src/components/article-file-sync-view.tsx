@@ -2,7 +2,7 @@ import { Button } from '@fohte/ui/button'
 import { Input } from '@fohte/ui/input'
 import { useId } from 'react'
 
-import { TextDiffView } from '#components/text-diff-view'
+import { ArticleFileSyncDiffView } from '#components/article-file-sync-diff-view'
 import type { ArticleFileSyncStatus } from '#lib/file-sync-api'
 import { normalizeLineEndings } from '#lib/normalize-line-endings'
 
@@ -19,6 +19,7 @@ type ArticleFileSyncViewProps = {
   onSetPath: () => void
   onImport: () => void
   onOverwrite: () => void
+  onClose: () => void
 }
 
 const statusLabels: Record<ArticleFileSyncStatus, string> = {
@@ -26,6 +27,8 @@ const statusLabels: Record<ArticleFileSyncStatus, string> = {
   synced: '同期済み',
   external_changed: '外部で変更あり',
 }
+const secondaryButtonClassName =
+  'article-file-sync-control h-11 rounded-none !border-muted-foreground-strong !bg-transparent px-4 !font-normal hover:!bg-muted sm:h-9'
 
 export function ArticleFileSyncView({
   status,
@@ -40,39 +43,53 @@ export function ArticleFileSyncView({
   onSetPath,
   onImport,
   onOverwrite,
+  onClose,
 }: ArticleFileSyncViewProps) {
   const pathId = useId()
   const fileExists = content !== null && content !== undefined
+  const showDiff = status === 'external_changed' && fileExists
+  const fileMissing =
+    status === 'external_changed' &&
+    content === null &&
+    error === undefined &&
+    !busy
 
   return (
-    <div className="flex flex-col gap-5">
-      <p className="text-sm leading-relaxed text-muted-foreground-strong">
+    <div className="flex flex-col gap-4">
+      <p className="article-file-sync-copy text-muted-foreground-strong">
         本文を編集すると、このファイルに自動で書き込みます。ファイル側の変更は自動では取り込みません。
       </p>
-      <p className="font-mono text-xs text-muted-foreground-strong">
-        状態{' '}
-        <span
-          aria-live="polite"
-          className="text-foreground"
-          data-state={status}
-          role="status"
-        >
-          {statusLabels[status]}
-        </span>
-      </p>
-      {directory !== undefined && directory !== null && directory.length > 0 ? (
-        <div className="flex min-w-0 flex-col gap-1">
-          <span className="text-xs font-bold text-muted-foreground-strong">
-            同期フォルダー
+      <dl className="article-file-sync-metadata text-xs text-muted-foreground-strong">
+        <dt>状態</dt>
+        <dd className="min-w-0 break-all font-mono text-foreground">
+          {status === 'unset' ? null : (
+            <span
+              aria-hidden="true"
+              className={
+                status === 'external_changed' ? 'text-destructive' : ''
+              }
+            >
+              {status === 'synced' ? '✓ ' : '! '}
+            </span>
+          )}
+          <span aria-live="polite" data-state={status} role="status">
+            {statusLabels[status]}
           </span>
-          <span className="break-all font-mono text-xs text-foreground">
-            {directory}
-          </span>
-        </div>
-      ) : null}
+        </dd>
+        {directory !== undefined &&
+        directory !== null &&
+        directory.length > 0 ? (
+          <>
+            <dt>同期フォルダー</dt>
+            <dd className="min-w-0 break-all font-mono text-foreground">
+              {directory}
+            </dd>
+          </>
+        ) : null}
+      </dl>
       <div className="flex flex-col gap-1.5">
         <label
-          className="text-xs font-bold text-muted-foreground-strong"
+          className="text-xs font-normal text-muted-foreground-strong"
           htmlFor={pathId}
         >
           同期フォルダー配下のパス
@@ -80,7 +97,7 @@ export function ArticleFileSyncView({
         <div className="flex gap-2">
           <Input
             autoComplete="off"
-            className="font-mono"
+            className="article-file-sync-path-input h-11 bg-background font-mono text-base dark:bg-background md:article-file-sync-path-input-desktop sm:h-9"
             disabled={busy}
             id={pathId}
             onChange={(event) => {
@@ -90,6 +107,7 @@ export function ArticleFileSyncView({
             value={path}
           />
           <Button
+            className={secondaryButtonClassName}
             disabled={busy || path.trim().length === 0}
             onClick={onSetPath}
             type="button"
@@ -99,53 +117,22 @@ export function ArticleFileSyncView({
           </Button>
         </div>
       </div>
-      {status === 'external_changed' && fileExists ? (
+      {showDiff ? (
         <>
-          <section className="flex flex-col gap-2">
-            <h2 className="text-base font-bold">ファイルとの差分</h2>
-            <TextDiffView
-              modified={body}
-              modifiedLabel="アプリの本文"
-              original={normalizeLineEndings(content)}
-              originalLabel="ファイルの内容"
-            />
-          </section>
-          <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
-            <span className="flex-1 basis-75 text-sm leading-relaxed text-muted-foreground-strong">
-              ファイルへの書き込みだけ止めています。取り込んだ内容は 1
-              回の取り消しで戻せます。
-            </span>
-            <Button
-              disabled={busy}
-              onClick={onOverwrite}
-              type="button"
-              variant="outline"
-            >
-              アプリの内容で上書き
-            </Button>
-            <Button
-              disabled={busy || contentHash == null}
-              onClick={onImport}
-              type="button"
-              variant="solid"
-            >
-              ファイルの内容を取り込む
-            </Button>
-          </div>
+          <ArticleFileSyncDiffView
+            modified={normalizeLineEndings(body)}
+            original={normalizeLineEndings(content)}
+          />
+          <p className="article-file-sync-copy text-muted-foreground-strong">
+            ファイルへの書き込みだけ止めています。取り込んだ内容は 1
+            回の取り消しで戻せます。
+          </p>
         </>
       ) : null}
-      {status === 'external_changed' &&
-      content === null &&
-      error === undefined &&
-      !busy ? (
-        <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
-          <span className="flex-1 basis-75 text-sm leading-relaxed text-muted-foreground-strong">
-            同期先のファイルが見つかりません。作り直すか、パスを指定し直してください。
-          </span>
-          <Button onClick={onOverwrite} type="button" variant="solid">
-            作り直す
-          </Button>
-        </div>
+      {fileMissing ? (
+        <p className="article-file-sync-copy text-muted-foreground-strong">
+          同期先のファイルが見つかりません。作り直すか、パスを指定し直してください。
+        </p>
       ) : null}
       {busy ? (
         <p
@@ -165,6 +152,54 @@ export function ArticleFileSyncView({
           {error}
         </p>
       ) : null}
+      <div
+        className={
+          showDiff || fileMissing
+            ? 'flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end'
+            : 'flex justify-end'
+        }
+      >
+        <Button
+          className={secondaryButtonClassName}
+          onClick={onClose}
+          type="button"
+          variant="outline"
+        >
+          閉じる
+        </Button>
+        {showDiff ? (
+          <>
+            <Button
+              className={secondaryButtonClassName}
+              disabled={busy}
+              onClick={onOverwrite}
+              type="button"
+              variant="outline"
+            >
+              アプリの内容で上書き
+            </Button>
+            <Button
+              className="article-file-sync-control h-11 rounded-none px-4 sm:h-9"
+              disabled={busy || contentHash == null}
+              onClick={onImport}
+              type="button"
+              variant="solid"
+            >
+              ファイルの内容を取り込む
+            </Button>
+          </>
+        ) : null}
+        {fileMissing ? (
+          <Button
+            className="article-file-sync-control h-11 rounded-none px-4 sm:h-9"
+            onClick={onOverwrite}
+            type="button"
+            variant="solid"
+          >
+            作り直す
+          </Button>
+        ) : null}
+      </div>
     </div>
   )
 }

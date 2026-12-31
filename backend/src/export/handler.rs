@@ -9,7 +9,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::{
     app::AppState,
-    config::{ExportDestination, ExportFormat},
+    config::{ExportDestination, ExportFormat, FrontmatterFieldType},
     error::{ApiJson, AppError, ErrorResponse},
     export::github::{
         ArticleContent, ArticlePreview, ArticlePull, ExportError, PublishedArticle,
@@ -35,6 +35,15 @@ pub struct DestinationResponse {
     pub article_url_template: Option<String>,
     pub format: ExportFormat,
     pub frontmatter_template: String,
+    pub frontmatter_fields: Vec<DestinationFrontmatterFieldResponse>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DestinationFrontmatterFieldResponse {
+    pub key: String,
+    pub label: String,
+    #[serde(rename = "type")]
+    pub field_type: FrontmatterFieldType,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -290,6 +299,15 @@ fn to_destination_response(destination: &ExportDestination) -> DestinationRespon
         article_url_template: destination.article_url_template.clone(),
         format: destination.format,
         frontmatter_template: destination.frontmatter_template.clone(),
+        frontmatter_fields: destination
+            .frontmatter_fields
+            .iter()
+            .map(|field| DestinationFrontmatterFieldResponse {
+                key: field.key.clone(),
+                label: field.label.clone(),
+                field_type: field.field_type,
+            })
+            .collect(),
     }
 }
 

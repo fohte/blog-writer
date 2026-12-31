@@ -91,11 +91,22 @@ function ArticleEditorPreview({
               )
             : undefined
         }
-        exportScreen={integrations ? () => null : undefined}
-        exportActive={false}
-        exportSection={undefined}
-        onOpenExport={() => {}}
-        onCloseExport={() => {}}
+        fileSync={
+          integrations
+            ? {
+                configurationError: undefined,
+                dialog: () => null,
+                enabled: true,
+              }
+            : undefined
+        }
+        publish={{
+          active: false,
+          available: integrations,
+          onClose: () => {},
+          onOpen: () => {},
+          screen: () => null,
+        }}
         initialOutlineMode={outlineMode}
         initialPanel={initialPanel}
         layout={layout}

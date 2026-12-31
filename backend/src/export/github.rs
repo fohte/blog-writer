@@ -586,6 +586,7 @@ mod tests {
             article_url_template: None,
             format: ExportFormat::Mdx,
             frontmatter_template: "title: {{ title }}".to_owned(),
+            frontmatter_fields: Vec::new(),
             ogp_json_path: None,
         }
     }

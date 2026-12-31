@@ -1,4 +1,4 @@
-import { Button } from '@fohte/ui/button'
+import type { ReactNode } from 'react'
 
 import { AppHeader } from '#components/app-header'
 import { MobileEditorHeader } from '#components/mobile-editor-header'
@@ -14,7 +14,7 @@ type ArticleEditorHeaderProps = {
   title: string
   syncStatus?: SyncState | undefined
   onBack: () => void
-  onExport?: (() => void) | undefined
+  actions?: ReactNode
 }
 
 export function ArticleEditorHeader({
@@ -23,7 +23,7 @@ export function ArticleEditorHeader({
   title,
   syncStatus,
   onBack,
-  onExport,
+  actions,
 }: ArticleEditorHeaderProps) {
   const status = syncStatus ? <SyncStatus state={syncStatus} /> : undefined
 
@@ -31,29 +31,17 @@ export function ArticleEditorHeader({
   if (mobile)
     return (
       <MobileEditorHeader
+        actions={actions}
         onBack={onBack}
-        onExport={onExport}
         status={status}
         title={title}
       />
     )
   return (
     <AppHeader
-      actions={
-        onExport ? (
-          <Button
-            onClick={() => {
-              onExport()
-            }}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            書き出し
-          </Button>
-        ) : null
-      }
+      actions={actions}
       articleTitle={title}
+      compact
       onHome={onBack}
       status={status}
     />
