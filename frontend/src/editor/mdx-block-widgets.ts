@@ -95,7 +95,9 @@ function collectMdxSyntaxNodes(state: EditorState): MdxSyntaxNodes {
   const cursor = syntaxTree(state).cursor()
   while (cursor.next()) {
     if (cursor.name === 'MdxComponentTag') tags.push(cursor.node)
+    if (cursor.name === 'Image') images.push(cursor.node)
     if (
+      cursor.name === 'HTMLTag' &&
       isImageGridImageCandidate(
         cursor.name,
         state.doc.sliceString(cursor.from, cursor.to),

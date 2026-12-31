@@ -90,7 +90,9 @@ export function topLevelBlocks(markdown: string): MarkdownBlockRange[] {
         source: markdown.slice(syntaxCursor.from, syntaxCursor.to),
       })
     }
+    if (syntaxCursor.name === 'Image') images.push(syntaxCursor.node)
     if (
+      syntaxCursor.name === 'HTMLTag' &&
       isImageGridImageCandidate(
         syntaxCursor.name,
         markdown.slice(syntaxCursor.from, syntaxCursor.to),

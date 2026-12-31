@@ -1637,6 +1637,42 @@ describe('Markdown MDX component previews', () => {
     })
   })
 
+  it('renders multiple img tags in one ImageGrid', () => {
+    const source = [
+      'Before',
+      '<ImageGrid>',
+      '<img src="https://assets.example.test/first.png" alt="First" />',
+      '  <img src="/api/images/second.png" alt="Second" />',
+      '</ImageGrid>',
+    ].join('\n')
+    const { body, content } = mountMarkdownEditor(source)
+    const readOutput = () => ({
+      body: body.toJSON(),
+      images: [
+        ...(content?.querySelectorAll<HTMLImageElement>(
+          '.cm-markdown-block-widget img',
+        ) ?? []),
+      ].map((image) => ({
+        alt: image.alt,
+        src: image.getAttribute('src'),
+      })),
+      widgetCount: content?.querySelectorAll('.cm-markdown-block-widget')
+        .length,
+    })
+
+    expect(readOutput()).toEqual({
+      body: source,
+      images: [
+        {
+          alt: 'First',
+          src: 'https://assets.example.test/first.png',
+        },
+        { alt: 'Second', src: '/api/images/second.png' },
+      ],
+      widgetCount: 1,
+    })
+  })
+
   it('keeps HTML-like text in markdown image alt text', () => {
     const source =
       'Before\n<ImageGrid>\n![<T>](https://assets.example.test/a.png)\n</ImageGrid>'
@@ -1700,6 +1736,11 @@ describe('Markdown MDX component previews', () => {
     {
       name: 'an unsafe image source',
       content: '<img src="javascript:alert(1)" />',
+    },
+    {
+      name: 'a valid image followed by an unsafe img tag',
+      content:
+        '<img src="/api/images/safe.png" />\n<img src="javascript:alert(1)" />',
     },
     {
       name: 'an unquoted attribute value',
