@@ -558,11 +558,6 @@ describe('Markdown image captions', () => {
       () => content.querySelector('figcaption textarea') !== null,
       { timeout: 5_000 },
     )
-    const parsedTo = syntaxTree(view.state).length
-    const partialParse = {
-      documentIncomplete: parsedTo < source.length,
-      imageParsed: parsedTo >= imageLineEnd,
-    }
     const input = content.querySelector<HTMLTextAreaElement>(
       'figcaption textarea',
     )
@@ -575,6 +570,11 @@ describe('Markdown image captions', () => {
         guideHidden: content.querySelector<HTMLElement>('[data-caption-guide]')
           ?.hidden,
         placeholder: input.placeholder,
+      }
+      const parsedToAtEscape = syntaxTree(view.state).length
+      const partialParseAtEscape = {
+        documentIncomplete: parsedToAtEscape < source.length,
+        imageParsed: parsedToAtEscape >= imageLineEnd,
       }
       await userEvent.keyboard('{Escape}')
       const afterCancel = {
@@ -593,7 +593,7 @@ describe('Markdown image captions', () => {
         inputValue: input.value,
         imageAlt:
           content.querySelector('figure img')?.getAttribute('alt') ?? null,
-        partialParse,
+        partialParseAtEscape,
         selection: view.state.selection.main.head,
       })
       expect(readOutput()).toEqual({
@@ -601,7 +601,7 @@ describe('Markdown image captions', () => {
         body: source,
         duringEdit: { guideHidden: false, placeholder: '' },
         focused: true,
-        partialParse: {
+        partialParseAtEscape: {
           documentIncomplete: true,
           imageParsed: true,
         },
@@ -818,7 +818,6 @@ describe('Markdown image captions', () => {
           clientY: upPoint.y,
         }),
       )
-      const selectionBeforeFinish = { anchor: start, head: end }
       await new Promise<void>((resolve) => {
         requestAnimationFrame(() => {
           resolve()
@@ -828,20 +827,15 @@ describe('Markdown image captions', () => {
       const readOutput = () => ({
         body: body.toJSON(),
         focused: document.activeElement === view.contentDOM,
-        rangeSelected:
-          selectionBeforeFinish.anchor !== selectionBeforeFinish.head,
         selectionAfterFinish: {
           anchor: view.state.selection.main.anchor,
           head: view.state.selection.main.head,
         },
-        selectionBeforeFinish,
       })
       expect(readOutput()).toEqual({
         body: '![edited](https://image.example.test/photo.png)\nAfter text',
         focused: true,
-        rangeSelected: true,
         selectionAfterFinish: { anchor: start, head: end },
-        selectionBeforeFinish,
       })
     },
   )
