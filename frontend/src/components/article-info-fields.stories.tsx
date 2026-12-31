@@ -14,9 +14,7 @@ type StoryArgs = {
     | 'invalid-yaml'
     | 'missing-destination'
     | 'destination-error'
-    | 'no-fields'
     | 'no-image-field'
-    | 'export-disabled'
   repeatedFields: boolean
 }
 
@@ -74,29 +72,23 @@ function InfoFieldsPreview({ state, repeatedFields }: StoryArgs) {
       <ArticleInfoFields
         article={makeArticle(state)}
         destinations={
-          state === 'no-fields'
-            ? [{ ...destination, frontmatter_fields: [] }]
-            : state === 'no-image-field'
-              ? [
-                  {
-                    ...destination,
-                    frontmatter_fields: destination.frontmatter_fields.filter(
-                      ({ type }) => type !== 'image',
-                    ),
-                  },
-                ]
-              : state === 'export-disabled'
-                ? []
-                : [currentDestination]
+          state === 'no-image-field'
+            ? [
+                {
+                  ...destination,
+                  frontmatter_fields: destination.frontmatter_fields.filter(
+                    ({ type }) => type !== 'image',
+                  ),
+                },
+              ]
+            : [currentDestination]
         }
         destinationState={
           state === 'loading' || state === 'loading-empty'
             ? 'loading'
-            : state === 'export-disabled'
-              ? 'disabled'
-              : state === 'destination-error'
-                ? 'error'
-                : 'loaded'
+            : state === 'destination-error'
+              ? 'error'
+              : 'loaded'
         }
         onOpenPublish={() => {}}
         onRetryDestinations={() => {}}
@@ -167,17 +159,7 @@ export const RepeatedTypes: Story = {
   args: { state: 'populated', repeatedFields: true },
 }
 
-export const DestinationHasNoFields: Story = {
-  name: '公開先に表示する項目がありません',
-  args: { state: 'no-fields', repeatedFields: false },
-}
-
 export const DestinationHasNoImageField: Story = {
   name: '公開先に画像の項目がありません',
   args: { state: 'no-image-field', repeatedFields: false },
-}
-
-export const ExportIsDisabled: Story = {
-  name: 'サーバーで公開機能が無効です',
-  args: { state: 'export-disabled', repeatedFields: false },
 }
