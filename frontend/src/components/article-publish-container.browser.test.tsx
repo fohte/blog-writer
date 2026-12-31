@@ -17,6 +17,10 @@ import type { Article, SyncClientApi } from '#lib/sync-client'
 import { SyncClientError } from '#lib/sync-client-errors'
 
 const exportFailure = vi.hoisted(() => ({ active: false }))
+const bodySpellingDelay = vi.hoisted(() => ({
+  promise: undefined as Promise<string> | undefined,
+  started: false,
+}))
 
 vi.mock('#article/export', async (importOriginal) => {
   const original = await importOriginal<typeof import('#article/export')>()
@@ -28,6 +32,25 @@ vi.mock('#article/export', async (importOriginal) => {
       exportFailure.active
         ? errAsync(new Error('MDX 形式に変換できませんでした。'))
         : original.exportArticleBody(...args),
+  }
+})
+
+vi.mock('#article/preserve-destination-spelling', async (importOriginal) => {
+  const original =
+    await importOriginal<
+      typeof import('#article/preserve-destination-spelling')
+    >()
+  return {
+    ...original,
+    preserveMdxBodySpelling: (
+      ...args: Parameters<typeof original.preserveMdxBodySpelling>
+    ) => {
+      if (bodySpellingDelay.promise !== undefined) {
+        bodySpellingDelay.started = true
+        return bodySpellingDelay.promise
+      }
+      return original.preserveMdxBodySpelling(...args)
+    },
   }
 })
 
@@ -293,6 +316,8 @@ async function waitForText(selector: string, expected: string) {
 
 beforeEach(() => {
   exportFailure.active = false
+  bodySpellingDelay.promise = undefined
+  bodySpellingDelay.started = false
   vi.useFakeTimers({
     now: new Date(2026, 0, 15, 9, 5),
     toFake: ['Date', 'setInterval', 'clearInterval'],
@@ -2236,30 +2261,57 @@ describe('ArticlePublishContainer', () => {
     ])
   })
 
-  it('shows the initial server error and retries the article read', async () => {
+  it('keeps the frontmatter editor mounted while retrying a failed initial article read', async () => {
+    const mdxDestination: ExportDestination = {
+      ...destination,
+      format: 'mdx',
+    }
+    const body = '# Sample body'
+    const exportedBody = await exportArticleBody(body, 'mdx').match(
+      (body) => body,
+      (error) => {
+        throw error
+      },
+    )
+    let resolvePreservedBody: ((value: string) => void) | undefined
+    bodySpellingDelay.promise = new Promise((resolve) => {
+      resolvePreservedBody = resolve
+    })
     fileResponses.push(
       response({ error: 'server failed' }, 500),
       response(fileResponse()),
     )
-    renderPublish()
+    renderPublish({}, { destinations: [mdxDestination], body })
     await waitForText(
       '[role="alert"]',
       '! 公開先を確認できませんでした。GitHub に接続できません。',
     )
-    const failed = document.querySelector('[aria-label="PR"]')?.textContent
+    const editorAfterFailure = document.querySelector('textarea') !== null
     await clickButton('もう一度確認する')
+    await waitForReact(() => {
+      if (!bodySpellingDelay.started) {
+        throw new Error('Waiting for destination spelling comparison')
+      }
+    })
+    const editorWhileComparing = document.querySelector('textarea') !== null
+    act(() => {
+      resolvePreservedBody?.(exportedBody)
+    })
     await waitForButton('PR #14 を更新')
 
     expectState(
       {
-        firstFailure: failed,
+        editorAfterFailure,
+        editorWhileComparing,
+        editorAfterRetry: document.querySelector('textarea') !== null,
         fileRequests: getFileRequestCount(),
         finalAlert:
           document.querySelector('[role="alert"]')?.textContent ?? null,
       },
       {
-        firstFailure:
-          '! 公開先を確認できませんでした。GitHub に接続できません。もう一度確認する',
+        editorAfterFailure: false,
+        editorWhileComparing: true,
+        editorAfterRetry: true,
         fileRequests: 2,
         finalAlert: null,
       },

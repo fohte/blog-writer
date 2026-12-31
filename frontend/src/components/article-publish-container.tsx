@@ -444,6 +444,7 @@ export function ArticlePublishContainer({
           remote.isInitialCheck &&
           remote.status !== 'ready') ||
         (remote.status === 'ready' &&
+          remote.isInitialCheck &&
           !initialPublishComparisonComplete &&
           publishComparisonInput.response !== undefined &&
           !comparisonBodyIsSettled)
