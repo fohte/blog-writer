@@ -1,5 +1,6 @@
-import { Chunk } from '@codemirror/merge'
 import { EditorState } from '@codemirror/state'
+
+import { getDiffLineRanges } from '#lib/diff-line-ranges'
 
 export type ArticleFileSyncChangedLine = {
   kind: 'removed' | 'added'
@@ -14,34 +15,13 @@ export function getArticleFileSyncChangedLines(
   const modifiedDoc = EditorState.create({ doc: `${modified}\n` }).doc
   const lines: ArticleFileSyncChangedLine[] = []
 
-  for (const chunk of Chunk.build(originalDoc, modifiedDoc)) {
-    if (chunk.toA > chunk.fromA) {
-      const firstLine = originalDoc.lineAt(chunk.fromA).number
-      const lastLine = originalDoc.lineAt(chunk.endA).number
-      for (
-        let lineNumber = firstLine;
-        lineNumber <= lastLine;
-        lineNumber += 1
-      ) {
-        lines.push({
-          kind: 'removed',
-          text: originalDoc.line(lineNumber).text,
-        })
-      }
-    }
-    if (chunk.toB > chunk.fromB) {
-      const firstLine = modifiedDoc.lineAt(chunk.fromB).number
-      const lastLine = modifiedDoc.lineAt(chunk.endB).number
-      for (
-        let lineNumber = firstLine;
-        lineNumber <= lastLine;
-        lineNumber += 1
-      ) {
-        lines.push({
-          kind: 'added',
-          text: modifiedDoc.line(lineNumber).text,
-        })
-      }
+  for (const { kind, fromLine, toLine } of getDiffLineRanges(
+    originalDoc,
+    modifiedDoc,
+  )) {
+    const document = kind === 'removed' ? originalDoc : modifiedDoc
+    for (let lineNumber = fromLine; lineNumber <= toLine; lineNumber += 1) {
+      lines.push({ kind, text: document.line(lineNumber).text })
     }
   }
 
