@@ -343,6 +343,7 @@ mod tests {
                 .and(query_param("head", format!("writer:{ARTICLE_BRANCH}")))
                 .and(github_auth())
                 .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
+                    "number": 12,
                     "html_url": "https://github.example/writer/notes/pull/12",
                     "state": "open"
                 }])))

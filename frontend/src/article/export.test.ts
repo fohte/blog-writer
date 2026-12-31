@@ -9,7 +9,6 @@ import {
   getArticleExportFilename,
   getArticleExportTargetState,
   prependArticleFrontmatter,
-  resolveArticleExportTarget,
 } from '#article/export'
 
 const articleBody = [
@@ -132,6 +131,53 @@ describe('exportArticleBody', () => {
         'Unclosed tags remain raw JSX.',
         '',
       ].join('\n'),
+    )
+  })
+
+  it.each([
+    {
+      name: 'an autolink',
+      source:
+        'https://example.test を見る {/* TODO: https://example.test/b */}',
+      expected:
+        '[https://example.test](https://example.test) を見る {/* TODO: https://example.test/b */}\n',
+    },
+    {
+      name: 'emphasis',
+      source: 'Text {/* TODO: *emphasis* */}',
+      expected: 'Text {/* TODO: *emphasis* */}\n',
+    },
+  ])(
+    'restores a comment before parsing when it contains $name',
+    async ({ source, expected }) => {
+      const result = await exportArticleBody(source, 'mdx', {
+        restoreMdxComments: true,
+      }).match(
+        (value) => value,
+        () => undefined,
+      )
+
+      expect(result).toEqual(expected)
+    },
+  )
+
+  it('does not restore comments inside inline or fenced code', async () => {
+    const source = [
+      'Inline `{/* inline */}` remains code.',
+      '',
+      '```md',
+      '{/* fenced */}',
+      '```',
+    ].join('\n')
+    const restoredResult = await exportArticleBody(source, 'mdx', {
+      restoreMdxComments: true,
+    }).match(
+      (value) => value,
+      () => undefined,
+    )
+
+    expect(restoredResult).toEqual(
+      'Inline `{/* inline */}` remains code.\n\n```md\n{/* fenced */}\n```\n',
     )
   })
 
@@ -353,70 +399,6 @@ date: "2026-01-16"`,
     expect(prependArticleFrontmatter(frontmatter, 'Article body')).toEqual(
       `---\ntitle: 'A "quoted" title with ''apostrophes'''\ndate: '2031-04-07'\n---\n\nArticle body`,
     )
-  })
-})
-
-describe('resolveArticleExportTarget', () => {
-  it.each([
-    ['date: "2031-04-07"', '2031-04-07'],
-    ["date: '2031-04-07'", '2031-04-07'],
-    ['date: 2031-04-07', '2031-04-07'],
-    ['date: 2031-04-07T09:30:00Z', '2031-04-07'],
-    ['date: "2031-04-07T09:30:00Z"', '2031-04-07'],
-    ["date: '2031-04-07T09:30:00Z'", '2031-04-07'],
-  ])('reads the date from frontmatter %s', (frontmatter, date) => {
-    expect(
-      resolveArticleExportTarget(
-        'posts/{date}-{slug}.mdx',
-        'article',
-        frontmatter,
-      ),
-    ).toEqual({
-      date,
-      slug: 'article',
-      path: `posts/${date}-article.mdx`,
-    })
-  })
-
-  it('uses a date-prefixed slug date and removes its prefix', () => {
-    expect(
-      resolveArticleExportTarget(
-        'posts/{date}-{slug}.mdx',
-        '2031-04-07-article',
-        'date: 2030-12-31',
-      ),
-    ).toEqual({
-      date: '2031-04-07',
-      slug: 'article',
-      path: 'posts/2031-04-07-article.mdx',
-    })
-  })
-
-  it('keeps a date-prefixed slug unchanged when the path has no date', () => {
-    expect(
-      resolveArticleExportTarget(
-        'posts/{slug}.mdx',
-        '2031-04-07-article',
-        'date: 2030-12-31',
-      ),
-    ).toEqual({
-      slug: '2031-04-07-article',
-      path: 'posts/2031-04-07-article.mdx',
-    })
-  })
-
-  it.each([
-    ['missing date', 'article', undefined],
-    ['empty slug after date', '2031-04-07-', 'date: 2030-12-31'],
-    ['invalid slug after date', '2031-04-07-_article', 'date: 2030-12-31'],
-  ])('rejects %s for a dated path', (_label, slug, frontmatter) => {
-    expect(
-      resolveArticleExportTarget(
-        'posts/{date}-{slug}.mdx',
-        slug,
-        frontmatter ?? '',
-      ),
-    ).toEqual(undefined)
   })
 })
 

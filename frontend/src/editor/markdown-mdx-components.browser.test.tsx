@@ -20,11 +20,29 @@ const metadata = {
     'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="160" height="100"%3E%3Crect width="160" height="100" fill="%23dbeafe"/%3E%3C/svg%3E',
   title: 'A useful guide',
 }
+const imageGridClassName =
+  'mt-4 grid grid-cols-1 items-center gap-4 sm:auto-cols-fr sm:grid-flow-col [&>figure]:mt-0'
 
 function editorLines(content: HTMLElement | null): string[] {
   return [...(content?.querySelectorAll<HTMLElement>('.cm-line') ?? [])].map(
     (line) => line.textContent,
   )
+}
+
+function readImageGridLayout(content: HTMLElement | null) {
+  const grid = content?.querySelector<HTMLElement>(
+    '.cm-markdown-block-widget .grid',
+  )
+  return {
+    childCount: grid?.childElementCount,
+    className: grid?.className,
+    images: [...(grid?.querySelectorAll<HTMLImageElement>('img') ?? [])].map(
+      (image) => ({
+        alt: image.alt,
+        src: image.getAttribute('src'),
+      }),
+    ),
+  }
 }
 
 async function openCardLinkEditor(
@@ -1556,8 +1574,7 @@ describe('Markdown MDX component previews', () => {
       ],
       gridPreview: {
         blockWidgets: 1,
-        className:
-          'mt-4 grid grid-cols-1 items-center gap-4 sm:auto-cols-fr sm:grid-flow-col [&>figure]:mt-0',
+        className: imageGridClassName,
         images: [
           {
             referrerPolicy: 'no-referrer',
@@ -1572,12 +1589,201 @@ describe('Markdown MDX component previews', () => {
     })
   })
 
+  it('renders a quoted img tag with only its decoded image attributes', () => {
+    const source =
+      'Before\n<ImageGrid>\n  <img src="https://assets.example.test/a&amp;b.png" alt="A &amp; B" width="120" height="80" loading="lazy" onerror="window.__imageGridHandlerRan = true" />\n</ImageGrid>'
+    const { body, content } = mountMarkdownEditor(source)
+    const image = content?.querySelector<HTMLImageElement>(
+      '.cm-markdown-block-widget img',
+    )
+    const readOutput = () => ({
+      alt: image?.getAttribute('alt'),
+      body: body.toJSON(),
+      imageAttributes: [...(image?.attributes ?? [])].map(({ name, value }) => [
+        name,
+        value,
+      ]),
+      lines: editorLines(content),
+      widgetCount: content?.querySelectorAll('.cm-markdown-block-widget')
+        .length,
+    })
+
+    expect(readOutput()).toEqual({
+      alt: 'A & B',
+      body: source,
+      imageAttributes: [
+        ['alt', 'A & B'],
+        ['class', 'max-h-128 max-w-full rounded-md object-contain'],
+        ['referrerpolicy', 'no-referrer'],
+        ['src', 'https://assets.example.test/a&b.png'],
+      ],
+      lines: ['Before'],
+      widgetCount: 1,
+    })
+  })
+
+  it('renders an img tag without alt using an empty alt value', () => {
+    const source =
+      'Before\n<ImageGrid>\n<img src="http://assets.example.test/a.png" />\n</ImageGrid>'
+    const { content } = mountMarkdownEditor(source)
+    const image = content?.querySelector<HTMLImageElement>(
+      '.cm-markdown-block-widget img',
+    )
+
+    expect(
+      image ? { alt: image.alt, src: image.getAttribute('src') } : null,
+    ).toEqual({
+      alt: '',
+      src: 'http://assets.example.test/a.png',
+    })
+  })
+
+  it('renders a single-quoted img tag with decoded alt text', () => {
+    const source =
+      "Before\n<ImageGrid>\n<img src='https://assets.example.test/a.png' alt='A &quot;quoted&quot;' />\n</ImageGrid>"
+    const { content } = mountMarkdownEditor(source)
+    const image = content?.querySelector<HTMLImageElement>(
+      '.cm-markdown-block-widget img',
+    )
+
+    expect(
+      image ? { alt: image.alt, src: image.getAttribute('src') } : null,
+    ).toEqual({
+      alt: 'A "quoted"',
+      src: 'https://assets.example.test/a.png',
+    })
+  })
+
+  it('renders multiple img tags in one ImageGrid', () => {
+    const source = [
+      'Before',
+      '<ImageGrid>',
+      '<img src="https://assets.example.test/first.png" alt="First" />',
+      '  <img src="/api/images/second.png" alt="Second" />',
+      '</ImageGrid>',
+    ].join('\n')
+    const { body, content } = mountMarkdownEditor(source)
+    const readOutput = () => ({
+      body: body.toJSON(),
+      grid: readImageGridLayout(content),
+      widgetCount: content?.querySelectorAll('.cm-markdown-block-widget')
+        .length,
+    })
+
+    expect(readOutput()).toEqual({
+      body: source,
+      grid: {
+        childCount: 2,
+        className: imageGridClassName,
+        images: [
+          {
+            alt: 'First',
+            src: 'https://assets.example.test/first.png',
+          },
+          { alt: 'Second', src: '/api/images/second.png' },
+        ],
+      },
+      widgetCount: 1,
+    })
+  })
+
+  it('keeps HTML-like text in markdown image alt text', () => {
+    const source =
+      'Before\n<ImageGrid>\n![<T>](https://assets.example.test/a.png)\n</ImageGrid>'
+    const { content } = mountMarkdownEditor(source)
+    const image = content?.querySelector<HTMLImageElement>(
+      '.cm-markdown-block-widget img',
+    )
+
+    expect(
+      image ? { alt: image.alt, src: image.getAttribute('src') } : null,
+    ).toEqual({
+      alt: '<T>',
+      src: 'https://assets.example.test/a.png',
+    })
+  })
+
+  it('renders markdown images and img tags together in one ImageGrid', () => {
+    const markdownImage =
+      '![Markdown](https://assets.example.test/markdown.png)'
+    const htmlImage = '<img src="/api/images/uploaded.png" alt="Uploaded" />'
+    const source = `Before\n<ImageGrid>\n${markdownImage}\n  ${htmlImage}\n</ImageGrid>`
+    const { body, content } = mountMarkdownEditor(source)
+    const readOutput = () => ({
+      body: body.toJSON(),
+      grid: readImageGridLayout(content),
+      widgetCount: content?.querySelectorAll('.cm-markdown-block-widget')
+        .length,
+    })
+
+    expect(readOutput()).toEqual({
+      body: source,
+      grid: {
+        childCount: 2,
+        className: imageGridClassName,
+        images: [
+          {
+            alt: 'Markdown',
+            src: 'https://assets.example.test/markdown.png',
+          },
+          { alt: 'Uploaded', src: '/api/images/uploaded.png' },
+        ],
+      },
+      widgetCount: 1,
+    })
+  })
+
   it.each([
     { name: 'non-image content', content: 'plain content' },
     {
       name: 'multiple images on one line',
       content:
         '![First](https://assets.example.test/first.png) ![Second](https://assets.example.test/second.png)',
+    },
+    {
+      name: 'an image without src',
+      content: '<img alt="Missing source" />',
+    },
+    {
+      name: 'an unsafe image source',
+      content: '<img src="javascript:alert(1)" />',
+    },
+    {
+      name: 'a valid image followed by an unsafe img tag',
+      content:
+        '<img src="/api/images/safe.png" />\n<img src="javascript:alert(1)" />',
+    },
+    {
+      name: 'an unquoted attribute value',
+      content: '<img src=https://assets.example.test/a.png />',
+    },
+    {
+      name: 'an attribute without a value',
+      content: '<img src="https://assets.example.test/a.png" lazy />',
+    },
+    { name: 'an expression attribute value', content: '<img src={image} />' },
+    {
+      name: 'a duplicate attribute',
+      content:
+        '<img src="https://assets.example.test/a.png" src="https://assets.example.test/b.png" />',
+    },
+    {
+      name: 'an unclosed img tag',
+      content: '<img src="https://assets.example.test/a.png">',
+    },
+    {
+      name: 'a multiline img tag',
+      content: '<img\nsrc="https://assets.example.test/a.png"\n/>',
+    },
+    {
+      name: 'multiple img tags on one line',
+      content:
+        '<img src="https://assets.example.test/a.png" /> <img src="https://assets.example.test/b.png" />',
+    },
+    {
+      name: 'HTML line breaks inside a table',
+      content:
+        '![Sample](https://assets.example.test/sample.png)\n| Name | Value |\n| --- | --- |\n| first<br>second | value |',
     },
   ])('keeps an ImageGrid with $name as source', ({ content: gridContent }) => {
     const source = `<ImageGrid>\n${gridContent}\n</ImageGrid>`

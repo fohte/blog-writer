@@ -296,12 +296,26 @@ export interface paths {
 export type webhooks = Record<string, never>
 export interface components {
   schemas: {
+    ArticleFilePullRequest: {
+      /** Format: int64 */
+      number: number
+      state: components['schemas']['ArticleFilePullRequestState']
+      url: string
+    }
+    /** @enum {string} */
+    ArticleFilePullRequestState: 'open' | 'merged'
     ArticleFileResponse: {
       content: string | null
       /** @description Current article file path, or null when no file exists. */
       path: string | null
       published: components['schemas']['PublishedArticleResponse'] | null
+      pull_request: components['schemas']['ArticleFilePullRequest'] | null
       sha: string | null
+      /**
+       * Format: date-time
+       * @description Timestamp of the latest commit that changed this article file, or null when no file exists.
+       */
+      updated_at: string | null
     }
     ArticleFileSyncResponse: {
       content?: string | null
@@ -1048,7 +1062,7 @@ export interface operations {
     }
     requestBody?: never
     responses: {
-      /** @description Current article file path and contents, with the published path and frontmatter date when the article has been published */
+      /** @description Current article file path and contents, its last update time and pull request, with the published path and frontmatter date when the article has been published */
       200: {
         headers: {
           [name: string]: unknown

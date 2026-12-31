@@ -30,7 +30,7 @@ export function ArticleFileSyncDiffView({
       <div className="article-file-sync-diff-lines overflow-hidden bg-background py-2 font-mono text-xs">
         {changedLines.map(({ kind, text }, index) => (
           <div
-            className={`flex min-w-0 gap-1 px-3 ${kind === 'removed' ? 'text-muted-foreground-strong' : 'bg-surface-strong'}`}
+            className={`flex min-w-0 gap-1 px-3 ${kind === 'removed' ? 'bg-red-400/[0.12] text-red-400' : 'bg-green-400/[0.12] text-green-400'}`}
             key={`${kind}-${String(index)}`}
           >
             <span aria-hidden="true" className="shrink-0">

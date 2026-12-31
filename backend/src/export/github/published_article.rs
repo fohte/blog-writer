@@ -9,11 +9,14 @@ use super::{ExportError, ExportService, successful_response};
 pub(crate) struct PublishedArticle {
     pub path: String,
     pub date: Option<String>,
+    pub number: u64,
+    pub url: String,
 }
 
 #[derive(Debug, Deserialize)]
 struct PullRequest {
     number: u64,
+    html_url: String,
     merged_at: Option<String>,
 }
 
@@ -60,6 +63,8 @@ pub(super) async fn find_published_article(
                 return Ok(Some(PublishedArticle {
                     path: file.filename,
                     date: frontmatter::frontmatter_date(&remote_file.content),
+                    number: pull.number,
+                    url: pull.html_url,
                 }));
             }
         }

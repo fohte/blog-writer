@@ -636,6 +636,7 @@ mod tests {
                 if published_article_update {
                     ResponseTemplate::new(200).set_body_json(json!([{
                         "number":6,
+                        "html_url":"https://example.test/pull/6",
                         "merged_at":"2030-01-03T00:00:00Z"
                     }]))
                 } else {

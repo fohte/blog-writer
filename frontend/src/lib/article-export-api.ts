@@ -5,7 +5,8 @@ import { isRecord } from '#lib/guards'
 
 export type ExportDestination = components['schemas']['DestinationResponse']
 export type ArticlePull = components['schemas']['ArticlePull']
-type ArticleFileResponse = components['schemas']['ArticleFileResponse']
+export type ArticleFileResponse = components['schemas']['ArticleFileResponse']
+export type ArticlePreview = components['schemas']['ArticlePreview']
 export type FrontmatterFieldImageListResponse =
   components['schemas']['FrontmatterFieldImageListResponse']
 
@@ -13,15 +14,16 @@ export class ExportApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    options?: ErrorOptions,
   ) {
-    super(message)
+    super(message, options)
     this.name = 'ExportApiError'
   }
 }
 
 export class ExportConflictError extends ExportApiError {
-  constructor() {
-    super('公開先のファイルが変更されています。', 409)
+  constructor(options?: ErrorOptions) {
+    super('公開先のファイルが変更されています。', 409, options)
     this.name = 'ExportConflictError'
   }
 }
@@ -93,7 +95,24 @@ function isArticleFile(value: unknown): value is ArticleFileResponse {
     (typeof value['path'] === 'string' || value['path'] === null) &&
     (typeof value['content'] === 'string' || value['content'] === null) &&
     (typeof value['sha'] === 'string' || value['sha'] === null) &&
-    (value['published'] === null || isPublishedArticle(value['published']))
+    (value['published'] === null || isPublishedArticle(value['published'])) &&
+    (typeof value['updated_at'] === 'string' || value['updated_at'] === null) &&
+    (value['pull_request'] === null ||
+      (isRecord(value['pull_request']) &&
+        typeof value['pull_request']['number'] === 'number' &&
+        typeof value['pull_request']['url'] === 'string' &&
+        (value['pull_request']['state'] === 'open' ||
+          value['pull_request']['state'] === 'merged')))
+  )
+}
+
+function isArticlePreview(value: unknown): value is ArticlePreview {
+  return (
+    isRecord(value) &&
+    (value['status'] === 'building' ||
+      (value['status'] === 'failed' &&
+        (typeof value['log_url'] === 'string' || value['log_url'] === null)) ||
+      (value['status'] === 'ready' && typeof value['url'] === 'string'))
   )
 }
 
@@ -126,7 +145,14 @@ function parseResponse<T>(
 ): ResultAsync<T, Error> {
   return ResultAsync.fromPromise(
     response.json() as Promise<unknown>,
-    (cause) => new Error(`${label}: 応答を読み取れませんでした。`, { cause }),
+    (cause) =>
+      response.status === 409
+        ? new ExportConflictError({ cause })
+        : new ExportApiError(
+            `${label}: 応答を読み取れませんでした。`,
+            response.status,
+            { cause },
+          ),
   ).andThen((value) => {
     if (!response.ok) {
       const message =
@@ -214,6 +240,28 @@ export function getExportArticleFile(
     {},
     isArticleFile,
     '公開先のファイルを読み込めませんでした',
+  )
+}
+
+export function getExportArticlePreview(
+  fetcher: typeof fetch,
+  destinationId: string,
+  articleId: string,
+  slug: string,
+  date?: string,
+) {
+  const query = new URLSearchParams({
+    slug,
+    ...(date === undefined ? {} : { date }),
+  })
+  return request(
+    fetcher,
+    `/api/export/${encodeURIComponent(destinationId)}/articles/${encodeURIComponent(articleId)}/preview?${query}`,
+    {},
+    (value): value is components['schemas']['ArticlePreviewResponse'] =>
+      isRecord(value) &&
+      (value['preview'] === null || isArticlePreview(value['preview'])),
+    'preview を読み込めませんでした',
   )
 }
 

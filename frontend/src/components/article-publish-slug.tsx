@@ -139,89 +139,92 @@ export function ArticlePublishSlug({
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <span className="text-xs font-bold text-muted-foreground-strong">
-        slug
-      </span>
-      {showEditor ? (
-        <>
-          <Input
-            aria-describedby={
-              shownIssue === undefined ? undefined : `${inputId}-error`
-            }
-            aria-invalid={invalid}
-            aria-label="slug"
-            autoCapitalize="none"
-            autoComplete="off"
-            autoCorrect="off"
-            className="md:publish-slug-input h-9 w-full min-w-0 border bg-card px-2.5 font-mono text-foreground focus-visible:ring-0"
-            disabled={disabled}
-            id={inputId}
-            onBlur={() => {
-              setFocused(false)
-              save()
-            }}
-            onChange={(event) => {
-              setDraft(event.currentTarget.value)
-            }}
-            onFocus={() => {
-              setFocused(true)
-            }}
-            onKeyDown={handleKeyDown}
-            ref={inputRef}
-            spellCheck={false}
-            style={{
-              borderColor: invalid
-                ? '#ef4444'
-                : focused
-                  ? '#fafafa'
-                  : '#2a2a2a',
-              boxShadow: 'none',
-            }}
-            value={draft}
-          />
-          {shownIssue === undefined ? (
-            <span
-              className="hidden items-center gap-1.5 font-mono text-muted-foreground-strong md:flex"
-              style={{ fontSize: 11 }}
-            >
-              <Kbd>⏎</Kbd> 決定 <Kbd>Esc</Kbd> 取り消し
-            </span>
-          ) : (
-            <p
-              className="text-xs leading-relaxed text-foreground"
-              id={`${inputId}-error`}
-              role="alert"
-            >
-              <span className="font-mono text-destructive">!</span>{' '}
-              {slugErrorMessages[shownIssue]}
-            </p>
-          )}
-        </>
-      ) : (
-        <>
-          <div className="flex min-h-9 items-center gap-4 font-mono text-sm">
-            <span className="min-w-0 wrap-anywhere text-foreground">
-              {slug}
-            </span>
-            <button
-              aria-label="slug を変更"
-              className="shrink-0 cursor-pointer whitespace-nowrap text-xs text-muted-foreground-strong underline underline-offset-4 disabled:cursor-not-allowed"
+    <div className="col-span-2 grid min-w-0 grid-cols-subgrid gap-x-4 gap-y-1.5">
+      <span className="pt-1 text-xs text-muted-foreground-strong">slug</span>
+      <div className="min-w-0">
+        {showEditor ? (
+          <>
+            <Input
+              aria-describedby={
+                shownIssue === undefined ? undefined : `${inputId}-error`
+              }
+              aria-invalid={invalid}
+              aria-label="slug"
+              autoCapitalize="none"
+              autoComplete="off"
+              autoCorrect="off"
+              className="md:publish-slug-input h-9 w-full min-w-0 border bg-card px-2.5 font-mono text-base text-foreground focus-visible:ring-0 md:text-sm"
               disabled={disabled}
-              onClick={startEditing}
-              type="button"
-            >
-              変更
-            </button>
-          </div>
-          {shownIssue === undefined ? null : (
-            <p className="text-xs leading-relaxed text-foreground" role="alert">
-              <span className="font-mono text-destructive">!</span>{' '}
-              {slugErrorMessages[shownIssue]}
-            </p>
-          )}
-        </>
-      )}
+              id={inputId}
+              onBlur={() => {
+                setFocused(false)
+                save()
+              }}
+              onChange={(event) => {
+                setDraft(event.currentTarget.value)
+              }}
+              onFocus={() => {
+                setFocused(true)
+              }}
+              onKeyDown={handleKeyDown}
+              ref={inputRef}
+              spellCheck={false}
+              style={{
+                borderColor: invalid
+                  ? '#ef4444'
+                  : focused
+                    ? '#fafafa'
+                    : '#2a2a2a',
+                boxShadow: 'none',
+              }}
+              value={draft}
+            />
+            {shownIssue === undefined ? (
+              <span
+                className="hidden items-center gap-1.5 font-mono text-muted-foreground-strong md:flex"
+                style={{ fontSize: 11 }}
+              >
+                <Kbd>⏎</Kbd> 決定 <Kbd>Esc</Kbd> 取り消し
+              </span>
+            ) : (
+              <p
+                className="text-xs leading-relaxed text-foreground"
+                id={`${inputId}-error`}
+                role="alert"
+              >
+                <span className="font-mono text-destructive">!</span>{' '}
+                {slugErrorMessages[shownIssue]}
+              </p>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="flex min-h-7 items-center gap-3 font-mono text-xs">
+              <span className="min-w-0 wrap-anywhere text-foreground">
+                {slug}
+              </span>
+              <button
+                aria-label="slug を変更"
+                className="shrink-0 cursor-pointer whitespace-nowrap text-xs text-muted-foreground-strong underline underline-offset-4 disabled:cursor-not-allowed"
+                disabled={disabled}
+                onClick={startEditing}
+                type="button"
+              >
+                変更
+              </button>
+            </div>
+            {shownIssue === undefined ? null : (
+              <p
+                className="text-xs leading-relaxed text-foreground"
+                role="alert"
+              >
+                <span className="font-mono text-destructive">!</span>{' '}
+                {slugErrorMessages[shownIssue]}
+              </p>
+            )}
+          </>
+        )}
+      </div>
     </div>
   )
 }

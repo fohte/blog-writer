@@ -311,6 +311,14 @@
   font-size: 13px;
 }
 
+@utility article-publish-action-text {
+  font-size: 15px;
+}
+
+@utility article-publish-action-text-desktop {
+  font-size: 13px;
+}
+
 @utility article-publish-error {
   border: 1px solid var(--foreground);
   color: var(--foreground);
@@ -325,6 +333,32 @@
   font-weight: 400 !important;
   padding: 8px 15px !important;
   height: auto !important;
+}
+
+.article-publish-ogp-image-frame {
+  aspect-ratio: 1200 / 630;
+  width: 100%;
+}
+
+.article-publish-ogp-image-state {
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.article-publish-ogp-image-media {
+  height: auto;
+  width: 100%;
+}
+
+.article-publish-ogp-image-media-link {
+  width: 100%;
+}
+
+@media (min-width: 48rem) {
+  .article-publish-ogp-image-frame,
+  .article-publish-ogp-image-media-link {
+    width: 400px;
+  }
 }
 
 @utility editor-slug-edit-grid {

@@ -66,6 +66,14 @@ const blockFixtures = [
       '</ImageGrid>',
     ].join('\n'),
   },
+  {
+    name: 'ImageGrid with an HTML image',
+    block: [
+      '<ImageGrid>',
+      '<img src="/api/images/example.png" alt="Example" />',
+      '</ImageGrid>',
+    ].join('\n'),
+  },
   { name: 'table', block: '| Name | Value |\n| --- | --- |\n| One | Two |' },
   { name: 'image', block: '![Sample](https://example.test/image.png)' },
   {

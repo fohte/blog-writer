@@ -7,7 +7,7 @@ import type { ExportDestination } from '#lib/article-export-api'
 const destinations: ExportDestination[] = [
   {
     id: 'sample-site',
-    repository: 'example/site',
+    repository: 'example/blog',
     base_branch: 'main',
     path_template: 'posts/{slug}.md',
     article_url_template: null,
@@ -21,12 +21,35 @@ const publishForm = (
   <ArticlePublishView
     destinations={destinations}
     frontmatter="title: {{ title }}"
+    targetFrontmatter={'title: "Sample article"'}
+    response={{
+      path: 'posts/sample-post.md',
+      content: '---\ntitle: "Sample article"\n---\n\nOld body',
+      sha: 'fictional-sha',
+      updated_at: '2032-04-09T05:16:00Z',
+      pull_request: {
+        number: 14,
+        url: 'https://github.com/example/blog/pull/14',
+        state: 'open',
+      },
+      published: null,
+    }}
+    changeLines={[
+      { kind: 'removed', text: 'Old body' },
+      { kind: 'added', text: 'Updated body' },
+    ]}
+    hasChanges={true}
+    remoteStatus="ready"
+    canPublish={true}
     onDestinationChange={() => {}}
     onFrontmatterChange={() => {}}
     onPublish={() => {}}
-    onShowDiff={() => {}}
+    onRetry={() => {}}
+    onPreviewOgpRetry={() => {}}
+    onPreviewOgpImageLoad={() => {}}
+    onPreviewOgpImageError={() => {}}
+    onContentOpenChange={() => {}}
     onSlugChange={() => true}
-    resolvedFrontmatter={'title: "Sample article"'}
     selectedDestinationId="sample-site"
     slug="sample-post"
   />

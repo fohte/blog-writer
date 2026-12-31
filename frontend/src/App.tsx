@@ -106,7 +106,11 @@ export function App() {
       },
       (loadError) => {
         if (exportDestinationsRequest.current !== requestId) return
-        if (loadError instanceof ExportApiError && loadError.status === 503) {
+        if (
+          loadError instanceof ExportApiError &&
+          loadError.status === 503 &&
+          loadError.cause === undefined
+        ) {
           setExportDestinations(undefined)
           setExportDestinationsState('disabled')
           return

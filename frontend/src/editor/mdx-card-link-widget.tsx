@@ -11,7 +11,6 @@ import { createBlockWidget } from '#editor/block-widget'
 import { markdownEditorHistory } from '#editor/markdown-editor-history'
 import {
   type CardLinkAttributeName,
-  decodeMdxAttributeValue,
   updateMdxComponentAttribute,
 } from '#editor/mdx-card-link-attributes'
 import {
@@ -21,7 +20,10 @@ import {
   type CardLinkSourceRange,
 } from '#editor/mdx-card-link-editor-state'
 import type { OgpFetcher, OgpResponse } from '#lib/ogp-api'
-import { parseMdxComponentTag } from '#markdown/mdx-component-tag'
+import {
+  decodeMdxAttributeValue,
+  parseMdxComponentTag,
+} from '#markdown/mdx-component-tag'
 
 type CardLinkWidgetOptions = Readonly<{
   activeEditor?: ActiveCardLinkEditor
