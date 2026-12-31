@@ -4,8 +4,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import * as Y from 'yjs'
 
-import { getBody } from '#article/body'
-import { mountMarkdownEditor } from '#editor/__tests__/markdown-editor-setup.test'
+import {
+  mountMarkdownEditor,
+  seedEvidence,
+} from '#editor/__tests__/markdown-editor-setup.test'
 import { createSuggestionLayer } from '#editor/suggestion-layer'
 
 function findButton(host: HTMLElement, text: string): HTMLButtonElement {
@@ -51,34 +53,6 @@ function editorFor(
     view.dispatch({ selection: { anchor: from } })
   })
   return { body, content, history, host, layer, view }
-}
-
-function seedEvidence(
-  doc: Y.Doc,
-  from: number,
-  to: number,
-  claim: string,
-): void {
-  const body = getBody(doc)
-  const evidence = new Y.Map<unknown>()
-  evidence.set(
-    'from',
-    Y.relativePositionToJSON(
-      Y.createRelativePositionFromTypeIndex(body, from, 1),
-    ),
-  )
-  evidence.set(
-    'to',
-    Y.relativePositionToJSON(
-      Y.createRelativePositionFromTypeIndex(body, to, -1),
-    ),
-  )
-  evidence.set('claim', claim)
-  evidence.set('sourceId', null)
-  evidence.set('quote', claim)
-  evidence.set('verdict', 'supported')
-  evidence.set('checkedAt', '2026-01-01T00:00:00.000Z')
-  doc.getMap<Y.Map<unknown>>('evidence').set('evidence-example', evidence)
 }
 
 const blockFixtures = [
@@ -332,6 +306,78 @@ describe('suggestion acceptance cursor', () => {
     })
   })
 
+  it('opens and accepts the next suggestion when suggestions share a boundary', () => {
+    const source = 'Old paragraph.\n\nTail paragraph.'
+    const firstTo = 14
+    const secondFrom = 14
+    const { body, host, layer, view } = editorFor(source, 0, firstTo, 'New.')
+    let result: ReturnType<typeof layer.setSuggestions> | undefined
+    act(() => {
+      result = layer.setSuggestions([
+        { id: 'first', from: 0, to: firstTo, replacement: 'New.' },
+        {
+          id: 'second',
+          from: secondFrom,
+          to: source.length,
+          replacement: '\n\nNew tail.',
+        },
+      ])
+      view.dispatch({ selection: { anchor: 5 } })
+    })
+    if (!result) throw new Error('Could not set suggestions')
+    if (result.isErr()) throw new Error('Could not set suggestions')
+
+    act(() => {
+      dispatchKey(view, 'Tab')
+    })
+
+    const readAfterFirst = () => ({
+      body: body.toJSON(),
+      cursor: view.state.selection.main.head,
+      focusedCount: host.querySelectorAll('.suggestion-diff').length,
+    })
+    expect(readAfterFirst()).toEqual({
+      body: 'New.\n\nTail paragraph.',
+      cursor: 4,
+      focusedCount: 1,
+    })
+
+    act(() => {
+      dispatchKey(view, 'Tab')
+    })
+
+    const readAfterSecond = () => ({
+      body: body.toJSON(),
+      cursor: view.state.selection.main.head,
+      suggestionCount: host.querySelectorAll('.suggestion-diff').length,
+    })
+    expect(readAfterSecond()).toEqual({
+      body: 'New.\n\nNew tail.',
+      cursor: 'New.\n\nNew tail.'.length,
+      suggestionCount: 0,
+    })
+  })
+
+  it('keeps a cursor inside a table cell after accepting a replacement', () => {
+    const table = '| Name | Value |\n| --- | --- |\n| One | Two |'
+    const source = `Intro.\n\n${table}\n\nTail.`
+    const from = source.indexOf('One')
+    const { body, view } = editorFor(source, from, from + 'One'.length, 'Uno')
+
+    act(() => {
+      dispatchKey(view, 'Tab')
+    })
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      cursor: view.state.selection.main.head,
+    })
+    expect(readOutput()).toEqual({
+      body: `Intro.\n\n| Name | Value |\n| --- | --- |\n| Uno | Two |\n\nTail.`,
+      cursor: from + 'Uno'.length,
+    })
+  })
+
   it('moves to the next remaining suggestion after accepting one', () => {
     const source = 'First paragraph.\n\nSecond paragraph.'
     const firstFrom = 0
@@ -381,7 +427,7 @@ describe('suggestion acceptance cursor', () => {
   })
 
   it.each(blockFixtures)(
-    'moves a deletion before a $name block into its following blank line',
+    'uses the following blank line when a deletion before a $name block starts the document',
     ({ block }) => {
       const source = `Remove this paragraph.\n\n${block}\n\nTail paragraph.`
       const to = source.indexOf(block)
@@ -472,7 +518,16 @@ describe('suggestion acceptance cursor', () => {
       claim.length + 2,
       '',
       (doc) => {
-        seedEvidence(doc, 0, claim.length, claim)
+        seedEvidence(doc, {
+          id: 'suggestion-acceptance-evidence',
+          from: 0,
+          to: claim.length,
+          claim,
+          sourceId: null,
+          quote: claim,
+          verdict: 'supported',
+          checkedAt: '2026-01-01T00:00:00.000Z',
+        })
       },
     )
 
