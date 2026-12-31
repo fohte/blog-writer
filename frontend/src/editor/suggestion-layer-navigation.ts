@@ -105,20 +105,21 @@ export function moveToNextSuggestion(view: EditorView): boolean {
 
 export function indentListOrMoveToNextSuggestion(view: EditorView): boolean {
   const line = view.state.doc.lineAt(view.state.selection.main.head)
-  if (/^\s*(?:[-*+]|\d+[.)])\s/.test(line.text) && indentMore(view)) {
+  if (isListLine(line.text) && indentMore(view)) {
     return true
   }
   return moveToNextSuggestion(view)
+}
+
+function isListLine(text: string): boolean {
+  return /^\s*(?:[-*+]|\d+[.)])\s/.test(text)
 }
 
 export function dedentSelectedListLines(view: EditorView): boolean {
   const hasListLine = view.state.selection.ranges.some((range) => {
     for (let position = range.from; position <= range.to;) {
       const line = view.state.doc.lineAt(position)
-      if (
-        (range.empty || range.to > line.from) &&
-        /^\s*(?:[-*+]|\d+[.)])\s/.test(line.text)
-      ) {
+      if ((range.empty || range.to > line.from) && isListLine(line.text)) {
         return true
       }
       position = line.to + 1
