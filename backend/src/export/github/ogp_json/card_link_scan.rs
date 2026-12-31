@@ -4,7 +4,7 @@ mod attributes;
 
 use attributes::{card_link_overrides, is_http_url, merge_first_value, quoted_attribute};
 
-#[derive(Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(in crate::export::github) struct CardLinkOverrides {
     pub(super) title: Option<String>,
     pub(super) description: Option<String>,
