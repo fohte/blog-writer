@@ -1488,6 +1488,16 @@ mod tests {
             ]),
         )
         .await;
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/repos/writer/notes/contents/{OGP_JSON_PATH}"
+            )))
+            .and(query_param("ref", "main"))
+            .and(github_auth())
+            .respond_with(ResponseTemplate::new(404))
+            .expect(0)
+            .mount(&fixture.github)
+            .await;
         mock_article_contents_read(&fixture, "posts/stale-entry.mdx", "main", None, None).await;
         mock_article_contents_read(
             &fixture,
@@ -1702,16 +1712,25 @@ mod tests {
 
     #[rstest]
     #[case::path(
-        "other-entry",
         indoc! {"
             ---
             date: 2030-12-31
             ---
 
-            # Updated entry
-        "}
+            # Existing entry
+        "},
+        "other-entry",
+        BODY,
+        "Published article is at `posts/published-entry.mdx` with date `2030-12-31`. Use that path and date to update it"
     )]
     #[case::date(
+        indoc! {"
+            ---
+            date: '2030-12-31'
+            ---
+
+            # Existing entry
+        "},
         "published-entry",
         indoc! {"
             ---
@@ -1719,9 +1738,17 @@ mod tests {
             ---
 
             # Updated entry
-        "}
+        "},
+        "Published article is at `posts/published-entry.mdx` with date `2030-12-31`. Use that path and date to update it"
     )]
     #[case::missing_submitted_date(
+        indoc! {"
+            ---
+            date: '2030-12-31'
+            ---
+
+            # Existing entry
+        "},
         "published-entry",
         indoc! {"
             ---
@@ -1729,22 +1756,30 @@ mod tests {
             ---
 
             # Updated entry
-        "}
+        "},
+        "Published article is at `posts/published-entry.mdx` with date `2030-12-31`. Use that path and date to update it"
     )]
-    #[tokio::test]
-    async fn rejects_updates_that_change_a_published_path_or_date(
-        #[case] slug: &str,
-        #[case] content: &str,
-    ) {
-        let fixture = fixture().await;
-        let published_path = "posts/published-entry.mdx";
-        let published_content = indoc! {"
+    #[case::path_without_published_date(
+        indoc! {"
             ---
-            date: '2030-12-31'
+            title: Existing entry
             ---
 
             # Existing entry
-        "};
+        "},
+        "other-entry",
+        BODY,
+        "Published article is at `posts/published-entry.mdx`. Use that path to update it"
+    )]
+    #[tokio::test]
+    async fn rejects_updates_that_change_a_published_path_or_date(
+        #[case] published_content: &str,
+        #[case] slug: &str,
+        #[case] content: &str,
+        #[case] expected_error: &str,
+    ) {
+        let fixture = fixture().await;
+        let published_path = "posts/published-entry.mdx";
         mock_published_base_article(&fixture, 42, published_path, published_content).await;
         mock_no_github_writes(&fixture).await;
 
@@ -1770,59 +1805,7 @@ mod tests {
 
         assert_eq!(
             response_json(response).await,
-            (
-                400,
-                json!({
-                    "error": "Published article is at `posts/published-entry.mdx` with date `2030-12-31`. Use that path and date to update it"
-                })
-            )
-        );
-        fixture.github.verify().await;
-        fixture.octo_sts.verify().await;
-    }
-
-    #[tokio::test]
-    async fn path_conflict_for_published_article_without_date_only_suggests_the_path() {
-        let fixture = fixture().await;
-        let published_path = "posts/published-entry.mdx";
-        let published_content = indoc! {"
-            ---
-            title: Existing entry
-            ---
-
-            # Existing entry
-        "};
-        mock_published_base_article(&fixture, 42, published_path, published_content).await;
-        mock_no_github_writes(&fixture).await;
-
-        let response = api_router(&fixture)
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri(format!("/api/export/site-one/articles/{ARTICLE_ID}"))
-                    .header("host", "localhost:3000")
-                    .header("content-type", "application/json")
-                    .body(Body::from(
-                        json!({
-                            "slug": "other-entry",
-                            "content": BODY,
-                            "sha": null
-                        })
-                        .to_string(),
-                    ))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-
-        assert_eq!(
-            response_json(response).await,
-            (
-                400,
-                json!({
-                    "error": "Published article is at `posts/published-entry.mdx`. Use that path to update it"
-                })
-            )
+            (400, json!({"error": expected_error}))
         );
         fixture.github.verify().await;
         fixture.octo_sts.verify().await;
