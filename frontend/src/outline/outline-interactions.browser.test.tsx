@@ -29,6 +29,53 @@ function asMarkdown(...lines: string[]): string {
   return lines.join('\n')
 }
 
+function mountOutlineWithBodyEditor(markdownText: string) {
+  const doc = new Y.Doc()
+  setBody(doc, markdownText)
+  const body = getBody(doc)
+  const history = createMoveHistory(doc)
+  const editorHost = document.createElement('div')
+  const outlineHost = document.createElement('div')
+  document.body.append(editorHost, outlineHost)
+  const editorRoot = createRoot(editorHost)
+  const outlineRoot = createRoot(outlineHost)
+  const viewRef: { current: EditorView | null } = { current: null }
+  cleanups.push(() => {
+    act(() => {
+      editorRoot.unmount()
+      outlineRoot.unmount()
+    })
+    history.destroy()
+    doc.destroy()
+    editorHost.remove()
+    outlineHost.remove()
+  })
+
+  act(() => {
+    editorRoot.render(
+      createElement(MarkdownEditor, {
+        extensions: [createOutlineEditorExtension(history)],
+        history,
+        onViewChange: (view: EditorView | null) => {
+          viewRef.current = view
+        },
+        text: body,
+      }),
+    )
+  })
+  const view = viewRef.current
+  if (view === null) throw new Error('The markdown editor did not mount')
+  act(() => {
+    outlineRoot.render(createElement(ArticleOutline, { doc, history, view }))
+  })
+
+  const source = outlineHost.querySelector<HTMLButtonElement>(
+    'button[aria-label="Move Overview"]',
+  )
+  if (!source) throw new Error('The outline heading is missing')
+  return { body, history, source, view }
+}
+
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
 })
@@ -105,54 +152,12 @@ describe('outline interactions', () => {
     async ({ dropFraction }) => {
       const markdownText =
         '# Overview\n\nFirst section.\n\n# Details\n\nSecond section.\n\n# Summary\n\nThird section.'
-      const doc = new Y.Doc()
-      setBody(doc, markdownText)
-      const body = getBody(doc)
-      const history = createMoveHistory(doc)
-      const editorHost = document.createElement('div')
-      const outlineHost = document.createElement('div')
-      document.body.append(editorHost, outlineHost)
-      const editorRoot = createRoot(editorHost)
-      const outlineRoot: Root = createRoot(outlineHost)
-      const viewRef: { current: EditorView | null } = { current: null }
-      cleanups.push(() => {
-        act(() => {
-          editorRoot.unmount()
-          outlineRoot.unmount()
-        })
-        history.destroy()
-        doc.destroy()
-        editorHost.remove()
-        outlineHost.remove()
-      })
-
-      act(() => {
-        editorRoot.render(
-          createElement(MarkdownEditor, {
-            extensions: [createOutlineEditorExtension(history)],
-            history,
-            onViewChange: (view: EditorView | null) => {
-              viewRef.current = view
-            },
-            text: body,
-          }),
-        )
-      })
-      const view = viewRef.current
-      if (view === null) throw new Error('The markdown editor did not mount')
-      act(() => {
-        outlineRoot.render(
-          createElement(ArticleOutline, { doc, history, view }),
-        )
-      })
-
-      const source = outlineHost.querySelector<HTMLButtonElement>(
-        'button[aria-label="Move Overview"]',
-      )
+      const { body, history, source, view } =
+        mountOutlineWithBodyEditor(markdownText)
       const targetFrom = markdownText.indexOf('# Summary')
       const targetStart = view.coordsAtPos(targetFrom)
       const targetEnd = view.coordsAtPos(markdownText.length - 1)
-      if (!source || !targetStart || !targetEnd)
+      if (!targetStart || !targetEnd)
         throw new Error('The outline heading or body destination is missing')
       const dropPosition = {
         x: targetStart.left + 1,
@@ -186,52 +191,11 @@ describe('outline interactions', () => {
   it('drops an outline heading at the end of the body editor', async () => {
     const markdownText =
       '# Overview\n\nFirst section.\n\n# Details\n\nSecond section.'
-    const doc = new Y.Doc()
-    setBody(doc, markdownText)
-    const body = getBody(doc)
-    const history = createMoveHistory(doc)
+    const { body, history, source, view } =
+      mountOutlineWithBodyEditor(markdownText)
     const move = vi.spyOn(history, 'move')
-    const editorHost = document.createElement('div')
-    const outlineHost = document.createElement('div')
-    document.body.append(editorHost, outlineHost)
-    const editorRoot = createRoot(editorHost)
-    const outlineRoot = createRoot(outlineHost)
-    const viewRef: { current: EditorView | null } = { current: null }
-    cleanups.push(() => {
-      act(() => {
-        editorRoot.unmount()
-        outlineRoot.unmount()
-      })
-      history.destroy()
-      doc.destroy()
-      editorHost.remove()
-      outlineHost.remove()
-    })
-
-    act(() => {
-      editorRoot.render(
-        createElement(MarkdownEditor, {
-          extensions: [createOutlineEditorExtension(history)],
-          history,
-          onViewChange: (view: EditorView | null) => {
-            viewRef.current = view
-          },
-          text: body,
-        }),
-      )
-    })
-    const view = viewRef.current
-    if (view === null) throw new Error('The markdown editor did not mount')
-    act(() => {
-      outlineRoot.render(createElement(ArticleOutline, { doc, history, view }))
-    })
-
-    const source = outlineHost.querySelector<HTMLButtonElement>(
-      'button[aria-label="Move Overview"]',
-    )
     const end = view.coordsAtPos(markdownText.length)
-    if (!source || !end)
-      throw new Error('The outline heading or body end is missing')
+    if (!end) throw new Error('The body end is missing')
     const dropPosition = { x: end.left, y: end.bottom - 1 }
     await vi.waitUntil(
       () => view.posAtCoords(dropPosition) === markdownText.length,
