@@ -112,6 +112,8 @@ export function carryUnparsedBlockWidgets(
   preservedRange?: BlockSourceRange,
 ): BlockWidgetSet {
   const { changes, state } = transaction
+  if (parsedTo >= state.doc.length) return built
+
   const mappedPrevious = mapPreviousBlockWidgets(
     previous,
     changes,

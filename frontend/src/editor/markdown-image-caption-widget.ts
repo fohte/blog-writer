@@ -255,6 +255,8 @@ function focusCaption(
   id: string,
   occurrence: number,
 ) {
+  bodyMouseDownCleanupByView.get(view)?.()
+  bodyMouseDownCleanupByView.delete(view)
   const active = view.state.field(markdownImageCaptionStateField)
   const resolved = currentImageForCaption(view, id, image.src, occurrence)
   const input = document.activeElement

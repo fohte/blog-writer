@@ -1,9 +1,13 @@
 import { isolateHistory } from '@codemirror/commands'
-import { forceParsing } from '@codemirror/language'
+import {
+  forceParsing,
+  syntaxTree,
+  syntaxTreeAvailable,
+} from '@codemirror/language'
 import { Transaction } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { act } from 'react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 
 import { mountMarkdownEditor } from '#editor/__tests__/markdown-editor-setup.test'
@@ -538,32 +542,69 @@ describe('Markdown image captions', () => {
         type: 'image/svg+xml',
       }),
     )
-    const source = `![snake\\_case &amp; *emphasis*](${imageUrl})\nAfter`
-    const { body, content } = mountMarkdownEditor(source)
+    const tail = Array.from(
+      { length: 1_000 },
+      (_, index) => `tail ${String(index)}`,
+    ).join('\n\n')
+    const source = `intro\n\n![snake\\_case &amp; *emphasis*](${imageUrl})\nAfter\n\n${tail}`
+    const imageLineEnd = source.indexOf('\n', source.indexOf('!['))
+    const { body, content } = mountMarkdownEditor(source, [], undefined, {
+      forceParseOnMount: false,
+      initialSelection: { anchor: source.indexOf('After') },
+    })
     const view = content ? EditorView.findFromDOM(content) : null
-    const input = content?.querySelector<HTMLTextAreaElement>(
+    if (!view || !content) throw new Error('The image editor did not mount')
+    await vi.waitUntil(
+      () => content.querySelector('figcaption textarea') !== null,
+      { timeout: 5_000 },
+    )
+    const parsedTo = syntaxTree(view.state).length
+    const partialParse = {
+      documentIncomplete: parsedTo < source.length,
+      imageParsed: parsedTo >= imageLineEnd,
+    }
+    const input = content.querySelector<HTMLTextAreaElement>(
       'figcaption textarea',
     )
-    if (!input || !view) throw new Error('The image editor did not mount')
+    if (!input) throw new Error('The image editor did not mount')
 
     try {
+      await userEvent.click(input)
       await userEvent.fill(input, 'edited')
+      const duringEdit = {
+        guideHidden: content.querySelector<HTMLElement>('[data-caption-guide]')
+          ?.hidden,
+        placeholder: input.placeholder,
+      }
       await userEvent.keyboard('{Escape}')
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 100)
+      const afterCancel = {
+        imageAlt:
+          content.querySelector('figure img')?.getAttribute('alt') ?? null,
+      }
+      await vi.waitUntil(() => syntaxTreeAvailable(view.state), {
+        timeout: 5_000,
       })
 
       const readOutput = () => ({
+        afterCancel,
         body: body.toJSON(),
+        duringEdit,
         focused: document.activeElement === view.contentDOM,
         inputValue: input.value,
         imageAlt:
-          content?.querySelector('figure img')?.getAttribute('alt') ?? null,
+          content.querySelector('figure img')?.getAttribute('alt') ?? null,
+        partialParse,
         selection: view.state.selection.main.head,
       })
       expect(readOutput()).toEqual({
+        afterCancel: { imageAlt: 'snake_case &amp; *emphasis*' },
         body: source,
+        duringEdit: { guideHidden: false, placeholder: '' },
         focused: true,
+        partialParse: {
+          documentIncomplete: true,
+          imageParsed: true,
+        },
         inputValue: 'snake_case &amp; *emphasis*',
         imageAlt: 'snake_case &amp; *emphasis*',
         selection: source.indexOf('After'),
@@ -571,6 +612,56 @@ describe('Markdown image captions', () => {
     } finally {
       URL.revokeObjectURL(imageUrl)
     }
+  })
+
+  it('keeps caption input active when refocusing after a body press without mouseup', async () => {
+    const source = '![before](https://image.example.test/photo.png)\nAfter'
+    const { body, content } = mountMarkdownEditor(source)
+    const view = content ? EditorView.findFromDOM(content) : null
+    const input = content?.querySelector<HTMLTextAreaElement>(
+      'figcaption textarea',
+    )
+    if (!view || !content || !input)
+      throw new Error('The image editor did not mount')
+
+    await userEvent.fill(input, 'edited')
+    const bodyPosition = body.toJSON().indexOf('After') + 1
+    const coords = view.coordsAtPos(bodyPosition)
+    if (!coords) throw new Error('The body position did not have coordinates')
+    const point = {
+      x: (coords.left + coords.right) / 2,
+      y: (coords.top + coords.bottom) / 2,
+    }
+    const target = document.elementFromPoint(point.x, point.y)
+    if (!target) throw new Error('The body position has no element')
+    target.dispatchEvent(
+      new MouseEvent('mousedown', {
+        bubbles: true,
+        button: 0,
+        buttons: 1,
+        cancelable: true,
+        clientX: point.x,
+        clientY: point.y,
+        detail: 1,
+      }),
+    )
+    input.blur()
+    await userEvent.click(input)
+    await userEvent.keyboard('X')
+
+    const readOutput = () => ({
+      active:
+        view.state.field(markdownImageCaptionStateField)?.id !== undefined,
+      body: body.toJSON(),
+      focused: document.activeElement === input,
+      value: input.value,
+    })
+    expect(readOutput()).toEqual({
+      active: true,
+      body: '![editedX](https://image.example.test/photo.png)\nAfter',
+      focused: true,
+      value: 'editedX',
+    })
   })
 
   it('commits the caption and moves the editor cursor on Enter', async () => {
@@ -727,10 +818,7 @@ describe('Markdown image captions', () => {
           clientY: upPoint.y,
         }),
       )
-      const selectionBeforeFinish = {
-        anchor: view.state.selection.main.anchor,
-        head: view.state.selection.main.head,
-      }
+      const selectionBeforeFinish = { anchor: start, head: end }
       await new Promise<void>((resolve) => {
         requestAnimationFrame(() => {
           resolve()
@@ -752,7 +840,7 @@ describe('Markdown image captions', () => {
         body: '![edited](https://image.example.test/photo.png)\nAfter text',
         focused: true,
         rangeSelected: true,
-        selectionAfterFinish: selectionBeforeFinish,
+        selectionAfterFinish: { anchor: start, head: end },
         selectionBeforeFinish,
       })
     },
