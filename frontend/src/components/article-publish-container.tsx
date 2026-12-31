@@ -460,7 +460,7 @@ export function ArticlePublishContainer({
       response={remote.response}
       publication={article.publication}
       publicationRequestPending={publication.pending}
-      publicationRequestTarget={publication.requestTarget}
+      publicationRequestSlug={publication.requestSlug}
       publicationRefreshPending={publication.refreshPending}
       publicationRequestFailure={publication.requestFailure}
       checkError={remote.error}

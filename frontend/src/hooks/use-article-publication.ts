@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
   type ArticlePublication,
@@ -28,14 +28,14 @@ export function useArticlePublication({
   articleId: string
   publication?: ArticlePublication | undefined
   destinationId?: string | undefined
-  target?: { date?: string | undefined; slug: string } | undefined
+  target?: { slug: string } | undefined
   hasChanges?: boolean | undefined
   actionBusy: boolean
   remote: Remote
   articlePulls: ArticlePulls
 }) {
   const [pending, setPending] = useState(false)
-  const [requestTarget, setRequestTarget] = useState<string>()
+  const [requestSlug, setRequestSlug] = useState<string>()
   const [requestFailureState, setRequestFailureState] = useState<
     | {
         destinationId: string
@@ -63,13 +63,17 @@ export function useArticlePublication({
     publicationChangedAfterOpen &&
     publicationKey !== refreshedPublicationKey
 
-  useEffect(() => {
-    requestId.current += 1
+  const finishRequest = useCallback(() => {
     requestInFlight.current = false
     setPending(false)
-    setRequestTarget(undefined)
+    setRequestSlug(undefined)
+  }, [])
+
+  useEffect(() => {
+    requestId.current += 1
+    finishRequest()
     setRequestFailureState(undefined)
-  }, [publicationKey])
+  }, [finishRequest, publicationKey])
 
   useEffect(() => {
     if (
@@ -115,7 +119,7 @@ export function useArticlePublication({
     const publishedAt = publicationDateTime(new Date())
     requestInFlight.current = true
     setPending(true)
-    setRequestTarget(target.slug)
+    setRequestSlug(target.slug)
     setRequestFailureState(undefined)
     const result = await startArticlePublication(
       fetch,
@@ -136,9 +140,7 @@ export function useArticlePublication({
           pullNumber: sentPullNumber,
           failure: publicationFailure('article_changed'),
         })
-        requestInFlight.current = false
-        setPending(false)
-        setRequestTarget(undefined)
+        finishRequest()
       }
       return
     }
@@ -146,15 +148,11 @@ export function useArticlePublication({
       setRequestFailureState(undefined)
       await remote.refresh()
       if (requestId.current === currentRequestId) {
-        requestInFlight.current = false
-        setPending(false)
-        setRequestTarget(undefined)
+        finishRequest()
       }
       return
     }
-    requestInFlight.current = false
-    setPending(false)
-    setRequestTarget(undefined)
+    finishRequest()
     if (result.error.status === 0 || result.error.status >= 500) {
       setRequestFailureState({
         destinationId: sentDestinationId,
@@ -174,7 +172,7 @@ export function useArticlePublication({
 
   return {
     pending,
-    requestTarget,
+    requestSlug,
     requestFailure,
     refreshPending,
     start,

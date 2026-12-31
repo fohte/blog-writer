@@ -3983,42 +3983,51 @@ describe('ArticlePublishContainer', () => {
   })
 
   it.each([
-    [
-      'the closed pull is missing from an unpublished article',
-      null,
-      null,
-      true,
-    ],
-    ['the same pull is open again', openPull, null, false],
-    [
-      'the same pull was merged manually',
-      mergedPull,
-      {
+    {
+      name: 'a missing pull for an unpublished article',
+      pull: null,
+      published: null,
+      body: '# Sample body',
+      failure: '! PR が閉じられています。',
+      publishButton: null,
+    },
+    {
+      name: 'the original pull reopened',
+      pull: openPull,
+      published: null,
+      body: '# Sample body',
+      failure: null,
+      publishButton: { label: '本番公開する', disabled: false },
+    },
+    {
+      name: 'the original pull merged manually',
+      pull: mergedPull,
+      published: {
         path: 'posts/2032-04-09-sample-entry.md',
         date: '2032-04-09T05:16:00+09:00',
       },
-      false,
-    ],
-    [
-      'a different pull was merged before the correction was closed',
-      { ...mergedPull, number: 13 },
-      {
+      body: '# Sample body',
+      failure: null,
+      publishButton: null,
+    },
+    {
+      name: 'a different pull merged before the correction was closed',
+      pull: { ...mergedPull, number: 13 },
+      published: {
         path: 'posts/2032-04-09-sample-entry.md',
         date: '2032-04-09T05:16:00+09:00',
       },
-      true,
-    ],
+      body: '# Previous article',
+      failure: '! PR が閉じられています。',
+      publishButton: null,
+    },
   ])(
-    'shows a pull-closed failure only for %s',
-    async (_name, pull, published, visible) => {
+    'handles the pull-closed failure for $name',
+    async ({ body, failure, pull, publishButton, published }) => {
       fileResponses.push(
         response(
           fileResponse({
-            content: contentFor(
-              visible && published !== null
-                ? '# Previous article'
-                : '# Sample body',
-            ),
+            content: contentFor(body),
             pull_request: pull,
             published,
           }),
@@ -4044,7 +4053,7 @@ describe('ArticlePublishContainer', () => {
         },
       )
       await waitForText('section[aria-label="本番公開"] h2', '本番公開')
-      if (visible) {
+      if (failure !== null) {
         await waitForText(
           'section[aria-label="本番公開"] [role="alert"]',
           '! PR が閉じられています。',
@@ -4061,11 +4070,8 @@ describe('ArticlePublishContainer', () => {
           retryButton: buttonState('もう一度公開する'),
         },
         {
-          failure: visible ? '! PR が閉じられています。' : null,
-          publishButton:
-            pull?.state === 'open'
-              ? { label: '本番公開する', disabled: false }
-              : null,
+          failure,
+          publishButton,
           retryButton: null,
         },
       )
@@ -4238,15 +4244,17 @@ describe('ArticlePublishContainer', () => {
         subtitle:
           document.querySelector('section[aria-label="本番公開"] h2 + p')
             ?.textContent ?? null,
-        updateCopy: [
+        paragraphs: [
           ...document.querySelectorAll('section[aria-label="本番公開"] p'),
-        ].some(({ textContent }) => textContent.includes('PR を更新すると')),
+        ].map(({ textContent }) => textContent),
         updateButton: buttonState('PR #14 を更新'),
       },
       {
         heading: '本番公開しています',
         subtitle: null,
-        updateCopy: false,
+        paragraphs: [
+          '画面を閉じても続きます。本文はそのまま書けますが、公開されるのは PR に入っている内容です。',
+        ],
         updateButton: null,
       },
     )
@@ -4561,6 +4569,69 @@ describe('ArticlePublishContainer', () => {
     act(() => {
       resolvePublicationResponse?.(new Response(null, { status: 202 }))
     })
+  })
+
+  it('ignores a late publication error after synchronized failure arrives', async () => {
+    const matchingFile = response(
+      fileResponse({ content: contentFor('# Sample body') }),
+    )
+    fileResponses.push(matchingFile, matchingFile)
+    let resolvePublicationResponse: ((response: Response) => void) | undefined
+    pendingPublicationResponse = new Promise<Response>((resolve) => {
+      resolvePublicationResponse = resolve
+    })
+    const view = renderPublish()
+    await waitForButton('本番公開する')
+    await clickButton('本番公開する')
+    await waitForReact(() => {
+      if (
+        requests.filter(({ url }) => url.endsWith('/publication')).length !== 1
+      ) {
+        throw new Error('Waiting for the publication request')
+      }
+    })
+
+    view.updateArticle({
+      ...article,
+      publication: publicationState({
+        status: 'failed',
+        failure: {
+          kind: 'check_failure',
+          details: '',
+          paths: [],
+          checks: [{ name: 'lint', url: 'https://ci.example.test/run/14' }],
+        },
+      }),
+    })
+    await waitForText(
+      'section[aria-label="本番公開"] [role="alert"]',
+      '! CI の check が失敗しました。',
+    )
+
+    await act(async () => {
+      resolvePublicationResponse?.(
+        Response.json({ error: 'server failed' }, { status: 500 }),
+      )
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expectState(
+      {
+        failure: document.querySelector(
+          'section[aria-label="本番公開"] [role="alert"]',
+        )?.textContent,
+        retryButton: buttonState('もう一度公開する'),
+        publicationPosts: requests.filter(({ url }) =>
+          url.endsWith('/publication'),
+        ).length,
+      },
+      {
+        failure: '! CI の check が失敗しました。',
+        retryButton: { label: 'もう一度公開する', disabled: false },
+        publicationPosts: 1,
+      },
+    )
   })
 
   it('keeps the ready state while a publication request is pending', async () => {

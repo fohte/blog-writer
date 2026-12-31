@@ -14,7 +14,7 @@ import type { ArticleFileResponse } from '#lib/article-export-api'
 type Props = {
   publication?: ArticlePublication | undefined
   requestPending?: boolean | undefined
-  requestTarget?: string | undefined
+  requestSlug?: string | undefined
   requestFailure?: PublicationFailure | undefined
   refreshPending?: boolean | undefined
   destinationId?: string | undefined
@@ -42,7 +42,7 @@ const ACTION_BUTTON_CLASS =
 export function ArticlePublishPublication({
   publication,
   requestPending = false,
-  requestTarget,
+  requestSlug,
   requestFailure,
   refreshPending = false,
   destinationId,
@@ -96,9 +96,10 @@ export function ArticlePublishPublication({
     publication !== undefined && active
       ? articlePathTarget(pathTemplate ?? '', publication.path)
       : published === null
-        ? requestPending && requestTarget !== undefined
-          ? targetForToday(pathTemplate, requestTarget)
-          : targetForToday(pathTemplate, slug)
+        ? targetForToday(
+            pathTemplate,
+            requestPending ? (requestSlug ?? slug) : slug,
+          )
         : articlePathTarget(pathTemplate ?? '', published.path)
   const url = articleUrl(articleUrlTemplate, target)
   const progressDate =
@@ -162,10 +163,7 @@ export function ArticlePublishPublication({
     <section aria-label="本番公開" className="flex gap-3 md:gap-4">
       <span
         aria-hidden="true"
-        className={`relative z-10 flex size-6 shrink-0 items-center justify-center border font-mono text-xs font-bold ${active || completed ? 'border-foreground bg-background text-foreground' : articleChangedFailure ? 'border-foreground bg-transparent text-foreground' : unavailable || waiting ? 'border-muted-foreground bg-background text-muted-foreground' : 'border-foreground bg-foreground text-background'}`}
-        style={
-          active ? { backgroundColor: '#fafafa', color: '#0a0a0a' } : undefined
-        }
+        className={`relative z-10 flex size-6 shrink-0 items-center justify-center border font-mono text-xs font-bold ${active ? 'article-publish-active-step border-foreground' : completed ? 'border-foreground bg-background text-foreground' : articleChangedFailure ? 'border-foreground bg-transparent text-foreground' : unavailable || waiting ? 'border-muted-foreground bg-background text-muted-foreground' : 'border-foreground bg-foreground text-background'}`}
       >
         {completed ? '✓' : '2'}
       </span>
@@ -198,11 +196,7 @@ export function ArticlePublishPublication({
                   publication?.stage === 'merge' ||
                   publication?.status === 'published'
                 }
-                current={
-                  publication?.stage === 'ci_wait' ||
-                  (publication?.is_update === true &&
-                    publication.stage === 'reflection')
-                }
+                current={isWaitingForCi(publication)}
                 detail={ciDetail(publication)}
                 label="CI の完了待ち"
               />
@@ -292,10 +286,7 @@ function targetPath(
 }
 
 function ciDetail(publication: ArticlePublication | undefined) {
-  const isWaiting =
-    publication?.stage === 'ci_wait' ||
-    (publication?.is_update === true && publication.stage === 'reflection')
-  if (!isWaiting) return undefined
+  if (!isWaitingForCi(publication)) return undefined
   const count =
     publication.checks_total > 0
       ? `${String(publication.checks_done)} / ${String(publication.checks_total)} 件`
@@ -309,6 +300,16 @@ function ciDetail(publication: ArticlePublication | undefined) {
         label: 'CI の完了を待っています',
         ...(count === undefined ? {} : { count }),
       }
+}
+
+function isWaitingForCi(
+  publication: ArticlePublication | undefined,
+): publication is ArticlePublication {
+  return (
+    publication !== undefined &&
+    (publication.stage === 'ci_wait' ||
+      (publication.is_update && publication.stage === 'reflection'))
+  )
 }
 
 function Details({ items }: { items: DetailItem[] }) {

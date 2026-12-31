@@ -40,7 +40,7 @@ export function ArticlePublishView({
   response,
   publication,
   publicationRequestPending = false,
-  publicationRequestTarget,
+  publicationRequestSlug,
   publicationRefreshPending = false,
   publicationRequestFailure,
   changeLines,
@@ -447,7 +447,7 @@ export function ArticlePublishView({
           refreshPending={publicationRefreshPending}
           requestFailure={publicationRequestFailure}
           requestPending={publicationRequestPending}
-          requestTarget={publicationRequestTarget}
+          requestSlug={publicationRequestSlug}
           response={response}
           remoteStatus={remoteStatus}
           slug={exportTargetState.target?.slug ?? slug}
