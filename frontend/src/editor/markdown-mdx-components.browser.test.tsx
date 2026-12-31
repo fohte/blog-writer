@@ -20,11 +20,29 @@ const metadata = {
     'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="160" height="100"%3E%3Crect width="160" height="100" fill="%23dbeafe"/%3E%3C/svg%3E',
   title: 'A useful guide',
 }
+const imageGridClassName =
+  'mt-4 grid grid-cols-1 items-center gap-4 sm:auto-cols-fr sm:grid-flow-col [&>figure]:mt-0'
 
 function editorLines(content: HTMLElement | null): string[] {
   return [...(content?.querySelectorAll<HTMLElement>('.cm-line') ?? [])].map(
     (line) => line.textContent,
   )
+}
+
+function readImageGridLayout(content: HTMLElement | null) {
+  const grid = content?.querySelector<HTMLElement>(
+    '.cm-markdown-block-widget .grid',
+  )
+  return {
+    childCount: grid?.childElementCount,
+    className: grid?.className,
+    images: [...(grid?.querySelectorAll<HTMLImageElement>('img') ?? [])].map(
+      (image) => ({
+        alt: image.alt,
+        src: image.getAttribute('src'),
+      }),
+    ),
+  }
 }
 
 async function openCardLinkEditor(
@@ -1556,8 +1574,7 @@ describe('Markdown MDX component previews', () => {
       ],
       gridPreview: {
         blockWidgets: 1,
-        className:
-          'mt-4 grid grid-cols-1 items-center gap-4 sm:auto-cols-fr sm:grid-flow-col [&>figure]:mt-0',
+        className: imageGridClassName,
         images: [
           {
             referrerPolicy: 'no-referrer',
@@ -1646,35 +1663,26 @@ describe('Markdown MDX component previews', () => {
       '</ImageGrid>',
     ].join('\n')
     const { body, content } = mountMarkdownEditor(source)
-    const grid = content?.querySelector<HTMLElement>(
-      '.cm-markdown-block-widget .grid',
-    )
     const readOutput = () => ({
       body: body.toJSON(),
-      gridChildCount: grid?.childElementCount,
-      gridClassName: grid?.className,
-      images: [...(grid?.querySelectorAll<HTMLImageElement>('img') ?? [])].map(
-        (image) => ({
-          alt: image.alt,
-          src: image.getAttribute('src'),
-        }),
-      ),
+      grid: readImageGridLayout(content),
       widgetCount: content?.querySelectorAll('.cm-markdown-block-widget')
         .length,
     })
 
     expect(readOutput()).toEqual({
       body: source,
-      gridChildCount: 2,
-      gridClassName:
-        'mt-4 grid grid-cols-1 items-center gap-4 sm:auto-cols-fr sm:grid-flow-col [&>figure]:mt-0',
-      images: [
-        {
-          alt: 'First',
-          src: 'https://assets.example.test/first.png',
-        },
-        { alt: 'Second', src: '/api/images/second.png' },
-      ],
+      grid: {
+        childCount: 2,
+        className: imageGridClassName,
+        images: [
+          {
+            alt: 'First',
+            src: 'https://assets.example.test/first.png',
+          },
+          { alt: 'Second', src: '/api/images/second.png' },
+        ],
+      },
       widgetCount: 1,
     })
   })
@@ -1701,35 +1709,26 @@ describe('Markdown MDX component previews', () => {
     const htmlImage = '<img src="/api/images/uploaded.png" alt="Uploaded" />'
     const source = `Before\n<ImageGrid>\n${markdownImage}\n  ${htmlImage}\n</ImageGrid>`
     const { body, content } = mountMarkdownEditor(source)
-    const grid = content?.querySelector<HTMLElement>(
-      '.cm-markdown-block-widget .grid',
-    )
     const readOutput = () => ({
       body: body.toJSON(),
-      gridChildCount: grid?.childElementCount,
-      gridClassName: grid?.className,
-      images: [...(grid?.querySelectorAll<HTMLImageElement>('img') ?? [])].map(
-        (image) => ({
-          alt: image.alt,
-          src: image.getAttribute('src'),
-        }),
-      ),
+      grid: readImageGridLayout(content),
       widgetCount: content?.querySelectorAll('.cm-markdown-block-widget')
         .length,
     })
 
     expect(readOutput()).toEqual({
       body: source,
-      gridChildCount: 2,
-      gridClassName:
-        'mt-4 grid grid-cols-1 items-center gap-4 sm:auto-cols-fr sm:grid-flow-col [&>figure]:mt-0',
-      images: [
-        {
-          alt: 'Markdown',
-          src: 'https://assets.example.test/markdown.png',
-        },
-        { alt: 'Uploaded', src: '/api/images/uploaded.png' },
-      ],
+      grid: {
+        childCount: 2,
+        className: imageGridClassName,
+        images: [
+          {
+            alt: 'Markdown',
+            src: 'https://assets.example.test/markdown.png',
+          },
+          { alt: 'Uploaded', src: '/api/images/uploaded.png' },
+        ],
+      },
       widgetCount: 1,
     })
   })
