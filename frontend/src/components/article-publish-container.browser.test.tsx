@@ -264,6 +264,17 @@ function readPublishedState(
   return { diffContents, publishedHref, settingsUpdates, requests }
 }
 
+function readConflictPublishState(
+  refreshedState: ReturnType<typeof readConflictState>,
+  diffContents: string[],
+  publishedHref: string | null | undefined,
+) {
+  return {
+    refreshedState,
+    publishedState: readPublishedState(diffContents, publishedHref),
+  }
+}
+
 function readPublishSaveFailureState() {
   return {
     error: document.querySelector('[role="alert"]')?.textContent,
@@ -320,7 +331,9 @@ function readConflictState(publishButtonAfterConflict: boolean) {
   }
 }
 
-async function exerciseConflictRefresh() {
+async function exerciseConflictRefresh(
+  afterInitialDiff: () => void = () => {},
+) {
   const datedDestination: ExportDestination = {
     ...destination,
     path_template: 'posts/{date}-{slug}.md',
@@ -343,7 +356,7 @@ async function exerciseConflictRefresh() {
   })
   postResponses.push({ status: 409, payload: { error: 'The file changed.' } })
   await clickAndWait('差分を見る', waitForDiff)
-  vi.setSystemTime(new Date(2026, 0, 16, 9, 5))
+  afterInitialDiff()
   let resolvePendingGet: ((response: Response) => void) | undefined
   const pendingRefresh = new Promise<Response>((resolve) => {
     resolvePendingGet = resolve
@@ -383,15 +396,11 @@ async function exerciseConflictRefresh() {
       throw new Error('Waiting for the refreshed diff')
   })
 
-  const refreshedDiff = readDiffContents()
   const refreshedState = readConflictState(hasButton('PR を作成'))
-  await clickAndWait('PR を作成', waitForPublishedLink)
-  const publishedHref = document.querySelector('a')?.getAttribute('href')
 
   return {
     refreshingState,
     refreshedState,
-    publishedState: readPublishedState(refreshedDiff, publishedHref),
   }
 }
 
@@ -1068,23 +1077,32 @@ describe('ArticlePublishContainer', () => {
     })
   })
 
-  it('hides template guidance when the frontmatter has no markers', () => {
-    renderPublish({ exportFrontmatter: 'title: "Manual title"' })
+  it('shows both template names when only the date marker is present', () => {
+    renderPublish({
+      exportFrontmatter: 'title: "Manual title"\ndate: {{ date }}',
+    })
 
     expect(readFrontmatterAccessibilityState()).toEqual({
       label: 'frontmatter',
-      description: null,
+      description:
+        '{{ title }} と {{ date }} は、書き出すときに記事のタイトルと日付に変わります。',
     })
   })
 
-  it('hides template guidance for markers in list items', () => {
-    renderPublish({ exportFrontmatter: '- title: {{ title }}' })
+  it.each([
+    ['frontmatter without markers', 'title: "Manual title"'],
+    ['frontmatter with a list item marker', '- title: {{ title }}'],
+  ] as const)(
+    'hides template guidance for %s',
+    (_scenario, exportFrontmatter) => {
+      renderPublish({ exportFrontmatter })
 
-    expect(readFrontmatterAccessibilityState()).toEqual({
-      label: 'frontmatter',
-      description: null,
-    })
-  })
+      expect(readFrontmatterAccessibilityState()).toEqual({
+        label: 'frontmatter',
+        description: null,
+      })
+    },
+  )
 
   it('does not show a date issue for a date-free path', () => {
     renderPublish({ exportFrontmatter: 'title: "Sample article"' })
@@ -2620,6 +2638,47 @@ describe('ArticlePublishContainer', () => {
         sha: 'base-sha',
       },
     }
+    expect(await exerciseConflictRefresh()).toEqual({
+      refreshingState: {
+        publishButtonAfterConflict: false,
+        error: '公開先のファイルが変更されています。',
+        status: '公開先を確認しています…',
+        diffContents: null,
+        publishButtonDisabled: null,
+        requests: [getRequest, firstPostRequest, getRequest],
+      },
+      refreshedState: {
+        publishButtonAfterConflict: true,
+        error:
+          '公開先のファイルが変更されています。最新の差分を取り直しました。',
+        status: null,
+        diffContents: [
+          'Latest body',
+          "---\ntitle: 'Sample article'\ndate: '2026-01-15'\n---\n\n# Sample body",
+        ],
+        publishButtonDisabled: false,
+        requests: [getRequest, firstPostRequest, getRequest],
+      },
+    })
+  })
+
+  it('keeps the first publish date when retrying a conflict the next day', async () => {
+    const getRequest = {
+      method: 'GET',
+      url: '/api/export/sample-site/articles/article-one?slug=sample-post&date=2026-01-15',
+      body: null,
+    }
+    const firstPostRequest = {
+      method: 'POST',
+      url: '/api/export/sample-site/articles/article-one',
+      body: {
+        date: '2026-01-15',
+        slug: 'sample-post',
+        content:
+          "---\ntitle: 'Sample article'\ndate: '2026-01-15'\n---\n\n# Sample body",
+        sha: 'base-sha',
+      },
+    }
     const retryPostRequest = {
       method: 'POST',
       url: '/api/export/sample-site/articles/article-one',
@@ -2632,15 +2691,16 @@ describe('ArticlePublishContainer', () => {
       },
     }
 
-    expect(await exerciseConflictRefresh()).toEqual({
-      refreshingState: {
-        publishButtonAfterConflict: false,
-        error: '公開先のファイルが変更されています。',
-        status: '公開先を確認しています…',
-        diffContents: null,
-        publishButtonDisabled: null,
-        requests: [getRequest, firstPostRequest, getRequest],
-      },
+    const { refreshedState } = await exerciseConflictRefresh(() => {
+      vi.setSystemTime(new Date(2026, 0, 16, 9, 5))
+    })
+    const refreshedDiff = readDiffContents()
+    await clickAndWait('PR を作成', waitForPublishedLink)
+    const publishedHref = document.querySelector('a')?.getAttribute('href')
+
+    expect(
+      readConflictPublishState(refreshedState, refreshedDiff, publishedHref),
+    ).toEqual({
       refreshedState: {
         publishButtonAfterConflict: true,
         error:

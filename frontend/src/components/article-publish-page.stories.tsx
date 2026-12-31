@@ -20,12 +20,13 @@ const destinations: ExportDestination[] = [
 const publishForm = (
   <ArticlePublishView
     destinations={destinations}
-    frontmatter={'title: "Sample article"'}
+    frontmatter="title: {{ title }}"
     onDestinationChange={() => {}}
     onFrontmatterChange={() => {}}
     onPublish={() => {}}
     onShowDiff={() => {}}
     onSlugChange={() => true}
+    resolvedFrontmatter={'title: "Sample article"'}
     selectedDestinationId="sample-site"
     slug="sample-post"
   />

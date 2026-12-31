@@ -203,6 +203,10 @@ describe('article frontmatter', () => {
         'quotedDate: "{{ date }}"',
         '- title: {{ title }}',
         '- "note: {{ title }} # x"',
+        'tags:',
+        '- foo',
+        'afterListTitle: {{ title }}',
+        'afterListDate: {{ date }}',
       ].join('\n'),
       'A title with $&',
       Date.UTC(2026, 0, 15, 12),
@@ -219,6 +223,10 @@ describe('article frontmatter', () => {
         'quotedDate: "{{ date }}"',
         '- title: {{ title }}',
         '- "note: {{ title }} # x"',
+        'tags:',
+        '- foo',
+        'afterListTitle: "A title with $&"',
+        'afterListDate: "2026-01-15"',
       ].join('\n'),
     )
   })

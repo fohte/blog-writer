@@ -130,13 +130,7 @@ export function hasArticleFrontmatterTemplateValue(
   template: string,
   name: 'title' | 'date',
 ): boolean {
-  const pattern = new RegExp(
-    String.raw`^([^#\s][^:]*:[ \t]*)\{\{ ${name} \}\}[ \t]*$`,
-    'gm',
-  )
-  return [...template.matchAll(pattern)].some(([, prefix]) =>
-    prefix === undefined ? false : !/^-([ \t])/.test(prefix),
-  )
+  return articleFrontmatterTemplateValuePattern(name).test(template)
 }
 
 function replaceFrontmatterTemplateValue(
@@ -144,12 +138,18 @@ function replaceFrontmatterTemplateValue(
   name: 'title' | 'date',
   value: string,
 ): string {
-  const pattern = new RegExp(
-    String.raw`^([^#\s][^:]*:[ \t]*)\{\{ ${name} \}\}[ \t]*$`,
-    'gm',
+  return template.replace(
+    articleFrontmatterTemplateValuePattern(name),
+    (_match, prefix: string) => `${prefix}${value}`,
   )
-  return template.replace(pattern, (match, prefix: string) =>
-    /^-([ \t])/.test(prefix) ? match : `${prefix}${value}`,
+}
+
+function articleFrontmatterTemplateValuePattern(
+  name: 'title' | 'date',
+): RegExp {
+  return new RegExp(
+    String.raw`^((?!-[ \t])[^#\s][^:\n]*:[ \t]*)\{\{ ${name} \}\}[ \t]*$`,
+    'gm',
   )
 }
 
