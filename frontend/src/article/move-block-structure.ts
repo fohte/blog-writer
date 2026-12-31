@@ -2,7 +2,10 @@ import { InvalidBlockMoveError } from '#article/errors'
 import { deriveHeadingTree, flattenHeadingTree } from '#article/headings'
 import type { Heading } from '#article/types'
 import type { MarkdownImageSyntaxNode } from '#markdown/image-data'
-import { analyzeImageGrids } from '#markdown/image-grid-pairs'
+import {
+  analyzeImageGrids,
+  isImageGridImageCandidate,
+} from '#markdown/image-grid-pairs'
 import { markdownParser } from '#markdown/parser'
 
 export type MarkdownBlockRange = {
@@ -87,7 +90,15 @@ export function topLevelBlocks(markdown: string): MarkdownBlockRange[] {
         source: markdown.slice(syntaxCursor.from, syntaxCursor.to),
       })
     }
-    if (syntaxCursor.name === 'Image') {
+    if (syntaxCursor.name === 'Image') images.push(syntaxCursor.node)
+    if (
+      syntaxCursor.name === 'HTMLTag' &&
+      isImageGridImageCandidate(
+        syntaxCursor.name,
+        markdown.slice(syntaxCursor.from, syntaxCursor.to),
+        syntaxCursor.node.parent?.name,
+      )
+    ) {
       images.push(syntaxCursor.node)
     }
   }

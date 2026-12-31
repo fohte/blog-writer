@@ -11,16 +11,6 @@ export type AttributeEdit = Readonly<{
   to: number
 }>
 
-export function decodeMdxAttributeValue(value: string): string {
-  return value
-    .replaceAll('&quot;', '"')
-    .replaceAll('&apos;', "'")
-    .replaceAll('&#39;', "'")
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&amp;', '&')
-}
-
 function encodeMdxAttributeValue(value: string): string {
   return value
     .replace(/[\r\n]+/gu, ' ')
