@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import * as Y from 'yjs'
 
+import { updateFrontmatterField } from '#article/frontmatter-fields'
 import {
   type ArticleEditorIntegrationProps,
   ArticleEditorView,
 } from '#components/article-editor-view'
+import { ArticleInfoFields } from '#components/article-info-fields'
 import { fetchOgp } from '#lib/ogp-api'
 import type { Article, SyncClientApi, SyncState } from '#lib/sync-client'
 
@@ -32,6 +34,7 @@ export function ArticleEditorPage({
   articleNotice,
   fileSync,
   publish,
+  articleInfo,
   onViewChange,
   sourcesPanel,
 }: ArticleEditorPageProps) {
@@ -64,6 +67,63 @@ export function ArticleEditorPage({
       syncFilePath={article.syncFilePath}
       syncFileStatus={article.syncFileStatus ?? 'unset'}
       publish={publish}
+      belowSlug={
+        articleInfo ? (
+          <ArticleInfoFields
+            article={article}
+            destinations={
+              articleInfo.state === 'loaded' ? articleInfo.destinations : []
+            }
+            destinationState={articleInfo.state}
+            onOpenPublish={articleInfo.onOpenPublish}
+            onRetryDestinations={articleInfo.onRetryDestinations}
+            onSaveField={(destinationId, field, value) => {
+              const destination = articleInfo.destinations.find(
+                ({ id }) => id === destinationId,
+              )
+              if (articleInfo.state !== 'loaded' || !destination) return false
+              const currentArticle = client
+                .listArticles()
+                .find(({ id }) => id === article.id)
+              if (
+                currentArticle === undefined ||
+                (currentArticle.exportDestinationId !== undefined &&
+                  currentArticle.exportDestinationId !== destinationId)
+              )
+                return false
+              const source =
+                currentArticle.exportFrontmatter ??
+                destination.frontmatter_template
+              return updateFrontmatterField(source, field, value).match(
+                (frontmatter) => {
+                  if (frontmatter === source) return frontmatter
+                  return client
+                    .updateArticleExportSettings(currentArticle.id, {
+                      ...(currentArticle.exportDestinationId === undefined
+                        ? { exportDestinationId: destinationId }
+                        : {}),
+                      exportFrontmatter: frontmatter,
+                    })
+                    .match(
+                      () => {
+                        setError(undefined)
+                        return frontmatter
+                      },
+                      (updateError) => {
+                        setError(updateError.message)
+                        return false
+                      },
+                    )
+                },
+                (updateError) => {
+                  setError(updateError.message)
+                  return false
+                },
+              )
+            }}
+          />
+        ) : undefined
+      }
       onBack={onBack}
       onViewChange={onViewChange}
       onLoginAgain={onLoginAgain}

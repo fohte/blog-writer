@@ -20,6 +20,7 @@ type ArticleBodyProps = {
   loading: boolean
   empty: boolean
   children?: ReactNode
+  belowSlug?: ReactNode | undefined
   onTitleChange: (title: string) => void
   onWriteMemo: () => void
 }
@@ -39,6 +40,7 @@ export function ArticleBody({
   loading,
   empty,
   children,
+  belowSlug,
   onTitleChange,
   onWriteMemo,
 }: ArticleBodyProps) {
@@ -63,6 +65,7 @@ export function ArticleBody({
         proposal={titleProposal}
         title={title}
       />
+      {belowSlug}
       {loading ? (
         <div aria-busy="true" className="flex flex-col gap-3" role="status">
           <span className="sr-only">記事を開いています</span>

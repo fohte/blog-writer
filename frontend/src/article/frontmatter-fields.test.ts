@@ -1,0 +1,300 @@
+import { describe, expect, it } from 'vitest'
+import { isScalar, isSeq, parseDocument } from 'yaml'
+
+import { prependArticleFrontmatter } from '#article/export'
+import {
+  type FrontmatterField,
+  readFrontmatterFields,
+  updateFrontmatterField,
+} from '#article/frontmatter-fields'
+
+const textField: FrontmatterField = { key: 'sample-text', type: 'text' }
+const listField: FrontmatterField = { key: 'sample-list', type: 'list' }
+const imageField: FrontmatterField = { key: 'sample-image', type: 'image' }
+
+describe('readFrontmatterFields', () => {
+  it.each([
+    ['plain string', "sample-text: 'a value'\n", 'a value'],
+    ['date-looking text', 'sample-text: 2031-04-07\n', '2031-04-07'],
+    ['number-looking text', 'sample-text: 42\n', '42'],
+    ['boolean-looking text', 'sample-text: yes\n', 'yes'],
+    ['empty value', 'sample-text:\n', undefined],
+  ])('reads %s as text', (_name, source, expected) => {
+    expect(
+      readFrontmatterFields(source, [textField]).match(
+        (values) => values['sample-text'],
+        (error) => error.message,
+      ),
+    ).toEqual(expected)
+  })
+
+  it('keeps the template placeholders outside the selected field intact', () => {
+    expect(
+      readFrontmatterFields(
+        'title: {{ title }}\ndate: {{ date }}\nsample-text: value\n',
+        [textField],
+      ).match(
+        (values) => values,
+        (error) => error.message,
+      ),
+    ).toEqual({ 'sample-text': 'value' })
+  })
+
+  it('reads unquoted dates and numbers in a list as the written strings', () => {
+    expect(
+      readFrontmatterFields('sample-list:\n  - 2031-04-07\n  - 42\n', [
+        listField,
+      ]).match(
+        (values) => values,
+        (error) => ({ error: error.message }),
+      ),
+    ).toEqual({ 'sample-list': ['2031-04-07', '42'] })
+  })
+
+  it.each([
+    ['text', textField, "sample-text: ''\n", { 'sample-text': undefined }],
+    [
+      'image',
+      imageField,
+      "sample-image: '  '\n",
+      { 'sample-image': undefined },
+    ],
+  ])('treats an empty %s field as unset', (_name, field, source, expected) => {
+    expect(
+      readFrontmatterFields(source, [field]).match(
+        (values) => values,
+        (error) => ({ error: error.message }),
+      ),
+    ).toEqual(expected)
+  })
+
+  it('reads an unquoted number in an image field as the written string', () => {
+    expect(
+      readFrontmatterFields('sample-image: 42\n', [imageField]).match(
+        (values) => values,
+        (error) => ({ error: error.message }),
+      ),
+    ).toEqual({ 'sample-image': '42' })
+  })
+
+  it.each([
+    ['syntax error', 'sample-text: [\n'],
+    ['flow root', '{ sample-text: value }\n'],
+    ['sequence for text', 'sample-text: [value]\n'],
+    ['scalar for list', 'sample-list: value\n'],
+    ['nested list item', 'sample-list:\n  - [value]\n'],
+  ])('rejects %s', (_name, source) => {
+    expect(
+      readFrontmatterFields(source, [
+        source.includes('sample-list') ? listField : textField,
+      ]).isErr(),
+    ).toEqual(true)
+  })
+})
+
+describe('updateFrontmatterField', () => {
+  it.each([
+    {
+      name: 'an unquoted scalar',
+      source: 'sample-text: unchanged # note\n',
+      field: textField,
+      value: 'unchanged',
+    },
+    {
+      name: 'a flow list',
+      source: 'sample-list: [first, second]\n',
+      field: listField,
+      value: ['first', 'second'],
+    },
+  ])('keeps $name unchanged', ({ source, field, value }) => {
+    expect(
+      updateFrontmatterField(source, field, value).match(
+        (next) => next,
+        (error) => error.message,
+      ),
+    ).toEqual(source)
+  })
+
+  it.each([
+    ['quotes and colon', 'A: “quoted”', "sample-text: 'A: “quoted”'\n"],
+    ['newlines', 'first\nsecond', 'sample-text: "first\\nsecond"\n'],
+    ['date text', '2031-04-07', "sample-text: '2031-04-07'\n"],
+    ['boolean-like text', 'yes', "sample-text: 'yes'\n"],
+  ])('writes %s as a YAML string', (_name, value, expected) => {
+    expect(
+      updateFrontmatterField('', textField, value).match(
+        (next) => ({
+          source: next,
+          restored: parseDocument(next).get('sample-text'),
+        }),
+        (error) => ({ error: error.message }),
+      ),
+    ).toEqual({
+      source: expected,
+      restored: value,
+    })
+  })
+
+  it('keeps quoted newline values intact after adding export frontmatter', () => {
+    const value = 'first: line\nsecond: "quoted"'
+    const written = updateFrontmatterField('', textField, value).unwrapOr('')
+    const exported = prependArticleFrontmatter(written, 'body')
+    const exportedFrontmatter = exported.slice(
+      4,
+      exported.indexOf('\n---\n', 4),
+    )
+
+    expect(
+      readFrontmatterFields(exportedFrontmatter, [textField]).match(
+        (values) => values['sample-text'],
+        (error) => error.message,
+      ),
+    ).toEqual(value)
+  })
+
+  it('replaces only the selected value and preserves nearby source', () => {
+    const source =
+      '# kept\nother: untouched # note\nsample-text: old # inline note\nlast: same\n'
+
+    expect(
+      updateFrontmatterField(source, textField, 'new').match(
+        (next) => next,
+        (error) => error.message,
+      ),
+    ).toEqual(
+      "# kept\nother: untouched # note\nsample-text: 'new' # inline note\nlast: same\n",
+    )
+  })
+
+  it('replaces a block scalar and preserves the adjacent key', () => {
+    expect(
+      updateFrontmatterField(
+        'sample-text: |-\n  old line\nother: same\n',
+        textField,
+        'first\nsecond',
+      ).match(
+        (next) => ({
+          source: next,
+          restored: readFrontmatterFields(next, [textField]).match(
+            (values) => values['sample-text'],
+            (error) => error.message,
+          ),
+        }),
+        (error) => ({ error: error.message }),
+      ),
+    ).toEqual({
+      source: 'sample-text: "first\\nsecond"\nother: same\n',
+      restored: 'first\nsecond',
+    })
+  })
+
+  it('removes an empty field and keeps the other lines intact', () => {
+    expect(
+      updateFrontmatterField(
+        'before: same\nsample-text: old # remove with the field\nafter: same\n',
+        textField,
+        '  ',
+      ).match(
+        (next) => next,
+        (error) => error.message,
+      ),
+    ).toEqual('before: same\nafter: same\n')
+  })
+
+  it('keeps an unchanged empty YAML value', () => {
+    expect(
+      updateFrontmatterField(
+        'before: same\nsample-text: # keep other lines\nafter: same\n',
+        textField,
+        undefined,
+      ).match(
+        (next) => next,
+        (error) => error.message,
+      ),
+    ).toEqual('before: same\nsample-text: # keep other lines\nafter: same\n')
+  })
+
+  it('removes a block value without removing the next key', () => {
+    expect(
+      updateFrontmatterField(
+        'before: same\nsample-text: |-\n  old line\nafter: same\n',
+        textField,
+        undefined,
+      ).match(
+        (next) => next,
+        (error) => error.message,
+      ),
+    ).toEqual('before: same\nafter: same\n')
+  })
+
+  it('fills a key with an empty value without changing its comment', () => {
+    expect(
+      updateFrontmatterField(
+        'sample-text: # keep this note\nother: same\n',
+        textField,
+        'filled',
+      ).match(
+        (next) => next,
+        (error) => error.message,
+      ),
+    ).toEqual("sample-text: 'filled' # keep this note\nother: same\n")
+  })
+
+  it('writes a list as quoted block items and removes duplicate values', () => {
+    const next = updateFrontmatterField(
+      'other: same\nsample-list: [old]\n',
+      listField,
+      [' first ', 'second', 'first'],
+    )
+
+    expect(
+      next.match(
+        (value) => ({
+          source: value,
+          parsed: (() => {
+            const node = parseDocument(value).get('sample-list', true)
+            return isSeq(node)
+              ? node.items.map((item) => (isScalar(item) ? item.value : null))
+              : null
+          })(),
+        }),
+        (error) => error.message,
+      ),
+    ).toEqual({
+      source: "other: same\nsample-list: \n  - 'first'\n  - 'second'\n",
+      parsed: ['first', 'second'],
+    })
+  })
+
+  it('does not replace a value referenced by another key', () => {
+    expect(
+      updateFrontmatterField(
+        'sample-text: &shared value\nother: *shared\n',
+        textField,
+        'new',
+      ).match(
+        (next) => next,
+        (error) => error.message,
+      ),
+    ).toEqual('別の YAML キーがこの値を参照しています。')
+  })
+
+  it('does not replace a value whose nested anchor is referenced elsewhere', () => {
+    expect(
+      updateFrontmatterField(
+        'sample-list:\n  - &shared value\nother: *shared\n',
+        listField,
+        ['new'],
+      ).isErr(),
+    ).toEqual(true)
+  })
+
+  it('does not change a field whose stored value has the wrong shape', () => {
+    expect(
+      updateFrontmatterField('sample-text: [old]\n', textField, 'new').match(
+        (next) => ({ source: next }),
+        (error) => ({ error: error.message }),
+      ),
+    ).toEqual({ error: 'YAML の値の形が項目の種類と合いません。' })
+  })
+})

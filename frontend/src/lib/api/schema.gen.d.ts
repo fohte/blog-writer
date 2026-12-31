@@ -394,6 +394,7 @@ export interface components {
       url: string
     }
     FrontmatterFieldImageListResponse: {
+      directory: string
       images: components['schemas']['FrontmatterFieldImage'][]
     }
     /** @enum {string} */

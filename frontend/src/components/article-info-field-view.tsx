@@ -1,0 +1,243 @@
+import { Input } from '@fohte/ui/input'
+import { Pencil } from 'lucide-react'
+import type { KeyboardEvent } from 'react'
+
+import type { FrontmatterFieldValue } from '#article/frontmatter-fields'
+import type { ExportDestination } from '#lib/article-export-api'
+
+type FrontmatterField = ExportDestination['frontmatter_fields'][number]
+export type FrontmatterFieldPreview =
+  | { kind: 'loading' | 'missing' | 'error'; filename?: string | undefined }
+  | { kind: 'ready'; filename: string; url: string }
+
+type Props = {
+  field: FrontmatterField
+  repeated: boolean
+  value: FrontmatterFieldValue
+  editing: boolean
+  draft: string
+  inputId: string
+  preview?: FrontmatterFieldPreview | undefined
+  onStartEdit: () => void
+  onDraftChange: (value: string) => void
+  onTextBlur: () => void
+  onTextKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void
+  onListBlur: () => void
+  onListKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void
+  onRemoveListItem: (item: string) => void
+  onOpenImage: () => void
+}
+
+export function ArticleInfoFieldView({
+  field,
+  repeated,
+  value,
+  editing,
+  draft,
+  inputId,
+  preview,
+  onStartEdit,
+  onDraftChange,
+  onTextBlur,
+  onTextKeyDown,
+  onListBlur,
+  onListKeyDown,
+  onRemoveListItem,
+  onOpenImage,
+}: Props) {
+  if (field.type === 'text') {
+    const text = typeof value === 'string' ? value : undefined
+    return (
+      <section>
+        {repeated ? (
+          <p className="mb-1 text-xs text-muted-foreground-strong">
+            {field.label}
+          </p>
+        ) : null}
+        {editing ? (
+          <div>
+            <label className="sr-only" htmlFor={inputId}>
+              {field.label}
+            </label>
+            <textarea
+              aria-label={field.label}
+              className="block min-h-11 w-full resize-y border border-foreground bg-card px-2.5 py-2 text-base leading-relaxed text-foreground outline-none focus-visible:ring-0"
+              id={inputId}
+              onBlur={onTextBlur}
+              onChange={(event) => {
+                onDraftChange(event.currentTarget.value)
+              }}
+              onKeyDown={onTextKeyDown}
+              rows={Math.max(2, draft.split('\n').length)}
+              value={draft}
+            />
+            <p className="article-info-text-micro mt-1 flex items-center gap-1.5 text-muted-foreground-strong">
+              <kbd className="rounded border px-1">⏎</kbd> 決定
+              <kbd className="rounded border px-1">Esc</kbd> 取り消し
+            </p>
+          </div>
+        ) : text !== undefined && text !== '' ? (
+          <button
+            className="block w-full text-left text-base leading-relaxed text-muted-foreground"
+            onClick={onStartEdit}
+            type="button"
+          >
+            {text}{' '}
+            <Pencil
+              aria-hidden
+              className="inline size-3 text-muted-foreground-strong"
+            />
+          </button>
+        ) : (
+          <button
+            className="article-info-text-small text-left text-muted-foreground-strong"
+            onClick={onStartEdit}
+            type="button"
+          >
+            + {field.label}を書く
+          </button>
+        )}
+      </section>
+    )
+  }
+
+  if (field.type === 'list') {
+    const items = Array.isArray(value) ? value : []
+    return (
+      <section>
+        {repeated ? (
+          <p className="mb-1 text-xs text-muted-foreground-strong">
+            {field.label}
+          </p>
+        ) : null}
+        <div
+          className={`flex flex-wrap items-center gap-1.5 ${editing ? 'border border-foreground bg-card p-2' : ''}`}
+        >
+          {items.map((item) =>
+            editing ? (
+              <span
+                className="article-info-field-list-value inline-flex items-center gap-1.5 bg-muted px-2.5 py-1.5 font-mono leading-none text-foreground"
+                key={item}
+              >
+                {item}
+                <button
+                  aria-label={`${item} を削除`}
+                  className="text-muted-foreground-strong"
+                  onClick={() => {
+                    onRemoveListItem(item)
+                  }}
+                  type="button"
+                >
+                  ×
+                </button>
+              </span>
+            ) : (
+              <button
+                aria-label={`${item} を編集`}
+                className="article-info-field-list-value inline-flex items-center gap-1.5 bg-muted px-2.5 py-1.5 font-mono leading-none text-foreground"
+                key={item}
+                onClick={onStartEdit}
+                type="button"
+              >
+                {item}
+              </button>
+            ),
+          )}
+          {editing ? (
+            <Input
+              aria-label={field.label}
+              autoComplete="off"
+              className="h-8 min-w-20 border-0 bg-transparent px-1 text-base shadow-none focus-visible:ring-0"
+              onBlur={onListBlur}
+              onChange={(event) => {
+                onDraftChange(event.currentTarget.value)
+              }}
+              onKeyDown={onListKeyDown}
+              placeholder={field.label}
+              value={draft}
+            />
+          ) : (
+            <button
+              className="article-info-text-small inline-flex min-h-7 items-center border border-dashed border-muted-foreground-strong px-2 text-muted-foreground-strong"
+              onClick={onStartEdit}
+              type="button"
+            >
+              + {field.label}
+            </button>
+          )}
+        </div>
+        {editing ? (
+          <p className="article-info-text-micro mt-1 text-muted-foreground-strong">
+            改行で足す
+            <span className="ml-2">
+              <kbd className="rounded border px-1">⏎</kbd> 足す
+            </span>
+            <span className="ml-2">
+              <kbd className="rounded border px-1">Esc</kbd> 終わる
+            </span>
+          </p>
+        ) : null}
+      </section>
+    )
+  }
+
+  const filename = typeof value === 'string' && value !== '' ? value : undefined
+  const hasFilename = filename !== undefined
+  const currentPreview = !hasFilename
+    ? undefined
+    : preview?.filename === filename
+      ? preview
+      : { kind: 'loading' as const, filename }
+  return (
+    <section>
+      {repeated ? (
+        <p className="mb-1 text-xs text-muted-foreground-strong">
+          {field.label}
+        </p>
+      ) : null}
+      <button
+        aria-label={
+          currentPreview?.kind === 'loading'
+            ? '画像を読み込んでいます'
+            : hasFilename
+              ? '画像を変える'
+              : '画像を選ぶ'
+        }
+        className={`relative flex w-full items-center justify-center border ${hasFilename ? 'border-border bg-card' : 'h-24 border-dashed border-muted-foreground-strong text-muted-foreground-strong'}`}
+        onClick={onOpenImage}
+        type="button"
+      >
+        {hasFilename && currentPreview?.kind === 'ready' ? (
+          <>
+            <img
+              alt={filename}
+              className="block h-47 w-full object-cover md:h-58"
+              src={currentPreview.url}
+            />
+            <span className="absolute right-2 bottom-2 flex size-7 items-center justify-center border border-border bg-background text-foreground">
+              <Pencil aria-hidden className="size-3.5" />
+            </span>
+          </>
+        ) : hasFilename && currentPreview?.kind === 'loading' ? (
+          <span className="block h-47 w-full bg-muted md:h-58" />
+        ) : hasFilename ? (
+          <span className="flex h-24 w-full flex-col justify-center gap-1.5 border-border bg-card px-3 text-left text-xs leading-relaxed">
+            <span className="font-mono text-foreground">{filename}</span>
+            {currentPreview?.kind === 'missing' ? (
+              <span>
+                <span className="font-mono text-destructive">!</span>{' '}
+                ブログに見つかりません。押して選び直してください。
+              </span>
+            ) : (
+              <span>画像を読み込めませんでした。</span>
+            )}
+          </span>
+        ) : (
+          <span className="flex flex-col items-center gap-1.5 text-xs">
+            <span className="text-lg leading-none">+</span>画像を選ぶ
+          </span>
+        )}
+      </button>
+    </section>
+  )
+}
