@@ -11,12 +11,14 @@ import {
   createArticleFrontmatterForPublish,
 } from '#article/export'
 import { preserveMdxBodySpelling } from '#article/preserve-destination-spelling'
+import type { BodySpellingState } from '#components/article-publish-container-types'
 import { ArticlePublishView } from '#components/article-publish-view'
 import { useArticlePreviewOgp } from '#hooks/use-article-preview-ogp'
 import { useArticlePublication } from '#hooks/use-article-publication'
 import { useArticlePublishBody } from '#hooks/use-article-publish-body'
 import { useArticlePublishRemote } from '#hooks/use-article-publish-remote'
 import type { ArticlePulls } from '#hooks/use-article-pulls'
+import { useRecordSharedArticle } from '#hooks/use-record-shared-article'
 import {
   ExportConflictError,
   type ExportDestination,
@@ -31,12 +33,6 @@ type ArticlePublishContainerProps = {
   doc: Y.Doc
   destinations: ExportDestination[]
   client: SyncClientApi
-}
-
-type BodySpellingState = {
-  body: string
-  remoteContent: string
-  content: string
 }
 
 type PublishComparisonInput = Parameters<typeof compareArticlePublish>[0]
@@ -284,6 +280,15 @@ export function ArticlePublishContainer({
       })
     },
   })
+  useRecordSharedArticle({
+    articleId: article.id,
+    client,
+    content: remote.response?.content,
+    destinationId: selectedDestinationId,
+    isMatching:
+      remote.status === 'ready' && publishComparison.hasChanges === false,
+    pullRequestUrl: remote.response?.pull_request?.url ?? null,
+  })
   const initialCheck =
     !initialPublishComparisonComplete &&
     remote.isInitialCheck &&
@@ -367,6 +372,19 @@ export function ArticlePublishContainer({
       (response) => ({ response }) as const,
       (requestError) => ({ requestError }) as const,
     )
+    if ('response' in result) {
+      client
+        .recordSharedArticle(
+          article.id,
+          sentDestinationId,
+          result.response.url,
+          sentContent,
+        )
+        .match(
+          () => undefined,
+          () => undefined,
+        )
+    }
     if (actionRequestId.current !== currentActionRequestId) {
       return
     }

@@ -83,6 +83,7 @@ function renderWorkspace(
         return ok(undefined)
       },
       updateArticleExportSettings: () => ok(undefined),
+      recordSharedArticle: () => ok(undefined),
       listArticles: () => articlesRef.current,
       getArticleSummary: () => undefined,
       getStatus: () => syncStatus,
@@ -2722,6 +2723,7 @@ First paragraph.
       restoreArticle: () => ok(undefined),
       updateArticleTitle: () => ok(undefined),
       updateArticleExportSettings: () => ok(undefined),
+      recordSharedArticle: () => ok(undefined),
       listArticles: () => [firstArticle, secondArticle],
       getArticleSummary: () => undefined,
       getStatus: () => 'synced',

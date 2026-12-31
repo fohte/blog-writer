@@ -88,6 +88,7 @@ async function renderEditorAndPublish() {
         }
         return ok(undefined)
       },
+      recordSharedArticle: () => ok(undefined),
       listArticles: () => [articleRef.current],
       getArticleSummary: () => undefined,
       getStatus: () => 'synced',
