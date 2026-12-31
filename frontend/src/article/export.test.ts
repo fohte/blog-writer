@@ -1,4 +1,5 @@
 import { compile } from '@mdx-js/mdx'
+import { format as formatWithPrettier } from 'prettier'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -167,7 +168,7 @@ describe('article frontmatter', () => {
     )
 
     expect(prependArticleFrontmatter(frontmatter, 'Article body')).toEqual(
-      '---\ntitle: "A title: with punctuation"\ndate: "2026-01-15"\n---\n\nArticle body',
+      "---\ntitle: 'A title: with punctuation'\ndate: '2026-01-15'\n---\n\nArticle body",
     )
   })
 
@@ -183,6 +184,77 @@ describe('article frontmatter', () => {
     expect(frontmatter).toEqual(
       String.raw`title: "Cost $& more: \"quoted\"\nsecond line"
 date: "2026-01-16"`,
+    )
+  })
+
+  it.each([
+    {
+      name: 'plain strings',
+      frontmatter: 'title: "Title: with # punctuation"\ndate: "2031-04-07"',
+      expected: "title: 'Title: with # punctuation'\ndate: '2031-04-07'",
+    },
+    {
+      name: 'both quote types',
+      frontmatter: String.raw`title: "A \"quoted\" title with 'apostrophes'"`,
+      expected: `title: 'A "quoted" title with ''apostrophes'''`,
+    },
+    {
+      name: 'only single quotes',
+      frontmatter: `title: "A 'quoted' title"`,
+      expected: `title: "A 'quoted' title"`,
+    },
+    {
+      name: 'other escapes',
+      frontmatter: String.raw`title: "C:\\drafts\\post\ncontinued"`,
+      expected: String.raw`title: "C:\\drafts\\post\ncontinued"`,
+    },
+  ])(
+    'matches Prettier output for $name without changing frontmatter values',
+    async ({ frontmatter, expected }) => {
+      const content = prependArticleFrontmatter(frontmatter, 'Article body')
+      const exportedFrontmatter = content.slice(
+        '---\n'.length,
+        content.indexOf('\n---', '---\n'.length),
+      )
+      const formattedFrontmatter = await formatWithPrettier(
+        exportedFrontmatter,
+        {
+          parser: 'yaml',
+          trailingComma: 'all',
+          semi: false,
+          singleQuote: true,
+          proseWrap: 'preserve',
+        },
+      )
+
+      expect(`${content}\n${formattedFrontmatter}`).toEqual(
+        `---\n${expected}\n---\n\nArticle body\n${expected}\n`,
+      )
+    },
+  )
+
+  it('normalizes default frontmatter before export', async () => {
+    const frontmatter = createArticleFrontmatter(
+      'title: {{ title }}\ndate: {{ date }}',
+      `A "quoted" title with 'apostrophes'`,
+      Date.UTC(2031, 3, 7, 12),
+    )
+    const content = prependArticleFrontmatter(frontmatter, 'Article body')
+    const exportedFrontmatter = content.slice(
+      '---\n'.length,
+      content.indexOf('\n---', '---\n'.length),
+    )
+
+    const formattedFrontmatter = await formatWithPrettier(exportedFrontmatter, {
+      parser: 'yaml',
+      trailingComma: 'all',
+      semi: false,
+      singleQuote: true,
+      proseWrap: 'preserve',
+    })
+
+    expect(`${frontmatter}\n${content}\n${formattedFrontmatter}`).toEqual(
+      `title: "A \\\"quoted\\\" title with 'apostrophes'"\ndate: "2031-04-07"\n---\ntitle: 'A "quoted" title with ''apostrophes'''\ndate: '2031-04-07'\n---\n\nArticle body\ntitle: 'A "quoted" title with ''apostrophes'''\ndate: '2031-04-07'\n`,
     )
   })
 })

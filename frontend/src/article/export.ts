@@ -74,7 +74,42 @@ export function prependArticleFrontmatter(
   frontmatter: string,
   body: string,
 ): string {
-  return `---\n${frontmatter}\n---\n\n${body}`
+  const normalizedFrontmatter = frontmatter
+    .split('\n')
+    .map(normalizeFrontmatterLine)
+    .join('\n')
+  return `---\n${normalizedFrontmatter}\n---\n\n${body}`
+}
+
+function normalizeFrontmatterLine(line: string): string {
+  const match =
+    /^([ \t]*[^#\s][^:]*:[ \t]*)("(?:\\.|[^"\\])*")([ \t]*(?:#.*)?)(\r?)$/.exec(
+      line,
+    )
+  const prefix = match?.[1]
+  const quotedValue = match?.[2]
+  const suffix = match?.[3]
+  const carriageReturn = match?.[4]
+  if (
+    prefix === undefined ||
+    quotedValue === undefined ||
+    suffix === undefined ||
+    carriageReturn === undefined
+  ) {
+    return line
+  }
+
+  const value = quotedValue.slice(1, -1)
+  let hasEscapedDoubleQuote = false
+  for (let index = 0; index < value.length; index += 1) {
+    if (value[index] !== '\\') continue
+    if (value[index + 1] !== '"') return line
+    hasEscapedDoubleQuote = true
+    index += 1
+  }
+  if (!hasEscapedDoubleQuote && value.includes("'")) return line
+
+  return `${prefix}'${value.replaceAll('\\"', '"').replaceAll("'", "''")}'${suffix}${carriageReturn}`
 }
 
 export function createArticleFrontmatter(

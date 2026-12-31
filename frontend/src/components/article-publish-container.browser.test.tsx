@@ -1393,7 +1393,7 @@ describe('ArticlePublishContainer', () => {
     expect(readPublishedState(diffContents, publishedHref)).toEqual({
       diffContents: [
         '',
-        '---\ntitle: "Sample article"\ndate: 2030-12-31\n---\n\n# Sample body',
+        "---\ntitle: 'Sample article'\ndate: 2030-12-31\n---\n\n# Sample body",
       ],
       publishedHref: 'https://github.com/example/site/pull/12',
       settingsUpdates: [
@@ -1417,7 +1417,7 @@ describe('ArticlePublishContainer', () => {
             date: '2031-04-07',
             slug: 'sample-post',
             content:
-              '---\ntitle: "Sample article"\ndate: 2030-12-31\n---\n\n# Sample body',
+              "---\ntitle: 'Sample article'\ndate: 2030-12-31\n---\n\n# Sample body",
             sha: null,
           },
         },
@@ -1490,7 +1490,7 @@ describe('ArticlePublishContainer', () => {
       status: 200,
       payload: {
         content:
-          '---\ntitle: "Sample article"\ndate: "2026-01-15"\n---\n\nOld line',
+          "---\ntitle: 'Sample article'\ndate: '2026-01-15'\n---\n\nOld line",
         sha: 'base-sha',
       },
     })
@@ -1574,7 +1574,7 @@ describe('ArticlePublishContainer', () => {
     expect(readPublishedState(diffContents, publishedHref)).toEqual({
       diffContents: [
         'Old body',
-        '---\ntitle: "Current title"\ndate: "2026-01-15"\n---\n\n# Sample body',
+        "---\ntitle: 'Current title'\ndate: '2026-01-15'\n---\n\n# Sample body",
       ],
       publishedHref: 'https://github.com/example/site/pull/12',
       settingsUpdates: [
@@ -1597,7 +1597,7 @@ describe('ArticlePublishContainer', () => {
           body: {
             slug: 'sample-post',
             content:
-              '---\ntitle: "Current title"\ndate: "2026-01-15"\n---\n\n# Sample body',
+              "---\ntitle: 'Current title'\ndate: '2026-01-15'\n---\n\n# Sample body",
             sha: 'base-sha',
           },
         },
@@ -1661,7 +1661,7 @@ describe('ArticlePublishContainer', () => {
           body: {
             slug: 'sample-post',
             content:
-              '---\ntitle: "Current title"\ndate: "2026-01-15"\n---\n\n# Sample body',
+              "---\ntitle: 'Current title'\ndate: '2026-01-15'\n---\n\n# Sample body",
             sha: 'base-sha',
           },
         },
@@ -1683,7 +1683,7 @@ describe('ArticlePublishContainer', () => {
     expect(readPublishedState(diffContents, publishedHref)).toEqual({
       diffContents: [
         '',
-        '---\ntitle: "Sample article"\ndate: "2026-01-15"\n---\n\n# Sample body',
+        "---\ntitle: 'Sample article'\ndate: '2026-01-15'\n---\n\n# Sample body",
       ],
       publishedHref: 'https://github.com/example/site/pull/12',
       settingsUpdates: [
@@ -1706,7 +1706,7 @@ describe('ArticlePublishContainer', () => {
           body: {
             slug: 'sample-post',
             content:
-              '---\ntitle: "Sample article"\ndate: "2026-01-15"\n---\n\n# Sample body',
+              "---\ntitle: 'Sample article'\ndate: '2026-01-15'\n---\n\n# Sample body",
             sha: null,
           },
         },
@@ -2080,7 +2080,7 @@ describe('ArticlePublishContainer', () => {
       frontmatter: 'title: "Updated title"\ndate: "2026-01-15"',
       diffContents: [
         'Old body',
-        '---\ntitle: "Sample article"\ndate: "2026-01-15"\n---\n\n# Sample body',
+        "---\ntitle: 'Sample article'\ndate: '2026-01-15'\n---\n\n# Sample body",
       ],
       publishButtonDisabled: true,
       requests: [
@@ -2180,7 +2180,7 @@ describe('ArticlePublishContainer', () => {
             body: {
               slug: 'sample-post',
               content:
-                '---\ntitle: "Sample article"\ndate: "2026-01-15"\n---\n\n# Sample body',
+                "---\ntitle: 'Sample article'\ndate: '2026-01-15'\n---\n\n# Sample body",
               sha: 'base-sha',
             },
           },
@@ -2198,7 +2198,7 @@ describe('ArticlePublishContainer', () => {
         status: null,
         diffContents: [
           'Latest body',
-          '---\ntitle: "Sample article"\ndate: "2026-01-15"\n---\n\n# Sample body',
+          "---\ntitle: 'Sample article'\ndate: '2026-01-15'\n---\n\n# Sample body",
         ],
         publishButtonDisabled: false,
         requests: [
@@ -2213,7 +2213,7 @@ describe('ArticlePublishContainer', () => {
             body: {
               slug: 'sample-post',
               content:
-                '---\ntitle: "Sample article"\ndate: "2026-01-15"\n---\n\n# Sample body',
+                "---\ntitle: 'Sample article'\ndate: '2026-01-15'\n---\n\n# Sample body",
               sha: 'base-sha',
             },
           },
