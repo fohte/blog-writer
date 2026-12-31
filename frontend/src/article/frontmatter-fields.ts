@@ -72,7 +72,8 @@ function scalarText(node: Scalar): string | undefined {
 
 function readValue(pair: Pair | undefined, type: FrontmatterFieldType) {
   const node = pair?.value
-  if (node == null) return ok(undefined)
+  if (node == null || (isScalar(node) && node.value === null))
+    return ok(undefined)
   if (type === 'list') {
     if (!isSeq(node))
       return err(new Error('YAML の値の形が項目の種類と合いません。'))
@@ -149,24 +150,37 @@ function protectsAnchoredValue(map: YAMLMap, pair: Pair) {
   )
 }
 
+function renderString(value: string) {
+  return stringify(
+    value,
+    value.includes('\n')
+      ? {
+          ...stringifyOptions,
+          defaultStringType: 'QUOTE_DOUBLE',
+          doubleQuotedAsJSON: true,
+        }
+      : stringifyOptions,
+  ).trimEnd()
+}
+
 function renderValue(value: string | string[], type: FrontmatterFieldType) {
   if (type !== 'list')
-    return stringify(
-      value,
-      typeof value === 'string' && value.includes('\n')
-        ? {
-            ...stringifyOptions,
-            defaultStringType: 'QUOTE_DOUBLE',
-            doubleQuotedAsJSON: true,
-          }
-        : stringifyOptions,
-    ).trimEnd()
-  const rendered = stringify(value, stringifyOptions)
-    .trimEnd()
-    .split('\n')
-    .map((line) => `  ${line}`)
+    return typeof value === 'string' ? renderString(value) : ''
+  if (!Array.isArray(value)) return ''
+  return `\n${value.map((item) => `  - ${renderString(item)}`).join('\n')}`
+}
+
+function renderBlockListItems(value: string[], indentation: string) {
+  return value
+    .map(
+      (item, index) =>
+        `${index === 0 ? '' : indentation}- ${renderString(item)}`,
+    )
     .join('\n')
-  return `\n${rendered}`
+}
+
+function renderFlowList(value: string[]) {
+  return `[${value.map(renderString).join(', ')}]`
 }
 
 function normalizeValue(
@@ -262,10 +276,13 @@ export function updateFrontmatterField(
       return err(new Error('YAML の項目位置を特定できません。'))
     let insertAt = colon + 1
     while (source[insertAt] === ' ') insertAt += 1
-    const commentSpacing =
-      source[insertAt] === '#' && field.type !== 'list' ? ' ' : ''
+    const hasComment = source[insertAt] === '#'
+    const renderedValue =
+      field.type === 'list' && hasComment && Array.isArray(value)
+        ? renderFlowList(value)
+        : renderValue(value, field.type)
     return ok(
-      `${source.slice(0, insertAt)}${renderValue(value, field.type)}${commentSpacing}${source.slice(insertAt)}`,
+      `${source.slice(0, colon + 1)}${field.type === 'list' && !hasComment ? '' : ' '}${renderedValue}${hasComment ? ' ' : ''}${source.slice(insertAt)}`,
     )
   }
 
@@ -281,14 +298,10 @@ export function updateFrontmatterField(
       ? `${renderedValue}\n`
       : renderedValue
   const rendered =
-    field.type === 'list' && /^\s*$/.test(beforeValueOnLine)
-      ? stringify(value, stringifyOptions)
-          .trimEnd()
-          .split('\n')
-          .map((line, index) =>
-            index === 0 ? line : `${beforeValueOnLine}${line}`,
-          )
-          .join('\n') + (valueSource.endsWith('\n') ? '\n' : '')
+    field.type === 'list' && Array.isArray(value)
+      ? /^\s*$/.test(beforeValueOnLine)
+        ? `${renderBlockListItems(value, beforeValueOnLine)}${valueSource.endsWith('\n') ? '\n' : ''}`
+        : renderFlowList(value)
       : renderedScalar
   return ok(
     `${source.slice(0, valueStart)}${rendered}${source.slice(valueEnd)}`,

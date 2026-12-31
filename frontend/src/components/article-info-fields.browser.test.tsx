@@ -1,14 +1,16 @@
 import '#index.css'
 
+import { err, ok } from 'neverthrow'
 import { act, useRef, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
-import { updateFrontmatterField } from '#article/frontmatter-fields'
+import { saveFrontmatterField } from '#article/save-frontmatter-field'
 import { ArticleInfoFields } from '#components/article-info-fields'
 import type { ExportDestination } from '#lib/article-export-api'
-import type { Article } from '#lib/sync-client'
+import type { Article, SyncClientApi } from '#lib/sync-client'
+import { SyncClientError } from '#lib/sync-client-errors'
 
 type Field = ExportDestination['frontmatter_fields'][number]
 
@@ -67,24 +69,44 @@ function renderInfo(
         onOpenPublish={() => {}}
         onRetryDestinations={() => {}}
         onSaveField={(destinationId, field, value) => {
-          if (!saveSucceeds) return false
-          const source =
-            articleRef.current.exportFrontmatter ??
-            destination.frontmatter_template
-          const next = updateFrontmatterField(source, field, value)
-          if (next.isErr()) return false
-          if (next.value !== source) {
-            updates.push({ destinationId, field, value })
-            const updated = {
-              ...articleRef.current,
-              exportDestinationId: destinationId,
-              exportFrontmatter: next.value,
-            }
-            articleRef.current = updated
-            articleState = updated
-            setCurrentArticle(updated)
+          const client: Pick<
+            SyncClientApi,
+            'listArticles' | 'updateArticleExportSettings'
+          > = {
+            listArticles: () => [articleRef.current],
+            updateArticleExportSettings: (id, settings) => {
+              if (id !== articleRef.current.id)
+                return err(new SyncClientError('article not found', undefined))
+              if (!saveSucceeds)
+                return err(new SyncClientError('save failed', undefined))
+              const updated = { ...articleRef.current }
+              if ('exportDestinationId' in settings) {
+                if (settings.exportDestinationId === undefined)
+                  delete updated.exportDestinationId
+                else updated.exportDestinationId = settings.exportDestinationId
+              }
+              if ('exportFrontmatter' in settings) {
+                if (settings.exportFrontmatter === undefined)
+                  delete updated.exportFrontmatter
+                else updated.exportFrontmatter = settings.exportFrontmatter
+              }
+              articleRef.current = updated
+              articleState = updated
+              setCurrentArticle(updated)
+              return ok(undefined)
+            },
           }
-          return next.value
+          const result = saveFrontmatterField(
+            client,
+            article.id,
+            destination,
+            field,
+            value,
+          )
+          if (result.isErr()) return false
+          if (result.value === 'saved')
+            updates.push({ destinationId, field, value })
+          return true
         }}
       />
     )
@@ -123,10 +145,32 @@ function readImageListState() {
 }
 
 function readSavedImageState() {
+  const dialog = document.querySelector('[role="dialog"]')
   return {
     frontmatter: articleState.exportFrontmatter,
     updates,
-    dialogText: document.body.textContent.includes('このまま使えます'),
+    dialogText: dialog?.textContent.replace(/\s+/g, ' ').trim(),
+  }
+}
+
+function readListRemovalState() {
+  return {
+    frontmatter: articleState.exportFrontmatter,
+    editing:
+      host !== undefined &&
+      host.querySelector('input[aria-label="Labels"]') !== null,
+    updates: updates.map(({ value }) => value),
+  }
+}
+
+function readSelectedImageOutput() {
+  return {
+    frontmatter: articleState.exportFrontmatter,
+    updates,
+    previewUrl:
+      host
+        ?.querySelector<HTMLImageElement>('img[alt="sample-file.svg"]')
+        ?.getAttribute('src') ?? null,
   }
 }
 
@@ -309,7 +353,7 @@ describe('ArticleInfoFields', () => {
     expect(readSummaryInputState()).toEqual({ inputOpen: true, updates: [] })
   })
 
-  it('refetches images every time the chooser opens and saves only the filename', async () => {
+  it('refetches images when the chooser opens without refetching for text edits', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn<typeof fetch>((input) => {
@@ -333,6 +377,78 @@ describe('ArticleInfoFields', () => {
         )
       }),
     )
+    renderInfo("sample-summary: old\nsample-image: 'sample-file.svg'\n")
+    await perform(() =>
+      vi.waitFor(() => {
+        expect(requests.length).toEqual(1)
+      }),
+    )
+    await perform(() =>
+      userEvent.click(page.getByRole('button', { name: 'old' })),
+    )
+    await perform(() =>
+      userEvent.fill(page.getByRole('textbox', { name: 'Summary' }), 'new'),
+    )
+    await perform(() => userEvent.keyboard('{Enter}'))
+    expect(requests.length).toEqual(1)
+    await perform(() =>
+      userEvent.click(page.getByRole('button', { name: '画像を変える' })),
+    )
+    await perform(() =>
+      vi.waitFor(() => {
+        expect(
+          document.querySelector(
+            'button[aria-label="sample-file.svg、選択中"]',
+          ) !== null,
+        ).toEqual(true)
+      }),
+    )
+    await perform(() =>
+      userEvent.click(page.getByRole('button', { name: '閉じる' })),
+    )
+    await perform(() =>
+      userEvent.click(page.getByRole('button', { name: '画像を変える' })),
+    )
+    await perform(() =>
+      vi.waitFor(() => {
+        expect(
+          document.querySelector(
+            'button[aria-label="sample-file.svg、選択中"]',
+          ) !== null,
+        ).toEqual(true)
+      }),
+    )
+
+    expect(readImageListState()).toEqual({
+      frontmatter: "sample-summary: 'new'\nsample-image: 'sample-file.svg'\n",
+      requests: [
+        '/api/export/sample-site/frontmatter-fields/sample-image/images',
+        '/api/export/sample-site/frontmatter-fields/sample-image/images',
+        '/api/export/sample-site/frontmatter-fields/sample-image/images',
+        '/api/export/sample-site/frontmatter-fields/sample-image/images',
+      ],
+    })
+  })
+
+  it('saves the selected image filename without saving its URL', async () => {
+    let imageRequestCount = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() => {
+        imageRequestCount += 1
+        return Promise.resolve(
+          Response.json({
+            directory: 'sample/assets',
+            images: [
+              {
+                name: 'sample-file.svg',
+                url: `data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E#${imageRequestCount.toString()}`,
+              },
+            ],
+          }),
+        )
+      }),
+    )
     renderInfo('sample-summary: old\n')
     await perform(() =>
       userEvent.click(page.getByRole('button', { name: '画像を選ぶ' })),
@@ -349,7 +465,131 @@ describe('ArticleInfoFields', () => {
       userEvent.click(page.getByRole('button', { name: 'sample-file.svg' })),
     )
     await perform(() =>
-      userEvent.click(page.getByRole('button', { name: '画像を変える' })),
+      vi.waitFor(() => {
+        expect(readSelectedImageOutput().previewUrl).toEqual(
+          'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E#2',
+        )
+      }),
+    )
+
+    expect(readSelectedImageOutput()).toEqual({
+      frontmatter: "sample-summary: old\nsample-image: 'sample-file.svg'\n",
+      updates: [
+        {
+          destinationId: 'sample-site',
+          field: { key: 'sample-image', label: 'Cover', type: 'image' },
+          value: 'sample-file.svg',
+        },
+      ],
+      previewUrl:
+        'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E#2',
+    })
+  })
+
+  it('keeps the refreshed preview when a closed chooser request later fails', async () => {
+    let resolveChooserRequest: (response: Response) => void = () => {}
+    const chooserResponse = new Promise<Response>((resolve) => {
+      resolveChooserRequest = resolve
+    })
+    let imageRequestCount = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() => {
+        imageRequestCount += 1
+        if (imageRequestCount === 2) return chooserResponse
+        const url =
+          imageRequestCount === 1
+            ? 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E#initial'
+            : 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E#refreshed'
+        return Promise.resolve(
+          Response.json({
+            directory: 'sample/assets',
+            images: [{ name: 'sample-file.svg', url }],
+          }),
+        )
+      }),
+    )
+    renderInfo("sample-image: 'sample-file.svg'\n")
+    await perform(() =>
+      vi.waitFor(() => {
+        expect(imageRequestCount).toEqual(1)
+      }),
+    )
+    await perform(() =>
+      userEvent.click(
+        page.getByRole('button', {
+          name: /^画像を(?:変える|読み込んでいます)$/,
+        }),
+      ),
+    )
+    await perform(() =>
+      userEvent.click(page.getByRole('button', { name: '閉じる' })),
+    )
+    await perform(() =>
+      vi.waitFor(() => {
+        expect(readSelectedImageOutput().previewUrl).toEqual(
+          'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E#refreshed',
+        )
+      }),
+    )
+    await perform(() => {
+      resolveChooserRequest(
+        Response.json({ error: 'unavailable' }, { status: 500 }),
+      )
+      return Promise.resolve()
+    })
+
+    expect(readSelectedImageOutput()).toEqual({
+      frontmatter: "sample-image: 'sample-file.svg'\n",
+      updates: [],
+      previewUrl:
+        'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E#refreshed',
+    })
+  })
+
+  it('removes list items without closing the editor', async () => {
+    renderInfo("sample-labels:\n  - 'first'\n  - 'second'\n")
+    await perform(() =>
+      userEvent.click(page.getByRole('button', { name: 'first を編集' })),
+    )
+    await perform(() =>
+      userEvent.click(page.getByRole('button', { name: 'first を削除' })),
+    )
+    await perform(() =>
+      userEvent.click(page.getByRole('button', { name: 'second を削除' })),
+    )
+
+    expect(readListRemovalState()).toEqual({
+      frontmatter: '',
+      editing: true,
+      updates: [['second'], []],
+    })
+  })
+
+  it('removes an image field when images are cleared', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() =>
+        Promise.resolve(
+          Response.json({
+            directory: 'sample/assets',
+            images: [
+              {
+                name: 'sample-file.svg',
+                url: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E',
+              },
+            ],
+          }),
+        ),
+      ),
+    )
+    renderInfo("sample-summary: old\nsample-image: 'sample-file.svg'\n")
+    await perform(() =>
+      userEvent.click(
+        page.getByRole('button', {
+          name: /^画像を(?:変える|読み込んでいます)$/,
+        }),
+      ),
     )
     await perform(() =>
       vi.waitFor(() => {
@@ -360,52 +600,74 @@ describe('ArticleInfoFields', () => {
         ).toEqual(true)
       }),
     )
+    await perform(() =>
+      userEvent.click(page.getByRole('button', { name: '画像を使わない' })),
+    )
 
-    expect(readImageListState()).toEqual({
-      frontmatter: "sample-summary: old\nsample-image: 'sample-file.svg'\n",
-      requests: [
-        '/api/export/sample-site/frontmatter-fields/sample-image/images',
-        '/api/export/sample-site/frontmatter-fields/sample-image/images',
-        '/api/export/sample-site/frontmatter-fields/sample-image/images',
+    expect(readState()).toEqual({
+      frontmatter: 'sample-summary: old\n',
+      updates: [
+        {
+          destinationId: 'sample-site',
+          field: { key: 'sample-image', label: 'Cover', type: 'image' },
+          value: undefined,
+        },
       ],
     })
   })
 
   it.each([
-    ['the list request fails', 'failed'],
-    ['the saved image is missing from the list', 'missing'],
-  ] as const)('keeps the saved filename when %s', async (_name, outcome) => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>(() =>
-        Promise.resolve(
-          outcome === 'failed'
-            ? Response.json({ error: 'unavailable' }, { status: 500 })
-            : Response.json({ directory: 'sample/assets', images: [] }),
+    [
+      'the list request fails',
+      'failed',
+      '画像を選ぶ閉じる! 画像を読み込めませんでした。選んである画像: stored-file.svg (このまま使えます)もう一度読み込む画像を使わない',
+    ],
+    [
+      'the saved image is missing from the list',
+      'missing',
+      '画像を選ぶ閉じる選んである画像: stored-file.svg (このまま使えます)other-file.svg画像を使わない',
+    ],
+  ] as const)(
+    'keeps the saved filename when %s',
+    async (_name, outcome, dialogText) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>(() =>
+          Promise.resolve(
+            outcome === 'failed'
+              ? Response.json({ error: 'unavailable' }, { status: 500 })
+              : Response.json({
+                  directory: 'sample/assets',
+                  images: [
+                    {
+                      name: 'other-file.svg',
+                      url: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E',
+                    },
+                  ],
+                }),
+          ),
         ),
-      ),
-    )
-    const original = "sample-image: 'stored-file.svg'\n"
-    renderInfo(original)
-    await perform(() =>
-      userEvent.click(
-        page.getByRole('button', {
-          name: /^画像を(?:変える|読み込んでいます)$/,
+      )
+      const original = "sample-image: 'stored-file.svg'\n"
+      renderInfo(original)
+      await perform(() =>
+        userEvent.click(
+          page.getByRole('button', {
+            name: /^画像を(?:変える|読み込んでいます)$/,
+          }),
+        ),
+      )
+      await perform(() =>
+        vi.waitFor(() => {
+          expect(readSavedImageState().dialogText).toEqual(dialogText)
         }),
-      ),
-    )
-    await perform(() =>
-      vi.waitFor(() => {
-        expect(document.body.textContent.includes('このまま使えます')).toEqual(
-          true,
-        )
-      }),
-    )
+      )
 
-    expect(readSavedImageState()).toEqual({
-      frontmatter: original,
-      updates: [],
-      dialogText: true,
-    })
-  })
+      expect(readSavedImageState()).toEqual({
+        frontmatter: original,
+        updates: [],
+        dialogText,
+      })
+    },
+  )
 })

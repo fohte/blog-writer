@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import * as Y from 'yjs'
 
-import { updateFrontmatterField } from '#article/frontmatter-fields'
+import { saveFrontmatterField } from '#article/save-frontmatter-field'
 import {
   type ArticleEditorIntegrationProps,
   ArticleEditorView,
@@ -82,41 +82,19 @@ export function ArticleEditorPage({
                 ({ id }) => id === destinationId,
               )
               if (articleInfo.state !== 'loaded' || !destination) return false
-              const currentArticle = client
-                .listArticles()
-                .find(({ id }) => id === article.id)
-              if (
-                currentArticle === undefined ||
-                (currentArticle.exportDestinationId !== undefined &&
-                  currentArticle.exportDestinationId !== destinationId)
-              )
-                return false
-              const source =
-                currentArticle.exportFrontmatter ??
-                destination.frontmatter_template
-              return updateFrontmatterField(source, field, value).match(
-                (frontmatter) => {
-                  if (frontmatter === source) return frontmatter
-                  return client
-                    .updateArticleExportSettings(currentArticle.id, {
-                      ...(currentArticle.exportDestinationId === undefined
-                        ? { exportDestinationId: destinationId }
-                        : {}),
-                      exportFrontmatter: frontmatter,
-                    })
-                    .match(
-                      () => {
-                        setError(undefined)
-                        return frontmatter
-                      },
-                      (updateError) => {
-                        setError(updateError.message)
-                        return false
-                      },
-                    )
+              return saveFrontmatterField(
+                client,
+                article.id,
+                destination,
+                field,
+                value,
+              ).match(
+                () => {
+                  setError(undefined)
+                  return true
                 },
-                (updateError) => {
-                  setError(updateError.message)
+                (saveError) => {
+                  setError(saveError.message)
                   return false
                 },
               )

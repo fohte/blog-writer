@@ -167,6 +167,15 @@ function readEditorPublishOutput() {
   }
 }
 
+function readArticleInfoEditState() {
+  return {
+    article: liveArticle,
+    frontmatterInputOpen:
+      host.querySelector('textarea[aria-label="Summary"]') !== null,
+    settingsUpdates,
+  }
+}
+
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   await page.viewport(1280, 800)
@@ -251,5 +260,80 @@ describe('ArticleEditorPage slug', () => {
     expect(settingsUpdates).toEqual([
       { exportFrontmatter: "sample-summary: 'new'\nother: remote\n" },
     ])
+  })
+
+  it('selects the first destination when saving the first article field', async () => {
+    const article = { ...initialArticle }
+    delete article.exportDestinationId
+    const destinationWithFields: ExportDestination = {
+      ...destination,
+      frontmatter_fields: [
+        { key: 'sample-summary', label: 'Summary', type: 'text' },
+      ],
+    }
+    await renderEditorAndPublish(article, [destinationWithFields])
+
+    await act(async () => {
+      await userEvent.click(
+        page.getByRole('button', { name: '+ Summaryを書く' }),
+      )
+      await userEvent.fill(
+        page.getByRole('textbox', { name: 'Summary' }),
+        'new value',
+      )
+      await userEvent.keyboard('{Enter}')
+    })
+
+    expect(readArticleInfoEditState()).toEqual({
+      article: {
+        ...article,
+        exportDestinationId: 'writing-room',
+        exportFrontmatter: "title: {{ title }}\nsample-summary: 'new value'\n",
+      },
+      frontmatterInputOpen: false,
+      settingsUpdates: [
+        {
+          exportDestinationId: 'writing-room',
+          exportFrontmatter:
+            "title: {{ title }}\nsample-summary: 'new value'\n",
+        },
+      ],
+    })
+  })
+
+  it('keeps editing open when the article destination changed remotely', async () => {
+    const article: Article = {
+      ...initialArticle,
+      exportFrontmatter: 'sample-summary: old\n',
+    }
+    const destinationWithFields: ExportDestination = {
+      ...destination,
+      frontmatter_fields: [
+        { key: 'sample-summary', label: 'Summary', type: 'text' },
+      ],
+    }
+    await renderEditorAndPublish(article, [destinationWithFields])
+
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: 'old' }))
+      await userEvent.fill(
+        page.getByRole('textbox', { name: 'Summary' }),
+        'new value',
+      )
+      liveArticle = {
+        ...liveArticle,
+        exportDestinationId: 'another-destination',
+      }
+      await userEvent.keyboard('{Enter}')
+    })
+
+    expect(readArticleInfoEditState()).toEqual({
+      article: {
+        ...article,
+        exportDestinationId: 'another-destination',
+      },
+      frontmatterInputOpen: true,
+      settingsUpdates: [],
+    })
   })
 })

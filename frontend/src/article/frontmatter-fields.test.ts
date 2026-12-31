@@ -52,6 +52,19 @@ describe('readFrontmatterFields', () => {
   })
 
   it.each([
+    ['empty', 'sample-list:\n'],
+    ['null', 'sample-list: null\n'],
+    ['tilde', 'sample-list: ~\n'],
+  ])('treats a %s list value as unset', (_name, source) => {
+    expect(
+      readFrontmatterFields(source, [listField]).match(
+        (values) => values,
+        (error) => ({ error: error.message }),
+      ),
+    ).toEqual({ 'sample-list': undefined })
+  })
+
+  it.each([
     ['text', textField, "sample-text: ''\n", { 'sample-text': undefined }],
     [
       'image',
@@ -78,17 +91,43 @@ describe('readFrontmatterFields', () => {
   })
 
   it.each([
-    ['syntax error', 'sample-text: [\n'],
-    ['flow root', '{ sample-text: value }\n'],
-    ['sequence for text', 'sample-text: [value]\n'],
-    ['scalar for list', 'sample-list: value\n'],
-    ['nested list item', 'sample-list:\n  - [value]\n'],
-  ])('rejects %s', (_name, source) => {
+    {
+      name: 'syntax error',
+      source: 'sample-text: [\n',
+      field: textField,
+      error: '保存されている YAML を読めません。',
+    },
+    {
+      name: 'flow root',
+      source: '{ sample-text: value }\n',
+      field: textField,
+      error: 'YAML の最上位が block 形式の map ではありません。',
+    },
+    {
+      name: 'sequence for text',
+      source: 'sample-text: [value]\n',
+      field: textField,
+      error: 'YAML の値の形が項目の種類と合いません。',
+    },
+    {
+      name: 'scalar for list',
+      source: 'sample-list: value\n',
+      field: listField,
+      error: 'YAML の値の形が項目の種類と合いません。',
+    },
+    {
+      name: 'nested list item',
+      source: 'sample-list:\n  - [value]\n',
+      field: listField,
+      error: 'YAML の値の形が項目の種類と合いません。',
+    },
+  ])('rejects $name', ({ source, field, error }) => {
     expect(
-      readFrontmatterFields(source, [
-        source.includes('sample-list') ? listField : textField,
-      ]).isErr(),
-    ).toEqual(true)
+      readFrontmatterFields(source, [field]).match(
+        (values) => ({ values }),
+        (failure) => ({ error: failure.message }),
+      ),
+    ).toEqual({ error })
   })
 })
 
@@ -214,6 +253,47 @@ describe('updateFrontmatterField', () => {
     ).toEqual('before: same\nsample-text: # keep other lines\nafter: same\n')
   })
 
+  it('fills an empty list value with a block sequence', () => {
+    expect(
+      updateFrontmatterField('sample-list:\nother: same\n', listField, [
+        'first',
+      ]).match(
+        (next) => next,
+        (error) => error.message,
+      ),
+    ).toEqual("sample-list:\n  - 'first'\nother: same\n")
+  })
+
+  it('fills an empty list value and keeps its inline comment', () => {
+    expect(
+      updateFrontmatterField(
+        'sample-list: # keep this note\nother: same\n',
+        listField,
+        ['first'],
+      ).match(
+        (next) => {
+          const document = parseDocument(next)
+          const node = document.get('sample-list', true)
+          const otherNode = document.get('other', true)
+          return {
+            source: next,
+            parsed: {
+              'sample-list':
+                isSeq(node) && isScalar(node.items[0])
+                  ? [node.items[0].value]
+                  : [],
+              other: isScalar(otherNode) ? otherNode.value : undefined,
+            },
+          }
+        },
+        (error) => ({ error: error.message }),
+      ),
+    ).toEqual({
+      source: "sample-list: ['first'] # keep this note\nother: same\n",
+      parsed: { 'sample-list': ['first'], other: 'same' },
+    })
+  })
+
   it('removes a block value without removing the next key', () => {
     expect(
       updateFrontmatterField(
@@ -261,9 +341,35 @@ describe('updateFrontmatterField', () => {
         (error) => error.message,
       ),
     ).toEqual({
-      source: "other: same\nsample-list: \n  - 'first'\n  - 'second'\n",
+      source: "other: same\nsample-list: ['first', 'second']\n",
       parsed: ['first', 'second'],
     })
+  })
+
+  it('replaces a block list without joining the following key', () => {
+    expect(
+      updateFrontmatterField(
+        "sample-list:\n  - 'old'\nother: same\n",
+        listField,
+        ['new'],
+      ).match(
+        (next) => next,
+        (error) => error.message,
+      ),
+    ).toEqual("sample-list:\n  - 'new'\nother: same\n")
+  })
+
+  it('removes a block list without removing the following key', () => {
+    expect(
+      updateFrontmatterField(
+        "sample-list:\n  - 'old'\nother: same\n",
+        listField,
+        undefined,
+      ).match(
+        (next) => next,
+        (error) => error.message,
+      ),
+    ).toEqual('other: same\n')
   })
 
   it('does not replace a value referenced by another key', () => {
@@ -285,8 +391,11 @@ describe('updateFrontmatterField', () => {
         'sample-list:\n  - &shared value\nother: *shared\n',
         listField,
         ['new'],
-      ).isErr(),
-    ).toEqual(true)
+      ).match(
+        (next) => ({ source: next }),
+        (error) => ({ error: error.message }),
+      ),
+    ).toEqual({ error: '別の YAML キーがこの値を参照しています。' })
   })
 
   it('does not change a field whose stored value has the wrong shape', () => {

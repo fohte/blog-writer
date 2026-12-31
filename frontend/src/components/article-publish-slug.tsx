@@ -10,6 +10,7 @@ import {
 } from 'react'
 
 import { getArticleExportTargetState } from '#article/export'
+import { isCompositionKey } from '#lib/is-composition-key'
 
 export type ArticlePublishSlugProps = {
   slug: string
@@ -25,11 +26,6 @@ const slugErrorMessages = {
   unset: 'slug が未設定です。決めると PR を作れます。',
   invalid: '英数字と . _ - だけを使えます。先頭は英数字にしてください。',
 } as const
-
-function isCompositionKey(event: KeyboardEvent<HTMLInputElement>) {
-  // eslint-disable-next-line @typescript-eslint/no-deprecated -- Safari can report a composition-ending key with isComposing false; only keyCode 229 identifies it.
-  return event.nativeEvent.isComposing || event.keyCode === 229
-}
 
 export function ArticlePublishSlug({
   slug,

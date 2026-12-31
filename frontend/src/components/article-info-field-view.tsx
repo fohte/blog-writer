@@ -1,6 +1,6 @@
 import { Input } from '@fohte/ui/input'
 import { Pencil } from 'lucide-react'
-import type { KeyboardEvent } from 'react'
+import type { FocusEvent, KeyboardEvent } from 'react'
 
 import type { FrontmatterFieldValue } from '#article/frontmatter-fields'
 import type { ExportDestination } from '#lib/article-export-api'
@@ -22,7 +22,7 @@ type Props = {
   onDraftChange: (value: string) => void
   onTextBlur: () => void
   onTextKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void
-  onListBlur: () => void
+  onListBlur: (event: FocusEvent<HTMLInputElement>) => void
   onListKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void
   onRemoveListItem: (item: string) => void
   onOpenImage: () => void
@@ -126,6 +126,9 @@ export function ArticleInfoFieldView({
                   onClick={() => {
                     onRemoveListItem(item)
                   }}
+                  onMouseDown={(event) => {
+                    event.preventDefault()
+                  }}
                   type="button"
                 >
                   ×
@@ -148,7 +151,16 @@ export function ArticleInfoFieldView({
               aria-label={field.label}
               autoComplete="off"
               className="h-8 min-w-20 border-0 bg-transparent px-1 text-base shadow-none focus-visible:ring-0"
-              onBlur={onListBlur}
+              onBlur={(event) => {
+                if (
+                  event.relatedTarget instanceof Node &&
+                  event.currentTarget.parentElement?.contains(
+                    event.relatedTarget,
+                  ) === true
+                )
+                  return
+                onListBlur(event)
+              }}
               onChange={(event) => {
                 onDraftChange(event.currentTarget.value)
               }}

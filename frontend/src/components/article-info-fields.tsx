@@ -1,28 +1,20 @@
 import { Button } from '@fohte/ui/button'
-import {
-  type KeyboardEvent,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import {
   type FrontmatterFieldType,
   type FrontmatterFieldValue,
   readFrontmatterFields,
 } from '#article/frontmatter-fields'
-import {
-  ArticleInfoFieldView,
-  type FrontmatterFieldPreview,
-} from '#components/article-info-field-view'
+import { ArticleInfoFieldView } from '#components/article-info-field-view'
 import {
   ArticleInfoImageDialog,
   type ArticleInfoImageListState,
 } from '#components/article-info-image-dialog'
+import { useArticleInfoImagePreviews } from '#components/use-article-info-image-previews'
 import type { ExportDestination } from '#lib/article-export-api'
 import { getFrontmatterFieldImages } from '#lib/article-export-api'
+import { isCompositionKey } from '#lib/is-composition-key'
 import type { Article } from '#lib/sync-client'
 
 type FrontmatterField = ExportDestination['frontmatter_fields'][number]
@@ -37,21 +29,13 @@ type Props = {
     destinationId: string,
     field: FrontmatterField,
     value: FrontmatterFieldValue,
-  ) => string | false
+  ) => boolean
 }
 
 const fieldOrder: Record<FrontmatterFieldType, number> = {
   text: 0,
   list: 1,
   image: 2,
-}
-
-function isCompositionKey(
-  event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>,
-) {
-  // Safari can report a composition-ending key with isComposing false.
-  // eslint-disable-next-line @typescript-eslint/no-deprecated -- Safari reports keyCode 229 for some composition-ending keys.
-  return event.nativeEvent.isComposing || event.keyCode === 229
 }
 
 function sortFields(fields: FrontmatterField[]) {
@@ -86,6 +70,26 @@ export function ArticleInfoFields({
     () => readFrontmatterFields(source, fields),
     [fields, source],
   )
+  const imageTargets = useMemo(
+    () =>
+      parsed.match(
+        (values) =>
+          fields.flatMap((field) => {
+            const value = values[field.key]
+            return field.type === 'image' &&
+              typeof value === 'string' &&
+              value !== ''
+              ? [{ key: field.key, filename: value }]
+              : []
+          }),
+        () => [],
+      ),
+    [fields, parsed],
+  )
+  const imagePreviews = useArticleInfoImagePreviews(
+    destination?.id,
+    imageTargets,
+  )
   const [editingKey, setEditingKey] = useState<string>()
   const [draft, setDraft] = useState('')
   const draftRef = useRef('')
@@ -96,10 +100,6 @@ export function ArticleInfoFields({
   const [activeImageField, setActiveImageField] = useState<FrontmatterField>()
   const [imageState, setImageState] = useState<ArticleInfoImageListState>()
   const dialogImageRequest = useRef(0)
-  const previewRequests = useRef<Record<string, number>>({})
-  const [previewByKey, setPreviewByKey] = useState<
-    Record<string, FrontmatterFieldPreview>
-  >({})
   const inputId = useId()
 
   useEffect(() => {
@@ -114,10 +114,7 @@ export function ArticleInfoFields({
   }
 
   const saveValue = (field: FrontmatterField, value: FrontmatterFieldValue) => {
-    const saved = destination
-      ? onSaveField(destination.id, field, value)
-      : false
-    return saved !== false
+    return destination ? onSaveField(destination.id, field, value) : false
   }
 
   const saveList = (field: FrontmatterField, values: string[]) => {
@@ -161,6 +158,24 @@ export function ArticleInfoFields({
     setEditingKey(undefined)
   }
 
+  const currentListItems = (field: FrontmatterField) => {
+    const value = parsed.isOk() ? parsed.value[field.key] : undefined
+    return listValues.current[field.key] ?? (Array.isArray(value) ? value : [])
+  }
+
+  const commitDraftListItem = (field: FrontmatterField) => {
+    const next = draftRef.current.trim()
+    const current = currentListItems(field)
+    if (next !== '' && !current.includes(next)) {
+      if (!saveList(field, [...current, next])) {
+        inputRef.current?.focus()
+        return false
+      }
+    }
+    updateDraft('')
+    return true
+  }
+
   const loadImageList = (field: FrontmatterField) => {
     if (!destination) return
     const selectedValue = parsed.isOk() ? parsed.value[field.key] : undefined
@@ -169,78 +184,24 @@ export function ArticleInfoFields({
     const request = dialogImageRequest.current + 1
     dialogImageRequest.current = request
     setImageState({ kind: 'loading' })
-    setPreviewByKey((current) => ({
-      ...current,
-      [field.key]: { kind: 'loading', filename },
-    }))
+    imagePreviews.setLoading(field.key, filename)
     void getFrontmatterFieldImages(fetch, destination.id, field.key).match(
       (result) => {
         if (dialogImageRequest.current !== request) return
         setImageState({ kind: 'loaded', result })
-        const image = result.images.find(({ name }) => name === filename)
-        setPreviewByKey((current) => ({
-          ...current,
-          [field.key]: image
-            ? { kind: 'ready', filename: image.name, url: image.url }
-            : { kind: 'missing', filename },
-        }))
       },
-      () => {
+      (error) => {
         if (dialogImageRequest.current !== request) return
+        console.warn('Frontmatter field image chooser request failed', error)
+        imagePreviews.setError(field.key, filename)
         setImageState({ kind: 'error' })
-        setPreviewByKey((current) => ({
-          ...current,
-          [field.key]: { kind: 'error', filename },
-        }))
       },
     )
   }
 
   useEffect(() => {
     listValues.current = {}
-    if (parsed.isErr() || !destination) return
-    const imageFields = fields.filter(({ type, key }) => {
-      const value = parsed.value[key]
-      return type === 'image' && typeof value === 'string' && value !== ''
-    })
-    for (const field of imageFields) {
-      const value = parsed.value[field.key]
-      const filename = typeof value === 'string' ? value : undefined
-      const request = (previewRequests.current[field.key] ?? 0) + 1
-      previewRequests.current[field.key] = request
-      setPreviewByKey((current) => ({
-        ...current,
-        [field.key]: { kind: 'loading', filename },
-      }))
-      void getFrontmatterFieldImages(fetch, destination.id, field.key).match(
-        (result) => {
-          if (previewRequests.current[field.key] !== request) return
-          const image =
-            typeof value === 'string'
-              ? result.images.find(({ name }) => name === value)
-              : undefined
-          setPreviewByKey((current) => ({
-            ...current,
-            [field.key]: image
-              ? { kind: 'ready', filename: image.name, url: image.url }
-              : { kind: 'missing', filename },
-          }))
-        },
-        () => {
-          if (previewRequests.current[field.key] !== request) return
-          setPreviewByKey((current) => ({
-            ...current,
-            [field.key]: { kind: 'error', filename },
-          }))
-        },
-      )
-    }
-    return () => {
-      for (const field of imageFields)
-        previewRequests.current[field.key] =
-          (previewRequests.current[field.key] ?? 0) + 1
-    }
-  }, [destination?.id, fields, parsed])
+  }, [destination?.id, source])
 
   if (destinationState === 'disabled') return null
 
@@ -340,6 +301,7 @@ export function ArticleInfoFields({
     loadImageList(field)
   }
   const closeImageDialog = () => {
+    if (activeImageField) imagePreviews.refresh(activeImageField.key)
     dialogImageRequest.current += 1
     setActiveImageField(undefined)
     setImageState(undefined)
@@ -362,18 +324,7 @@ export function ArticleInfoFields({
             key={field.key}
             onDraftChange={updateDraft}
             onListBlur={() => {
-              const currentValue = parsed.value[field.key]
-              const items = Array.isArray(currentValue) ? currentValue : []
-              const next = draftRef.current.trim()
-              const current = listValues.current[field.key] ?? items
-              if (
-                next &&
-                !current.includes(next) &&
-                !saveList(field, [...current, next])
-              ) {
-                inputRef.current?.focus()
-                return
-              }
+              if (!commitDraftListItem(field)) return
               setEditingKey(undefined)
             }}
             onListKeyDown={(event) => {
@@ -384,30 +335,19 @@ export function ArticleInfoFields({
               } else if (event.key === 'Enter') {
                 if (isCompositionKey(event)) return
                 event.preventDefault()
-                const currentValue = parsed.value[field.key]
-                const items = Array.isArray(currentValue) ? currentValue : []
-                const next = draftRef.current.trim()
-                const current = listValues.current[field.key] ?? items
-                if (
-                  next &&
-                  !current.includes(next) &&
-                  !saveList(field, [...current, next])
-                )
-                  return
-                updateDraft('')
+                commitDraftListItem(field)
               }
             }}
             onOpenImage={() => {
               openImageDialog(field)
             }}
             onRemoveListItem={(item) => {
-              const currentValue = parsed.value[field.key]
-              const items = Array.isArray(currentValue) ? currentValue : []
-              const current = listValues.current[field.key] ?? items
-              void saveList(
+              const current = currentListItems(field)
+              const saved = saveList(
                 field,
                 current.filter((value) => value !== item),
               )
+              if (saved) inputRef.current?.focus()
             }}
             onStartEdit={() => {
               const value = parsed.value[field.key]
@@ -436,7 +376,7 @@ export function ArticleInfoFields({
                 finishTextEdit(true)
               }
             }}
-            preview={previewByKey[field.key]}
+            preview={imagePreviews.previewByKey[field.key]}
             repeated={(countByType.get(field.type) ?? 0) > 1}
             value={parsed.value[field.key]}
           />
@@ -454,14 +394,6 @@ export function ArticleInfoFields({
         onSelect={(image) => {
           if (!activeImageField) return
           if (saveValue(activeImageField, image.name)) {
-            setPreviewByKey((current) => ({
-              ...current,
-              [activeImageField.key]: {
-                kind: 'ready',
-                filename: image.name,
-                url: image.url,
-              },
-            }))
             closeImageDialog()
           }
         }}
