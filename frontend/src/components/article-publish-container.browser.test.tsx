@@ -57,6 +57,7 @@ const destination: ExportDestination = {
   repository: 'example/site',
   base_branch: 'main',
   path_template: 'posts/{slug}.md',
+  article_url_template: null,
   format: 'markdown',
   frontmatter_template: 'title: {{ title }}\ndate: {{ date }}',
 }
@@ -1611,6 +1612,7 @@ describe('ArticlePublishContainer', () => {
       repository: 'example/another-site',
       base_branch: 'main',
       path_template: 'posts/{slug}.md',
+      article_url_template: null,
       format: 'markdown',
       frontmatter_template: 'title: {{ title }}',
     }
@@ -1762,6 +1764,7 @@ describe('ArticlePublishContainer', () => {
       repository: 'example/another-site',
       base_branch: 'main',
       path_template: 'posts/{slug}.md',
+      article_url_template: null,
       format: 'markdown',
       frontmatter_template: 'title: {{ title }}',
     }
@@ -1815,6 +1818,7 @@ describe('ArticlePublishContainer', () => {
       repository: 'example/another-site',
       base_branch: 'main',
       path_template: 'posts/{slug}.md',
+      article_url_template: null,
       format: 'markdown',
       frontmatter_template: 'title: {{ title }}',
     }
@@ -2140,6 +2144,7 @@ describe('ArticlePublishContainer', () => {
             repository: 'example/site',
             base_branch: 'main',
             path_template: 'posts/{slug}.mdx',
+            article_url_template: null,
             format: 'mdx',
             frontmatter_template: 'title: {{ title }}\ndate: {{ date }}',
           },

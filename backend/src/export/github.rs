@@ -3,8 +3,11 @@ mod commit;
 mod compare;
 mod contents;
 mod ogp_json;
+mod preview;
 mod publication;
 mod pulls;
+
+pub(crate) use preview::ArticlePreviewState;
 
 use std::{fs, sync::Arc, time::Duration};
 
@@ -568,6 +571,7 @@ mod tests {
             repository: "writer/notes".to_owned(),
             base_branch: "main".to_owned(),
             path_template: "posts/{slug}.mdx".to_owned(),
+            article_url_template: None,
             format: ExportFormat::Mdx,
             frontmatter_template: "title: {{ title }}".to_owned(),
             ogp_json_path: None,

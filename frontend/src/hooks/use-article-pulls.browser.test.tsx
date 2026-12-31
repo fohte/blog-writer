@@ -11,6 +11,7 @@ const destinations: ExportDestination[] = [
     repository: 'example/site',
     base_branch: 'main',
     path_template: 'posts/{slug}.md',
+    article_url_template: null,
     format: 'markdown',
     frontmatter_template: 'title: {{ title }}',
   },

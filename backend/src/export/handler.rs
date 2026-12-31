@@ -11,7 +11,9 @@ use crate::{
     app::AppState,
     config::{ExportDestination, ExportFormat},
     error::{ApiJson, AppError, ErrorResponse},
-    export::github::{ArticleContent, ArticlePull, ExportError, validate_article_target},
+    export::github::{
+        ArticleContent, ArticlePreviewState, ArticlePull, ExportError, validate_article_target,
+    },
     images,
 };
 
@@ -27,6 +29,9 @@ pub struct DestinationResponse {
     pub base_branch: String,
     /// Path inside the repository, where `{slug}` stands for the article slug and optional `{date}` stands for the publication date.
     pub path_template: String,
+    /// Full HTTP(S) article URL template with one `{slug}` and an optional `{date}`. `{date}` is allowed only when `path_template` contains it.
+    #[schema(required = true)]
+    pub article_url_template: Option<String>,
     pub format: ExportFormat,
     pub frontmatter_template: String,
 }
@@ -53,6 +58,26 @@ pub struct ArticleFileResponse {
     pub content: Option<String>,
     #[schema(required = true)]
     pub sha: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum ArticlePreview {
+    /// The preview deployment has not succeeded yet, or no deployment exists.
+    Building,
+    /// The newest status failed and includes its log URL when available.
+    Failed {
+        #[schema(required = true)]
+        log_url: Option<String>,
+    },
+    /// A successful deployment status includes an environment URL.
+    Ready { url: String },
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ArticlePreviewResponse {
+    #[schema(required = true)]
+    pub preview: Option<ArticlePreview>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -159,6 +184,42 @@ pub async fn get_article_file(
 }
 
 #[utoipa::path(
+    get,
+    path = "/export/{destination_id}/articles/{article_id}/preview",
+    params(
+        ("destination_id" = String, Path, description = "Configured export destination ID"),
+        ("article_id" = String, Path, description = "Article ID"),
+        SlugQuery
+    ),
+    responses(
+        (status = 200, description = "Preview status and article URL derived from the current article file path; null when the destination has no article URL template, no open article pull request, or no article file", body = ArticlePreviewResponse),
+        (status = 400, description = "Invalid article ID, slug, or date", body = ErrorResponse),
+        (status = 404, description = "Destination not found", body = ErrorResponse),
+        (status = 500, description = "GitHub preview status lookup failed", body = ErrorResponse),
+        (status = 503, description = "Export publishing is not configured", body = ErrorResponse)
+    )
+)]
+pub async fn get_article_preview(
+    State(state): State<AppState>,
+    Path((destination_id, article_id)): Path<(String, String)>,
+    Query(query): Query<SlugQuery>,
+) -> Result<Json<ArticlePreviewResponse>, AppError> {
+    let export = state.export.as_ref().ok_or(AppError::ExportUnavailable)?;
+    let destination = find_destination(export.destinations(), &destination_id)?;
+    let preview = export
+        .article_preview(destination, &article_id, query.date.as_deref(), &query.slug)
+        .await
+        .map_err(map_export_error)?
+        .map(|preview| match preview {
+            ArticlePreviewState::Building => ArticlePreview::Building,
+            ArticlePreviewState::Failed { log_url } => ArticlePreview::Failed { log_url },
+            ArticlePreviewState::Ready { url } => ArticlePreview::Ready { url },
+        });
+
+    Ok(Json(ArticlePreviewResponse { preview }))
+}
+
+#[utoipa::path(
     post,
     path = "/export/{destination_id}/articles/{article_id}",
     params(
@@ -226,6 +287,7 @@ fn to_destination_response(destination: &ExportDestination) -> DestinationRespon
         repository: destination.repository.clone(),
         base_branch: destination.base_branch.clone(),
         path_template: destination.path_template.clone(),
+        article_url_template: destination.article_url_template.clone(),
         format: destination.format,
         frontmatter_template: destination.frontmatter_template.clone(),
     }

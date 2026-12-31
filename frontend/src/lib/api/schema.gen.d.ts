@@ -132,6 +132,22 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/export/{destination_id}/articles/{article_id}/preview': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: operations['get_article_preview']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/export/{destination_id}/pulls': {
     parameters: {
       query?: never
@@ -260,6 +276,24 @@ export interface components {
     }
     /** @enum {string} */
     ArticleFileSyncStatus: 'unset' | 'synced' | 'external_changed'
+    ArticlePreview:
+      | {
+          /** @enum {string} */
+          status: 'building'
+        }
+      | {
+          log_url: string | null
+          /** @enum {string} */
+          status: 'failed'
+        }
+      | {
+          /** @enum {string} */
+          status: 'ready'
+          url: string
+        }
+    ArticlePreviewResponse: {
+      preview: components['schemas']['ArticlePreview'] | null
+    }
     ArticlePull: {
       article_id: string
       /** Format: int64 */
@@ -276,6 +310,8 @@ export interface components {
       destinations: components['schemas']['DestinationResponse'][]
     }
     DestinationResponse: {
+      /** @description Full HTTP(S) article URL template with one `{slug}` and an optional `{date}`. `{date}` is allowed only when `path_template` contains it. */
+      article_url_template: string | null
       base_branch: string
       format: components['schemas']['ExportFormat']
       frontmatter_template: string
@@ -1056,6 +1092,72 @@ export interface operations {
         }
       }
       /** @description Export publishing or, for an article with images, image publishing is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_article_preview: {
+    parameters: {
+      query: {
+        /** @description Slug that starts with an ASCII letter or digit and contains only ASCII letters, digits, dots, underscores, or hyphens. */
+        slug: string
+        /** @description Publication date in YYYY-MM-DD format, required when the path template contains `{date}`. */
+        date?: string
+      }
+      header?: never
+      path: {
+        /** @description Configured export destination ID */
+        destination_id: string
+        /** @description Article ID */
+        article_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Preview status and article URL derived from the current article file path; null when the destination has no article URL template, no open article pull request, or no article file */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ArticlePreviewResponse']
+        }
+      }
+      /** @description Invalid article ID, slug, or date */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Destination not found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description GitHub preview status lookup failed */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Export publishing is not configured */
       503: {
         headers: {
           [name: string]: unknown

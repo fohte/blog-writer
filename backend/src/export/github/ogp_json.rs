@@ -592,6 +592,7 @@ mod tests {
             repository: "example-owner/example-repo".to_owned(),
             base_branch: "main".to_owned(),
             path_template: "posts/{slug}.mdx".to_owned(),
+            article_url_template: None,
             format: ExportFormat::Mdx,
             frontmatter_template: String::new(),
             ogp_json_path: Some("data/card-links.json".to_owned()),
