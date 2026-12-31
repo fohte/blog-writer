@@ -73,6 +73,7 @@ export const Different: Story = {
 
 export const TemplateFrontmatter: Story = {
   name: 'the frontmatter keeps its title and date markers',
+  args: { contentOpen: true },
 }
 
 export const StaticFrontmatter: Story = {
