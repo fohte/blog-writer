@@ -1364,6 +1364,20 @@ mod tests {
         }),
         true,
     )]
+    #[case::failed_refresh_without_overrides_keeps_entries_and_skips_commit(
+        "https://unavailable.example/unchanged",
+        true,
+        None,
+        json!({
+            "https://unavailable.example/unchanged": {
+                "title": "Previous title",
+                "description": "Previous description",
+                "image": "https://example.test/previous.png",
+                "provider": "Fictional publisher"
+            }
+        }),
+        false,
+    )]
     #[case::identical_refresh_skips_commit(
         "https://stable.example/page",
         false,

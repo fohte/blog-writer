@@ -24,7 +24,6 @@ const MAX_OGP_HREFS_PER_ARTICLE: usize = 50;
 struct OgpEntriesPlan {
     original_entries: serde_json::Map<String, serde_json::Value>,
     entries: serde_json::Map<String, serde_json::Value>,
-    missing_hrefs: Vec<String>,
     hrefs_to_fetch: Vec<String>,
     refresh_hrefs: HashSet<String>,
     overrides: HashMap<String, CardLinkOverrides>,
@@ -94,6 +93,9 @@ impl ExportService {
                     tracing::warn!(href = %href, "OGP metadata refresh is unavailable");
                 }
             } else {
+                if !metadata.available {
+                    tracing::warn!(href = %href, "OGP metadata is unavailable");
+                }
                 let value = ogp_metadata_entry(&metadata);
                 prepared.entries.insert(href, value);
             }
@@ -149,7 +151,7 @@ fn prepare_ogp_entries(
     }
 
     let mut entries = original_entries.clone();
-    let mut missing_hrefs = Vec::new();
+    let mut missing_href_count = 0;
     let mut hrefs_to_fetch = Vec::new();
     let mut refresh_hrefs = HashSet::new();
     let mut seen_hrefs = HashSet::new();
@@ -158,7 +160,7 @@ fn prepare_ogp_entries(
             continue;
         }
         if !original_entries.contains_key(&href) {
-            missing_hrefs.push(href.clone());
+            missing_href_count += 1;
             if let Some(base_entry) = base_entries.get(&href) {
                 entries.insert(href, base_entry.clone());
             } else {
@@ -169,21 +171,20 @@ fn prepare_ogp_entries(
             refresh_hrefs.insert(href);
         }
     }
-    if missing_hrefs.len() > MAX_OGP_HREFS_PER_ARTICLE {
+    if missing_href_count > MAX_OGP_HREFS_PER_ARTICLE {
         return Err(ExportError::TooManyOgpHrefs);
     }
 
     let mut entries_with_overrides = entries.clone();
     let overrides_changed_entries =
         apply_card_link_overrides(&mut entries_with_overrides, &overrides);
-    if missing_hrefs.is_empty() && refresh_hrefs.is_empty() && !overrides_changed_entries {
+    if missing_href_count == 0 && refresh_hrefs.is_empty() && !overrides_changed_entries {
         return Ok(None);
     }
 
     Ok(Some(OgpEntriesPlan {
         original_entries,
         entries,
-        missing_hrefs,
         hrefs_to_fetch,
         refresh_hrefs,
         overrides,
@@ -500,7 +501,6 @@ mod tests {
                 "https://example.test/guide".to_owned(),
                 json!({ "title": "Automatic title", "provider": "Example publisher" }),
             )]),
-            missing_hrefs: vec![],
             hrefs_to_fetch: vec![],
             refresh_hrefs: HashSet::new(),
             overrides: HashMap::from([(
@@ -532,7 +532,6 @@ mod tests {
         Some(OgpEntriesPlan {
             original_entries: Map::new(),
             entries: Map::new(),
-            missing_hrefs: vec!["https://example.test/guide".to_owned()],
             hrefs_to_fetch: vec!["https://example.test/guide".to_owned()],
             refresh_hrefs: HashSet::new(),
             overrides: HashMap::from([(
@@ -583,7 +582,6 @@ mod tests {
         let expected = Some(OgpEntriesPlan {
             original_entries: entries.clone(),
             entries,
-            missing_hrefs: missing_hrefs.clone(),
             hrefs_to_fetch: existing_hrefs
                 .iter()
                 .chain(&missing_hrefs)
