@@ -99,7 +99,7 @@ pub(super) fn frontmatter_date(content: &str) -> Option<String> {
         if line.trim() == "---" {
             return None;
         }
-        let Some(value) = line.trim_start().strip_prefix("date:") else {
+        let Some(value) = line.strip_prefix("date:") else {
             continue;
         };
         let value = value.trim();
@@ -141,6 +141,12 @@ mod tests {
     #[case::missing(indoc! {"
         ---
         title: Entry
+        ---
+    "}, None)]
+    #[case::indented_date_is_not_top_level(indoc! {"
+        ---
+        metadata:
+          date: 2032-04-09
         ---
     "}, None)]
     #[case::without_frontmatter(indoc! {"

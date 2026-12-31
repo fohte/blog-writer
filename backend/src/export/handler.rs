@@ -117,7 +117,7 @@ pub async fn list_destinations(
         ("destination_id" = String, Path, description = "Configured export destination ID")
     ),
     responses(
-        (status = 200, description = "Newest pull request of each article among the 100 newest pull requests of the destination, with whether any listed pull request for the article has been merged", body = ArticlePullListResponse),
+        (status = 200, description = "Newest pull request of each article among the 100 newest pull requests of the destination, with whether any pull request for the article among those 100 newest repository pull requests has been merged", body = ArticlePullListResponse),
         (status = 404, description = "Destination not found", body = ErrorResponse),
         (status = 503, description = "Export publishing is not configured", body = ErrorResponse)
     )
@@ -261,13 +261,18 @@ fn map_export_error(error: ExportError) -> AppError {
             status: axum::http::StatusCode::BAD_REQUEST,
             message: "The requested article path already contains another file".to_owned(),
         },
-        ExportError::PublishedArticleConflict { path, date } => AppError::Client {
-            status: axum::http::StatusCode::BAD_REQUEST,
-            message: format!(
-                "Published article is at `{path}` with {}. Use that path and date to update it",
-                date.map_or_else(|| "no date".to_owned(), |date| format!("date `{date}`"))
-            ),
-        },
+        ExportError::PublishedArticleConflict { path, date } => {
+            let message = match date {
+                Some(date) => format!(
+                    "Published article is at `{path}` with date `{date}`. Use that path and date to update it"
+                ),
+                None => format!("Published article is at `{path}`. Use that path to update it"),
+            };
+            AppError::Client {
+                status: axum::http::StatusCode::BAD_REQUEST,
+                message,
+            }
+        }
         ExportError::NoChanges => AppError::Client {
             status: axum::http::StatusCode::BAD_REQUEST,
             message: "There are no changes to publish".to_owned(),

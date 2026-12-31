@@ -15,12 +15,6 @@
 - `BLOG_EXPORT_IMAGE_ENDPOINT`, `BLOG_EXPORT_IMAGE_BUCKET`, `BLOG_EXPORT_IMAGE_ACCESS_KEY_ID`, `BLOG_EXPORT_IMAGE_SECRET_ACCESS_KEY`, and `BLOG_EXPORT_IMAGE_PUBLIC_URL` configure the S3-compatible bucket, signed for the region `auto` as Cloudflare R2 requires, that receives an article's images when it is published. Objects are written to `images/<name>` and linked as `<public URL>/images/<name>`. Set all five or none; a partial configuration makes the server fail at startup. Without them, publishing an article that contains stored images returns `503 Service Unavailable`.
 - `BLOG_SYNC_DIRECTORY` enables local Markdown file synchronization for article bodies when `DATABASE_URL` is also configured. Article paths must be relative `.md` paths beneath this directory. If either setting is missing, article file synchronization endpoints return `503 Service Unavailable` and the configuration endpoint reports `enabled: false`.
 
-### Published article paths
-
-The backend checks merged PRs among the 100 most recently created closed PRs from the article's `blog-writer/<article_id>` branch to the configured base branch, newest first. For each merged PR, it checks up to 100 changed files and uses the first file that matches the destination's `path_template`, is not removed, and still exists on the base branch. This also finds PRs merged manually. The published date is the file's frontmatter `date` value with surrounding single or double quotes removed, or `null` when the field is absent.
-
-The article GET response includes the current file path (or `null` when missing) and `published` (the published path and date, or `null` when unpublished). A published article uses its published path regardless of the requested slug or date. With an open PR, the backend reads that path from the PR branch when it exists there; if the PR removed or renamed it, the existing open-PR candidate selection applies. Publishing a published article at a different path, or with different frontmatter `date` when the published file has one, returns `400` with the published path and date before writing to GitHub. A published file without a `date` does not restrict the submitted date. When an open PR contains extra matching article files added, renamed, or copied, publishing removes those files in the same commit. The pulls response reports `published: true` when any PR for the article among the 100 newest PRs in the repository is merged, even if its newest PR is open.
-
 ```sh
 export BLOG_EXPORT_DESTINATIONS='[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","format":"mdx","frontmatter_template":"title: {{ title }}","ogp_json_path":"data/link-cards.json"}]'
 export BLOG_EXPORT_OCTO_STS_URL=https://sts.example
@@ -39,6 +33,12 @@ BACKEND_ALLOWED_ORIGINS=https://writer.example,http://dev.example:4567
 ```
 
 When the allowlists are unset, the backend allows `localhost`, `127.0.0.1`, and `[::1]` on the listening port. Requests without an `Origin` header are accepted after the Host check when `Sec-Fetch-Site` is absent, `same-origin`, or `none`, or when they are `GET` or `HEAD` page navigations (`Sec-Fetch-Mode: navigate` and `Sec-Fetch-Dest: document`) outside `/api`. An empty `BACKEND_ALLOWED_HOSTS` rejects every request, and an empty `BACKEND_ALLOWED_ORIGINS` rejects every request with an `Origin` header; rejected requests receive `403 Forbidden`.
+
+### Published article paths
+
+The backend checks merged PRs among the 100 most recently created closed PRs from the article's `blog-writer/<article_id>` branch to the configured base branch, newest first. For each merged PR, it checks up to 100 changed files and uses the first file that matches the destination's `path_template`, is not removed, and still exists on the base branch. This also finds PRs merged manually. The published date is the file's frontmatter `date` value with surrounding single or double quotes removed, or `null` when the field is absent.
+
+The article GET response includes the current file path (or `null` when missing) and `published` (the published path and date, or `null` when unpublished). A published article uses its published path regardless of the requested slug or date. With an open PR, the backend reads that path from the PR branch when it exists there; if the PR removed or renamed it, the existing open-PR candidate selection applies. Publishing a published article at a different path, or with different frontmatter `date` when the published file has one, returns `400` with the published path and date before writing to GitHub. A published file without a `date` does not restrict the submitted date. When an open PR contains extra matching article files added, renamed, or copied, publishing removes those files in the same commit. The pulls response reports `published: true` when any PR for the article among the 100 newest PRs in the repository is merged, even if its newest PR is open.
 
 ## Run the container image
 

@@ -267,7 +267,7 @@ export interface components {
       article_id: string
       /** Format: int64 */
       number: number
-      /** @description Whether any pull request for the article in the returned page has been merged. */
+      /** @description Whether a merged pull request for the article appears among the 100 newest pull requests in the repository. */
       published: boolean
       state: components['schemas']['ArticlePullState']
       url: string
@@ -1089,7 +1089,7 @@ export interface operations {
     }
     requestBody?: never
     responses: {
-      /** @description Newest pull request of each article among the 100 newest pull requests of the destination, with whether any listed pull request for the article has been merged */
+      /** @description Newest pull request of each article among the 100 newest pull requests of the destination, with whether any pull request for the article among those 100 newest repository pull requests has been merged */
       200: {
         headers: {
           [name: string]: unknown

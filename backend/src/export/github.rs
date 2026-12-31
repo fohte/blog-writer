@@ -1482,6 +1482,7 @@ mod tests {
             &fixture,
             42,
             json!([
+                { "filename": OGP_JSON_PATH, "status": "modified" },
                 { "filename": "posts/removed-entry.mdx", "status": "removed" },
                 { "filename": published_path, "status": "modified" }
             ]),
@@ -1720,6 +1721,16 @@ mod tests {
             # Updated entry
         "}
     )]
+    #[case::missing_submitted_date(
+        "published-entry",
+        indoc! {"
+            ---
+            title: Updated entry
+            ---
+
+            # Updated entry
+        "}
+    )]
     #[tokio::test]
     async fn rejects_updates_that_change_a_published_path_or_date(
         #[case] slug: &str,
@@ -1763,6 +1774,53 @@ mod tests {
                 400,
                 json!({
                     "error": "Published article is at `posts/published-entry.mdx` with date `2030-12-31`. Use that path and date to update it"
+                })
+            )
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn path_conflict_for_published_article_without_date_only_suggests_the_path() {
+        let fixture = fixture().await;
+        let published_path = "posts/published-entry.mdx";
+        let published_content = indoc! {"
+            ---
+            title: Existing entry
+            ---
+
+            # Existing entry
+        "};
+        mock_published_base_article(&fixture, 42, published_path, published_content).await;
+        mock_no_github_writes(&fixture).await;
+
+        let response = api_router(&fixture)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/export/site-one/articles/{ARTICLE_ID}"))
+                    .header("host", "localhost:3000")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "slug": "other-entry",
+                            "content": BODY,
+                            "sha": null
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            response_json(response).await,
+            (
+                400,
+                json!({
+                    "error": "Published article is at `posts/published-entry.mdx`. Use that path to update it"
                 })
             )
         );

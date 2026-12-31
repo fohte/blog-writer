@@ -22,7 +22,7 @@ pub struct ArticlePull {
     pub number: u64,
     pub state: ArticlePullState,
     pub url: String,
-    /// Whether any pull request for the article in the returned page has been merged.
+    /// Whether a merged pull request for the article appears among the 100 newest pull requests in the repository.
     pub published: bool,
 }
 
