@@ -45,14 +45,6 @@ type BodyExportState =
       error: string
     }
 
-function defaultFrontmatter(destination: ExportDestination, article: Article) {
-  return createArticleFrontmatter(
-    destination.frontmatter_template,
-    article.title,
-    Date.now(),
-  )
-}
-
 export function ArticlePublishContainer({
   article,
   articlePulls,
@@ -74,11 +66,9 @@ export function ArticlePublishContainer({
     initialDestination?.id,
   )
   const slug = article.exportSlug ?? ''
+  const [frontmatterCreatedAt] = useState(() => Date.now())
   const [frontmatter, setFrontmatter] = useState(
-    article.exportFrontmatter ??
-      (initialDestination === undefined
-        ? ''
-        : defaultFrontmatter(initialDestination, article)),
+    article.exportFrontmatter ?? initialDestination?.frontmatter_template ?? '',
   )
   const frontmatterPersisted = useRef(article.exportFrontmatter !== undefined)
   const initialSettingsToPersist = useRef(
@@ -93,6 +83,11 @@ export function ArticlePublishContainer({
   const [contentOpen, setContentOpen] = useState(false)
   const bodyExportId = useRef(0)
   const actionRequestId = useRef(0)
+  const resolvedFrontmatter = createArticleFrontmatter(
+    frontmatter,
+    article.title,
+    frontmatterCreatedAt,
+  )
 
   const selectedDestination = destinations.find(
     ({ id }) => id === destinationId,
@@ -128,8 +123,8 @@ export function ArticlePublishContainer({
     }
     if (frontmatterPersisted.current || selectedDestination === undefined)
       return
-    setFrontmatter(defaultFrontmatter(selectedDestination, article))
-  }, [article.exportFrontmatter, article.title, selectedDestination])
+    setFrontmatter(selectedDestination.frontmatter_template)
+  }, [article.exportFrontmatter, selectedDestination])
 
   useEffect(() => {
     const settings = initialSettingsToPersist.current
@@ -150,12 +145,12 @@ export function ArticlePublishContainer({
     previewEnabled:
       selectedDestination !== undefined &&
       selectedDestination.article_url_template !== null,
-    frontmatter,
+    frontmatter: resolvedFrontmatter,
     slug,
   })
   const { targetFrontmatter, targetState: exportTargetState } =
     getArticlePublishTargetState({
-      frontmatter,
+      frontmatter: resolvedFrontmatter,
       path: remote.response?.path ?? null,
       pathTemplate: selectedDestination?.path_template ?? '',
       remoteContent: remote.response?.content ?? null,

@@ -206,6 +206,31 @@ function buttonState(label: string) {
   return button === undefined ? null : { label, disabled: button.disabled }
 }
 
+function readFrontmatterInputState(input: HTMLTextAreaElement) {
+  const description = input
+    .getAttribute('aria-describedby')
+    ?.split(' ')
+    .map((id) => document.getElementById(id)?.textContent ?? '')
+    .join(' ')
+  return { value: input.value, description }
+}
+
+function readTemplateEditState(input: HTMLTextAreaElement) {
+  return {
+    frontmatter: input.value,
+    settingsUpdates,
+    getFileRequestCount: getFileRequestCount(),
+  }
+}
+
+function readTemplatePublishState(input: HTMLTextAreaElement) {
+  return {
+    post: requests.find(({ method }) => method === 'POST') ?? null,
+    frontmatter: input.value,
+    settingsUpdates,
+  }
+}
+
 async function clickButton(name: string) {
   await act(async () => {
     await page.getByRole('button', { exact: true, name }).click()
@@ -300,6 +325,21 @@ afterEach(() => {
 })
 
 describe('ArticlePublishContainer', () => {
+  it('keeps template markers in the editor and explains their exported values', async () => {
+    const articleWithoutFrontmatter = { ...article }
+    delete articleWithoutFrontmatter.exportFrontmatter
+    renderPublish({}, { article: articleWithoutFrontmatter })
+    await waitForButton('PR #14 を更新')
+    const input = document.querySelector<HTMLTextAreaElement>('textarea')
+    if (input === null) throw new Error('The frontmatter input is missing')
+
+    expect(readFrontmatterInputState(input)).toEqual({
+      value: 'title: {{ title }}\ndate: {{ date }}',
+      description:
+        '{{ title }} と {{ date }} は、書き出すときに記事のタイトルと日付に変わります。',
+    })
+  })
+
   it('checks the article automatically and shows only changed lines', async () => {
     let resolveFileResponse: ((response: Response) => void) | undefined
     pendingFileResponse = new Promise<Response>((resolve) => {
@@ -436,50 +476,36 @@ describe('ArticlePublishContainer', () => {
     ])
   })
 
-  it('generates frontmatter from the title until the writer edits it', async () => {
+  it('keeps frontmatter markers while comparing their resolved values', async () => {
     const articleWithoutFrontmatter = { ...article }
     delete articleWithoutFrontmatter.exportFrontmatter
     const rendered = renderPublish({}, { article: articleWithoutFrontmatter })
     await waitForButton('PR #14 を更新')
     const input = document.querySelector<HTMLTextAreaElement>('textarea')
     if (input === null) throw new Error('The frontmatter input is missing')
-    await waitForReact(() => {
-      if (input.value !== 'title: "Sample article"\ndate: "2026-01-15"') {
-        throw new Error('Waiting for generated frontmatter')
-      }
-    })
+    const templateFrontmatter = 'title: {{ title }}\ndate: {{ date }}'
     rendered.updateArticle({
       ...articleWithoutFrontmatter,
       title: 'Changed title',
     })
     await waitForReact(() => {
-      if (input.value !== 'title: "Changed title"\ndate: "2026-01-15"') {
-        throw new Error('Waiting for the updated generated title')
+      if (!readDiffRows().some((row) => row.includes('Changed title'))) {
+        throw new Error('Waiting for the resolved title in the difference')
       }
     })
-    await fillTextbox(
-      'frontmatter',
-      'title: "Manual title"\ndate: "2026-01-15"',
-    )
-    rendered.updateArticle({
-      ...articleWithoutFrontmatter,
-      title: 'Later title',
-      exportFrontmatter: 'title: "Manual title"\ndate: "2026-01-15"',
-    })
-    await waitForReact(() => {
-      if (input.value !== 'title: "Manual title"\ndate: "2026-01-15"') {
-        throw new Error('Waiting for the saved frontmatter')
-      }
-    })
+    const editedFrontmatter = `${templateFrontmatter}\nsummary: notes`
+    await fillTextbox('frontmatter', editedFrontmatter)
 
-    expect(settingsUpdates).toEqual([
-      {
-        id: 'sample-article',
-        settings: {
-          exportFrontmatter: 'title: "Manual title"\ndate: "2026-01-15"',
+    expect(readTemplateEditState(input)).toEqual({
+      frontmatter: editedFrontmatter,
+      settingsUpdates: [
+        {
+          id: 'sample-article',
+          settings: { exportFrontmatter: editedFrontmatter },
         },
-      },
-    ])
+      ],
+      getFileRequestCount: 1,
+    })
   })
 
   it('treats a date-only difference as the same content', async () => {
@@ -689,6 +715,52 @@ describe('ArticlePublishContainer', () => {
     ])
     expect(reloadPulls.mock.calls).toEqual([[]])
     expect(settingsUpdates.map(({ settings }) => settings)).toEqual([])
+  })
+
+  it('sends resolved title and date values while keeping the saved template', async () => {
+    const templateFrontmatter = 'title: {{ title }}\ndate: {{ date }}'
+    const resolvedContent = prependArticleFrontmatter(
+      'title: "Sample article"\ndate: "2026-01-15"',
+      '# Sample body',
+    )
+    const templatedArticle: Article = {
+      ...article,
+      exportFrontmatter: templateFrontmatter,
+    }
+    fileResponses.push(
+      response(
+        fileResponse({
+          content: contentFor(
+            'Old body',
+            'title: "Sample article"\ndate: "2026-01-15"',
+          ),
+        }),
+      ),
+      response(fileResponse({ content: resolvedContent })),
+    )
+    renderPublish({}, { article: templatedArticle })
+    await waitForButton('PR #14 を更新')
+    const input = document.querySelector<HTMLTextAreaElement>('textarea')
+    if (input === null) throw new Error('The frontmatter input is missing')
+    await clickButton('PR #14 を更新')
+    await waitForText(
+      'section[aria-label="PR"] p',
+      'PR #14 は本文と同じ内容です (08:16 に更新)。 内容を見る',
+    )
+
+    expect(readTemplatePublishState(input)).toEqual({
+      post: {
+        method: 'POST',
+        url: '/api/export/sample-site/articles/sample-article',
+        body: {
+          slug: 'sample-entry',
+          content: resolvedContent,
+          sha: 'fictional-old-sha',
+        },
+      },
+      frontmatter: templateFrontmatter,
+      settingsUpdates: [],
+    })
   })
 
   it('shows a retryable error when the pull request update fails', async () => {

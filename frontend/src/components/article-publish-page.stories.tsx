@@ -20,7 +20,7 @@ const destinations: ExportDestination[] = [
 const publishForm = (
   <ArticlePublishView
     destinations={destinations}
-    frontmatter={'title: "Sample article"'}
+    frontmatter="title: {{ title }}"
     targetFrontmatter={'title: "Sample article"'}
     response={{
       path: 'posts/sample-post.md',

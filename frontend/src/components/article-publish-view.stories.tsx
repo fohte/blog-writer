@@ -45,7 +45,7 @@ const meta = {
     destinations: [...destinations],
     selectedDestinationId: 'sample-site',
     slug: 'sample-entry',
-    frontmatter: 'title: "Sample entry"\ndate: 2032-04-09',
+    frontmatter: 'title: {{ title }}\ndate: {{ date }}',
     targetFrontmatter: 'title: "Sample entry"\ndate: 2032-04-09',
     response: openFile,
     changeLines: [
@@ -69,6 +69,18 @@ type Story = StoryObj<typeof meta>
 
 export const Different: Story = {
   name: 'the article differs from the open pull request',
+}
+
+export const TemplateFrontmatter: Story = {
+  name: 'the frontmatter keeps its title and date markers',
+}
+
+export const StaticFrontmatter: Story = {
+  name: 'the frontmatter has no template markers',
+  args: {
+    frontmatter: 'title: "Release notes"\ndate: "2026-01-15"',
+    targetFrontmatter: 'title: "Release notes"\ndate: "2026-01-15"',
+  },
 }
 
 export const SlugOnlyDifference: Story = {
@@ -224,8 +236,16 @@ export const MissingDate: Story = {
         frontmatter_fields: [],
       },
     ],
-    frontmatter: 'title: "Sample entry"',
+    frontmatter: 'title: {{ title }}',
     targetFrontmatter: 'title: "Sample entry"',
     changeLines: [],
+  },
+}
+
+export const PublishedTitleTemplate: Story = {
+  name: 'the saved title marker explains its exported value',
+  args: {
+    frontmatter: 'title: {{ title }}\ndate: "2026-01-15"',
+    targetFrontmatter: 'title: "Sample entry"\ndate: "2026-01-15"',
   },
 }

@@ -10,7 +10,10 @@ import { Textarea } from '@fohte/ui/textarea'
 import { useId, useState } from 'react'
 
 import { formatArticleFileUpdatedAt } from '#article/article-publish-content'
-import { getArticleExportTargetState } from '#article/export'
+import {
+  getArticleExportTargetState,
+  hasArticleFrontmatterTemplateValue,
+} from '#article/export'
 import { ArticlePublishDiffView } from '#components/article-publish-diff-view'
 import { ArticlePublishSlug } from '#components/article-publish-slug'
 import type {
@@ -79,6 +82,7 @@ export function ArticlePublishView({
   )
   const frontmatterInputId = useId()
   const dateErrorId = `${frontmatterInputId}-date-error`
+  const templateNoteId = `${frontmatterInputId}-template-note`
   const selectedDestination = destinations.find(
     ({ id }) => id === selectedDestinationId,
   )
@@ -89,6 +93,20 @@ export function ArticlePublishView({
   )
   const dateUnavailable = exportTargetState.dateIssue === 'missing'
   const slugUnavailable = exportTargetState.slugIssue !== undefined
+  const hasTitleTemplate = hasArticleFrontmatterTemplateValue(
+    frontmatter,
+    'title',
+  )
+  const hasDateTemplate = hasArticleFrontmatterTemplateValue(
+    frontmatter,
+    'date',
+  )
+  const frontmatterDescription = [
+    hasTitleTemplate || hasDateTemplate ? templateNoteId : undefined,
+    dateUnavailable ? dateErrorId : undefined,
+  ]
+    .filter((id) => id !== undefined)
+    .join(' ')
   const pull = response?.pull_request ?? undefined
   const pullLabel =
     pull?.state === 'open' ? `PR #${String(pull.number)}` : undefined
@@ -254,7 +272,7 @@ export function ArticlePublishView({
               </dt>
               <dd className="min-w-0">
                 <Textarea
-                  aria-describedby={dateUnavailable ? dateErrorId : undefined}
+                  aria-describedby={frontmatterDescription || undefined}
                   aria-invalid={dateUnavailable}
                   className="min-h-25 resize-y border-border bg-card px-2.5 py-1.5 font-mono text-xs leading-relaxed font-normal text-foreground not-focus-visible:aria-invalid:ring-0"
                   disabled={actionBusy}
@@ -268,6 +286,24 @@ export function ArticlePublishView({
                   }
                   value={frontmatter}
                 />
+                {hasDateTemplate ? (
+                  <p
+                    className="text-xs leading-relaxed font-normal text-muted-foreground-strong"
+                    id={templateNoteId}
+                  >
+                    <span className="font-mono">{'{{ title }}'}</span> と{' '}
+                    <span className="font-mono">{'{{ date }}'}</span>{' '}
+                    は、書き出すときに記事のタイトルと日付に変わります。
+                  </p>
+                ) : hasTitleTemplate ? (
+                  <p
+                    className="text-xs leading-relaxed font-normal text-muted-foreground-strong"
+                    id={templateNoteId}
+                  >
+                    <span className="font-mono">{'{{ title }}'}</span>{' '}
+                    は、書き出すときに記事のタイトルに変わります。
+                  </p>
+                ) : null}
                 {dateUnavailable ? (
                   <p
                     className="mt-1 text-xs leading-relaxed text-foreground"
