@@ -1401,7 +1401,7 @@
         "properties": {
           "article_url_template": {
             "type": ["string", "null"],
-            "description": "Full HTTP(S) article URL template with one `{slug}` and an optional `{date}`. `{date}` is allowed only when `path_template` contains it."
+            "description": "Full HTTP(S) article URL template with one `{slug}` in its path and an optional `{date}` in its path. `{date}` is allowed only when `path_template` contains it."
           },
           "base_branch": {
             "type": "string"

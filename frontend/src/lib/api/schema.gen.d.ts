@@ -310,7 +310,7 @@ export interface components {
       destinations: components['schemas']['DestinationResponse'][]
     }
     DestinationResponse: {
-      /** @description Full HTTP(S) article URL template with one `{slug}` and an optional `{date}`. `{date}` is allowed only when `path_template` contains it. */
+      /** @description Full HTTP(S) article URL template with one `{slug}` in its path and an optional `{date}` in its path. `{date}` is allowed only when `path_template` contains it. */
       article_url_template: string | null
       base_branch: string
       format: components['schemas']['ExportFormat']

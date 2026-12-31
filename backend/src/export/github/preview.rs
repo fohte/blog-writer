@@ -253,6 +253,7 @@ mod tests {
     const REQUESTED_DATE: &str = "2031-04-07";
     const REQUESTED_SLUG: &str = "requested-entry";
     const ARTICLE_FILE_PATH: &str = "posts/2031-04-08/actual-entry.mdx";
+    const ARTICLE_FILE_PATH_WITHOUT_DATE: &str = "posts/actual-entry.mdx";
 
     struct Fixture {
         github: MockServer,
@@ -301,13 +302,18 @@ mod tests {
         }
 
         async fn get_preview(&self) -> (u16, Value) {
+            self.get_api(&format!(
+                "/api/export/site-one/articles/{ARTICLE_ID}/preview?slug={REQUESTED_SLUG}&date={REQUESTED_DATE}"
+            ))
+            .await
+        }
+
+        async fn get_api(&self, uri: &str) -> (u16, Value) {
             let response = self
                 .api_router()
                 .oneshot(
                     Request::builder()
-                        .uri(format!(
-                            "/api/export/site-one/articles/{ARTICLE_ID}/preview?slug={REQUESTED_SLUG}&date={REQUESTED_DATE}"
-                        ))
+                        .uri(uri)
                         .header("host", "localhost:3000")
                         .body(axum::body::Body::empty())
                         .unwrap(),
@@ -350,6 +356,11 @@ mod tests {
         }
 
         async fn mock_open_pull_and_article_file(&self) {
+            self.mock_open_pull_and_article_file_at(ARTICLE_FILE_PATH)
+                .await;
+        }
+
+        async fn mock_open_pull_and_article_file_at(&self, article_file_path: &str) {
             self.mock_open_pull().await;
             Mock::given(method("GET"))
                 .and(path(format!(
@@ -357,14 +368,14 @@ mod tests {
                 )))
                 .and(github_auth())
                 .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                    "files": [{ "filename": ARTICLE_FILE_PATH, "status": "added" }]
+                    "files": [{ "filename": article_file_path, "status": "added" }]
                 })))
                 .expect(1)
                 .mount(&self.github)
                 .await;
             Mock::given(method("GET"))
                 .and(path(format!(
-                    "/repos/writer/notes/contents/{ARTICLE_FILE_PATH}"
+                    "/repos/writer/notes/contents/{article_file_path}"
                 )))
                 .and(query_param("ref", BRANCH_HEAD_SHA))
                 .and(github_auth())
@@ -451,10 +462,27 @@ mod tests {
         .await
     }
 
+    #[fixture]
+    async fn preview_fixture_without_date() -> Fixture {
+        Fixture::new(ExportDestination {
+            path_template: "posts/{slug}.mdx".to_owned(),
+            article_url_template: Some("https://writer.example/posts/{slug}".to_owned()),
+            ..destination()
+        })
+        .await
+    }
+
     #[rstest]
     #[case::ready_from_historical_success(
         json!([
             { "state": "inactive", "environment_url": "", "log_url": "https://logs.example/build" },
+            { "state": "success", "environment_url": "https://branch-preview.example/", "log_url": "https://logs.example/build" }
+        ]),
+        json!({ "preview": { "status": "ready", "url": "https://branch-preview.example/posts/2031-04-08/actual-entry" } })
+    )]
+    #[case::ready_from_historical_success_with_latest_failure(
+        json!([
+            { "state": "failure", "environment_url": "", "log_url": "https://logs.example/build" },
             { "state": "success", "environment_url": "https://branch-preview.example/", "log_url": "https://logs.example/build" }
         ]),
         json!({ "preview": { "status": "ready", "url": "https://branch-preview.example/posts/2031-04-08/actual-entry" } })
@@ -527,6 +555,75 @@ mod tests {
                         "url": "https://branch-preview.example/posts/2031-04-08/actual-entry"
                     }
                 })
+            )
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[rstest]
+    #[tokio::test]
+    async fn returns_preview_url_for_an_undated_article_path(
+        #[future] preview_fixture_without_date: Fixture,
+    ) {
+        let fixture = preview_fixture_without_date.await;
+        fixture
+            .mock_open_pull_and_article_file_at(ARTICLE_FILE_PATH_WITHOUT_DATE)
+            .await;
+        fixture
+            .mock_deployment_statuses(json!([{
+                "state": "success",
+                "environment_url": "https://branch-preview.example/"
+            }]))
+            .await;
+
+        let actual = fixture
+            .get_api(&format!(
+                "/api/export/site-one/articles/{ARTICLE_ID}/preview?slug={REQUESTED_SLUG}"
+            ))
+            .await;
+
+        assert_eq!(
+            actual,
+            (
+                200,
+                json!({
+                    "preview": {
+                        "status": "ready",
+                        "url": "https://branch-preview.example/posts/actual-entry"
+                    }
+                })
+            )
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[rstest]
+    #[case::invalid_slug("slug=invalid%20slug&date=2031-04-07")]
+    #[case::missing_required_date("slug=requested-entry")]
+    #[tokio::test]
+    async fn rejects_invalid_preview_targets_like_article_reads(
+        #[future] preview_fixture: Fixture,
+        #[case] query: &str,
+    ) {
+        let fixture = preview_fixture.await;
+        let preview = fixture
+            .get_api(&format!(
+                "/api/export/site-one/articles/{ARTICLE_ID}/preview?{query}"
+            ))
+            .await;
+        let article = fixture
+            .get_api(&format!(
+                "/api/export/site-one/articles/{ARTICLE_ID}?{query}"
+            ))
+            .await;
+
+        assert_eq!(
+            (preview, article),
+            (
+                (400, json!({ "error": "Invalid article ID, slug, or date" })),
+                (400, json!({ "error": "Invalid article ID, slug, or date" }))
             )
         );
         fixture.github.verify().await;

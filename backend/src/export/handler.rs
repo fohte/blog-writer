@@ -29,7 +29,7 @@ pub struct DestinationResponse {
     pub base_branch: String,
     /// Path inside the repository, where `{slug}` stands for the article slug and optional `{date}` stands for the publication date.
     pub path_template: String,
-    /// Full HTTP(S) article URL template with one `{slug}` and an optional `{date}`. `{date}` is allowed only when `path_template` contains it.
+    /// Full HTTP(S) article URL template with one `{slug}` in its path and an optional `{date}` in its path. `{date}` is allowed only when `path_template` contains it.
     #[schema(required = true)]
     pub article_url_template: Option<String>,
     pub format: ExportFormat,
