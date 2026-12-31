@@ -69,11 +69,11 @@ type Story = StoryObj<typeof meta>
 
 export const Different: Story = {
   name: 'the article differs from the open pull request',
+  args: { frontmatter: 'title: "Sample entry"\ndate: 2032-04-09' },
 }
 
 export const TemplateFrontmatter: Story = {
   name: 'the frontmatter keeps its title and date markers',
-  args: { contentOpen: true },
 }
 
 export const StaticFrontmatter: Story = {
