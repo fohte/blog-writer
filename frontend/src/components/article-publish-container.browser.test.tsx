@@ -637,46 +637,55 @@ describe('ArticlePublishContainer', () => {
       format: 'mdx',
     }
     fileResponses.push(
-      response(fileResponse({ content: contentFor('Remote body') })),
+      response(fileResponse({ content: contentFor('# Sample body\n') })),
     )
     const rendered = renderPublish({}, { destinations: [mdxDestination] })
-    await waitForButton('PR #14 を更新')
+    await waitForButton('内容を見る')
+    await clickButton('内容を見る')
     const input = document.querySelector<HTMLTextAreaElement>('textarea')
     if (input === null) throw new Error('The frontmatter input is missing')
     input.focus()
     rendered.updateBody('## Updated body')
-    expectState(
-      {
-        active: document.activeElement === input,
-        editorValue: input.value,
-        editorMounted: document.querySelector('textarea') === input,
-      },
-      {
-        active: true,
-        editorValue: articleFrontmatter,
-        editorMounted: true,
-      },
-    )
+    const pendingState = {
+      active: document.activeElement === input,
+      editorValue: input.value,
+      editorMounted: document.querySelector('textarea') === input,
+      publishButton: buttonState('PR #14 を更新'),
+    }
     await waitForReact(() => {
       if (
         JSON.stringify(readDiffRows()) !==
-        JSON.stringify(['-Remote body', '+## Updated body', '+'])
+        JSON.stringify(['-# Sample body', '+## Updated body'])
       ) {
         throw new Error('Waiting for the converted body')
       }
     })
+
     expectState(
       {
-        active: document.activeElement === input,
-        editorValue: input.value,
-        editorMounted: document.querySelector('textarea') === input,
-        difference: readDiffRows(),
+        pendingState,
+        convertedState: {
+          active: document.activeElement === input,
+          editorValue: input.value,
+          editorMounted: document.querySelector('textarea') === input,
+          difference: readDiffRows(),
+          publishButton: buttonState('PR #14 を更新'),
+        },
       },
       {
-        active: true,
-        editorValue: articleFrontmatter,
-        editorMounted: true,
-        difference: ['-Remote body', '+## Updated body', '+'],
+        pendingState: {
+          active: true,
+          editorValue: articleFrontmatter,
+          editorMounted: true,
+          publishButton: null,
+        },
+        convertedState: {
+          active: true,
+          editorValue: articleFrontmatter,
+          editorMounted: true,
+          difference: ['-# Sample body', '+## Updated body'],
+          publishButton: { label: 'PR #14 を更新', disabled: false },
+        },
       },
     )
   })
