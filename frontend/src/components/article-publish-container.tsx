@@ -179,7 +179,7 @@ export function ArticlePublishContainer({
     : undefined
   const publishComparisonInput = useMemo<PublishComparisonInput>(
     () => ({
-      body: bodyExport?.status === 'ready' ? bodyExport.content : undefined,
+      body: comparisonBodyIsReady ? bodyExport.content : undefined,
       preservedBody: bodySpelling,
       frontmatter: resolvedFrontmatter,
       pathTemplate: selectedDestination?.path_template ?? '',

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import {
   articlePathTarget,
@@ -35,6 +35,18 @@ describe('parseArticlePublication', () => {
   })
 
   it.each([
+    ['with the original date', '2031-01-02T14:05:00+09:00'],
+    ['without a stored date', null],
+  ])('accepts a correction publication %s', (_name, dateToApply) => {
+    const correction = {
+      ...publication,
+      date_to_apply: dateToApply,
+      is_update: true,
+    }
+    expect(parseArticlePublication(correction)).toEqual(correction)
+  })
+
+  it.each([
     ['missing status', { ...publication, status: undefined }],
     ['unknown status', { ...publication, status: 'done' }],
     ['missing check list', { ...publication, checks_total: undefined }],
@@ -54,6 +66,21 @@ describe('publication path and date formatting', () => {
     ).toEqual({ date: '2032-04-09', slug: 'sample-entry' })
   })
 
+  it('extracts a slug from a path without a date placeholder', () => {
+    expect(
+      articlePathTarget('posts/{slug}.md', 'posts/sample-entry.md'),
+    ).toEqual({ slug: 'sample-entry' })
+  })
+
+  it('fills the date and slug into the article URL template', () => {
+    expect(
+      articleUrl('https://blog.example.test/posts/{date}-{slug}', {
+        date: '2032-04-09',
+        slug: 'sample-entry',
+      }),
+    ).toEqual('https://blog.example.test/posts/2032-04-09-sample-entry')
+  })
+
   it('leaves the URL out when its path cannot be parsed', () => {
     expect(
       articleUrl(
@@ -69,10 +96,12 @@ describe('publication path and date formatting', () => {
     )
   })
 
-  it('formats the current instant with its local UTC offset', () => {
+  it.each([
+    ['east of UTC', -540, '+09:00'],
+    ['west of UTC with minutes', 210, '-03:30'],
+  ])('formats the current instant %s', (_name, offset, zone) => {
     const date = new Date(2032, 3, 9, 5, 16, 2)
-    const offset = -date.getTimezoneOffset()
-    const zone = `${offset < 0 ? '-' : '+'}${String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0')}:${String(Math.abs(offset) % 60).padStart(2, '0')}`
+    vi.spyOn(date, 'getTimezoneOffset').mockReturnValue(offset)
     expect(publicationDateTime(date)).toEqual(`2032-04-09T05:16:02${zone}`)
   })
 })

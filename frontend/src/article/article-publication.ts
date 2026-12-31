@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
 
+import { parseArticlePath } from '#article/article-publish-content'
 import { isRecord } from '#lib/guards'
 
 export type PublicationFailureKind =
@@ -83,33 +84,31 @@ function isArticlePublication(value: unknown): value is ArticlePublication {
   const status = value['status']
   const stage = value['stage']
   const failure = value['failure']
-  const invalid = [
+  return !(
     typeof value['destination_id'] !== 'string' ||
-      !Number.isSafeInteger(value['pull_number']) ||
-      typeof value['pull_url'] !== 'string' ||
-      typeof value['slug'] !== 'string' ||
-      (typeof value['date_to_apply'] !== 'string' &&
-        value['date_to_apply'] !== null) ||
-      typeof value['path'] !== 'string' ||
-      !isStringList(value['article_paths']) ||
-      typeof value['is_update'] !== 'boolean' ||
-      typeof value['source_sha'] !== 'string' ||
-      typeof value['desired_content_sha256'] !== 'string' ||
-      !Number.isSafeInteger(value['started_at']) ||
-      (typeof value['confirmed_commit'] !== 'string' &&
-        value['confirmed_commit'] !== null) ||
-      (status !== 'running' && status !== 'failed' && status !== 'published') ||
-      (stage !== 'reflection' && stage !== 'ci_wait' && stage !== 'merge') ||
-      !Number.isSafeInteger(value['checks_done']) ||
-      !Number.isSafeInteger(value['checks_total']) ||
-      typeof value['waiting_for_generated_commits'] !== 'boolean' ||
-      (failure !== null && !isFailure(failure)) ||
-      (status === 'failed' && failure === null) ||
-      (status !== 'failed' && failure !== null) ||
-      (value['is_update'] && value['date_to_apply'] !== null) ||
-      (!value['is_update'] && typeof value['date_to_apply'] !== 'string'),
-  ].some(Boolean)
-  return !invalid
+    !Number.isSafeInteger(value['pull_number']) ||
+    typeof value['pull_url'] !== 'string' ||
+    typeof value['slug'] !== 'string' ||
+    (typeof value['date_to_apply'] !== 'string' &&
+      value['date_to_apply'] !== null) ||
+    typeof value['path'] !== 'string' ||
+    !isStringList(value['article_paths']) ||
+    typeof value['is_update'] !== 'boolean' ||
+    typeof value['source_sha'] !== 'string' ||
+    typeof value['desired_content_sha256'] !== 'string' ||
+    !Number.isSafeInteger(value['started_at']) ||
+    (typeof value['confirmed_commit'] !== 'string' &&
+      value['confirmed_commit'] !== null) ||
+    (status !== 'running' && status !== 'failed' && status !== 'published') ||
+    (stage !== 'reflection' && stage !== 'ci_wait' && stage !== 'merge') ||
+    !Number.isSafeInteger(value['checks_done']) ||
+    !Number.isSafeInteger(value['checks_total']) ||
+    typeof value['waiting_for_generated_commits'] !== 'boolean' ||
+    (failure !== null && !isFailure(failure)) ||
+    (status === 'failed' && failure === null) ||
+    (status !== 'failed' && failure !== null) ||
+    (!value['is_update'] && typeof value['date_to_apply'] !== 'string')
+  )
 }
 
 function toPlainRecord(value: unknown): unknown {
@@ -157,27 +156,18 @@ export function publicationFailure(
 }
 
 export function articlePathTarget(pathTemplate: string, path: string) {
-  const [before, after] = pathTemplate.split('{date}')
-  if (after === undefined) {
-    const prefix = pathTemplate.split('{slug}')[0]
-    const suffix = pathTemplate.split('{slug}')[1]
-    if (prefix === undefined || suffix === undefined) return undefined
-    if (!path.startsWith(prefix) || !path.endsWith(suffix)) return undefined
-    return { slug: path.slice(prefix.length, path.length - suffix.length) }
-  }
-  const slugIndex = after.indexOf('{slug}')
-  if (slugIndex < 0 || before === undefined) return undefined
-  const prefix = before
-  const between = after.slice(0, slugIndex)
-  const suffix = after.slice(slugIndex + '{slug}'.length)
-  if (!path.startsWith(prefix) || !path.endsWith(suffix)) return undefined
-  const remainder = path.slice(prefix.length, path.length - suffix.length)
-  const dateMatch = /^(\d{4}-\d{2}-\d{2})/.exec(remainder)
-  const date = dateMatch?.[1]
-  if (date === undefined || !remainder.startsWith(between, date.length))
-    return undefined
-  const slug = remainder.slice(date.length + between.length)
-  return slug === '' ? undefined : { date, slug }
+  const parsed = parseArticlePath(pathTemplate, path)
+  if (parsed?.slug === undefined) return undefined
+  return parsed.pathDate === undefined
+    ? { slug: parsed.slug }
+    : { date: parsed.pathDate, slug: parsed.slug }
+}
+
+export function isAwaitingPublishedRefresh(
+  publication: ArticlePublication | undefined,
+  refreshPending: boolean,
+) {
+  return publication?.status === 'published' && refreshPending
 }
 
 export function articleUrl(

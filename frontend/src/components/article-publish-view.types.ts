@@ -48,5 +48,5 @@ export type ArticlePublishViewProps = {
   onRetry: () => void
   onContentOpenChange: (open: boolean) => void
   onPublish: () => void
-  onStartPublication?: (() => void) | undefined
+  onStartPublication: () => void
 }

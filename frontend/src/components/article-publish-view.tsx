@@ -8,6 +8,7 @@ import {
 } from '@fohte/ui/select'
 import { useEffect, useRef, useState } from 'react'
 
+import { isAwaitingPublishedRefresh } from '#article/article-publication'
 import {
   formatArticleFileUpdatedAt,
   formatPublishedArticleDate,
@@ -63,7 +64,7 @@ export function ArticlePublishView({
   onRetry,
   onContentOpenChange,
   onPublish,
-  onStartPublication = () => undefined,
+  onStartPublication,
 }: ArticlePublishViewProps) {
   const [slugEditing, setSlugEditing] = useState(slug === '')
   const isSlugEditing = slugEditing && !publishedSlug
@@ -83,14 +84,10 @@ export function ArticlePublishView({
   const dateUnavailable = exportTargetState.dateIssue === 'missing'
   const slugUnavailable = exportTargetState.slugIssue !== undefined
   const pull = response?.pull_request ?? undefined
-  const publicationAwaitingRefresh =
-    publication?.status === 'published' &&
-    (publicationRefreshPending ||
-      remoteStatus !== 'ready' ||
-      response?.published?.path !== publication.path ||
-      (pull !== undefined &&
-        pull.number === publication.pull_number &&
-        pull.state !== 'merged'))
+  const publicationAwaitingRefresh = isAwaitingPublishedRefresh(
+    publication,
+    publicationRefreshPending,
+  )
   const publicationRunning =
     publication?.status === 'running' ||
     publicationRequestPending ||
@@ -165,30 +162,8 @@ export function ArticlePublishView({
     initialCheck &&
     !publicationRunning &&
     selectedDestinationId !== undefined &&
-    bodyError === undefined &&
-    (remoteStatus === 'idle' ||
-      remoteStatus === 'checking' ||
-      remoteStatus === 'ready')
+    bodyError === undefined
   ) {
-    return (
-      <ArticlePublishPrStatus
-        initialCheck={initialCheck}
-        selectedDestinationId={selectedDestinationId}
-        bodyError={bodyError}
-        checkError={checkError}
-        remoteStatus={remoteStatus}
-        publicationRunning={publicationRunning}
-        publication={publication}
-        hasChanges={hasChanges}
-        updatedAt={updatedAt}
-        contentOpen={contentOpen}
-        onContentOpenChange={onContentOpenChange}
-        onRetry={onRetry}
-      />
-    )
-  }
-
-  if (initialCheck && !publicationRunning && remoteStatus === 'failed') {
     return (
       <ArticlePublishPrStatus
         initialCheck={initialCheck}

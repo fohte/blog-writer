@@ -63,6 +63,7 @@ const meta = {
     onRetry: () => {},
     onContentOpenChange: () => {},
     onPublish: () => {},
+    onStartPublication: () => {},
     onPreviewOgpRetry: () => {},
     onPreviewOgpImageLoad: () => {},
     onPreviewOgpImageError: () => {},

@@ -5,8 +5,10 @@ import {
   type ArticlePublication,
   articleUrl,
   formatPublicationDate,
+  isAwaitingPublishedRefresh,
   type PublicationFailure,
 } from '#article/article-publication'
+import { formatLocalDate } from '#article/format-local-date'
 import type { ArticleFileResponse } from '#lib/article-export-api'
 
 type Props = {
@@ -46,14 +48,10 @@ export function ArticlePublishPublication({
 }: Props) {
   const active = publication?.status === 'running' || requestPending
   const pull = response?.pull_request ?? undefined
-  const publishedNeedsRefresh =
-    publication?.status === 'published' &&
-    (refreshPending ||
-      remoteStatus !== 'ready' ||
-      response?.published?.path !== publication.path ||
-      (pull !== undefined &&
-        pull.number === publication.pull_number &&
-        pull.state !== 'merged'))
+  const publishedNeedsRefresh = isAwaitingPublishedRefresh(
+    publication,
+    refreshPending,
+  )
   const progress = active || publishedNeedsRefresh ? publication : undefined
   const failure = requestFailure ?? publication?.failure ?? undefined
   const published = response?.published ?? null
@@ -256,13 +254,9 @@ export function ArticlePublishPublication({
 
 function targetForToday(pathTemplate: string | undefined, slug: string) {
   if (pathTemplate === undefined) return undefined
-  const date = localDate(new Date())
+  const date = formatLocalDate(Date.now())
   if (pathTemplate.includes('{date}')) return { date, slug }
   return { slug }
-}
-
-function localDate(date: Date) {
-  return `${String(date.getFullYear()).padStart(4, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
 function targetPath(

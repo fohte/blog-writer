@@ -51,38 +51,88 @@ export function useArticlePublication({
   >()
   const requestId = useRef(0)
   const requestInFlight = useRef(false)
-  const refreshKey = useRef<string | undefined>(undefined)
-  const [refreshedPublicationKey, setRefreshedPublicationKey] = useState<
-    string | undefined
-  >()
   const reloadPulls = articlePulls.reload
   const publicationKey =
     publication === undefined
       ? undefined
       : `${publication.destination_id}:${String(publication.pull_number)}:${String(publication.started_at)}:${publication.status}:${publication.stage}`
+  const initialPublicationKey = useRef(publicationKey)
+  const refreshKey = useRef<string | undefined>(undefined)
+  const initialPublishedRefreshKey = useRef<string | undefined>(undefined)
+  const [refreshedPublicationKey, setRefreshedPublicationKey] = useState<
+    string | undefined
+  >()
   const refreshPending =
     publication?.status === 'published' &&
     publicationKey !== refreshedPublicationKey
 
   useEffect(() => {
-    if (publication === undefined) return
     requestInFlight.current = false
     setPending(false)
     setRequestDate(undefined)
     setRequestFailureState(undefined)
+  }, [publicationKey])
+
+  useEffect(() => {
+    if (publication === undefined || publicationKey === undefined) return
     const shouldRefresh =
       publication.status !== 'running' || publication.stage !== 'reflection'
     if (!shouldRefresh) return
     const key = publicationKey
-    if (key === undefined) return
-    if (refreshKey.current === key) return
+    if (refreshKey.current === key) {
+      if (
+        initialPublishedRefreshKey.current === key &&
+        (remote.status === 'ready' ||
+          remote.status === 'failed' ||
+          (remote.status === 'idle' && !remote.isInitialCheck))
+      ) {
+        initialPublishedRefreshKey.current = undefined
+        setRefreshedPublicationKey(key)
+      }
+      return
+    }
     refreshKey.current = key
     if (publication.status === 'published') reloadPulls()
+    const isInitialPublication = initialPublicationKey.current === key
+    if (
+      isInitialPublication &&
+      remote.isInitialCheck &&
+      (remote.status === 'idle' || remote.status === 'checking')
+    ) {
+      if (publication.status === 'published')
+        initialPublishedRefreshKey.current = key
+      return
+    }
+    if (
+      isInitialPublication &&
+      publication.status === 'published' &&
+      remote.isInitialCheck &&
+      remote.status === 'failed'
+    ) {
+      setRefreshedPublicationKey(key)
+      return
+    }
+    if (
+      isInitialPublication &&
+      publication.status === 'published' &&
+      remote.status === 'ready' &&
+      remote.response?.published?.path === publication.path
+    ) {
+      setRefreshedPublicationKey(key)
+      return
+    }
     void remote.refresh().then(() => {
       if (publication.status !== 'published') return
       if (refreshKey.current === key) setRefreshedPublicationKey(key)
     })
-  }, [publicationKey, remote.refresh, reloadPulls])
+  }, [
+    publicationKey,
+    remote.isInitialCheck,
+    remote.refresh,
+    remote.response,
+    remote.status,
+    reloadPulls,
+  ])
 
   async function start() {
     if (

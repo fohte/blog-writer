@@ -139,7 +139,7 @@ function articleDateFromPathTemplate(
   return parseArticlePath(pathTemplate, path)?.pathDate
 }
 
-function parseArticlePath(
+export function parseArticlePath(
   pathTemplate: string,
   path: string,
 ): { pathDate: string | undefined; slug: string | undefined } | undefined {

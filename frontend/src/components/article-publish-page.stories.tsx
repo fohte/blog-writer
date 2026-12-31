@@ -44,6 +44,7 @@ const publishForm = (
     onDestinationChange={() => {}}
     onFrontmatterChange={() => {}}
     onPublish={() => {}}
+    onStartPublication={() => {}}
     onRetry={() => {}}
     onPreviewOgpRetry={() => {}}
     onPreviewOgpImageLoad={() => {}}
