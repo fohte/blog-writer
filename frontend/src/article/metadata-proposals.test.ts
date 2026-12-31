@@ -100,6 +100,40 @@ describe('article metadata proposals', () => {
     ])
   })
 
+  it('shows paired title proposals without their slug and excludes slug-only proposals for published articles', () => {
+    const doc = new Y.Doc()
+    writeProposal(doc, 'titleProposals', 'paired', {
+      ...pending,
+      original: 'Old title',
+      replacement: 'New title',
+    })
+    writeProposal(doc, 'slugProposals', 'paired', {
+      ...pending,
+      original: 'old-slug',
+      replacement: 'new-slug',
+    })
+    writeProposal(doc, 'slugProposals', 'slug-only', {
+      ...pending,
+      original: 'old-slug',
+      replacement: 'other-slug',
+    })
+
+    expect(
+      listPendingArticleMetadataProposals(doc, 'Old title', 'old-slug', true),
+    ).toEqual([
+      {
+        id: 'paired',
+        note: 'A reason.',
+        title: {
+          id: 'paired',
+          original: 'Old title',
+          replacement: 'New title',
+          note: 'A reason.',
+        },
+      },
+    ])
+  })
+
   it.each([
     {
       name: 'keeps the slug when the paired title was already accepted',

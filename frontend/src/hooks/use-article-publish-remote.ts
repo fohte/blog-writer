@@ -68,6 +68,7 @@ export function useArticlePublishRemote({
     frontmatter,
     path: currentResponse?.path ?? null,
     pathTemplate,
+    published: currentResponse?.published,
     remoteContent: currentResponse?.content ?? null,
     slug,
   })

@@ -16,6 +16,7 @@ export type ArticlePublishSlugProps = {
   pathTemplate: string
   frontmatter: string
   editing: boolean
+  published?: boolean | undefined
   disabled?: boolean | undefined
   onEditingChange: (editing: boolean) => void
   onSlugChange: (slug: string | undefined) => boolean
@@ -36,6 +37,7 @@ export function ArticlePublishSlug({
   pathTemplate,
   frontmatter,
   editing,
+  published = false,
   disabled = false,
   onEditingChange,
   onSlugChange,
@@ -146,7 +148,16 @@ export function ArticlePublishSlug({
     <div className="col-span-2 grid min-w-0 grid-cols-subgrid gap-x-4 gap-y-1.5">
       <span className="pt-1 text-xs text-muted-foreground-strong">slug</span>
       <div className="min-w-0">
-        {showEditor ? (
+        {published ? (
+          <div className="flex min-h-7 items-center gap-3 font-mono text-xs">
+            <span className="min-w-0 wrap-anywhere text-foreground">
+              {slug}
+            </span>
+            <span className="shrink-0 whitespace-nowrap text-muted-foreground-strong">
+              公開済みのため変えられません
+            </span>
+          </div>
+        ) : showEditor ? (
           <>
             <Input
               aria-describedby={

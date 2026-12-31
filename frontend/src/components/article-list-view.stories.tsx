@@ -162,6 +162,31 @@ export const WithPullRequests: Story = {
   },
 }
 
+export const PublishedWithOpenPull: Story = {
+  name: 'the list keeps the published status while a correction pull request is open.',
+  args: {
+    articles: [
+      {
+        id: 'article-a',
+        title: 'A useful article',
+        createdAt: Date.UTC(2026, 0, 15, 9),
+      },
+    ],
+    readArticleSummary: () => ({
+      memoCount: 0,
+      bodyIsEmpty: false,
+      proposalCount: 1,
+    }),
+    readArticlePull: () => ({
+      article_id: 'article-a',
+      number: 14,
+      state: 'open',
+      url: 'https://github.com/example/site/pull/14',
+      published: true,
+    }),
+  },
+}
+
 export const SyncProgress: Story = {
   name: 'the list counts the synchronized articles while the rest are still in progress.',
   args: {

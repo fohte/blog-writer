@@ -136,6 +136,26 @@ describe('article list pull request state', () => {
       'FirstPR #14 open作成 2026-01-15⋯',
     ])
   })
+
+  it('shows published status instead of an open pull request number', () => {
+    renderList({
+      articles: [{ ...firstArticle, exportDestinationId: 'sample-site' }],
+      readArticlePull: () => ({
+        article_id: 'first',
+        number: 14,
+        state: 'open',
+        url: 'https://github.com/example/site/pull/14',
+        published: true,
+      }),
+      readArticleSummary: (_id, published) => ({
+        memoCount: 0,
+        bodyIsEmpty: false,
+        proposalCount: published === true ? 1 : 2,
+      }),
+    })
+
+    expect(readRows()).toEqual(['First提案 1公開済み作成 2026-01-15⋯'])
+  })
 })
 
 describe('article list sync progress', () => {

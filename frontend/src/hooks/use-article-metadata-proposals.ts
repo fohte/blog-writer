@@ -29,6 +29,7 @@ export function useArticleMetadataProposals({
   doc,
   title,
   slug,
+  published = false,
   view,
   presentation,
   onTitleChange,
@@ -37,6 +38,7 @@ export function useArticleMetadataProposals({
   doc: Y.Doc | undefined
   title: string
   slug: string | undefined
+  published?: boolean | undefined
   view: EditorView | null
   presentation: ArticleMetadataProposalView['presentation']
   /** Returns false when the title could not be saved. */
@@ -67,8 +69,8 @@ export function useArticleMetadataProposals({
     () =>
       doc === undefined
         ? []
-        : listPendingArticleMetadataProposals(doc, title, slug),
-    [doc, revision, slug, title],
+        : listPendingArticleMetadataProposals(doc, title, slug, published),
+    [doc, published, revision, slug, title],
   )
   const openIndex = proposals.findIndex(({ id }) => id === openId)
   const open = proposals[openIndex]
@@ -277,6 +279,8 @@ export function useArticleMetadataProposals({
         if (doc && titleDecision)
           settleTitleProposal(doc, item.id, titleDecision)
         if (doc && slugDecision) settleSlugProposal(doc, item.id, slugDecision)
+        else if (doc && published && item.title && titleDecision !== undefined)
+          settleSlugProposal(doc, item.id, 'rejected')
         if (titleDecision !== undefined || slugDecision !== undefined) {
           setOpenId(undefined)
           setSelection(undefined)
@@ -284,7 +288,8 @@ export function useArticleMetadataProposals({
       },
       onReject: () => {
         if (doc && item.title) settleTitleProposal(doc, item.id, 'rejected')
-        if (doc && item.slug) settleSlugProposal(doc, item.id, 'rejected')
+        if (doc && (item.slug || (published && item.title)))
+          settleSlugProposal(doc, item.id, 'rejected')
         const adjacent = proposals[openIndex + 1] ?? proposals[openIndex - 1]
         if (adjacent) openProposal(adjacent.id)
         else {

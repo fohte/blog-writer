@@ -10,16 +10,24 @@ import { ArticleSlug } from '#components/article-slug'
 let host: HTMLDivElement
 let root: Root
 let setExternalSlug: (slug: string | undefined) => void
+let setExternalPublished: (published: boolean) => void
 let changes: Array<string | undefined>
 let saveSucceeds: boolean
 
-function renderSlug(initialSlug: string | undefined, mobile = false) {
+function renderSlug(
+  initialSlug: string | undefined,
+  mobile = false,
+  published = false,
+) {
   function Harness() {
     const [slug, setSlug] = useState(initialSlug)
+    const [isPublished, setIsPublished] = useState(published)
     setExternalSlug = setSlug
+    setExternalPublished = setIsPublished
     return (
       <ArticleSlug
         mobile={mobile}
+        published={isPublished}
         onSlugChange={(nextSlug) => {
           changes.push(nextSlug)
           if (saveSucceeds) setSlug(nextSlug)
@@ -203,6 +211,56 @@ afterEach(() => {
 })
 
 describe('article slug field', () => {
+  it.each([
+    ['desktop', false],
+    ['phone', true],
+  ])('keeps the %s published slug out of edit mode', (_name, mobile) => {
+    renderSlug('sample-entry', mobile, true)
+
+    const readPublishedSlugState = () => ({
+      row: readClosedRowText(),
+      editButton: host.querySelector('button[aria-label="slug を変更"]')
+        ?.textContent,
+      input: host.querySelector<HTMLInputElement>('input[aria-label="slug"]')
+        ?.value,
+    })
+    expect(readPublishedSlugState()).toEqual({
+      row: 'slugsample-entry公開済み',
+      editButton: undefined,
+      input: undefined,
+    })
+  })
+
+  it.each([
+    ['desktop', false],
+    ['phone', true],
+  ])('uses the editor slug size for the published %s row', (_name, mobile) => {
+    renderSlug('sample-entry', mobile, true)
+
+    const row = host.querySelector<HTMLElement>('.editor-slug-text')
+    expect(row === null ? undefined : getComputedStyle(row).fontSize).toBe(
+      '13px',
+    )
+  })
+
+  it('switches to the published slug after publication loads', () => {
+    renderSlug('sample-entry')
+
+    act(() => {
+      setExternalPublished(true)
+    })
+
+    const readPublishedSlugState = () => ({
+      row: readClosedRowText(),
+      editButton: host.querySelector('button[aria-label="slug を変更"]')
+        ?.textContent,
+    })
+    expect(readPublishedSlugState()).toEqual({
+      row: 'slugsample-entry公開済み',
+      editButton: undefined,
+    })
+  })
+
   it.each([
     {
       name: 'configured desktop slug',

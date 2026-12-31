@@ -32,7 +32,10 @@ export interface ArticleListViewProps {
   loading?: boolean | undefined
   canCreate: boolean
   readArticleBody: (id: string) => string
-  readArticleSummary: (id: string) => ArticleSummary | undefined
+  readArticleSummary: (
+    id: string,
+    published?: boolean,
+  ) => ArticleSummary | undefined
   readArticlePull: ArticlePulls['read']
   onSearchQueryChange: (query: string) => void
   onSortOrderChange: (sortOrder: ArticleSortOrder) => void
@@ -232,8 +235,8 @@ export function ArticleListView({
                         ? '外部で変更あり'
                         : rowStatusLabels[statuses[id] ?? 'saved']
                     // shortcut: a remote edit arriving while the list stays open appears on the next render, subscribe to document updates if the stale count confuses writers.
-                    const summary = readArticleSummary(id)
                     const pull = readArticlePull(exportDestinationId, id)
+                    const summary = readArticleSummary(id, pull?.published)
 
                     return (
                       <li
@@ -262,7 +265,9 @@ export function ArticleListView({
                         </span>
                         {pull !== undefined ? (
                           <span className="font-mono text-xs text-muted-foreground-strong">
-                            {formatArticlePull(pull)}
+                            {pull.published
+                              ? '公開済み'
+                              : formatArticlePull(pull)}
                           </span>
                         ) : null}
                         {statusLabel !== undefined ? (
