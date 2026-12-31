@@ -5,46 +5,13 @@ import { EditorView } from '@codemirror/view'
 import { act } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
-import * as Y from 'yjs'
 
-import { mountMarkdownEditor } from '#editor/__tests__/markdown-editor-setup.test'
+import {
+  mountMarkdownEditor,
+  seedEvidence,
+} from '#editor/__tests__/markdown-editor-setup.test'
 import { DomWidget } from '#editor/dom-widget'
 import { createSuggestionLayer } from '#editor/suggestion-layer'
-
-function seedEvidence(
-  doc: Y.Doc,
-  evidence: {
-    id: string
-    from: number
-    to: number
-    claim: string
-    sourceId: string | null
-    quote: string
-    verdict: 'supported' | 'insufficient' | 'outdated' | 'contradicted'
-    checkedAt: string
-  },
-): void {
-  const body = doc.getText('body')
-  const data = new Y.Map<unknown>()
-  data.set(
-    'from',
-    Y.relativePositionToJSON(
-      Y.createRelativePositionFromTypeIndex(body, evidence.from, 1),
-    ),
-  )
-  data.set(
-    'to',
-    Y.relativePositionToJSON(
-      Y.createRelativePositionFromTypeIndex(body, evidence.to, -1),
-    ),
-  )
-  data.set('claim', evidence.claim)
-  data.set('sourceId', evidence.sourceId)
-  data.set('quote', evidence.quote)
-  data.set('verdict', evidence.verdict)
-  data.set('checkedAt', evidence.checkedAt)
-  doc.getMap<Y.Map<unknown>>('evidence').set(evidence.id, data)
-}
 
 const tableSource = [
   '| Feature | Offline |',

@@ -17,6 +17,7 @@ import {
   findFocusedSuggestion,
   findSuggestion,
 } from '#editor/suggestion-layer-controller-utils'
+import { acceptedSuggestionCursor } from '#editor/suggestion-layer-cursor'
 import {
   dedentSelectedListLines,
   indentListOrMoveToNextSuggestion,
@@ -192,12 +193,25 @@ export class SuggestionLayerController {
     const suggestion = findSuggestion(this.view, this.stateField, id)
     if (!view || !suggestion) return
 
+    const changes = {
+      from: suggestion.from,
+      to: suggestion.to,
+      insert: suggestion.replacement,
+    }
+    const preview = view.state.update({ changes })
+    let replacementEnd = preview.changes.mapPos(suggestion.to, 1)
+    while (
+      replacementEnd > suggestion.from &&
+      /[\r\n]/u.test(preview.state.sliceDoc(replacementEnd - 1, replacementEnd))
+    ) {
+      replacementEnd -= 1
+    }
+    const cursor = acceptedSuggestionCursor(preview.state, replacementEnd)
+
     view.dispatch({
-      changes: {
-        from: suggestion.from,
-        to: suggestion.to,
-        insert: suggestion.replacement,
-      },
+      changes,
+      selection: { anchor: cursor },
+      scrollIntoView: true,
       effects: [
         this.removeSuggestion.of(id),
         refreshBlockWidgetExclusions.of(null),
