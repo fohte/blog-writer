@@ -532,7 +532,7 @@ mod tests {
     #[case::check_head_advance_after_failure_restarts_waiting(RunnerCase {
         head_advances_after_failed_check: true,
         generated_only_changes: true,
-        expected_check_run_requests: RequestCount::Exact(3),
+        expected_check_run_requests: RequestCount::Exact(4),
         expected_waiting_for_generated_commits: true,
         ..RunnerCase::default()
     })]
@@ -945,7 +945,9 @@ mod tests {
             .respond_with(move |_request: &wiremock::Request| {
                 let request_index = check_run_request_counter.fetch_add(1, Ordering::SeqCst);
                 if head_advances_after_failed_check {
-                    check_run_head_advanced.store(true, Ordering::SeqCst);
+                    if request_index == 1 {
+                        check_run_head_advanced.store(true, Ordering::SeqCst);
+                    }
                     return ResponseTemplate::new(200).set_body_json(json!({
                         "total_count":1,
                         "check_runs":[{
