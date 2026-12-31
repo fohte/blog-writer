@@ -23,6 +23,7 @@ import type { OgpFetcher } from '#lib/ogp-api'
 import {
   analyzeImageGrids,
   imageGridImageData,
+  isImageGridImageCandidate,
   pairImageGrids,
 } from '#markdown/image-grid-pairs'
 import {
@@ -94,7 +95,13 @@ function collectMdxSyntaxNodes(state: EditorState): MdxSyntaxNodes {
   const cursor = syntaxTree(state).cursor()
   while (cursor.next()) {
     if (cursor.name === 'MdxComponentTag') tags.push(cursor.node)
-    if (cursor.name === 'Image' || cursor.name === 'HTMLTag')
+    if (
+      isImageGridImageCandidate(
+        cursor.name,
+        state.doc.sliceString(cursor.from, cursor.to),
+        cursor.node.parent?.name,
+      )
+    )
       images.push(cursor.node)
   }
   return { images, tags }

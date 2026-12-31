@@ -26,6 +26,54 @@ export function decodeMdxAttributeValue(value: string): string {
     .replaceAll('&amp;', '&')
 }
 
+export function parseQuotedAttributes(
+  source: string,
+  from: number,
+  to: number,
+  normalizeName: (name: string) => string = (name) => name,
+  attributeNamePattern = /^[A-Za-z][A-Za-z0-9:_-]*/u,
+): Map<string, MdxComponentAttribute> | null {
+  const attributes = new Map<string, MdxComponentAttribute>()
+  let position = from
+  while (position < to) {
+    const whitespaceStart = position
+    while (position < to && /\s/u.test(source[position] ?? '')) position += 1
+    if (position === to) break
+
+    const attributeStart = position
+    const attributeName = attributeNamePattern.exec(
+      source.slice(position, to),
+    )?.[0]
+    if (attributeName === undefined) return null
+    position += attributeName.length
+    while (position < to && /\s/u.test(source[position] ?? '')) position += 1
+    if (source[position] !== '=') return null
+    position += 1
+    while (position < to && /\s/u.test(source[position] ?? '')) position += 1
+
+    const quote = source[position]
+    if (quote !== '"' && quote !== "'") return null
+    position += 1
+    const valueFrom = position
+    while (position < to && source[position] !== quote) position += 1
+    if (position === to) return null
+
+    const key = normalizeName(attributeName)
+    if (attributes.has(key)) return null
+    const valueTo = position
+    attributes.set(key, {
+      name: attributeName,
+      removeFrom: whitespaceStart,
+      value: source.slice(valueFrom, valueTo),
+      valueFrom,
+      valueTo,
+    })
+    position += 1
+    if (position <= attributeStart) return null
+  }
+  return attributes
+}
+
 export function componentTagEnd(source: string): number | null {
   if (!/^<\/?[A-Z][A-Za-z0-9]*(?=$|\s|\/?>)/u.test(source)) return null
 
@@ -83,46 +131,9 @@ export function parseMdxComponentTag(source: string): MdxComponentTag | null {
       : null
   }
 
-  const attributes = new Map<string, MdxComponentAttribute>()
   const attributesEnd = slash ?? absoluteEnd
-  let position = nameEnd
-  while (position < attributesEnd) {
-    const whitespaceStart = position
-    while (position < attributesEnd && /\s/u.test(source[position] ?? ''))
-      position += 1
-    if (position === attributesEnd) break
-
-    const attributeStart = position
-    const attributeName = /^[A-Za-z][A-Za-z0-9:_-]*/u.exec(
-      source.slice(position, attributesEnd),
-    )?.[0]
-    if (attributeName === undefined) return null
-    position += attributeName.length
-    while (position < attributesEnd && /\s/u.test(source[position] ?? ''))
-      position += 1
-    if (source[position] !== '=') return null
-    position += 1
-    while (position < attributesEnd && /\s/u.test(source[position] ?? ''))
-      position += 1
-
-    const quote = source[position]
-    if (quote !== '"' && quote !== "'") return null
-    position += 1
-    const valueFrom = position
-    while (position < attributesEnd && source[position] !== quote) position += 1
-    if (position === attributesEnd || attributes.has(attributeName)) return null
-
-    const valueTo = position
-    attributes.set(attributeName, {
-      name: attributeName,
-      removeFrom: whitespaceStart,
-      value: source.slice(valueFrom, valueTo),
-      valueFrom,
-      valueTo,
-    })
-    position += 1
-    if (position <= attributeStart) return null
-  }
+  const attributes = parseQuotedAttributes(source, nameEnd, attributesEnd)
+  if (!attributes) return null
 
   return {
     attributes,

@@ -1621,6 +1621,38 @@ describe('Markdown MDX component previews', () => {
     })
   })
 
+  it('renders a single-quoted img tag with decoded alt text', () => {
+    const source =
+      "Before\n<ImageGrid>\n<img src='https://assets.example.test/a.png' alt='A &quot;quoted&quot;' />\n</ImageGrid>"
+    const { content } = mountMarkdownEditor(source)
+    const image = content?.querySelector<HTMLImageElement>(
+      '.cm-markdown-block-widget img',
+    )
+
+    expect(
+      image ? { alt: image.alt, src: image.getAttribute('src') } : null,
+    ).toEqual({
+      alt: 'A "quoted"',
+      src: 'https://assets.example.test/a.png',
+    })
+  })
+
+  it('keeps HTML-like text in markdown image alt text', () => {
+    const source =
+      'Before\n<ImageGrid>\n![<T>](https://assets.example.test/a.png)\n</ImageGrid>'
+    const { content } = mountMarkdownEditor(source)
+    const image = content?.querySelector<HTMLImageElement>(
+      '.cm-markdown-block-widget img',
+    )
+
+    expect(
+      image ? { alt: image.alt, src: image.getAttribute('src') } : null,
+    ).toEqual({
+      alt: '<T>',
+      src: 'https://assets.example.test/a.png',
+    })
+  })
+
   it('renders markdown images and img tags together in one ImageGrid', () => {
     const markdownImage =
       '![Markdown](https://assets.example.test/markdown.png)'
@@ -1673,7 +1705,10 @@ describe('Markdown MDX component previews', () => {
       name: 'an unquoted attribute value',
       content: '<img src=https://assets.example.test/a.png />',
     },
-    { name: 'an attribute without a value', content: '<img src="x" lazy />' },
+    {
+      name: 'an attribute without a value',
+      content: '<img src="https://assets.example.test/a.png" lazy />',
+    },
     { name: 'an expression attribute value', content: '<img src={image} />' },
     {
       name: 'a duplicate attribute',
@@ -1689,9 +1724,14 @@ describe('Markdown MDX component previews', () => {
       content: '<img\nsrc="https://assets.example.test/a.png"\n/>',
     },
     {
-      name: 'multiple images on one line',
+      name: 'multiple img tags on one line',
       content:
         '<img src="https://assets.example.test/a.png" /> <img src="https://assets.example.test/b.png" />',
+    },
+    {
+      name: 'HTML line breaks inside a table',
+      content:
+        '![Sample](https://assets.example.test/sample.png)\n| Name | Value |\n| --- | --- |\n| first<br>second | value |',
     },
   ])('keeps an ImageGrid with $name as source', ({ content: gridContent }) => {
     const source = `<ImageGrid>\n${gridContent}\n</ImageGrid>`

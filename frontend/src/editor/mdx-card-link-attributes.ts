@@ -3,8 +3,6 @@ import {
   parseMdxComponentTag,
 } from '#markdown/mdx-component-tag'
 
-export { decodeMdxAttributeValue } from '#markdown/mdx-component-tag'
-
 export type CardLinkAttributeName = 'description' | 'image' | 'title'
 
 export type AttributeEdit = Readonly<{
