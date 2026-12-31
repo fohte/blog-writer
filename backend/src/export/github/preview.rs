@@ -37,6 +37,12 @@ struct DeploymentStatus {
     log_url: Option<String>,
 }
 
+struct ArticlePreviewTarget<'a> {
+    url_template: &'a str,
+    date: Option<&'a str>,
+    slug: &'a str,
+}
+
 impl ExportService {
     pub(crate) async fn article_preview(
         &self,
@@ -85,9 +91,11 @@ impl ExportService {
                 repo,
                 &location.head_oid,
                 &token,
-                article_url_template,
-                article_date.as_deref(),
-                &article_slug,
+                ArticlePreviewTarget {
+                    url_template: article_url_template,
+                    date: article_date.as_deref(),
+                    slug: &article_slug,
+                },
             )
             .await?;
 
@@ -100,9 +108,7 @@ impl ExportService {
         repo: &str,
         head_oid: &str,
         token: &str,
-        article_url_template: &str,
-        article_date: Option<&str>,
-        article_slug: &str,
+        article: ArticlePreviewTarget<'_>,
     ) -> Result<ArticlePreview, ExportError> {
         let Some(deployment) = self.newest_deployment(owner, repo, head_oid, token).await? else {
             return Ok(ArticlePreview::Building);
@@ -120,10 +126,10 @@ impl ExportService {
         {
             return Ok(ArticlePreview::Ready {
                 url: article_preview_url(
-                    article_url_template,
+                    article.url_template,
                     environment_url,
-                    article_date,
-                    article_slug,
+                    article.date,
+                    article.slug,
                 )?,
             });
         }
