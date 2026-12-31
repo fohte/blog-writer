@@ -3,6 +3,8 @@ import {
   parseMdxComponentTag,
 } from '#markdown/mdx-component-tag'
 
+export { decodeMdxAttributeValue } from '#markdown/mdx-component-tag'
+
 export type CardLinkAttributeName = 'description' | 'image' | 'title'
 
 export type AttributeEdit = Readonly<{
@@ -10,16 +12,6 @@ export type AttributeEdit = Readonly<{
   insert: string
   to: number
 }>
-
-export function decodeMdxAttributeValue(value: string): string {
-  return value
-    .replaceAll('&quot;', '"')
-    .replaceAll('&apos;', "'")
-    .replaceAll('&#39;', "'")
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&amp;', '&')
-}
 
 function encodeMdxAttributeValue(value: string): string {
   return value

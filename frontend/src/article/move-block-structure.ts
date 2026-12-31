@@ -87,7 +87,7 @@ export function topLevelBlocks(markdown: string): MarkdownBlockRange[] {
         source: markdown.slice(syntaxCursor.from, syntaxCursor.to),
       })
     }
-    if (syntaxCursor.name === 'Image') {
+    if (syntaxCursor.name === 'Image' || syntaxCursor.name === 'HTMLTag') {
       images.push(syntaxCursor.node)
     }
   }

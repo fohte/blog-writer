@@ -16,6 +16,16 @@ export type MdxComponentTag = Readonly<{
   slash: number | null
 }>
 
+export function decodeMdxAttributeValue(value: string): string {
+  return value
+    .replaceAll('&quot;', '"')
+    .replaceAll('&apos;', "'")
+    .replaceAll('&#39;', "'")
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&amp;', '&')
+}
+
 export function componentTagEnd(source: string): number | null {
   if (!/^<\/?[A-Z][A-Za-z0-9]*(?=$|\s|\/?>)/u.test(source)) return null
 

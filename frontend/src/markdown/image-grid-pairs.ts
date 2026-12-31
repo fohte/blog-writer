@@ -2,6 +2,15 @@ import {
   markdownImageData,
   type MarkdownImageSyntaxNode,
 } from '#markdown/image-data'
+import { decodeMdxAttributeValue } from '#markdown/mdx-component-tag'
+
+type ImageGridImageNode = MarkdownImageSyntaxNode
+
+type ImageGridImageData = Readonly<{
+  alt: string
+  source: string
+  src: string
+}>
 
 type ImageGridTagSource = Readonly<{
   from: number
@@ -36,15 +45,80 @@ function withoutTrailingWhitespace(source: string): string {
   return source.replace(/[ \t]+$/u, '')
 }
 
+function safeImageSource(src: string): boolean {
+  if (src.startsWith('/api/images/')) return true
+  if (!URL.canParse(src)) return false
+  const protocol = new URL(src).protocol
+  return protocol === 'http:' || protocol === 'https:'
+}
+
+function htmlImageData(
+  markdown: string,
+  node: ImageGridImageNode,
+): ImageGridImageData | null {
+  if (node.name !== 'HTMLTag') return null
+  const source = markdown.slice(node.from, node.to)
+  if (source.includes('\n') || source.includes('\r')) return null
+  if (!source.startsWith('<img') || !source.endsWith('/>')) return null
+
+  const attributesEnd = source.length - 2
+  const attributes = new Map<string, string>()
+  const attributePattern =
+    /\s+([A-Za-z_:][A-Za-z0-9:._-]*)\s*=\s*(?:"([^"\r\n]*)"|'([^'\r\n]*)')/gy
+  let position = 4
+  while (position < attributesEnd) {
+    if (source.slice(position, attributesEnd).trim().length === 0) break
+    attributePattern.lastIndex = position
+    const match = attributePattern.exec(source)
+    if (!match || match.index !== position) return null
+    const name = match[1]?.toLowerCase()
+    const value = match[2] ?? match[3]
+    if (
+      name === undefined ||
+      name.length === 0 ||
+      value === undefined ||
+      attributes.has(name)
+    )
+      return null
+    attributes.set(name, value)
+    position = attributePattern.lastIndex
+  }
+
+  const rawSrc = attributes.get('src')
+  if (rawSrc === undefined) return null
+  const src = decodeMdxAttributeValue(rawSrc)
+  if (!safeImageSource(src)) return null
+  const lineFrom = lineStartAt(markdown, node.from)
+  const lineTo = markdown.indexOf('\n', node.to)
+  const sourceLine = markdown.slice(
+    lineFrom,
+    lineTo === -1 ? markdown.length : lineTo,
+  )
+  return {
+    alt: decodeMdxAttributeValue(attributes.get('alt') ?? ''),
+    source: sourceLine,
+    src,
+  }
+}
+
+export function imageGridImageData(
+  markdown: string,
+  node: ImageGridImageNode,
+): ImageGridImageData | null {
+  const image = markdownImageData(markdown, node)
+  if (image !== null) return image
+  return htmlImageData(markdown, node)
+}
+
 function hasImageOnlyContent(
   markdown: string,
   opening: ImageGridTagSource,
   closing: ImageGridTagSource,
-  images: readonly MarkdownImageSyntaxNode[],
+  images: readonly ImageGridImageNode[],
 ): boolean {
   if (
     images.length === 0 ||
-    images.some((image) => markdownImageData(markdown, image) === null)
+    images.some((image) => imageGridImageData(markdown, image) === null)
   )
     return false
 
@@ -84,7 +158,7 @@ function hasImageOnlyContent(
 
 export function pairImageGrids<
   TTag extends ImageGridTagSource,
-  TImage extends MarkdownImageSyntaxNode,
+  TImage extends ImageGridImageNode,
 >(
   markdown: string,
   tags: readonly TTag[],
@@ -126,7 +200,7 @@ export function pairImageGrids<
 
 export function analyzeImageGrids<
   TTag extends ImageGridTagSource,
-  TImage extends MarkdownImageSyntaxNode,
+  TImage extends ImageGridImageNode,
 >(
   markdown: string,
   tags: readonly TTag[],

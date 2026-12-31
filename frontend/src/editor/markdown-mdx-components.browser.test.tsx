@@ -1572,12 +1572,126 @@ describe('Markdown MDX component previews', () => {
     })
   })
 
+  it('renders a quoted img tag with only its decoded image attributes', () => {
+    const source =
+      'Before\n<ImageGrid>\n  <img src="https://assets.example.test/a&amp;b.png" alt="A &amp; B" width="120" height="80" loading="lazy" onerror="window.__imageGridHandlerRan = true" />\n</ImageGrid>'
+    const { body, content } = mountMarkdownEditor(source)
+    const image = content?.querySelector<HTMLImageElement>(
+      '.cm-markdown-block-widget img',
+    )
+    const readOutput = () => ({
+      alt: image?.getAttribute('alt'),
+      body: body.toJSON(),
+      imageAttributes: [...(image?.attributes ?? [])].map(({ name, value }) => [
+        name,
+        value,
+      ]),
+      lines: editorLines(content),
+      widgetCount: content?.querySelectorAll('.cm-markdown-block-widget')
+        .length,
+    })
+
+    expect(readOutput()).toEqual({
+      alt: 'A & B',
+      body: source,
+      imageAttributes: [
+        ['alt', 'A & B'],
+        ['class', 'max-h-128 max-w-full rounded-md object-contain'],
+        ['referrerpolicy', 'no-referrer'],
+        ['src', 'https://assets.example.test/a&b.png'],
+      ],
+      lines: ['Before'],
+      widgetCount: 1,
+    })
+  })
+
+  it('renders an img tag without alt using an empty alt value', () => {
+    const source =
+      'Before\n<ImageGrid>\n<img src="http://assets.example.test/a.png" />\n</ImageGrid>'
+    const { content } = mountMarkdownEditor(source)
+    const image = content?.querySelector<HTMLImageElement>(
+      '.cm-markdown-block-widget img',
+    )
+
+    expect(
+      image ? { alt: image.alt, src: image.getAttribute('src') } : null,
+    ).toEqual({
+      alt: '',
+      src: 'http://assets.example.test/a.png',
+    })
+  })
+
+  it('renders markdown images and img tags together in one ImageGrid', () => {
+    const markdownImage =
+      '![Markdown](https://assets.example.test/markdown.png)'
+    const htmlImage = '<img src="/api/images/uploaded.png" alt="Uploaded" />'
+    const source = `Before\n<ImageGrid>\n${markdownImage}\n  ${htmlImage}\n</ImageGrid>`
+    const { body, content } = mountMarkdownEditor(source)
+    const readOutput = () => ({
+      body: body.toJSON(),
+      images: [
+        ...(content?.querySelectorAll<HTMLImageElement>(
+          '.cm-markdown-block-widget img',
+        ) ?? []),
+      ].map((image) => ({
+        alt: image.alt,
+        src: image.getAttribute('src'),
+      })),
+      widgetCount: content?.querySelectorAll('.cm-markdown-block-widget')
+        .length,
+    })
+
+    expect(readOutput()).toEqual({
+      body: source,
+      images: [
+        {
+          alt: 'Markdown',
+          src: 'https://assets.example.test/markdown.png',
+        },
+        { alt: 'Uploaded', src: '/api/images/uploaded.png' },
+      ],
+      widgetCount: 1,
+    })
+  })
+
   it.each([
     { name: 'non-image content', content: 'plain content' },
     {
       name: 'multiple images on one line',
       content:
         '![First](https://assets.example.test/first.png) ![Second](https://assets.example.test/second.png)',
+    },
+    {
+      name: 'an image without src',
+      content: '<img alt="Missing source" />',
+    },
+    {
+      name: 'an unsafe image source',
+      content: '<img src="javascript:alert(1)" />',
+    },
+    {
+      name: 'an unquoted attribute value',
+      content: '<img src=https://assets.example.test/a.png />',
+    },
+    { name: 'an attribute without a value', content: '<img src="x" lazy />' },
+    { name: 'an expression attribute value', content: '<img src={image} />' },
+    {
+      name: 'a duplicate attribute',
+      content:
+        '<img src="https://assets.example.test/a.png" src="https://assets.example.test/b.png" />',
+    },
+    {
+      name: 'an unclosed img tag',
+      content: '<img src="https://assets.example.test/a.png">',
+    },
+    {
+      name: 'a multiline img tag',
+      content: '<img\nsrc="https://assets.example.test/a.png"\n/>',
+    },
+    {
+      name: 'multiple images on one line',
+      content:
+        '<img src="https://assets.example.test/a.png" /> <img src="https://assets.example.test/b.png" />',
     },
   ])('keeps an ImageGrid with $name as source', ({ content: gridContent }) => {
     const source = `<ImageGrid>\n${gridContent}\n</ImageGrid>`

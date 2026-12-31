@@ -11,7 +11,6 @@ import {
   isBlockWidgetExcluded,
 } from '#editor/markdown-block-widget-exclusions'
 import {
-  imageData,
   type MarkdownSyntaxNode,
   selectionTouches,
 } from '#editor/markdown-block-widget-utils'
@@ -21,7 +20,11 @@ import {
   createMdxCardLinkWidget,
 } from '#editor/mdx-card-link-widget'
 import type { OgpFetcher } from '#lib/ogp-api'
-import { analyzeImageGrids, pairImageGrids } from '#markdown/image-grid-pairs'
+import {
+  analyzeImageGrids,
+  imageGridImageData,
+  pairImageGrids,
+} from '#markdown/image-grid-pairs'
 import {
   type MdxComponentTag,
   parseMdxComponentTag,
@@ -91,7 +94,8 @@ function collectMdxSyntaxNodes(state: EditorState): MdxSyntaxNodes {
   const cursor = syntaxTree(state).cursor()
   while (cursor.next()) {
     if (cursor.name === 'MdxComponentTag') tags.push(cursor.node)
-    if (cursor.name === 'Image') images.push(cursor.node)
+    if (cursor.name === 'Image' || cursor.name === 'HTMLTag')
+      images.push(cursor.node)
   }
   return { images, tags }
 }
@@ -133,6 +137,7 @@ export function buildMdxBlockWidgetDecorations(
   fetchOgp: OgpFetcher | undefined,
 ): MdxBlockWidgets {
   const { images, tags } = collectMdxSyntaxNodes(state)
+  const markdown = state.doc.toString()
   const decorations = []
   const ranges: BlockRange[] = []
   const grids = collectImageGrids(state, tags, images)
@@ -158,7 +163,7 @@ export function buildMdxBlockWidgetDecorations(
       () =>
         createMdxImageGridPreview({
           images: gridImages.flatMap((node) => {
-            const image = imageData(state, node)
+            const image = imageGridImageData(markdown, node)
             return image
               ? [
                   createMarkdownImagePreview({

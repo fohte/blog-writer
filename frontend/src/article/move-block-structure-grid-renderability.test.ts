@@ -131,6 +131,35 @@ ${image}
   })
 
   it.each([
+    {
+      name: 'a quoted img tag',
+      content: '<img src="https://assets.example.test/a.png" alt="A" />',
+    },
+    {
+      name: 'mixed markdown and HTML images',
+      content:
+        '![Markdown](https://assets.example.test/markdown.png)\n<img src="/api/images/uploaded.png" />',
+    },
+  ])(
+    'groups an ImageGrid containing $name as one movable block',
+    ({ content }) => {
+      const markdown = `<ImageGrid>\n${content}\n</ImageGrid>\n\nAfter.`
+      const actual = topLevelBlocks(markdown).map((block) => ({
+        name: block.name,
+        source: markdown.slice(block.from, block.contentTo),
+      }))
+
+      expect(actual).toEqual([
+        {
+          name: 'MdxImageGrid',
+          source: `<ImageGrid>\n${content}\n</ImageGrid>`,
+        },
+        { name: 'Paragraph', source: 'After.' },
+      ])
+    },
+  )
+
+  it.each([
     { name: 'malformed', image: '![Sample](' },
     { name: 'reference-style', image: '![Sample][sample]' },
   ])('keeps a grid with a $name image in ordinary blocks', ({ image }) => {
