@@ -61,7 +61,7 @@ export function ArticlePublishOgpImage({
           画像を読み込めませんでした。
         </span>
         <Button
-          className="article-publish-ogp-image-retry"
+          className="article-publish-action-text h-12 border-muted-foreground-strong bg-transparent px-4 font-normal text-foreground md:article-publish-action-text-desktop md:article-publish-retry-button"
           onClick={onRetry}
           type="button"
           variant="outline"

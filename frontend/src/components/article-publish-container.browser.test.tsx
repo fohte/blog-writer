@@ -143,9 +143,6 @@ function dispatchOgpImageEventOnInsert(eventName: 'error' | 'load', count = 1) {
   ogpImageObservers.push(observer)
   return {
     imageUrls,
-    disconnect: () => {
-      observer.disconnect()
-    },
   }
 }
 

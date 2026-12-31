@@ -3,17 +3,35 @@ import { describe, expect, it } from 'vitest'
 import { resolvePreviewOgpImageUrl } from '#lib/article-preview-ogp'
 
 describe('resolvePreviewOgpImageUrl', () => {
-  it('uses the preview origin and preserves the image query when origins match', () => {
+  it.each([
+    {
+      case: 'an encoded query',
+      image:
+        'https://blog.example.test/images/sample.png?caption=two%20words&mode=a%2Bb',
+      expected:
+        'https://preview.example.test/images/sample.png?caption=two%20words&mode=a%2Bb&preview_ogp_request=request-first',
+    },
+    {
+      case: 'no query',
+      image: 'https://blog.example.test/images/sample.png',
+      expected:
+        'https://preview.example.test/images/sample.png?preview_ogp_request=request-first',
+    },
+    {
+      case: 'a fragment',
+      image: 'https://blog.example.test/images/sample.png#crop',
+      expected:
+        'https://preview.example.test/images/sample.png?preview_ogp_request=request-first#crop',
+    },
+  ])('rewrites a same-origin image with $case', ({ image, expected }) => {
     expect(
       resolvePreviewOgpImageUrl(
-        'https://blog.example.test/images/sample.png?caption=two%20words&mode=a%2Bb',
+        image,
         'https://preview.example.test/posts/sample',
         'https://blog.example.test/posts/{slug}',
         'request-first',
       ),
-    ).toEqual(
-      'https://preview.example.test/images/sample.png?caption=two%20words&mode=a%2Bb&preview_ogp_request=request-first',
-    )
+    ).toEqual(expected)
   })
 
   it('keeps a signed image URL from another origin unchanged', () => {

@@ -132,16 +132,6 @@
   line-height: 1.8;
 }
 
-.article-publish-ogp-image-retry {
-  background-color: transparent !important;
-  border-color: #a1a1aa !important;
-  color: #fafafa !important;
-  font-size: 15px !important;
-  font-weight: 400 !important;
-  height: 48px !important;
-  padding: 0 16px !important;
-}
-
 .article-publish-ogp-image-media {
   height: auto;
   width: 100%;
@@ -152,12 +142,6 @@
 }
 
 @media (min-width: 48rem) {
-  .article-publish-ogp-image-retry {
-    font-size: 13px !important;
-    height: auto !important;
-    padding: 8px 15px !important;
-  }
-
   .article-publish-ogp-image-frame,
   .article-publish-ogp-image-media-link {
     width: 400px;
