@@ -6,6 +6,7 @@ mod frontmatter_images;
 mod ogp_json;
 mod preview;
 mod publication;
+pub(crate) mod publication_flow;
 mod published_article;
 mod pulls;
 
@@ -100,6 +101,23 @@ struct TokenResponse {
 #[derive(Debug, Deserialize)]
 struct PullResponse {
     html_url: String,
+    #[serde(default)]
+    number: u64,
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    merged_at: Option<String>,
+    #[serde(default)]
+    head: Option<PullHead>,
+    #[serde(default)]
+    mergeable: Option<bool>,
+    #[serde(default)]
+    mergeable_state: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PullHead {
+    sha: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -145,7 +163,7 @@ impl ExportService {
         Self::with_github_api_url(config, GITHUB_API_URL.to_owned())
     }
 
-    fn with_github_api_url(
+    pub(super) fn with_github_api_url(
         config: ExportConfig,
         github_api_url: String,
     ) -> Result<Self, ExportError> {
@@ -593,6 +611,7 @@ mod tests {
             frontmatter_template: "title: {{ title }}".to_owned(),
             frontmatter_fields: Vec::new(),
             ogp_json_path: None,
+            generated_paths: Vec::new(),
         }
     }
 

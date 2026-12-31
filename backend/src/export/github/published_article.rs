@@ -1,7 +1,7 @@
 use reqwest::Method;
 use serde::Deserialize;
 
-use crate::config::ExportDestination;
+use crate::{config::ExportDestination, export::publication::frontmatter};
 
 use super::{ExportError, ExportService, successful_response};
 
@@ -59,7 +59,7 @@ pub(super) async fn find_published_article(
             {
                 return Ok(Some(PublishedArticle {
                     path: file.filename,
-                    date: frontmatter_date(&remote_file.content),
+                    date: frontmatter::frontmatter_date(&remote_file.content),
                 }));
             }
         }
@@ -87,72 +87,4 @@ async fn pull_request_files(
         .json::<Vec<PullRequestFile>>()
         .await
         .map_err(|_| ExportError::InvalidResponse)
-}
-
-pub(super) fn frontmatter_date(content: &str) -> Option<String> {
-    let mut lines = content.lines();
-    if lines.next()?.trim() != "---" {
-        return None;
-    }
-
-    for line in lines {
-        if line.trim() == "---" {
-            return None;
-        }
-        let Some(value) = line.strip_prefix("date:") else {
-            continue;
-        };
-        let value = value.trim();
-        if value.len() >= 2
-            && ((value.starts_with('\'') && value.ends_with('\''))
-                || (value.starts_with('"') && value.ends_with('"')))
-        {
-            return Some(value[1..value.len() - 1].to_owned());
-        }
-        return Some(value.to_owned());
-    }
-
-    None
-}
-
-#[cfg(test)]
-mod tests {
-    use indoc::indoc;
-    use rstest::rstest;
-
-    use super::frontmatter_date;
-
-    #[rstest]
-    #[case::unquoted(indoc! {"
-        ---
-        date: 2032-04-09
-        ---
-    "}, Some("2032-04-09"))]
-    #[case::single_quoted(indoc! {"
-        ---
-        date: '2032-04-09'
-        ---
-    "}, Some("2032-04-09"))]
-    #[case::double_quoted(indoc! {r#"
-        ---
-        date: "2032-04-09"
-        ---
-    "#}, Some("2032-04-09"))]
-    #[case::missing(indoc! {"
-        ---
-        title: Entry
-        ---
-    "}, None)]
-    #[case::indented_date_is_not_top_level(indoc! {"
-        ---
-        metadata:
-          date: 2032-04-09
-        ---
-    "}, None)]
-    #[case::without_frontmatter(indoc! {"
-        date: 2032-04-09
-    "}, None)]
-    fn reads_the_frontmatter_date(#[case] content: &str, #[case] expected: Option<&str>) {
-        assert_eq!(frontmatter_date(content).as_deref(), expected);
-    }
 }

@@ -121,6 +121,7 @@ mod tests {
     fn test_state(response: Option<FetchResponse>) -> AppState {
         AppState {
             export: None,
+            publication: None,
             image_publisher: None,
             database: None,
             sync: None,

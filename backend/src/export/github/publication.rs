@@ -1,11 +1,13 @@
 use std::sync::Arc;
 
-use crate::{config::ExportDestination, safe_fetch::SafeFetchService};
+use crate::{
+    config::ExportDestination, export::publication::frontmatter, safe_fetch::SafeFetchService,
+};
 
 use super::{
     ArticleContent, CreatePullRequest, ExportError, ExportService, PullResponse, article_branch,
-    article_location, commit::BranchCommitRequest, compare, ogp_json, published_article,
-    successful_response, validate_article_target,
+    article_location, commit::BranchCommitRequest, compare, ogp_json, successful_response,
+    validate_article_target,
 };
 
 pub(super) async fn publish_article(
@@ -41,7 +43,7 @@ pub(super) async fn publish_article(
         },
     )
     .await?;
-    let request_frontmatter_date = published_article::frontmatter_date(&request.content);
+    let request_frontmatter_date = frontmatter::frontmatter_date(&request.content);
     if let Some(published) = &location.published
         && (target_path != published.path
             || published

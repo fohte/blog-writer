@@ -750,6 +750,7 @@ mod tests {
             frontmatter_template: String::new(),
             frontmatter_fields: Vec::new(),
             ogp_json_path: None,
+            generated_paths: Vec::new(),
         }
     }
 }
