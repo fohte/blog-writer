@@ -1184,27 +1184,15 @@ describe('ArticlePublishContainer', () => {
         throw new Error('Waiting for the unavailable destination message')
       }
     })
-    expectState(
-      {
-        destination:
-          document.querySelector('[aria-label="公開先"]')?.textContent,
-        fileRequestCount: getFileRequestCount(),
-        options: document.querySelectorAll('[role="option"]').length,
-        settingsUpdates,
-        statusMessages: [...document.querySelectorAll('[role="status"]')].map(
-          ({ textContent }) => textContent,
-        ),
-      },
-      {
-        destination: '公開先を選択',
-        fileRequestCount: 0,
-        options: 0,
-        settingsUpdates: [],
-        statusMessages: [
-          '保存済みの公開先は利用できません。公開先を選び直してください。',
-        ],
-      },
-    )
+    const beforeSelection = {
+      destination: document.querySelector('[aria-label="公開先"]')?.textContent,
+      fileRequestCount: getFileRequestCount(),
+      options: document.querySelectorAll('[role="option"]').length,
+      settingsUpdates: [...settingsUpdates],
+      statusMessages: [...document.querySelectorAll('[role="status"]')].map(
+        ({ textContent }) => textContent,
+      ),
+    }
     await act(async () => {
       await userEvent.click(page.getByRole('combobox', { name: '公開先' }))
       await userEvent.keyboard('{ArrowDown}')
@@ -1230,33 +1218,47 @@ describe('ArticlePublishContainer', () => {
 
     expectState(
       {
-        destinationButton: buttonState('変更'),
-        focusedDestinationButton: document.activeElement?.textContent ?? null,
-        fileRequests: requests.filter(
-          ({ method, url }) => method === 'GET' && !url.includes('/preview?'),
-        ),
-        statusMessages: [...document.querySelectorAll('[role="status"]')].map(
-          ({ textContent }) => textContent,
-        ),
-        settingsUpdates,
+        beforeSelection,
+        afterSelection: {
+          destinationButton: buttonState('変更'),
+          focusedDestinationButton: document.activeElement?.textContent ?? null,
+          fileRequests: requests.filter(
+            ({ method, url }) => method === 'GET' && !url.includes('/preview?'),
+          ),
+          statusMessages: [...document.querySelectorAll('[role="status"]')].map(
+            ({ textContent }) => textContent,
+          ),
+          settingsUpdates,
+        },
       },
       {
-        destinationButton: { label: '変更', disabled: false },
-        focusedDestinationButton: '変更',
-        fileRequests: [
-          {
-            method: 'GET',
-            url: '/api/export/sample-site/articles/sample-article?slug=sample-entry',
-            body: null,
-          },
-        ],
-        statusMessages: [],
-        settingsUpdates: [
-          {
-            id: 'sample-article',
-            settings: { exportDestinationId: 'sample-site' },
-          },
-        ],
+        beforeSelection: {
+          destination: '公開先を選択',
+          fileRequestCount: 0,
+          options: 0,
+          settingsUpdates: [],
+          statusMessages: [
+            '保存済みの公開先は利用できません。公開先を選び直してください。',
+          ],
+        },
+        afterSelection: {
+          destinationButton: { label: '変更', disabled: false },
+          focusedDestinationButton: '変更',
+          fileRequests: [
+            {
+              method: 'GET',
+              url: '/api/export/sample-site/articles/sample-article?slug=sample-entry',
+              body: null,
+            },
+          ],
+          statusMessages: [],
+          settingsUpdates: [
+            {
+              id: 'sample-article',
+              settings: { exportDestinationId: 'sample-site' },
+            },
+          ],
+        },
       },
     )
   })
@@ -1755,8 +1757,9 @@ describe('ArticlePublishContainer', () => {
       response(
         fileResponse({
           path: null,
-          content: contentFor('Concurrent body', 'title: "Sample article"'),
-          sha: 'fictional-latest-sha',
+          content: null,
+          sha: null,
+          updated_at: null,
         }),
       ),
       response(
@@ -1812,11 +1815,17 @@ describe('ArticlePublishContainer', () => {
               date: '2026-01-15',
               slug: 'sample-entry',
               content: resolvedContent,
-              sha: 'fictional-latest-sha',
+              sha: null,
             },
           },
         ],
         settingsUpdates: [
+          {
+            id: 'sample-article',
+            settings: {
+              exportFrontmatter: 'title: {{ title }}\ndate: "2026-01-15"',
+            },
+          },
           {
             id: 'sample-article',
             settings: {
