@@ -164,7 +164,9 @@ export function ArticlePublishView({
     initialCheck &&
     selectedDestinationId !== undefined &&
     bodyError === undefined &&
-    (remoteStatus === 'idle' || remoteStatus === 'checking')
+    (remoteStatus === 'idle' ||
+      remoteStatus === 'checking' ||
+      remoteStatus === 'ready')
   ) {
     return (
       <section aria-label="PR" className="flex flex-col gap-5">

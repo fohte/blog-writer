@@ -196,6 +196,16 @@ type ExportNode = {
   type: string
   value?: string
   children?: unknown[]
+  position?:
+    | {
+        start?: { offset?: number | undefined } | undefined
+        end?: { offset?: number | undefined } | undefined
+      }
+    | undefined
+}
+
+type ArticleBodyExportOptions = {
+  restoreMdxComments?: boolean
 }
 
 function isExportNode(value: unknown): value is ExportNode {
@@ -296,14 +306,60 @@ function rewriteTree(node: ExportNode): void {
   }
 }
 
-async function convertMdx(body: string): Promise<string> {
+type SourceRange = { from: number; to: number }
+
+function getCodeRanges(
+  node: ExportNode,
+  ranges: SourceRange[] = [],
+): SourceRange[] {
+  if (node.type === 'code' || node.type === 'inlineCode') {
+    const from = node.position?.start?.offset
+    const to = node.position?.end?.offset
+    if (from !== undefined && to !== undefined) ranges.push({ from, to })
+  }
+  for (const child of node.children ?? []) {
+    if (isExportNode(child)) getCodeRanges(child, ranges)
+  }
+  return ranges
+}
+
+function restoreMdxComments(body: string, tree: ExportNode): string {
+  const codeRanges = getCodeRanges(tree)
+  let restored = ''
+  let previousEnd = 0
+  for (const match of body.matchAll(/\{\/\*([\s\S]*?)\*\/\}/g)) {
+    const from = match.index
+    const to = from + match[0].length
+    const intersectsCode = codeRanges.some(
+      (range) =>
+        range.from < to &&
+        from < range.to &&
+        !(from <= range.from && range.to <= to),
+    )
+    restored += body.slice(previousEnd, from)
+    restored += intersectsCode ? match[0] : `<!--${match[1] ?? ''}-->`
+    previousEnd = to
+  }
+  return previousEnd === 0 ? body : `${restored}${body.slice(previousEnd)}`
+}
+
+async function convertMdx(
+  body: string,
+  options: ArticleBodyExportOptions = {},
+): Promise<string> {
   const [{ remark }, { default: remarkMdx }, { default: remarkGfm }] =
     await Promise.all([
       import('remark'),
       import('remark-mdx'),
       import('remark-gfm'),
     ])
-  const tree = remark().use(remarkGfm).parse(body)
+  const markdown = remark().use(remarkGfm)
+  const parsed = markdown.parse(body)
+  const source =
+    options.restoreMdxComments === true
+      ? restoreMdxComments(body, parsed)
+      : body
+  const tree = source === body ? parsed : markdown.parse(source)
   rewriteTree(tree)
 
   const processor = remark().use(remarkMdx).use(remarkGfm).data('settings', {
@@ -318,11 +374,12 @@ async function convertMdx(body: string): Promise<string> {
 export function exportArticleBody(
   body: string,
   format: ExportFormat,
+  options: ArticleBodyExportOptions = {},
 ): ResultAsync<string, ArticleExportError> {
   if (format === 'markdown') return okAsync(body)
 
   return ResultAsync.fromPromise(
-    convertMdx(body),
+    convertMdx(body, options),
     (cause) => new ArticleExportError(cause),
   )
 }
