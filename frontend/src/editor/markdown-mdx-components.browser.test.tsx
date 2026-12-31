@@ -1646,22 +1646,28 @@ describe('Markdown MDX component previews', () => {
       '</ImageGrid>',
     ].join('\n')
     const { body, content } = mountMarkdownEditor(source)
+    const grid = content?.querySelector<HTMLElement>(
+      '.cm-markdown-block-widget .grid',
+    )
     const readOutput = () => ({
       body: body.toJSON(),
-      images: [
-        ...(content?.querySelectorAll<HTMLImageElement>(
-          '.cm-markdown-block-widget img',
-        ) ?? []),
-      ].map((image) => ({
-        alt: image.alt,
-        src: image.getAttribute('src'),
-      })),
+      gridChildCount: grid?.childElementCount,
+      gridClassName: grid?.className,
+      images: [...(grid?.querySelectorAll<HTMLImageElement>('img') ?? [])].map(
+        (image) => ({
+          alt: image.alt,
+          src: image.getAttribute('src'),
+        }),
+      ),
       widgetCount: content?.querySelectorAll('.cm-markdown-block-widget')
         .length,
     })
 
     expect(readOutput()).toEqual({
       body: source,
+      gridChildCount: 2,
+      gridClassName:
+        'mt-4 grid grid-cols-1 items-center gap-4 sm:auto-cols-fr sm:grid-flow-col [&>figure]:mt-0',
       images: [
         {
           alt: 'First',
@@ -1695,22 +1701,28 @@ describe('Markdown MDX component previews', () => {
     const htmlImage = '<img src="/api/images/uploaded.png" alt="Uploaded" />'
     const source = `Before\n<ImageGrid>\n${markdownImage}\n  ${htmlImage}\n</ImageGrid>`
     const { body, content } = mountMarkdownEditor(source)
+    const grid = content?.querySelector<HTMLElement>(
+      '.cm-markdown-block-widget .grid',
+    )
     const readOutput = () => ({
       body: body.toJSON(),
-      images: [
-        ...(content?.querySelectorAll<HTMLImageElement>(
-          '.cm-markdown-block-widget img',
-        ) ?? []),
-      ].map((image) => ({
-        alt: image.alt,
-        src: image.getAttribute('src'),
-      })),
+      gridChildCount: grid?.childElementCount,
+      gridClassName: grid?.className,
+      images: [...(grid?.querySelectorAll<HTMLImageElement>('img') ?? [])].map(
+        (image) => ({
+          alt: image.alt,
+          src: image.getAttribute('src'),
+        }),
+      ),
       widgetCount: content?.querySelectorAll('.cm-markdown-block-widget')
         .length,
     })
 
     expect(readOutput()).toEqual({
       body: source,
+      gridChildCount: 2,
+      gridClassName:
+        'mt-4 grid grid-cols-1 items-center gap-4 sm:auto-cols-fr sm:grid-flow-col [&>figure]:mt-0',
       images: [
         {
           alt: 'Markdown',
