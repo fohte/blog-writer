@@ -46,6 +46,7 @@ import {
 import {
   createMarkdownImageCaptionWidget,
   rememberMarkdownImageCaptionBodyClick,
+  syncMarkdownImageCaptionInput,
 } from '#editor/markdown-image-caption-widget'
 import {
   buildMdxBlockWidgetDecorations,
@@ -217,9 +218,12 @@ function buildBlockWidgetDecorations(
         const sourceVisible =
           activeForImage === null &&
           selectionTouches(state, range.from, range.to)
+        const baseId = `image-caption:${image.src}:${String(occurrence)}`
         const id =
           activeForImage?.id ??
-          `image-caption:${image.src}:${String(occurrence)}`
+          (baseId === active?.id
+            ? `${baseId}:node:${String(image.nodeFrom)}`
+            : baseId)
         const widget = createMarkdownImageCaptionWidget(
           image,
           id,
@@ -463,6 +467,14 @@ export const markdownBlockWidgets: Extension = [
       rememberMarkdownImageCaptionBodyClick(view, event)
       return false
     },
+  }),
+  EditorView.updateListener.of((update) => {
+    if (update.docChanged)
+      syncMarkdownImageCaptionInput(
+        update.view,
+        update.startState,
+        update.changes,
+      )
   }),
   blockWidgetStateField,
   blockWidgetExclusionProviders.of(mdxImageGridImageExclusions),

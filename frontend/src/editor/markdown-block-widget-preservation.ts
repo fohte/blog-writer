@@ -160,8 +160,9 @@ export function carryUnparsedBlockWidgets(
 
   const retainedSourceWidgets = mappedPrevious.sourceWidgets.filter(
     ({ range }) =>
-      range.to > parsedTo &&
-      selectionTouches(state, range.from, range.to) &&
+      (isPreservedRange(range) ||
+        (range.to > parsedTo &&
+          selectionTouches(state, range.from, range.to))) &&
       !isBlockWidgetExcluded(range, exclusions) &&
       retained.every((candidate) => !rangesOverlap(range, candidate.range)) &&
       built.ranges.every((builtRange) => !rangesOverlap(range, builtRange)) &&

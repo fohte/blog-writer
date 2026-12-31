@@ -3,6 +3,8 @@ export interface MarkdownImageCaptionProps {
   editing: boolean
   onCancel: () => void
   onChange: (value: string) => void
+  onBlur: (input: HTMLTextAreaElement) => void
+  onDetached: () => void
   onFinish: (returnFocus?: boolean, preserveSelection?: boolean) => void
   onFocus: () => void
   onHistory: (action: 'redo' | 'undo') => void
@@ -20,19 +22,7 @@ function updateCaption(element: HTMLElement, props: MarkdownImageCaptionProps) {
   if (!state) return
   state.props = props
   const { input } = state
-  const focused = document.activeElement === input
-  if (input.value !== props.caption) {
-    const start = input.selectionStart
-    const end = input.selectionEnd
-    const direction = input.selectionDirection
-    input.value = props.caption
-    if (focused)
-      input.setSelectionRange(
-        Math.min(start, props.caption.length),
-        Math.min(end, props.caption.length),
-        direction,
-      )
-  }
+  updateInputValue(input, props.caption)
   input.className = props.editing
     ? 'box-border block w-full resize-none overflow-hidden border border-foreground bg-muted px-2.5 py-1.5 text-center text-base leading-relaxed outline-none field-sizing-content sm:text-sm'
     : 'markdown-image-caption-input box-border block w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-center text-sm leading-relaxed text-muted-foreground-strong outline-none field-sizing-content'
@@ -41,6 +31,37 @@ function updateCaption(element: HTMLElement, props: MarkdownImageCaptionProps) {
   input.rows = 1
   input.spellcheck = true
   guide(element, props.editing)
+}
+
+function updateInputValue(
+  input: HTMLTextAreaElement,
+  value: string,
+  selection?: Readonly<{ start: number; end: number }>,
+) {
+  const focused = document.activeElement === input
+  if (input.value !== value) {
+    const start = selection?.start ?? input.selectionStart
+    const end = selection?.end ?? input.selectionEnd
+    const direction = input.selectionDirection
+    input.value = value
+    if (focused)
+      input.setSelectionRange(
+        Math.min(start, value.length),
+        Math.min(end, value.length),
+        direction,
+      )
+  }
+}
+
+export function updateMarkdownImageCaptionValue(
+  element: HTMLElement,
+  caption: string,
+  selection?: Readonly<{ start: number; end: number }>,
+) {
+  const state = states.get(element)
+  if (!state) return
+  state.props = { ...state.props, caption }
+  updateInputValue(state.input, caption, selection)
 }
 
 function guide(element: HTMLElement, editing: boolean) {
@@ -67,10 +88,17 @@ export function createMarkdownImageCaption(
     states.get(element)?.props.onChange(input.value),
   )
   input.addEventListener('blur', () => {
+    states.get(element)?.props.onBlur(input)
+    // CodeMirror can replace the widget during an edit; wait for the next frame
+    // to distinguish a temporary blur from leaving the editor.
     requestAnimationFrame(() => {
       const current = states.get(element)?.props
-      if (!current || !element.isConnected || document.activeElement === input)
+      if (!current) return
+      if (!element.isConnected) {
+        current.onDetached()
         return
+      }
+      if (document.activeElement === input) return
       const editor = element.closest('.cm-editor')
       const preserveSelection =
         editor !== null &&

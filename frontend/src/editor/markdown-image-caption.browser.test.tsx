@@ -30,34 +30,62 @@ describe('Markdown image captions', () => {
     })
   })
 
-  it('keeps caption editing active when text is inserted at the image start', async () => {
+  it('writes escaped punctuation and Japanese input into only the selected image', async () => {
     const markdown = '![same](https://image.example.test/photo.png)'
     const source = `${markdown}\n\n${markdown}`
     const { body, content } = mountMarkdownEditor(source)
     const inputs = content?.querySelectorAll<HTMLTextAreaElement>(
       'figcaption textarea',
     )
+    const firstInput = inputs?.[0]
     const input = inputs?.[1]
-    if (!input) throw new Error('The second image caption input did not mount')
+    if (!firstInput || !input)
+      throw new Error('The image caption inputs did not mount')
     const view = content ? EditorView.findFromDOM(content) : null
     if (!view) throw new Error('The Markdown editor did not mount')
 
     await userEvent.fill(input, '日本語 [a] \\ <b> & `c`')
     const escapedCaption = '日本語 \\[a\\] \\\\ \\<b\\> \\& \\`c\\`'
-    body.insert(source.lastIndexOf(markdown), 'Inserted\n')
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      firstCaption: firstInput.value,
+      secondCaption: input.value,
+    })
+    expect(readOutput()).toEqual({
+      body: `${markdown}\n\n![${escapedCaption}](https://image.example.test/photo.png)`,
+      firstCaption: 'same',
+      secondCaption: '日本語 [a] \\ <b> & `c`',
+    })
+  })
+
+  it('keeps caption editing active when text is inserted at the image start', async () => {
+    const markdown = '![before](https://image.example.test/photo.png)'
+    const { body, content } = mountMarkdownEditor(markdown)
+    const input = content?.querySelector<HTMLTextAreaElement>(
+      'figcaption textarea',
+    )
+    if (!content || !input)
+      throw new Error('The image caption input did not mount')
+    const view = EditorView.findFromDOM(content)
+    if (!view) throw new Error('The Markdown editor did not mount')
+    const activeView = view
+
+    await userEvent.fill(input, 'edited')
+    body.insert(0, 'Inserted\n')
     await new Promise<void>((resolve) => {
       requestAnimationFrame(() => {
         resolve()
       })
     })
-    const continuedInput = content?.querySelectorAll<HTMLTextAreaElement>(
+    const continuedInput = content.querySelector<HTMLTextAreaElement>(
       'figcaption textarea',
-    )[1]
+    )
     if (!continuedInput)
       throw new Error('The image caption input did not remain available')
     const inputFocusedAfterInsertion =
       document.activeElement === continuedInput &&
-      continuedInput.value === '日本語 [a] \\ <b> & `c`'
+      continuedInput.value === 'edited'
     const selectionAfterInsertion = {
       end: continuedInput.selectionEnd,
       start: continuedInput.selectionStart,
@@ -69,22 +97,161 @@ describe('Markdown image captions', () => {
       caption: continuedInput.value,
       count: content.querySelectorAll('figure').length,
       editing:
-        view.state.field(markdownImageCaptionStateField)?.id !== undefined,
+        activeView.state.field(markdownImageCaptionStateField)?.id !==
+        undefined,
       focused: document.activeElement === continuedInput,
       inputFocusedAfterInsertion,
       selectionAfterInsertion,
     })
     expect(readOutput()).toEqual({
-      body: `${markdown}\n\nInserted\n![${escapedCaption} 続き](https://image.example.test/photo.png)`,
-      caption: '日本語 [a] \\ <b> & `c` 続き',
-      count: 2,
+      body: `Inserted\n![edited 続き](https://image.example.test/photo.png)`,
+      caption: 'edited 続き',
+      count: 1,
       editing: true,
       focused: true,
       inputFocusedAfterInsertion: true,
-      selectionAfterInsertion: {
-        end: '日本語 [a] \\ <b> & `c`'.length,
-        start: '日本語 [a] \\ <b> & `c`'.length,
+      selectionAfterInsertion: { end: 'edited'.length, start: 'edited'.length },
+    })
+  })
+
+  it('keeps an external caption update when editing continues', async () => {
+    const source = '![before](https://image.example.test/photo.png)'
+    const { body, content } = mountMarkdownEditor(source)
+    const view = content ? EditorView.findFromDOM(content) : null
+    const initialInput = content?.querySelector<HTMLTextAreaElement>(
+      'figcaption textarea',
+    )
+    if (!view || !content || !initialInput)
+      throw new Error('The image editor did not mount')
+
+    await userEvent.fill(initialInput, 'local')
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        resolve()
+      })
+    })
+    const input = content.querySelector<HTMLTextAreaElement>(
+      'figcaption textarea',
+    )
+    if (!input)
+      throw new Error('The image caption input did not remain available')
+    const captionEnd = body.toJSON().indexOf('](')
+    body.insert(captionEnd, ' remote')
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        resolve()
+      })
+    })
+    const updatedInput = content.querySelector<HTMLTextAreaElement>(
+      'figcaption textarea',
+    )
+    if (!updatedInput)
+      throw new Error('The image caption input did not remain available')
+    const remoteState = {
+      body: body.toJSON(),
+      caption: updatedInput.value,
+      focused: document.activeElement === updatedInput,
+    }
+    await userEvent.keyboard('!')
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      caption: updatedInput.value,
+      focused: document.activeElement === updatedInput,
+      remoteState,
+      editing:
+        view.state.field(markdownImageCaptionStateField)?.id !== undefined,
+    })
+    expect(readOutput()).toEqual({
+      body: '![local remote!](https://image.example.test/photo.png)',
+      caption: 'local remote!',
+      focused: true,
+      editing: true,
+      remoteState: {
+        body: '![local remote](https://image.example.test/photo.png)',
+        caption: 'local remote',
+        focused: true,
       },
+    })
+  })
+
+  it('keeps the original caption after a temporary blur and refocus', async () => {
+    const source = '![before](https://image.example.test/photo.png)'
+    const { body, content } = mountMarkdownEditor(source)
+    const view = content ? EditorView.findFromDOM(content) : null
+    const input = content?.querySelector<HTMLTextAreaElement>(
+      'figcaption textarea',
+    )
+    if (!view || !input) throw new Error('The image editor did not mount')
+
+    await userEvent.fill(input, 'edited')
+    input.blur()
+    input.focus()
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        resolve()
+      })
+    })
+    await userEvent.keyboard('{Escape}')
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      caption: input.value,
+      focused: document.activeElement === view.contentDOM,
+      editing: view.state.field(markdownImageCaptionStateField),
+    })
+    expect(readOutput()).toEqual({
+      body: source,
+      caption: 'before',
+      focused: true,
+      editing: null,
+    })
+  })
+
+  it('keeps the active image separate when a duplicate URL is inserted before it', async () => {
+    const source = '![before](https://image.example.test/photo.png)'
+    const { body, content } = mountMarkdownEditor(source)
+    const view = content ? EditorView.findFromDOM(content) : null
+    const input = content?.querySelector<HTMLTextAreaElement>(
+      'figcaption textarea',
+    )
+    if (!view || !input) throw new Error('The image editor did not mount')
+
+    await userEvent.fill(input, 'edited')
+    body.insert(0, '![new](https://image.example.test/photo.png)\n\n')
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        resolve()
+      })
+    })
+    const figures = content?.querySelectorAll<HTMLElement>('figure')
+    const captions = content?.querySelectorAll<HTMLTextAreaElement>(
+      'figcaption textarea',
+    )
+    const firstGuide = figures?.[0]?.querySelector<HTMLElement>(
+      '[data-caption-guide]',
+    )
+    const secondGuide = figures?.[1]?.querySelector<HTMLElement>(
+      '[data-caption-guide]',
+    )
+    await userEvent.keyboard(' continued')
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      captions: [...(captions ?? [])].map((caption) => caption.value),
+      editing:
+        view.state.field(markdownImageCaptionStateField)?.id !== undefined,
+      firstGuideHidden: firstGuide?.hidden,
+      focused: document.activeElement === captions?.[1],
+      secondGuideHidden: secondGuide?.hidden,
+    })
+    expect(readOutput()).toEqual({
+      body: `![new](https://image.example.test/photo.png)\n\n![edited continued](https://image.example.test/photo.png)`,
+      captions: ['new', 'edited continued'],
+      editing: true,
+      firstGuideHidden: true,
+      focused: true,
+      secondGuideHidden: false,
     })
   })
 
@@ -139,18 +306,14 @@ describe('Markdown image captions', () => {
           return clone.textContent ?? ''
         },
       )
-    const isImageSourceVisible = () => {
-      const sourceLines = readSourceLines()
-      return sourceLines.some((line) => line.includes('![edited'))
-    }
     const duringEdit = {
+      sourceLines: readSourceLines(),
       firstGuideHidden: firstFigure.querySelector<HTMLElement>(
         '[data-caption-guide]',
       )?.hidden,
       secondGuideHidden: secondFigure.querySelector<HTMLElement>(
         '[data-caption-guide]',
       )?.hidden,
-      sourceVisible: isImageSourceVisible(),
     }
     await userEvent.keyboard('{Enter}')
     const figuresAfterFinish = content?.querySelectorAll('figure')
@@ -166,7 +329,7 @@ describe('Markdown image captions', () => {
       duringEdit,
       secondCaption: secondInput.value,
       selection: view.state.selection.main.head,
-      sourceVisible: isImageSourceVisible(),
+      sourceLines: readSourceLines(),
     })
     expect(readOutput()).toEqual({
       activeCaption: null,
@@ -174,13 +337,13 @@ describe('Markdown image captions', () => {
       firstCaption: 'edited',
       figuresReused: true,
       duringEdit: {
+        sourceLines: [''],
         firstGuideHidden: false,
         secondGuideHidden: true,
-        sourceVisible: false,
       },
       secondCaption: 'before',
       selection: 0,
-      sourceVisible: true,
+      sourceLines: ['![editedhttps://image.example.test/photo.png', ''],
     })
   })
 
@@ -412,6 +575,136 @@ describe('Markdown image captions', () => {
       inputValue: 'edited caption',
       selection: { anchor: expectedPosition, head: expectedPosition },
     })
+  })
+
+  it.each([
+    { drag: false, method: 'Shift-click', shiftKey: true },
+    { drag: true, method: 'drag', shiftKey: false },
+  ])(
+    'keeps the selected body range after a $method',
+    async ({ drag, shiftKey }) => {
+      const source =
+        '![before](https://image.example.test/photo.png)\nAfter text'
+      const { body, content } = mountMarkdownEditor(source)
+      const view = content ? EditorView.findFromDOM(content) : null
+      const input = content?.querySelector<HTMLTextAreaElement>(
+        'figcaption textarea',
+      )
+      if (!view || !input) throw new Error('The image editor did not mount')
+
+      await userEvent.fill(input, 'edited')
+      const start = body.toJSON().indexOf('After') + 1
+      const end = body.toJSON().indexOf('After') + 4
+      view.dispatch({ selection: { anchor: start } })
+      const downPosition = drag ? start : end
+      const downCoords = view.coordsAtPos(downPosition)
+      const upCoords = view.coordsAtPos(end)
+      if (!downCoords || !upCoords)
+        throw new Error('The body position did not have coordinates')
+      const downPoint = {
+        x: (downCoords.left + downCoords.right) / 2,
+        y: (downCoords.top + downCoords.bottom) / 2,
+      }
+      const upPoint = {
+        x: (upCoords.left + upCoords.right) / 2,
+        y: (upCoords.top + upCoords.bottom) / 2,
+      }
+      const target = document.elementFromPoint(downPoint.x, downPoint.y)
+      if (!target) throw new Error('The clicked body position has no element')
+      target.dispatchEvent(
+        new MouseEvent('mousedown', {
+          bubbles: true,
+          button: 0,
+          buttons: 1,
+          cancelable: true,
+          clientX: downPoint.x,
+          clientY: downPoint.y,
+          shiftKey,
+        }),
+      )
+      if (drag)
+        window.dispatchEvent(
+          new MouseEvent('mousemove', {
+            bubbles: true,
+            buttons: 1,
+            clientX: upPoint.x,
+            clientY: upPoint.y,
+          }),
+        )
+      window.dispatchEvent(
+        new MouseEvent('mouseup', {
+          bubbles: true,
+          button: 0,
+          clientX: upPoint.x,
+          clientY: upPoint.y,
+        }),
+      )
+      const selectionBeforeFinish = {
+        anchor: view.state.selection.main.anchor,
+        head: view.state.selection.main.head,
+      }
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          resolve()
+        })
+      })
+
+      const readOutput = () => ({
+        body: body.toJSON(),
+        focused: document.activeElement === view.contentDOM,
+        rangeSelected:
+          selectionBeforeFinish.anchor !== selectionBeforeFinish.head,
+        selectionAfterFinish: {
+          anchor: view.state.selection.main.anchor,
+          head: view.state.selection.main.head,
+        },
+        selectionBeforeFinish,
+      })
+      expect(readOutput()).toEqual({
+        body: '![edited](https://image.example.test/photo.png)\nAfter text',
+        focused: true,
+        rangeSelected: true,
+        selectionAfterFinish: selectionBeforeFinish,
+        selectionBeforeFinish,
+      })
+    },
+  )
+
+  it('finishes caption editing when focus leaves the editor', async () => {
+    const source = '![before](https://image.example.test/photo.png)\nAfter'
+    const { body, content } = mountMarkdownEditor(source)
+    const view = content ? EditorView.findFromDOM(content) : null
+    const input = content?.querySelector<HTMLTextAreaElement>(
+      'figcaption textarea',
+    )
+    if (!view || !input) throw new Error('The image editor did not mount')
+    const outside = document.createElement('button')
+    document.body.append(outside)
+
+    try {
+      await userEvent.fill(input, 'edited')
+      outside.focus()
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          resolve()
+        })
+      })
+
+      const readOutput = () => ({
+        body: body.toJSON(),
+        focusedOutside: document.activeElement === outside,
+        editing: view.state.field(markdownImageCaptionStateField),
+        selection: view.state.selection.main.head,
+      })
+      expect(readOutput()).toEqual({
+        body: '![edited](https://image.example.test/photo.png)\nAfter',
+        focusedOutside: true,
+        editing: null,
+        selection: '![edited](https://image.example.test/photo.png)\n'.length,
+      })
+    } finally {
+      outside.remove()
+    }
   })
 
   it('deletes the caption from the image syntax when the field is cleared', async () => {

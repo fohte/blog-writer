@@ -1,10 +1,11 @@
 import { syntaxTree } from '@codemirror/language'
-import { Transaction } from '@codemirror/state'
+import { type EditorState, Transaction } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
 
 import {
   createMarkdownImageCaption,
   updateMarkdownImageCaption,
+  updateMarkdownImageCaptionValue,
 } from '#components/markdown-image-caption'
 import {
   createMarkdownImagePreview,
@@ -23,11 +24,20 @@ import {
 } from '#markdown/image-caption'
 import { type MarkdownImageData, markdownImageData } from '#markdown/image-data'
 
-const bodyClickPositionByView = new WeakMap<EditorView, number>()
+type BodyClick = {
+  cleanup: () => void
+  dragged: boolean
+  position: number
+  shiftKey: boolean
+  x: number
+  y: number
+}
+
+const bodyClickByView = new WeakMap<EditorView, BodyClick>()
 type CaptionDraft = {
-  caption: string
   direction: 'forward' | 'backward' | 'none'
   end: number
+  focused: boolean
   start: number
 }
 
@@ -36,18 +46,28 @@ const captionDraftByView = new WeakMap<EditorView, Map<string, CaptionDraft>>()
 function rememberCaptionDraft(
   view: EditorView,
   id: string,
-  caption: string,
   input?: HTMLTextAreaElement,
+  focused = input ? document.activeElement === input : false,
 ) {
   const drafts = captionDraftByView.get(view) ?? new Map<string, CaptionDraft>()
   const previous = drafts.get(id)
   drafts.set(id, {
-    caption,
     direction: input?.selectionDirection ?? previous?.direction ?? 'none',
-    end: input?.selectionEnd ?? previous?.end ?? caption.length,
-    start: input?.selectionStart ?? previous?.start ?? caption.length,
+    end: input?.selectionEnd ?? previous?.end ?? 0,
+    focused,
+    start: input?.selectionStart ?? previous?.start ?? 0,
   })
   captionDraftByView.set(view, drafts)
+}
+
+function updateCaptionDraftFocus(
+  view: EditorView,
+  id: string,
+  focused: boolean,
+) {
+  const drafts = captionDraftByView.get(view)
+  const draft = drafts?.get(id)
+  if (draft) drafts?.set(id, { ...draft, focused })
 }
 
 export function rememberMarkdownImageCaptionBodyClick(
@@ -56,7 +76,27 @@ export function rememberMarkdownImageCaptionBodyClick(
 ) {
   if (!view.state.field(markdownImageCaptionStateField)) return
   const position = view.posAtCoords({ x: event.clientX, y: event.clientY })
-  if (position !== null) bodyClickPositionByView.set(view, position)
+  if (position === null) return
+  bodyClickByView.get(view)?.cleanup()
+  const click: BodyClick = {
+    cleanup: () => {},
+    dragged: false,
+    position,
+    shiftKey: event.shiftKey,
+    x: event.clientX,
+    y: event.clientY,
+  }
+  const onMove = (move: MouseEvent) => {
+    if (Math.hypot(move.clientX - click.x, move.clientY - click.y) > 4)
+      click.dragged = true
+  }
+  click.cleanup = () => {
+    window.removeEventListener('mousemove', onMove)
+    window.removeEventListener('mouseup', click.cleanup)
+  }
+  bodyClickByView.set(view, click)
+  window.addEventListener('mousemove', onMove)
+  window.addEventListener('mouseup', click.cleanup, { once: true })
 }
 
 function currentImage(
@@ -71,9 +111,9 @@ function currentImage(
   return null
 }
 
-function imageBySourceAndOccurrence(
+function imageBySrcAndOccurrence(
   view: EditorView,
-  source: string,
+  src: string,
   occurrence: number,
 ): MarkdownImageData | null {
   let currentOccurrence = 0
@@ -81,34 +121,94 @@ function imageBySourceAndOccurrence(
   while (cursor.next()) {
     if (cursor.name !== 'Image') continue
     const image = markdownImageData(view.state.doc, cursor.node)
-    if (!image || image.src !== source) continue
+    if (!image || image.src !== src) continue
     if (currentOccurrence === occurrence) return image
     currentOccurrence += 1
   }
   return null
 }
 
+function currentImageForCaption(
+  view: EditorView,
+  id: string,
+  src: string,
+  occurrence: number,
+): MarkdownImageData | null {
+  const active = view.state.field(markdownImageCaptionStateField)
+  return (
+    (active?.id === id ? currentImage(view, active.range.from) : null) ??
+    imageBySrcAndOccurrence(view, src, occurrence)
+  )
+}
+
+function currentCaption(view: EditorView, id: string) {
+  const active = view.state.field(markdownImageCaptionStateField)
+  if (active?.id !== id) return null
+  return unescapeMarkdownImageCaption(
+    view.state.doc.sliceString(active.altRange.from, active.altRange.to),
+  )
+}
+
+export function syncMarkdownImageCaptionInput(
+  view: EditorView,
+  previousState: EditorState,
+  changes: Transaction['changes'],
+) {
+  const active = view.state.field(markdownImageCaptionStateField)
+  if (!active) return
+  const caption = currentCaption(view, active.id)
+  if (caption === null) return
+  const previous = previousState.field(markdownImageCaptionStateField)
+  for (const element of view.dom.querySelectorAll<HTMLElement>('figcaption')) {
+    if (element.dataset['imageCaptionId'] === active.id) {
+      const input = element.querySelector<HTMLTextAreaElement>('textarea')
+      const selection =
+        input && previous?.id === active.id
+          ? {
+              end:
+                changes.mapPos(previous.altRange.from + input.selectionEnd, 1) -
+                active.altRange.from,
+              start:
+                changes.mapPos(
+                  previous.altRange.from + input.selectionStart,
+                  input.selectionStart === input.selectionEnd ? 1 : -1,
+                ) - active.altRange.from,
+            }
+          : undefined
+      updateMarkdownImageCaptionValue(element, caption, selection)
+      return
+    }
+  }
+}
+
 function updateCaption(view: EditorView, id: string, value: string) {
   const active = view.state.field(markdownImageCaptionStateField)
   if (active?.id !== id) return
   const image = currentImage(view, active.range.from)
-  if (!image) return
   const escaped = escapeMarkdownImageCaption(value)
-  if (view.state.doc.sliceString(image.altFrom, image.altTo) === escaped) return
+  if (
+    view.state.doc.sliceString(active.altRange.from, active.altRange.to) ===
+    escaped
+  )
+    return
   const captionInput =
     document.activeElement instanceof HTMLTextAreaElement
       ? document.activeElement
       : null
-  rememberCaptionDraft(view, id, value, captionInput ?? undefined)
+  rememberCaptionDraft(view, id, captionInput ?? undefined)
   const figure = captionInput?.closest('figure')
   view.dispatch({
     annotations: Transaction.userEvent.of('input.type'),
-    changes: { from: image.altFrom, insert: escaped, to: image.altTo },
+    changes: {
+      from: active.altRange.from,
+      insert: escaped,
+      to: active.altRange.to,
+    },
   })
-  if (figure) {
+  if (figure && image) {
     updateMarkdownImagePreview(figure, {
       alt: value,
-      source: view.state.doc.lineAt(image.from).text,
+      source: view.state.doc.lineAt(active.range.from).text,
       src: image.src,
     })
   }
@@ -124,24 +224,19 @@ function finishCaption(
   const active = view.state.field(markdownImageCaptionStateField)
   if (active?.id !== id) return
   const image = currentImage(view, active.range.from)
-  if (!image) {
-    view.dispatch({
-      effects: markdownImageCaptionEffect.of({ action: 'close', id }),
-    })
-    captionDraftByView.get(view)?.delete(id)
-    return
-  }
   const changes =
     cancel &&
-    view.state.doc.sliceString(image.altFrom, image.altTo) !== active.initialAlt
+    view.state.doc.sliceString(active.altRange.from, active.altRange.to) !==
+      active.initialAlt
       ? {
-          from: image.altFrom,
+          from: active.altRange.from,
           insert: active.initialAlt,
-          to: image.altTo,
+          to: active.altRange.to,
         }
       : undefined
-  const bodyClickPosition = bodyClickPositionByView.get(view)
-  bodyClickPositionByView.delete(view)
+  const bodyClick = bodyClickByView.get(view)
+  bodyClick?.cleanup()
+  bodyClickByView.delete(view)
   const input =
     document.activeElement instanceof HTMLTextAreaElement
       ? document.activeElement
@@ -149,17 +244,17 @@ function finishCaption(
   const changeDelta = changes
     ? changes.insert.length - (changes.to - changes.from)
     : 0
-  const lineTo = image.lineTo + changeDelta
+  const lineTo = (image?.lineTo ?? active.range.to) + changeDelta
   const nextLine =
     lineTo < view.state.doc.length + changeDelta ? lineTo + 1 : lineTo
   view.dispatch({
     ...(changes ? { changes } : {}),
     effects: markdownImageCaptionEffect.of({ action: 'close', id }),
-    selection: {
-      anchor: preserveSelection
-        ? (bodyClickPosition ?? view.state.selection.main.head)
-        : nextLine,
-    },
+    ...(!preserveSelection
+      ? { selection: { anchor: nextLine } }
+      : bodyClick && !bodyClick.shiftKey && !bodyClick.dragged
+        ? { selection: { anchor: bodyClick.position } }
+        : {}),
     scrollIntoView: cancel,
   })
   if (cancel && input)
@@ -175,23 +270,22 @@ function focusCaption(
   occurrence: number,
 ) {
   const active = view.state.field(markdownImageCaptionStateField)
-  const current =
-    (active?.id === id ? currentImage(view, active.range.from) : null) ??
-    imageBySourceAndOccurrence(view, image.src, occurrence) ??
-    image
-  const selected = selectionTouches(view.state, current.from, current.lineTo)
+  const resolved = currentImageForCaption(view, id, image.src, occurrence)
   const input = document.activeElement
   rememberCaptionDraft(
     view,
     id,
-    unescapeMarkdownImageCaption(current.alt),
     input instanceof HTMLTextAreaElement ? input : undefined,
   )
+  if (active?.id === id && resolved === null) return
+  const current = resolved ?? image
+  const selected = selectionTouches(view.state, current.from, current.lineTo)
   view.dispatch({
     effects: markdownImageCaptionEffect.of({
       action: 'open',
+      altRange: { from: current.altFrom, to: current.altTo },
       id,
-      initialAlt: current.alt,
+      initialAlt: active?.id === id ? active.initialAlt : current.alt,
       range: { from: current.nodeFrom, to: current.lineTo },
     }),
     ...(selected ? {} : { selection: { anchor: current.lineTo } }),
@@ -214,7 +308,6 @@ function history(view: EditorView, action: 'redo' | 'undo') {
       () => true,
     )
   const active = view.state.field(markdownImageCaptionStateField)
-  const image = active ? currentImage(view, active.range.from) : null
   if (!input.isConnected) {
     if (active) {
       view.dispatch({
@@ -228,14 +321,15 @@ function history(view: EditorView, action: 'redo' | 'undo') {
     view.focus()
     return
   }
-  if (image) input.value = unescapeMarkdownImageCaption(image.alt)
+  const caption = active ? currentCaption(view, active.id) : null
+  if (caption !== null) input.value = caption
   input.focus({ preventScroll: true })
   input.setSelectionRange(
     Math.min(selection.start, input.value.length),
     Math.min(selection.end, input.value.length),
     selection.direction,
   )
-  if (image) rememberCaptionDraft(view, active?.id ?? '', input.value, input)
+  if (active) rememberCaptionDraft(view, active.id, input)
 }
 
 function captionProps(
@@ -246,13 +340,26 @@ function captionProps(
 ) {
   const active = view.state.field(markdownImageCaptionStateField)
   return {
-    caption: unescapeMarkdownImageCaption(image.alt),
+    caption:
+      currentCaption(view, id) ?? unescapeMarkdownImageCaption(image.alt),
     editing: active?.id === id,
     onCancel: () => {
       finishCaption(view, id, true)
     },
     onChange: (value: string) => {
       updateCaption(view, id, value)
+    },
+    onBlur: (input: HTMLTextAreaElement) => {
+      rememberCaptionDraft(view, id, input, true)
+    },
+    onDetached: () => {
+      const active = view.state.field(markdownImageCaptionStateField)
+      if (active?.id !== id) return
+      const captionIsMounted = [
+        ...view.dom.querySelectorAll<HTMLElement>('figcaption'),
+      ].some((element) => element.dataset['imageCaptionId'] === id)
+      if (!captionIsMounted && syntaxTree(view.state).length >= active.range.to)
+        finishCaption(view, id, false, true)
     },
     onFinish: (returnFocus?: boolean, preserveSelection?: boolean) => {
       finishCaption(view, id, false, returnFocus, preserveSelection)
@@ -266,6 +373,18 @@ function captionProps(
   }
 }
 
+function captionPropsWithDraft(
+  view: EditorView,
+  image: MarkdownImageData,
+  id: string,
+  occurrence: number,
+) {
+  return {
+    draft: captionDraftByView.get(view)?.get(id),
+    props: captionProps(view, image, id, occurrence),
+  }
+}
+
 export function createMarkdownImageCaptionWidget(
   image: MarkdownImageData,
   id: string,
@@ -274,30 +393,33 @@ export function createMarkdownImageCaptionWidget(
 ) {
   return createBlockWidget(
     (view) => {
+      const current = currentImageForCaption(view, id, image.src, occurrence)
+      const initialImage = current ?? image
       const figure = createMarkdownImagePreview({
-        alt: unescapeMarkdownImageCaption(image.alt),
-        source: image.source,
-        src: image.src,
+        alt: unescapeMarkdownImageCaption(initialImage.alt),
+        source: initialImage.source,
+        src: initialImage.src,
         withCaption: true,
       })
-      const initialProps = captionProps(view, image, id, occurrence)
-      const draft = captionDraftByView.get(view)?.get(id)
-      const props = draft
-        ? { ...initialProps, caption: draft.caption }
-        : initialProps
+      const { draft, props } = captionPropsWithDraft(
+        view,
+        initialImage,
+        id,
+        occurrence,
+      )
       const caption = createMarkdownImageCaption(props)
+      caption.dataset['imageCaptionId'] = id
       figure.append(caption)
-      const selection = captionDraftByView.get(view)?.get(id)
       const input = caption.querySelector<HTMLTextAreaElement>('textarea')
-      if (selection && input) {
+      if (draft && input) {
         input.setSelectionRange(
-          Math.min(selection.start, input.value.length),
-          Math.min(selection.end, input.value.length),
-          selection.direction,
+          Math.min(draft.start, input.value.length),
+          Math.min(draft.end, input.value.length),
+          draft.direction,
         )
         captionDraftByView.get(view)?.delete(id)
       }
-      if (props.editing) {
+      if (props.editing && draft?.focused === true) {
         requestAnimationFrame(() => {
           if (
             input !== null &&
@@ -320,13 +442,12 @@ export function createMarkdownImageCaptionWidget(
           'figcaption textarea',
         )
         if (input && document.activeElement === input) {
-          rememberCaptionDraft(view, id, input.value, input)
+          rememberCaptionDraft(view, id, input)
         } else {
-          if (active?.id !== id) captionDraftByView.get(view)?.delete(id)
+          if (active?.id === id) updateCaptionDraftFocus(view, id, false)
+          else captionDraftByView.get(view)?.delete(id)
         }
-        const current =
-          (active?.id === id ? currentImage(view, active.range.from) : null) ??
-          imageBySourceAndOccurrence(view, image.src, occurrence)
+        const current = currentImageForCaption(view, id, image.src, occurrence)
         if (current)
           updateMarkdownImagePreview(figure, {
             alt: unescapeMarkdownImageCaption(current.alt),
@@ -335,16 +456,12 @@ export function createMarkdownImageCaptionWidget(
           })
         const caption = figure.querySelector<HTMLElement>('figcaption')
         if (!caption) return
-        const initialProps = captionProps(
+        const { props } = captionPropsWithDraft(
           view,
           current ?? image,
           id,
           occurrence,
         )
-        const draft = captionDraftByView.get(view)?.get(id)
-        const props = draft
-          ? { ...initialProps, caption: draft.caption }
-          : initialProps
         updateMarkdownImageCaption(caption, props)
       },
     },
