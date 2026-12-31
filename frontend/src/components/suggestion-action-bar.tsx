@@ -65,7 +65,7 @@ function StaleWarning({
         <span aria-hidden="true" className="font-mono text-primary">
           !
         </span>{' '}
-        提案のあとに書き換えられています。上は今の値との差分です。
+        提案のあとに内容が変わりました。上は今の値との差分です。
       </span>
       {values.map(([field, value]) => (
         <span className="block" key={field ?? 'original'}>

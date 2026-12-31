@@ -99,6 +99,10 @@ function createEditor(
   return { body, doc, history, host, layer, setSuggestion, view }
 }
 
+function readEditorOutput<Value>(body: { toJSON(): Value }, view: EditorView) {
+  return { body: body.toJSON(), editorFocused: view.hasFocus }
+}
+
 function dispatchKey(view: EditorView, key: string): void {
   view.contentDOM.dispatchEvent(
     new KeyboardEvent('keydown', { bubbles: true, key }),
@@ -1217,6 +1221,152 @@ describe('suggestion layer', () => {
     })
 
     expect(body.toJSON()).toEqual('  - list item\n\nlast line')
+  })
+
+  it.each([
+    { name: 'unordered', content: '  - list item', expected: '- list item' },
+    { name: 'ordered', content: '  1. list item', expected: '1. list item' },
+    {
+      name: 'deeply indented',
+      content: '    - list item',
+      expected: '  - list item',
+    },
+  ])(
+    'dedents an $name list item and keeps editor focus on Shift-Tab',
+    async ({ content, expected }) => {
+      const { body, view } = createEditor(content)
+      view.focus()
+
+      await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+
+      expect(readEditorOutput(body, view)).toEqual({
+        body: expected,
+        editorFocused: true,
+      })
+    },
+  )
+
+  it('dedents selected list lines when the cursor ends at the next blank line', async () => {
+    const content = '  - first item\n  1. second item\n\nlast line'
+    const blankLineStart = content.indexOf('\n\n') + 1
+    const { body, view } = createEditor(content)
+    act(() => {
+      view.dispatch({ selection: { anchor: 0, head: blankLineStart } })
+      view.focus()
+    })
+
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+
+    expect(readEditorOutput(body, view)).toEqual({
+      body: '- first item\n1. second item\n\nlast line',
+      editorFocused: true,
+    })
+  })
+
+  it('keeps editor focus when a list item cannot be dedented further', async () => {
+    const content = '- list item'
+    const { body, view } = createEditor(content)
+    view.focus()
+
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+
+    expect(readEditorOutput(body, view)).toEqual({
+      body: content,
+      editorFocused: true,
+    })
+  })
+
+  it('dedents a list item after a selected non-list line', async () => {
+    const content = 'intro\n  - list item'
+    const { body, view } = createEditor(content)
+    act(() => {
+      view.dispatch({ selection: { anchor: 0, head: content.length } })
+      view.focus()
+    })
+
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+
+    expect(readEditorOutput(body, view)).toEqual({
+      body: 'intro\n- list item',
+      editorFocused: true,
+    })
+  })
+
+  it('moves focus out of the editor when the selection contains no list item', async () => {
+    const previousButton = document.createElement('button')
+    document.body.append(previousButton)
+    cleanups.push(() => {
+      previousButton.remove()
+    })
+    const { view } = createEditor('plain text')
+    view.focus()
+
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+
+    expect(document.activeElement).toBe(previousButton)
+  })
+
+  it('moves focus out when a selection ends at a list line start', async () => {
+    const previousButton = document.createElement('button')
+    document.body.append(previousButton)
+    cleanups.push(() => {
+      previousButton.remove()
+    })
+    const content = 'plain text\n  - list item'
+    const listLineStart = content.indexOf('  -')
+    const { body, view } = createEditor(content)
+    act(() => {
+      view.dispatch({ selection: { anchor: 0, head: listLineStart } })
+      view.focus()
+    })
+
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+
+    const readOutput = () => ({
+      ...readEditorOutput(body, view),
+      focusMovedToPreviousButton: document.activeElement === previousButton,
+    })
+    expect(readOutput()).toEqual({
+      body: content,
+      editorFocused: false,
+      focusMovedToPreviousButton: true,
+    })
+  })
+
+  it('dedents a list item without resolving its open suggestion on Shift-Tab', async () => {
+    const content = '  - list item'
+    let resolution: string | undefined
+    const { body, host, setSuggestion, view } = createEditor(
+      content,
+      (decision) => {
+        resolution = decision
+      },
+    )
+    const from = content.indexOf('list item')
+    setSuggestion({
+      id: 'suggestion-list',
+      from,
+      to: content.length,
+      replacement: 'revised item',
+    })
+    act(() => {
+      view.dispatch({ selection: { anchor: from } })
+      view.focus()
+    })
+
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+
+    const readOutput = () => ({
+      ...readEditorOutput(body, view),
+      suggestionVisible: hasSuggestion(host),
+      resolution,
+    })
+    expect(readOutput()).toEqual({
+      body: '- list item',
+      suggestionVisible: true,
+      resolution: undefined,
+      editorFocused: true,
+    })
   })
 
   it('accepts a focused suggestion in a list before indenting on Tab', () => {

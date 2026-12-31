@@ -3,13 +3,14 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useEffect, useMemo } from 'react'
 import * as Y from 'yjs'
 
-import { addSource, setBody } from '#article/index'
+import { addSource, getBody, setBody } from '#article/index'
 import {
   type ArticleEditorPanel,
   ArticleEditorView,
   type ArticleEditorViewProps,
 } from '#components/article-editor-view'
 import { ArticleFileSyncBannerView } from '#components/article-file-sync-banner-view'
+import { storedProposalExtension } from '#editor/stored-proposal-extension'
 
 type StoryArgs = {
   layout: NonNullable<ArticleEditorViewProps['layout']>
@@ -21,6 +22,7 @@ type StoryArgs = {
   longOutline: boolean
   empty: boolean
   outlineMode: boolean
+  phoneTypography: boolean
 }
 
 function ArticleEditorPreview({
@@ -33,18 +35,50 @@ function ArticleEditorPreview({
   longOutline,
   empty,
   outlineMode,
+  phoneTypography,
 }: StoryArgs) {
   const doc = useMemo(() => {
     if (status !== 'ready') return undefined
     const nextDoc = new Y.Doc()
     if (empty) return nextDoc
-    const articleBody = longOutline
-      ? Array.from(
-          { length: 24 },
-          (_, index) => `## Section ${String(index + 1)}`,
-        ).join('\n')
-      : '# A clear starting point\n\nWrite the article here.\n\n## A supporting section\n\nAdd details that support the main idea.\n'
+    const articleBody = phoneTypography
+      ? '# Main heading\n\n## Supporting heading\n\n### Short detail\n\nThis paragraph is shown in the article editor.\n\nA proposed paragraph starts here.\n'
+      : longOutline
+        ? Array.from(
+            { length: 24 },
+            (_, index) => `## Section ${String(index + 1)}`,
+          ).join('\n')
+        : '# A clear starting point\n\nWrite the article here.\n\n## A supporting section\n\nAdd details that support the main idea.\n'
     setBody(nextDoc, articleBody)
+    if (phoneTypography) {
+      const original = 'A proposed paragraph starts here.'
+      const from = articleBody.indexOf(original)
+      const proposal = new Y.Map<unknown>()
+      proposal.set(
+        'from',
+        Y.relativePositionToJSON(
+          Y.createRelativePositionFromTypeIndex(getBody(nextDoc), from, 1),
+        ),
+      )
+      proposal.set(
+        'to',
+        Y.relativePositionToJSON(
+          Y.createRelativePositionFromTypeIndex(
+            getBody(nextDoc),
+            from + original.length,
+            -1,
+          ),
+        ),
+      )
+      proposal.set('original', original)
+      proposal.set('replacement', 'This suggested wording is ready to review.')
+      proposal.set('note', 'The paragraph has a clearer opening.')
+      proposal.set('status', 'pending')
+      proposal.set('createdAt', '2026-12-31T00:00:00.000Z')
+      nextDoc
+        .getMap<Y.Map<unknown>>('proposals')
+        .set('phone-proposal', proposal)
+    }
     if (sources)
       addSource(nextDoc, {
         id: 'story-source',
@@ -73,7 +107,11 @@ function ArticleEditorPreview({
         articleId="story-article"
         doc={doc}
         editorExtensions={
-          integrations ? () => [EditorView.lineWrapping] : undefined
+          doc && phoneTypography
+            ? () => [storedProposalExtension(doc)]
+            : integrations
+              ? () => [EditorView.lineWrapping]
+              : undefined
         }
         articleNotice={
           integrations
@@ -134,7 +172,11 @@ function ArticleEditorPreview({
             </section>
           ) : undefined
         }
-        title="A useful article"
+        title={
+          phoneTypography
+            ? 'A longer title that wraps neatly on a phone screen'
+            : 'A useful article'
+        }
         slug="field-notes"
         syncStatus={showSyncIssue ? 'unsynced' : undefined}
         syncError={
@@ -160,6 +202,7 @@ const meta = {
     longOutline: false,
     empty: false,
     outlineMode: false,
+    phoneTypography: false,
   },
 } satisfies Meta<StoryArgs>
 
@@ -210,6 +253,12 @@ export const TabletLongOutline: Story = {
 export const MobileArticle: Story = {
   name: 'the mobile layout shows the article full screen with the toolbar at the bottom.',
   args: { layout: 'mobile', initialPanel: 'body' },
+}
+
+export const MobileTypography: Story = {
+  name: 'the phone article wraps its title and shows three heading levels and a body suggestion.',
+  args: { layout: 'mobile', initialPanel: 'body', phoneTypography: true },
+  tags: ['mobile-only'],
 }
 
 export const MobileMemo: Story = {

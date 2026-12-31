@@ -18,6 +18,7 @@ import {
   findSuggestion,
 } from '#editor/suggestion-layer-controller-utils'
 import {
+  dedentSelectedListLines,
   indentListOrMoveToNextSuggestion,
   leadingSuggestions,
   moveToAdjacentSuggestion,
@@ -154,6 +155,7 @@ export class SuggestionLayerController {
       Prec.high(
         keymap.of([
           { key: 'Tab', run: indentListOrMoveToNextSuggestion },
+          { key: 'Shift-Tab', run: dedentSelectedListLines },
           { key: 'Escape', run: () => this.rejectFocusedSuggestion() },
           ...nextSuggestionKeys.map((key) => ({
             key: `Alt-${key}`,

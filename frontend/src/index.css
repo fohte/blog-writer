@@ -241,6 +241,19 @@ body[data-column-resizing] * {
   font-size: 16px;
 }
 
+.article-title-phone {
+  field-sizing: content;
+}
+
+.article-title-phone-type {
+  font-size: 22px;
+  line-height: 1.4;
+}
+
+.article-title-phone-gap {
+  margin-top: 34px;
+}
+
 @media (width < 64rem) {
   .memo-detail-body-wide,
   .memo-detail-body-wide .cm-content {

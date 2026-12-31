@@ -597,6 +597,7 @@ mod tests {
             frontmatter_template: String::new(),
             frontmatter_fields: Vec::new(),
             ogp_json_path: Some("data/card-links.json".to_owned()),
+            generated_paths: Vec::new(),
         };
         let service = ExportService::with_github_api_url(
             ExportConfig {

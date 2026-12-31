@@ -7,6 +7,7 @@ import { isNextSuggestionKey } from '#editor/suggestion-layer-navigation'
 
 export type ArticleTitleProps = {
   title: string
+  mobile?: boolean | undefined
   belowTitle?: ReactNode | undefined
   proposal?: ArticleMetadataProposalView | undefined
   onTitleChange: (title: string) => void
@@ -22,6 +23,7 @@ const markerPosition = {
 
 export function ArticleTitle({
   title,
+  mobile = false,
   belowTitle,
   proposal,
   onTitleChange,
@@ -37,6 +39,29 @@ export function ArticleTitle({
   const openPresentation =
     proposal?.open === true ? proposal.presentation : undefined
   const previousPresentation = useRef<typeof openPresentation>(undefined)
+  const handleTitleKeyDown = (
+    event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>,
+  ) => {
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- Safari reports keyCode 229 for some composition-ending keys.
+    if (event.nativeEvent.isComposing || (mobile && event.keyCode === 229))
+      return
+    if (isNextSuggestionKey(event)) {
+      if (onNextSuggestion?.() !== true) return
+    } else if (
+      proposal &&
+      event.key === 'Tab' &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey
+    ) {
+      proposal.onOpen()
+    } else if (mobile && event.key === 'Enter') {
+      event.preventDefault()
+      return
+    } else return
+    event.preventDefault()
+  }
 
   useEffect(() => {
     if (openId !== undefined) diffRef.current?.focus()
@@ -92,7 +117,7 @@ export function ArticleTitle({
           ) : null}
           <div
             aria-label={showTitleDiff ? 'タイトルの提案' : 'タイトル'}
-            className="text-3xl leading-snug font-bold break-words outline-1 outline-offset-8 outline-border outline-solid"
+            className={`${mobile ? 'article-title-phone-type' : 'text-3xl leading-snug'} font-bold break-words outline-1 outline-offset-8 outline-border outline-solid`}
             data-proposal-diff="true"
             ref={diffRef}
             role="group"
@@ -106,7 +131,11 @@ export function ArticleTitle({
           </div>
         </div>
         {belowTitle !== undefined && belowTitle !== null ? (
-          <div className={presentation === 'sheet' ? 'mt-7' : undefined}>
+          <div
+            className={
+              presentation === 'sheet' ? 'article-title-phone-gap' : undefined
+            }
+          >
             {belowTitle}
           </div>
         ) : null}
@@ -148,32 +177,31 @@ export function ArticleTitle({
             提案
           </button>
         ) : null}
-        <input
-          aria-label="タイトル"
-          className={`w-full bg-transparent text-3xl leading-snug font-bold outline-none placeholder:text-muted-foreground ${proposal && title !== '' ? 'underline decoration-tint-green-foreground decoration-dotted decoration-2 underline-offset-8' : ''}`}
-          onChange={(event) => {
-            onTitleChange(event.currentTarget.value)
-          }}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return
-            if (isNextSuggestionKey(event)) {
-              if (onNextSuggestion?.() !== true) return
-            } else if (
-              proposal &&
-              event.key === 'Tab' &&
-              !event.shiftKey &&
-              !event.altKey &&
-              !event.ctrlKey &&
-              !event.metaKey
-            ) {
-              proposal.onOpen()
-            } else return
-            event.preventDefault()
-          }}
-          placeholder="タイトル"
-          ref={inputRef}
-          value={title}
-        />
+        {mobile ? (
+          <textarea
+            aria-label="タイトル"
+            className={`article-title-phone article-title-phone-type block w-full resize-none overflow-hidden bg-transparent font-bold outline-none placeholder:text-muted-foreground ${proposal && title !== '' ? 'underline decoration-tint-green-foreground decoration-dotted decoration-2 underline-offset-6' : ''}`}
+            onChange={(event) => {
+              onTitleChange(event.currentTarget.value.replace(/[\r\n]/gu, ''))
+            }}
+            onKeyDown={handleTitleKeyDown}
+            placeholder="タイトル"
+            rows={1}
+            value={title}
+          />
+        ) : (
+          <input
+            aria-label="タイトル"
+            className={`w-full bg-transparent text-3xl leading-snug font-bold outline-none placeholder:text-muted-foreground ${proposal && title !== '' ? 'underline decoration-tint-green-foreground decoration-dotted decoration-2 underline-offset-8' : ''}`}
+            onChange={(event) => {
+              onTitleChange(event.currentTarget.value)
+            }}
+            onKeyDown={handleTitleKeyDown}
+            placeholder="タイトル"
+            ref={inputRef}
+            value={title}
+          />
+        )}
       </div>
       {belowTitle !== undefined && belowTitle !== null ? (
         <div>{belowTitle}</div>

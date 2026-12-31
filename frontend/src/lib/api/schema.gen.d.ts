@@ -148,6 +148,22 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/export/{destination_id}/articles/{article_id}/publication': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post: operations['start_article_publication']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/export/{destination_id}/frontmatter-fields/{key}/images': {
     parameters: {
       query?: never
@@ -449,6 +465,14 @@ export interface components {
       article_id: string
       body: string
       source_id: string
+    }
+    StartPublicationRequest: {
+      /** @description Publication date and time with an explicit numeric UTC offset. */
+      published_at: string
+      /** @description GitHub blob SHA for the article file shown by the client. */
+      sha: string
+      /** @description Slug that starts with an ASCII letter or digit and contains only ASCII letters, digits, dots, underscores, or hyphens. */
+      slug: string
     }
   }
   responses: never
@@ -1138,6 +1162,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description Article publication is already running */
+      423: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
       /** @description Export failed, including a GitHub API or image upload failure */
       500: {
         headers: {
@@ -1205,6 +1238,87 @@ export interface operations {
         }
       }
       /** @description GitHub preview status lookup failed */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Export publishing is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  start_article_publication: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description Configured export destination ID */
+        destination_id: string
+        /** @description Article ID */
+        article_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StartPublicationRequest']
+      }
+    }
+    responses: {
+      /** @description Publication accepted and continues in the background */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Invalid slug, publication date, open pull request, article file, or frontmatter; or the target article path is occupied */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Destination not found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The article file SHA differs from the version shown by the client */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Publication is already running for this article */
+      423: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Publication could not be started */
       500: {
         headers: {
           [name: string]: unknown

@@ -862,6 +862,16 @@
               }
             }
           },
+          "423": {
+            "description": "Article publication is already running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Export failed, including a GitHub API or image upload failure",
             "content": {
@@ -961,6 +971,106 @@
           },
           "500": {
             "description": "GitHub preview status lookup failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Export publishing is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/export/{destination_id}/articles/{article_id}/publication": {
+      "post": {
+        "operationId": "start_article_publication",
+        "parameters": [
+          {
+            "name": "destination_id",
+            "in": "path",
+            "description": "Configured export destination ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "article_id",
+            "in": "path",
+            "description": "Article ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartPublicationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Publication accepted and continues in the background"
+          },
+          "400": {
+            "description": "Invalid slug, publication date, open pull request, article file, or frontmatter; or the target article path is occupied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Destination not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The article file SHA differs from the version shown by the client",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Publication is already running for this article",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Publication could not be started",
             "content": {
               "application/json": {
                 "schema": {
@@ -1825,6 +1935,26 @@
           },
           "source_id": {
             "type": "string"
+          }
+        }
+      },
+      "StartPublicationRequest": {
+        "type": "object",
+        "required": ["slug", "published_at", "sha"],
+        "properties": {
+          "published_at": {
+            "type": "string",
+            "description": "Publication date and time with an explicit numeric UTC offset.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?[+-]\\d{2}:\\d{2}$"
+          },
+          "sha": {
+            "type": "string",
+            "description": "GitHub blob SHA for the article file shown by the client."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug that starts with an ASCII letter or digit and contains only ASCII letters, digits, dots, underscores, or hyphens.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
           }
         }
       }

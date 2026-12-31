@@ -12,7 +12,7 @@ use utoipa_axum::router::OpenApiRouter;
 use crate::{
     config::ExportConfig,
     error::{AppError, ErrorResponse},
-    export::{self, ExportError, ExportService},
+    export::{self, ExportError, ExportService, PublicationService},
     frontend, health,
     host_origin::{HostOriginPolicy, enforce_host_origin},
     images::{self, ImagePublisher},
@@ -33,6 +33,7 @@ struct ApiDefinition;
 #[derive(Clone)]
 pub struct AppState {
     pub export: Option<ExportService>,
+    pub(crate) publication: Option<PublicationService>,
     pub(crate) image_publisher: Option<ImagePublisher>,
     pub database: Option<AnyPool>,
     pub sync: Option<SyncService>,
@@ -52,6 +53,7 @@ impl Default for AppState {
     fn default() -> Self {
         Self {
             export: None,
+            publication: None,
             image_publisher: None,
             database: None,
             sync: None,
@@ -82,8 +84,14 @@ impl AppState {
             .and_then(|export| export.images.as_ref())
             .map(ImagePublisher::new)
             .transpose()?;
+        let export = export.map(ExportService::new).transpose()?;
+        let publication = export
+            .as_ref()
+            .zip(sync.as_ref())
+            .map(|(export, sync)| PublicationService::new(export.clone(), sync.clone()));
         Ok(Self {
-            export: export.map(ExportService::new).transpose()?,
+            export,
+            publication,
             image_publisher,
             database,
             sync,
@@ -450,6 +458,7 @@ mod tests {
                     frontmatter_template: "title: {{ title }}".to_owned(),
                     frontmatter_fields,
                     ogp_json_path: None,
+                    generated_paths: Vec::new(),
                 }],
                 octo_sts_url: "https://sts.example".to_owned(),
                 octo_sts_identity: "writer-export".to_owned(),

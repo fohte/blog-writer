@@ -43,6 +43,9 @@ pub async fn serve(config: Config) -> Result<(), Box<dyn Error + Send + Sync>> {
     if let Some(file_sync) = &state.file_sync {
         file_sync.start().await?;
     }
+    if let Some(publication) = &state.publication {
+        publication.start().await?;
+    }
     let app = app_for_config(state, mcp_enabled, config.allowed_hosts, host_origin_policy);
     let listener = TcpListener::bind(config.bind_addr).await?;
 

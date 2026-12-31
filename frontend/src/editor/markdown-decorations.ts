@@ -238,9 +238,12 @@ class MarkdownDecorationPlugin {
       return
     }
 
+    const treeChanged =
+      syntaxTree(update.startState) !== syntaxTree(update.state)
     if (
       !update.docChanged &&
       !update.selectionSet &&
+      !treeChanged &&
       !update.transactions.some((transaction) =>
         transaction.effects.some(
           (effect) =>

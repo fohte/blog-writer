@@ -94,7 +94,7 @@ impl ExportService {
     pub(super) async fn create_commit_on_branch(
         &self,
         request: BranchCommitRequest<'_>,
-    ) -> Result<(), ExportError> {
+    ) -> Result<String, ExportError> {
         let BranchCommitRequest {
             owner,
             repo,
@@ -168,7 +168,7 @@ impl ExportService {
         if created.oid.is_empty() {
             return Err(ExportError::InvalidResponse);
         }
-        Ok(())
+        Ok(created.oid)
     }
 
     fn graphql_url(&self) -> Result<Url, ExportError> {
