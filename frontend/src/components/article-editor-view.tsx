@@ -50,7 +50,6 @@ export type {
   ArticleEditorIntegrationProps,
   ArticleEditorPanel,
   ArticleEditorViewProps,
-  ArticlePublishContext,
 } from '#components/article-editor-types'
 
 function isArticleEditorPanel(value: string): value is ArticleEditorPanel {

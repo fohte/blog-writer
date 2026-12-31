@@ -28,12 +28,12 @@ export type ArticlePublishContext = ArticleEditorContext & {
   syncStatus: SyncState | undefined
   onBack: () => void
 }
-export type ArticleFileSyncIntegration = {
+type ArticleFileSyncIntegration = {
   enabled: boolean
   configurationError: string | undefined
   dialog: (context: ArticleEditorContext) => ReactNode
 }
-export type ArticlePublishIntegration = {
+type ArticlePublishIntegration = {
   active: boolean
   available: boolean
   screen: (context: ArticlePublishContext) => ReactNode
