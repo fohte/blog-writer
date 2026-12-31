@@ -2,7 +2,9 @@ import { EditorView } from '@codemirror/view'
 import { act } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
+import * as Y from 'yjs'
 
+import { getBody } from '#article/body'
 import { mountMarkdownEditor } from '#editor/__tests__/markdown-editor-setup.test'
 import { createSuggestionLayer } from '#editor/suggestion-layer'
 
@@ -25,13 +27,17 @@ function editorFor(
   from: number,
   to: number,
   replacement: string,
+  prepareDoc?: (doc: Y.Doc) => void,
 ) {
   const layer = createSuggestionLayer()
   const { body, content, history, host } = mountMarkdownEditor(
     source,
     [layer.extension],
     undefined,
-    { initialSelection: { anchor: from } },
+    {
+      initialSelection: { anchor: from },
+      ...(prepareDoc === undefined ? {} : { prepareDoc }),
+    },
   )
   const view = content ? EditorView.findFromDOM(content) : null
   if (!view || !content) throw new Error('The Markdown editor did not mount')
@@ -45,6 +51,34 @@ function editorFor(
     view.dispatch({ selection: { anchor: from } })
   })
   return { body, content, history, host, layer, view }
+}
+
+function seedEvidence(
+  doc: Y.Doc,
+  from: number,
+  to: number,
+  claim: string,
+): void {
+  const body = getBody(doc)
+  const evidence = new Y.Map<unknown>()
+  evidence.set(
+    'from',
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(body, from, 1),
+    ),
+  )
+  evidence.set(
+    'to',
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(body, to, -1),
+    ),
+  )
+  evidence.set('claim', claim)
+  evidence.set('sourceId', null)
+  evidence.set('quote', claim)
+  evidence.set('verdict', 'supported')
+  evidence.set('checkedAt', '2026-01-01T00:00:00.000Z')
+  doc.getMap<Y.Map<unknown>>('evidence').set('evidence-example', evidence)
 }
 
 const blockFixtures = [
@@ -368,7 +402,7 @@ describe('suggestion acceptance cursor', () => {
     },
   )
 
-  it('moves into the following blank line when deletion ends before a CardLink', () => {
+  it('uses the preceding blank line when deletion ends before a CardLink', () => {
     const card = '<CardLink href="https://example.test/card" />'
     const source = `Intro.\n\nRemove this paragraph.\n\n${card}\n\nTail.`
     const from = source.indexOf('Remove this paragraph.')
@@ -386,8 +420,77 @@ describe('suggestion acceptance cursor', () => {
     })
     expect(readOutput()).toEqual({
       body: `Intro.\n\n${card}\n\nTail.`,
-      cursor: 'Intro.\n\n'.length + card.length + 1,
+      cursor: 'Intro.\n'.length,
       cardCount: 1,
+    })
+  })
+
+  it('keeps the deleted location visible before a tall table', () => {
+    const table = [
+      '| Name | Value |',
+      '| --- | --- |',
+      ...Array.from(
+        { length: 30 },
+        (_, index) => `| Row ${String(index)} | Value |`,
+      ),
+    ].join('\n')
+    const source = `Intro paragraph.\n\nRemove this paragraph.\n\n${table}\n\nTail paragraph.`
+    const from = source.indexOf('Remove this paragraph.')
+    const to = source.indexOf(table)
+    const { body, view } = editorFor(source, from, to, '')
+    view.scrollDOM.style.height = '500px'
+    view.scrollDOM.style.overflowY = 'auto'
+
+    act(() => {
+      dispatchKey(view, 'Tab')
+    })
+
+    const cursorRect = view.coordsAtPos(view.state.selection.main.head)
+    const scrollRect = view.scrollDOM.getBoundingClientRect()
+    const readOutput = () => ({
+      body: body.toJSON(),
+      cursor: view.state.selection.main.head,
+      cursorVisible:
+        cursorRect !== null &&
+        cursorRect.top >= scrollRect.top &&
+        cursorRect.bottom <= scrollRect.bottom,
+    })
+    expect(readOutput()).toEqual({
+      body: `Intro paragraph.\n\n${table}\n\nTail paragraph.`,
+      cursor: 'Intro paragraph.\n'.length,
+      cursorVisible: true,
+    })
+  })
+
+  it('keeps a CardLink rendered when deleting evidence-backed text before it', async () => {
+    const claim = 'Remove this paragraph.'
+    const card = '<CardLink href="https://example.test/guide" />'
+    const source = `${claim}\n\n${card}\n\nTail paragraph.`
+    const { body, content, view } = editorFor(
+      source,
+      0,
+      claim.length + 2,
+      '',
+      (doc) => {
+        seedEvidence(doc, 0, claim.length, claim)
+      },
+    )
+
+    act(() => {
+      dispatchKey(view, 'Tab')
+    })
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      cursor: view.state.selection.main.head,
+      cardCount: content.querySelectorAll('[data-mdx-card-link]').length,
+    })
+    await vi.waitFor(() => {
+      expect(readOutput()).toEqual({
+        body: `${card}\n\nTail paragraph.`,
+        cursor: card.length + 1,
+        cardCount: 1,
+      })
     })
   })
 
