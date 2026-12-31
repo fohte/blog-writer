@@ -1,14 +1,15 @@
+import '#index.css'
+
 import { syntaxTreeAvailable } from '@codemirror/language'
 import { EditorView } from '@codemirror/view'
 import { act } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { page, userEvent } from 'vitest/browser'
+import { userEvent } from 'vitest/browser'
 import * as Y from 'yjs'
 
 import { mountMarkdownEditor } from '#editor/__tests__/markdown-editor-setup.test'
 import { DomWidget } from '#editor/dom-widget'
 import { createSuggestionLayer } from '#editor/suggestion-layer'
-import { dispatchDragEvents } from '#test-support/browser.test-support.test'
 
 function seedEvidence(
   doc: Y.Doc,
@@ -55,7 +56,10 @@ const imageSource =
 const clickableImageSource = imageSource
 const mermaidSource = '```mermaid\ngraph LR\n  Draft --> Preview\n```'
 const localImageSource =
-  "![Sample](data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='1'%20height='1'%3E%3C/svg%3E)"
+  "![Sample](data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='320'%20height='180'%3E%3C/svg%3E)"
+const imageGridSource = `<ImageGrid>\n${localImageSource}\n${localImageSource}\n</ImageGrid>`
+const cardLinkSource = '<CardLink href="https://docs.example.test/card" />'
+const speakerDeckSource = '<SpeakerDeck id="deck123" />'
 const linkTableSource = [
   '| Feature | Guide |',
   '| --- | --- |',
@@ -486,7 +490,7 @@ describe('Markdown block widget interactions', () => {
     })
   })
 
-  it('preserves block previews when text above them changes with move handles enabled', async () => {
+  it('preserves block previews when text above them changes', async () => {
     const source = [
       'top',
       '',
@@ -500,9 +504,8 @@ describe('Markdown block widget interactions', () => {
       '',
       'end',
     ].join('\n')
-    const { body, content, host } = mountMarkdownEditor(source, [], undefined, {
+    const { body, content } = mountMarkdownEditor(source, [], undefined, {
       initialSelection: { anchor: 'top'.length },
-      showMoveHandles: true,
     })
     const view = content ? EditorView.findFromDOM(content) : null
     if (!view || !content) throw new Error('The Markdown editor did not mount')
@@ -533,7 +536,6 @@ describe('Markdown block widget interactions', () => {
         body: body.toJSON(),
         diagramCount: content.querySelectorAll('svg').length,
         previewCount: content.querySelectorAll('table, figure').length,
-        handleCount: host.querySelectorAll('.cm-block-drag-handle').length,
         renderCount: toDOM.mock.calls.length,
         svgReused: content.querySelector('svg') === initialSvg,
       })
@@ -541,13 +543,154 @@ describe('Markdown block widget interactions', () => {
         body: source.replace('top', 'top updated'),
         diagramCount: 1,
         previewCount: 4,
-        handleCount: 6,
         renderCount: initialRenderCount,
         svgReused: true,
       })
     } finally {
       toDOM.mockRestore()
     }
+  })
+
+  it('shows no move handles next to Markdown text or rendered previews', async () => {
+    const source = [
+      '# Heading',
+      '',
+      'Paragraph.',
+      '',
+      tableSource,
+      '',
+      localImageSource,
+      '',
+      mermaidSource,
+      '',
+      imageGridSource,
+      '',
+      cardLinkSource,
+      '',
+      speakerDeckSource,
+    ].join('\n')
+    const { content } = mountMarkdownEditor(source, [], undefined, {
+      enableBlockMovement: true,
+      initialSelection: { anchor: 0 },
+    })
+    if (!content) throw new Error('The Markdown editor did not mount')
+    await vi.waitUntil(
+      () => content.querySelectorAll('.cm-markdown-block-widget').length === 6,
+    )
+
+    const readOutput = () => ({
+      blockHandleCount: content.querySelectorAll('.cm-block-drag-handle')
+        .length,
+      handleGlyphVisible: content.textContent.includes('⠿'),
+      renderedWidgetCount: content.querySelectorAll('.cm-markdown-block-widget')
+        .length,
+    })
+    expect(readOutput()).toEqual({
+      blockHandleCount: 0,
+      handleGlyphVisible: false,
+      renderedWidgetCount: 6,
+    })
+  })
+
+  it.each([
+    {
+      block: 'table',
+      markdown: tableSource,
+      selector: 'table td',
+    },
+    {
+      block: 'image',
+      markdown: localImageSource,
+      selector: 'figure img',
+    },
+    {
+      block: 'Mermaid diagram',
+      markdown: mermaidSource,
+      selector: 'svg',
+    },
+  ])(
+    'moves a $block after the next paragraph from its preview with Alt plus Down',
+    async ({ markdown, selector }) => {
+      const source = `Before paragraph.\n\n${markdown}\n\nAfter paragraph.`
+      const { body, content } = mountMarkdownEditor(source, [], undefined, {
+        enableBlockMovement: true,
+        initialSelection: { anchor: source.length },
+      })
+      if (!content) throw new Error('The Markdown editor did not mount')
+      const view = EditorView.findFromDOM(content)
+      if (!view) throw new Error('The Markdown editor view did not mount')
+      const preview = await vi.waitUntil(() =>
+        content.querySelector<HTMLElement>(selector),
+      )
+      const widget = preview.closest<HTMLElement>('.cm-markdown-block-widget')
+      if (!widget) throw new Error('The block widget did not mount')
+
+      await act(async () => {
+        await userEvent.click(widget)
+        await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}')
+      })
+
+      const moved = `Before paragraph.\n\nAfter paragraph.\n\n${markdown}\n`
+      const blockFrom = moved.indexOf(markdown)
+      const readOutput = () => ({
+        body: body.toJSON(),
+        editor: view.state.doc.toString(),
+        cursorInsideBlock:
+          view.state.selection.main.head >= blockFrom &&
+          view.state.selection.main.head <= blockFrom + markdown.length,
+      })
+      expect(readOutput()).toEqual({
+        body: moved,
+        editor: moved,
+        cursorInsideBlock: true,
+      })
+    },
+  )
+
+  it('enters SpeakerDeck source from its top margin and moves it with Alt plus Down', async () => {
+    const markdown = '<SpeakerDeck id="deck123" />'
+    const source = `Before paragraph.\n\n${markdown}\n\nAfter paragraph.`
+    const { body, content } = mountMarkdownEditor(source, [], undefined, {
+      enableBlockMovement: true,
+      initialSelection: { anchor: source.length },
+    })
+    if (!content) throw new Error('The Markdown editor did not mount')
+    const view = EditorView.findFromDOM(content)
+    if (!view) throw new Error('The Markdown editor view did not mount')
+    const widget = await vi.waitUntil(() =>
+      content.querySelector<HTMLElement>(
+        '.cm-markdown-block-widget:has(iframe)',
+      ),
+    )
+    const frame = widget.querySelector('iframe')
+    const preview = frame?.parentElement
+    if (!preview) throw new Error('The SpeakerDeck preview did not mount')
+    const widgetRect = widget.getBoundingClientRect()
+    const previewRect = preview.getBoundingClientRect()
+    const topMargin = previewRect.top - widgetRect.top
+    if (topMargin <= 0)
+      throw new Error('The SpeakerDeck top margin is outside its block widget')
+
+    await act(async () => {
+      await userEvent.click(widget, {
+        position: { x: widgetRect.width / 2, y: topMargin / 2 },
+      })
+      await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}')
+    })
+
+    const moved = `Before paragraph.\n\nAfter paragraph.\n\n${markdown}\n`
+    const readOutput = () => ({
+      body: body.toJSON(),
+      editor: view.state.doc.toString(),
+      sourceVisible: hasEditorSource(content, markdown),
+      cursor: view.state.selection.main.head,
+    })
+    expect(readOutput()).toEqual({
+      body: moved,
+      editor: moved,
+      sourceVisible: true,
+      cursor: moved.indexOf(markdown),
+    })
   })
 
   it.each([
@@ -594,622 +737,6 @@ describe('Markdown block widget interactions', () => {
       })
     },
   )
-
-  it('keeps move handles on rendered blocks and moves a table from its menu', async () => {
-    const source = [
-      'Before paragraph.',
-      '',
-      tableSource,
-      '',
-      imageSource,
-      '',
-      mermaidSource,
-      '',
-      'After paragraph.',
-    ].join('\n')
-    const { body, content, host } = mountMarkdownEditor(source, [], undefined, {
-      showMoveHandles: true,
-      initialSelection: { anchor: 0 },
-    })
-    if (!content) throw new Error('The Markdown editor did not mount')
-    const handles = host.querySelectorAll<HTMLButtonElement>(
-      '.cm-block-drag-handle',
-    )
-    const tableHandle = handles[1]
-    if (!tableHandle) throw new Error('The table move handle did not mount')
-
-    await act(async () => {
-      await userEvent.click(tableHandle)
-    })
-    const menuItemElements = [
-      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-    ]
-    const moveDown = menuItemElements.find(
-      (item) => item.textContent === 'Move down',
-    )
-    const menuItems = menuItemElements.map((item) => item.textContent)
-    if (!moveDown) throw new Error('The table Move down action did not mount')
-    await act(async () => {
-      await userEvent.click(moveDown)
-    })
-
-    const readOutput = () => ({
-      body: body.toJSON(),
-      handleCount: handles.length,
-      menuItems,
-      previewCount: content.querySelectorAll('table, figure').length,
-    })
-    expect(readOutput()).toEqual({
-      body: [
-        'Before paragraph.',
-        '',
-        imageSource,
-        '',
-        tableSource,
-        '',
-        mermaidSource,
-        '',
-        'After paragraph.',
-      ].join('\n'),
-      handleCount: 5,
-      menuItems: ['Move up', 'Move down'],
-      previewCount: 3,
-    })
-  })
-
-  it.each([
-    {
-      scenario: 'at the start of the document',
-      block: 'table',
-      markdown: tableSource,
-      previewSelector: 'table',
-      source: `${tableSource}\n\nAfter paragraph.`,
-      handleIndex: 0,
-      expectedBody: `After paragraph.\n\n${tableSource}\n`,
-      expectedHandleCount: 2,
-      expectedMoveResult: 'success',
-    },
-    {
-      scenario: 'at the start of the document',
-      block: 'image',
-      markdown: imageSource,
-      previewSelector: 'figure',
-      source: `${imageSource}\n\nAfter paragraph.`,
-      handleIndex: 0,
-      expectedBody: `After paragraph.\n\n${imageSource}\n`,
-      expectedHandleCount: 2,
-      expectedMoveResult: 'success',
-    },
-    {
-      scenario: 'at the start of the document',
-      block: 'Mermaid diagram',
-      markdown: mermaidSource,
-      previewSelector: 'figure',
-      source: `${mermaidSource}\n\nAfter paragraph.`,
-      handleIndex: 0,
-      expectedBody: `After paragraph.\n\n${mermaidSource}\n`,
-      expectedHandleCount: 2,
-      expectedMoveResult: 'success',
-    },
-    {
-      scenario: 'after a paragraph',
-      block: 'table',
-      markdown: tableSource,
-      previewSelector: 'table',
-      source: `Before paragraph.\n\n${tableSource}\n\nAfter paragraph.`,
-      handleIndex: 1,
-      expectedBody: `Before paragraph.\n\nAfter paragraph.\n\n${tableSource}\n`,
-      expectedHandleCount: 3,
-      expectedMoveResult: 'success',
-    },
-    {
-      scenario: 'after a paragraph with a leading space',
-      block: 'image',
-      markdown: localImageSource,
-      previewSelector: 'figure',
-      source: `Before paragraph.\n\n ${localImageSource}\n\nAfter paragraph.`,
-      handleIndex: 1,
-      expectedBody: `Before paragraph.\n\n After paragraph.\n\n${localImageSource}\n`,
-      expectedHandleCount: 3,
-      expectedMoveResult: 'success',
-    },
-  ])(
-    'uses the $block handle position for a drag $scenario',
-    async ({
-      block,
-      expectedBody,
-      expectedHandleCount,
-      expectedMoveResult,
-      handleIndex,
-      markdown,
-      previewSelector,
-      source,
-    }) => {
-      const { body, content, history, host } = mountMarkdownEditor(
-        source,
-        [],
-        undefined,
-        {
-          initialSelection: { anchor: source.length },
-          showMoveHandles: true,
-        },
-      )
-      const handle = host.querySelectorAll<HTMLButtonElement>(
-        '.cm-block-drag-handle',
-      )[handleIndex]
-      const target = [
-        ...(content?.querySelectorAll<HTMLElement>('.cm-line') ?? []),
-      ].find((line) => line.textContent.includes('After paragraph.'))
-      if (!content || !handle || !target)
-        throw new Error(
-          `The leading ${block} handle or drop target did not mount`,
-        )
-      const targetText = [...target.childNodes].find(
-        (node): node is Text =>
-          node.nodeType === Node.TEXT_NODE &&
-          node.textContent?.includes('After paragraph.') === true,
-      )
-      if (!targetText)
-        throw new Error('The drop target paragraph did not render as text')
-      const targetTextOffset =
-        targetText.textContent.indexOf('After paragraph.')
-      const targetRange = document.createRange()
-      targetRange.setStart(targetText, targetTextOffset)
-      targetRange.setEnd(targetText, targetTextOffset + 1)
-      const view = EditorView.findFromDOM(content)
-      if (!view) throw new Error('The Markdown editor did not mount')
-      await act(async () => {
-        await vi.waitUntil(() => {
-          const textBounds = targetRange.getBoundingClientRect()
-          const lineBounds = target.getBoundingClientRect()
-          return (
-            view.posAtCoords({
-              x: textBounds.left + textBounds.width / 2,
-              y: lineBounds.bottom - 1,
-            }) !== null
-          )
-        })
-      })
-      const textBounds = targetRange.getBoundingClientRect()
-      const lineBounds = target.getBoundingClientRect()
-      const moveResults: string[] = []
-      const moveHistory = history.move.bind(history)
-      const move = vi
-        .spyOn(history, 'move')
-        .mockImplementation((input, view) => {
-          const result = moveHistory(input, view)
-          moveResults.push(
-            result.match(
-              () => 'success',
-              (error) => error.message,
-            ),
-          )
-          return result
-        })
-      act(() => {
-        dispatchDragEvents(handle, target, {
-          x: textBounds.left + textBounds.width / 2,
-          y: lineBounds.bottom - 1,
-        })
-      })
-
-      const readOutput = () => ({
-        body: body.toJSON(),
-        handleCount: host.querySelectorAll('.cm-block-drag-handle').length,
-        moveCalls: move.mock.calls.map(([input]) => input),
-        moveResults,
-        previewCount: content.querySelectorAll(previewSelector).length,
-      })
-      expect(readOutput()).toEqual({
-        body: expectedBody,
-        handleCount: expectedHandleCount,
-        moveCalls: [
-          { from: source.indexOf(markdown), destination: source.length },
-        ],
-        moveResults: [expectedMoveResult],
-        previewCount: 1,
-      })
-    },
-  )
-
-  it('moves an indented image from its own move menu', async () => {
-    const source = `Before paragraph.\n\n ${localImageSource}\n\nAfter paragraph.`
-    const { body, content, history, host } = mountMarkdownEditor(
-      source,
-      [],
-      undefined,
-      {
-        initialSelection: { anchor: source.length },
-        showMoveHandles: true,
-      },
-    )
-    if (!content) throw new Error('The Markdown editor did not mount')
-    await act(async () => {
-      await vi.waitUntil(() => content.querySelector('figure') !== null)
-    })
-    const handle = host.querySelector<HTMLButtonElement>(
-      '.cm-markdown-block-widget-handle .cm-block-drag-handle',
-    )
-    if (!handle) throw new Error('The indented image move handle did not mount')
-
-    const move = vi.spyOn(history, 'move')
-    await act(async () => {
-      await userEvent.click(handle)
-    })
-    const menuItems = [
-      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-    ]
-    const readMenu = () =>
-      menuItems.map(({ disabled, textContent }) => ({
-        disabled,
-        label: textContent,
-      }))
-    const moveDown = menuItems.find((item) => item.textContent === 'Move down')
-    if (!moveDown) throw new Error('The image Move down action did not mount')
-    await act(async () => {
-      await userEvent.click(moveDown)
-    })
-
-    const readOutput = () => ({
-      body: body.toJSON(),
-      menu: readMenu(),
-      moveCalls: move.mock.calls.map(([input]) => input),
-    })
-    expect(readOutput()).toEqual({
-      body: `Before paragraph.\n\n After paragraph.\n\n${localImageSource}\n`,
-      menu: [
-        { disabled: false, label: 'Move up' },
-        { disabled: false, label: 'Move down' },
-      ],
-      moveCalls: [
-        {
-          from: source.indexOf(localImageSource),
-          destination: source.length,
-        },
-      ],
-    })
-  })
-
-  it('opens the Mermaid handle beside a table without changing source rejected by move validation', async () => {
-    const source = `${tableSource}\n${mermaidSource}\n\nAfter paragraph.`
-    const { body, content, history, host } = mountMarkdownEditor(
-      source,
-      [],
-      undefined,
-      {
-        initialSelection: { anchor: source.length },
-        showMoveHandles: true,
-      },
-    )
-    const handle = host.querySelectorAll<HTMLButtonElement>(
-      '.cm-block-drag-handle',
-    )[1]
-    if (!content || !handle)
-      throw new Error('The adjacent Mermaid handle did not mount')
-    const moveResults: string[] = []
-    const moveHistory = history.move.bind(history)
-    const move = vi.spyOn(history, 'move').mockImplementation((input, view) => {
-      const result = moveHistory(input, view)
-      moveResults.push(
-        result.match(
-          () => 'success',
-          (error) => error.message,
-        ),
-      )
-      return result
-    })
-    await act(async () => {
-      await userEvent.click(
-        page.getByRole('button', { name: 'Move block' }).nth(1),
-      )
-    })
-    const moveDown = [
-      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-    ].find((item) => item.textContent === 'Move down')
-    if (!moveDown) throw new Error('The Mermaid Move down action did not mount')
-    await act(async () => {
-      await userEvent.click(moveDown)
-    })
-
-    const readOutput = () => ({
-      body: body.toJSON(),
-      editorSourceVisible: hasEditorSource(content, mermaidSource),
-      handleCount: host.querySelectorAll('.cm-block-drag-handle').length,
-      moveCalls: move.mock.calls.map(([input]) => input),
-      moveResults,
-      previewCount: content.querySelectorAll('table, figure').length,
-    })
-    expect(readOutput()).toEqual({
-      body: source,
-      editorSourceVisible: false,
-      handleCount: 3,
-      moveCalls: [
-        {
-          from: source.indexOf(mermaidSource),
-          destination: source.length,
-        },
-      ],
-      moveResults: ['The move would change Markdown block structure'],
-      previewCount: 2,
-    })
-  })
-
-  it.each([
-    { block: 'table', markdown: tableSource, previewSelector: 'table' },
-    { block: 'image', markdown: imageSource, previewSelector: 'figure' },
-    {
-      block: 'Mermaid diagram',
-      markdown: mermaidSource,
-      previewSelector: 'figure',
-    },
-  ])(
-    'keeps the leading $block move handle usable',
-    async ({ block, markdown, previewSelector }) => {
-      const source = `${markdown}\n\nAfter paragraph.`
-      const { body, content, host } = mountMarkdownEditor(
-        source,
-        [],
-        undefined,
-        {
-          initialSelection: { anchor: source.length },
-          showMoveHandles: true,
-        },
-      )
-      const handle = host.querySelector<HTMLButtonElement>(
-        '.cm-block-drag-handle',
-      )
-      if (!content || !handle)
-        throw new Error(`The leading ${block} handle did not mount`)
-      await act(async () => {
-        await userEvent.click(
-          page.getByRole('button', { name: 'Move block' }).first(),
-        )
-      })
-      const menu = document.querySelector('[role="menu"]')
-      const menuItems =
-        menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
-      if (!menuItems)
-        throw new Error(`The leading ${block} move menu did not mount`)
-      const moveDown = [...menuItems].find(
-        (item) => item.textContent === 'Move down',
-      )
-      if (!moveDown)
-        throw new Error(`The leading ${block} Move down action is missing`)
-      await act(async () => {
-        await userEvent.click(moveDown)
-      })
-
-      const readOutput = () => ({
-        body: body.toJSON(),
-        handleCount: host.querySelectorAll('.cm-block-drag-handle').length,
-        menuItems: [...menuItems].map((item) => item.textContent),
-        sourceVisible: hasEditorSource(content, markdown),
-        previewCount: content.querySelectorAll(previewSelector).length,
-      })
-      expect(readOutput()).toEqual({
-        body: `After paragraph.\n\n${markdown}\n`,
-        handleCount: 2,
-        menuItems: ['Move up', 'Move down'],
-        sourceVisible: false,
-        previewCount: 1,
-      })
-    },
-  )
-
-  it('keeps paragraph and adjacent block handles on separate rows', async () => {
-    const source = `Top paragraph.\n${tableSource}\n${mermaidSource}`
-    const { content, host } = mountMarkdownEditor(source, [], undefined, {
-      initialSelection: { anchor: source.length },
-      showMoveHandles: true,
-    })
-    const handles = host.querySelectorAll<HTMLButtonElement>(
-      '.cm-block-drag-handle',
-    )
-    const table = content?.querySelector('table')
-    if (!content || !table || handles.length < 2)
-      throw new Error('The paragraph or adjacent block handle did not mount')
-
-    await act(async () => {
-      await vi.waitUntil(() => {
-        const first = handles[0]?.getBoundingClientRect()
-        const second = handles[1]?.getBoundingClientRect()
-        return (
-          first !== undefined &&
-          second !== undefined &&
-          (first.bottom <= second.top || second.bottom <= first.top)
-        )
-      })
-    })
-
-    const paragraph = handles[0]?.getBoundingClientRect()
-    const block = handles[1]?.getBoundingClientRect()
-    if (!paragraph || !block) throw new Error('A move handle has no geometry')
-
-    const readOutput = () => ({
-      handleCount: handles.length,
-      handlesOverlap:
-        paragraph.left < block.right &&
-        block.left < paragraph.right &&
-        paragraph.top < block.bottom &&
-        block.top < paragraph.bottom,
-      previewCount: content.querySelectorAll('table, figure').length,
-    })
-    expect(readOutput()).toEqual({
-      handleCount: 3,
-      handlesOverlap: false,
-      previewCount: 2,
-    })
-  })
-
-  it.each([
-    {
-      block: 'table',
-      markdown: tableSource,
-      previewSelector: 'table',
-      sourcePreviewCount: 0,
-    },
-    {
-      block: 'image',
-      markdown: imageSource,
-      previewSelector: 'figure',
-      sourcePreviewCount: 1,
-    },
-    {
-      block: 'Mermaid diagram',
-      markdown: mermaidSource,
-      previewSelector: 'figure',
-      sourcePreviewCount: 1,
-    },
-  ])(
-    'keeps the $block handle usable after entering its Markdown source',
-    async ({ block, markdown, previewSelector, sourcePreviewCount }) => {
-      const source = `Before paragraph.\n\n${markdown}\n\nAfter paragraph.`
-      const { body, content, host, history } = mountMarkdownEditor(
-        source,
-        [],
-        undefined,
-        {
-          showMoveHandles: true,
-          initialSelection: { anchor: source.indexOf(markdown) + 2 },
-        },
-      )
-      if (!content) throw new Error('The Markdown editor did not mount')
-      if (block === 'Mermaid diagram') {
-        await act(async () => {
-          await vi.waitUntil(() => content.querySelector('svg') !== null)
-        })
-      }
-      const afterSource = {
-        body: body.toJSON(),
-        previewCount: content.querySelectorAll(previewSelector).length,
-        sourceVisible: hasEditorSource(content, markdown),
-        handleCount: host.querySelectorAll('.cm-block-drag-handle').length,
-      }
-      const handle = host.querySelectorAll<HTMLButtonElement>(
-        '.cm-block-drag-handle',
-      )[1]
-      if (!handle) throw new Error(`The ${block} move handle did not mount`)
-
-      const move = vi.spyOn(history, 'move')
-      await act(async () => {
-        await userEvent.click(
-          page.getByRole('button', { name: 'Move block' }).nth(1),
-        )
-      })
-      const menuItemElements = [
-        ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-      ]
-      const afterHandle = {
-        previewCount: content.querySelectorAll(previewSelector).length,
-        sourceVisible: hasEditorSource(content, markdown),
-        menuItems: menuItemElements.map((item) => item.textContent),
-        handleCount: host.querySelectorAll('.cm-block-drag-handle').length,
-      }
-      const moveDown = menuItemElements.find(
-        (item) => item.textContent === 'Move down',
-      )
-      if (!moveDown)
-        throw new Error(`The ${block} Move down action did not mount`)
-      await act(async () => {
-        await userEvent.click(moveDown)
-      })
-
-      const readOutput = () => ({
-        afterSource,
-        afterHandle,
-        body: body.toJSON(),
-        moveCalls: move.mock.calls.map(([input]) => input),
-      })
-      expect(readOutput()).toEqual({
-        afterSource: {
-          body: source,
-          previewCount: sourcePreviewCount,
-          sourceVisible: true,
-          handleCount: 3,
-        },
-        afterHandle: {
-          previewCount: sourcePreviewCount,
-          sourceVisible: true,
-          menuItems: ['Move up', 'Move down'],
-          handleCount: 3,
-        },
-        body: `Before paragraph.\n\nAfter paragraph.\n\n${markdown}\n`,
-        moveCalls: [
-          { from: source.indexOf(markdown), destination: source.length },
-        ],
-      })
-    },
-  )
-
-  it('moves a block from its handle after earlier text shifts its position', async () => {
-    const source = [
-      'Before paragraph.',
-      '',
-      tableSource,
-      '',
-      imageSource,
-      '',
-      'After paragraph.',
-    ].join('\n')
-    const { body, content, host } = mountMarkdownEditor(source, [], undefined, {
-      showMoveHandles: true,
-      initialSelection: { anchor: 0 },
-    })
-    const view = content ? EditorView.findFromDOM(content) : null
-    const initialTableHandle = host.querySelectorAll<HTMLButtonElement>(
-      '.cm-block-drag-handle',
-    )[1]
-    if (!view || !content || !initialTableHandle)
-      throw new Error('The table move handle did not mount')
-
-    act(() => {
-      view.dispatch({
-        changes: {
-          from: 'Before paragraph.'.length,
-          insert: ' revised',
-        },
-      })
-    })
-    const tableHandle = host.querySelectorAll<HTMLButtonElement>(
-      '.cm-block-drag-handle',
-    )[1]
-    if (!tableHandle)
-      throw new Error('The updated table move handle did not mount')
-
-    await act(async () => {
-      await userEvent.click(tableHandle)
-    })
-    const menuItemElements = [
-      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-    ]
-    const moveDown = menuItemElements.find(
-      (item) => item.textContent === 'Move down',
-    )
-    const menuItems = menuItemElements.map((item) => item.textContent)
-    if (!moveDown) throw new Error('The table Move down action did not mount')
-    await act(async () => {
-      await userEvent.click(moveDown)
-    })
-
-    const readOutput = () => ({
-      body: body.toJSON(),
-      handleCount: host.querySelectorAll('.cm-block-drag-handle').length,
-      menuItems,
-    })
-    expect(readOutput()).toEqual({
-      body: [
-        'Before paragraph. revised',
-        '',
-        imageSource,
-        '',
-        tableSource,
-        '',
-        'After paragraph.',
-      ].join('\n'),
-      handleCount: 4,
-      menuItems: ['Move up', 'Move down'],
-    })
-  })
 
   it.each([
     { block: 'table', markdown: tableSource, previewSelector: 'table' },

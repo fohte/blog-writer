@@ -17,12 +17,12 @@ function BlockMoveMenuPreview({ firstBlock, heading, open }: StoryArgs) {
       <button
         aria-expanded={open}
         aria-haspopup="menu"
-        aria-label={heading ? 'Move heading' : 'Move paragraph'}
+        aria-label={heading ? 'Move heading' : 'Move block'}
         className="rounded p-2 text-muted-foreground hover:bg-accent"
         ref={anchor}
         type="button"
       >
-        ⠿
+        {heading ? '⋮⋮' : '移動'}
       </button>
       <BlockMoveMenu
         actions={[
@@ -59,7 +59,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Open: Story = {
-  name: 'the block handle shows the available moves.',
+  name: 'the move menu shows the available actions.',
 }
 
 export const FirstBlock: Story = {

@@ -10,13 +10,12 @@ import { GFM } from '@lezer/markdown'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { page, userEvent } from 'vitest/browser'
+import { userEvent } from 'vitest/browser'
 import { yCollab } from 'y-codemirror.next'
 import * as Y from 'yjs'
 
 import { getBody, setBody } from '#article/index'
 import { MarkdownEditor } from '#components/markdown-editor'
-import { createBodyMenuEditor as createBodyMenuEditorForTest } from '#outline/body-menu-editor.test-support.test'
 import {
   ArticleOutline,
   createMoveHistory,
@@ -30,25 +29,51 @@ function asMarkdown(...lines: string[]): string {
   return lines.join('\n')
 }
 
-function bodyDragHandle(
-  view: EditorView,
-  from: number,
-): HTMLButtonElement | undefined {
-  return [
-    ...view.dom.querySelectorAll<HTMLButtonElement>('.cm-block-drag-handle'),
-  ].find((button) => {
-    const positionDOM = button.closest('.cm-block-drag-handle-wrapper')
-    return (
-      positionDOM instanceof HTMLElement &&
-      view.posAtDOM(positionDOM, -1) === from
+function mountOutlineWithBodyEditor(markdownText: string) {
+  const doc = new Y.Doc()
+  setBody(doc, markdownText)
+  const body = getBody(doc)
+  const history = createMoveHistory(doc)
+  const editorHost = document.createElement('div')
+  const outlineHost = document.createElement('div')
+  document.body.append(editorHost, outlineHost)
+  const editorRoot = createRoot(editorHost)
+  const outlineRoot = createRoot(outlineHost)
+  const viewRef: { current: EditorView | null } = { current: null }
+  cleanups.push(() => {
+    act(() => {
+      editorRoot.unmount()
+      outlineRoot.unmount()
+    })
+    history.destroy()
+    doc.destroy()
+    editorHost.remove()
+    outlineHost.remove()
+  })
+
+  act(() => {
+    editorRoot.render(
+      createElement(MarkdownEditor, {
+        extensions: [createOutlineEditorExtension(history)],
+        history,
+        onViewChange: (view: EditorView | null) => {
+          viewRef.current = view
+        },
+        text: body,
+      }),
     )
   })
-}
+  const view = viewRef.current
+  if (view === null) throw new Error('The markdown editor did not mount')
+  act(() => {
+    outlineRoot.render(createElement(ArticleOutline, { doc, history, view }))
+  })
 
-function createBodyMenuEditor(markdownText: string) {
-  const editor = createBodyMenuEditorForTest(markdownText)
-  cleanups.push(editor.cleanup)
-  return editor
+  const source = outlineHost.querySelector<HTMLButtonElement>(
+    'button[aria-label="Move Overview"]',
+  )
+  if (!source) throw new Error('The outline heading is missing')
+  return { body, history, source, view }
 }
 
 beforeEach(() => {
@@ -63,331 +88,6 @@ afterEach(() => {
 })
 
 describe('outline interactions', () => {
-  it('opens a body handle menu after composition and moves the block with one undo', async () => {
-    const markdownText = 'First paragraph.\n\nSecond paragraph.\n'
-    const { body, view } = createBodyMenuEditor(markdownText)
-
-    const handle = view.dom.querySelector<HTMLButtonElement>(
-      '.cm-block-drag-handle',
-    )
-    if (!handle) throw new Error('The body move handle is missing')
-    view.contentDOM.dispatchEvent(
-      new CompositionEvent('compositionstart', {
-        bubbles: true,
-        data: '日本語',
-      }),
-    )
-    handle.click()
-    const menuDuringComposition = document.querySelector('[role="menu"]')
-    view.contentDOM.dispatchEvent(
-      new CompositionEvent('compositionend', {
-        bubbles: true,
-        data: '日本語',
-      }),
-    )
-    const handleAfterComposition = bodyDragHandle(view, 0)
-    if (!handleAfterComposition)
-      throw new Error('The body move handle did not return after composition')
-
-    await act(async () => {
-      await userEvent.click(handleAfterComposition)
-    })
-
-    const menuButtons = [
-      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-    ]
-    const menuItems = menuButtons.map((item) => ({
-      label: item.textContent,
-      disabled: item.disabled,
-    }))
-    const moveDown = menuButtons.find(
-      (item) => item.textContent === 'Move down',
-    )
-    if (!moveDown) throw new Error('The Move down item is missing')
-    await act(async () => {
-      await userEvent.click(moveDown)
-    })
-    const afterMove = body.toJSON()
-    const modifier = navigator.platform.includes('Mac') ? 'Meta' : 'Control'
-    await act(async () => {
-      view.focus()
-      await userEvent.keyboard(`{${modifier}>}z{/${modifier}}`)
-    })
-
-    const readOutput = () => ({
-      menuDuringComposition: menuDuringComposition !== null,
-      menuItems,
-      afterMove,
-      afterUndo: body.toJSON(),
-      editor: view.state.doc.toString(),
-    })
-    expect(readOutput()).toEqual({
-      menuDuringComposition: false,
-      menuItems: [
-        { label: 'Move up', disabled: true },
-        { label: 'Move down', disabled: false },
-      ],
-      afterMove: 'Second paragraph.\n\nFirst paragraph.\n',
-      afterUndo: markdownText,
-      editor: markdownText,
-    })
-  })
-
-  it('closes a body handle menu when the handle is clicked again', async () => {
-    const { view } = createBodyMenuEditor(
-      asMarkdown('First paragraph.', '', 'Second paragraph.', ''),
-    )
-    const handle = view.dom.querySelector<HTMLButtonElement>(
-      '.cm-block-drag-handle',
-    )
-    if (!handle) throw new Error('The body move handle is missing')
-
-    await act(async () => {
-      await userEvent.click(handle)
-      await userEvent.click(handle)
-    })
-
-    const readOutput = () => ({
-      expanded: handle.getAttribute('aria-expanded'),
-      menuOpen:
-        document.querySelector('[role="menu"]')?.hasAttribute('data-open') ??
-        false,
-    })
-    expect(readOutput()).toEqual({
-      expanded: 'false',
-      menuOpen: false,
-    })
-  })
-
-  it('recomputes a body move after a remote edit changes the neighboring blocks', async () => {
-    const markdownText = asMarkdown('A', '', 'BBBBBB', '', 'C', '')
-    const { body, doc, view } = createBodyMenuEditor(markdownText)
-    const handle = view.dom.querySelector<HTMLButtonElement>(
-      '.cm-block-drag-handle',
-    )
-    if (!handle) throw new Error('The body move handle is missing')
-    await act(async () => {
-      await userEvent.click(handle)
-    })
-
-    const peer = new Y.Doc()
-    Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc))
-    cleanups.push(() => {
-      peer.destroy()
-    })
-    const peerBody = getBody(peer)
-    const replacedFrom = markdownText.indexOf('BBBBBB')
-    peerBody.delete(replacedFrom, 'BBBBBB'.length)
-    peerBody.insert(
-      replacedFrom,
-      asMarkdown(
-        'Replacement block one is longer',
-        '',
-        'Replacement block two is longer',
-      ),
-    )
-    await act(async () => {
-      Y.applyUpdate(
-        doc,
-        Y.encodeStateAsUpdate(peer, Y.encodeStateVector(doc)),
-        'remote',
-      )
-      await Promise.resolve()
-    })
-
-    const moveDown = page.getByRole('menuitem', { name: 'Move down' })
-    await act(async () => {
-      await userEvent.click(moveDown)
-    })
-
-    const readOutput = () => ({
-      body: body.toJSON(),
-      editor: view.state.doc.toString(),
-      menuOpen:
-        document.querySelector('[role="menu"]')?.hasAttribute('data-open') ??
-        false,
-    })
-    expect(readOutput()).toEqual({
-      body: asMarkdown(
-        'Replacement block one is longer',
-        '',
-        'A',
-        '',
-        'Replacement block two is longer',
-        '',
-        'C',
-        '',
-      ),
-      editor: asMarkdown(
-        'Replacement block one is longer',
-        '',
-        'A',
-        '',
-        'Replacement block two is longer',
-        '',
-        'C',
-        '',
-      ),
-      menuOpen: false,
-    })
-  })
-
-  it('offers Make child from a body heading handle', async () => {
-    const markdownText = asMarkdown(
-      '# Alpha',
-      '',
-      'Alpha section.',
-      '',
-      '# Beta',
-      '',
-      'Beta section.',
-      '',
-    )
-    const { body, view } = createBodyMenuEditor(markdownText)
-    const handles = [
-      ...view.dom.querySelectorAll<HTMLButtonElement>('.cm-block-drag-handle'),
-    ]
-    const betaHandle = handles[2]
-    if (!betaHandle) throw new Error('The Beta body move handle is missing')
-
-    await act(async () => {
-      await userEvent.click(betaHandle)
-    })
-    const menuItems = [
-      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-    ].map((item) => ({ label: item.textContent, disabled: item.disabled }))
-    const makeChild = page.getByRole('menuitem', { name: 'Make child' })
-    await act(async () => {
-      await userEvent.click(makeChild)
-    })
-    const afterMove = body.toJSON()
-    const modifier = navigator.platform.includes('Mac') ? 'Meta' : 'Control'
-    await act(async () => {
-      view.focus()
-      await userEvent.keyboard(`{${modifier}>}z{/${modifier}}`)
-    })
-
-    const readOutput = () => ({
-      menuItems,
-      afterMove,
-      afterUndo: body.toJSON(),
-      editor: view.state.doc.toString(),
-    })
-    expect(readOutput()).toEqual({
-      menuItems: [
-        { label: 'Move up', disabled: false },
-        { label: 'Move down', disabled: true },
-        { label: 'Make child', disabled: false },
-      ],
-      afterMove: asMarkdown(
-        '# Alpha',
-        '',
-        'Alpha section.',
-        '',
-        '## Beta',
-        '',
-        'Beta section.',
-        '',
-      ),
-      afterUndo: markdownText,
-      editor: markdownText,
-    })
-  })
-
-  it('offers Make child only from a heading handle', async () => {
-    const markdownText = asMarkdown(
-      '# Alpha',
-      '',
-      'Alpha section.',
-      '',
-      '# Beta',
-      '',
-      'Beta section.',
-      '',
-    )
-    const { body, view } = createBodyMenuEditor(markdownText)
-    const handles = [
-      ...view.dom.querySelectorAll<HTMLButtonElement>('.cm-block-drag-handle'),
-    ]
-    const alphaParagraphHandle = handles[1]
-    const betaHandle = handles[2]
-    if (!alphaParagraphHandle || !betaHandle)
-      throw new Error('The body move handles are missing')
-
-    const readMenuItems = () =>
-      [
-        ...document.querySelectorAll<HTMLButtonElement>(
-          '[role="menu"][data-open] [role="menuitem"]',
-        ),
-      ].map((item) => ({ label: item.textContent, disabled: item.disabled }))
-
-    await act(async () => {
-      await userEvent.click(alphaParagraphHandle)
-    })
-    const paragraphMenuItems = readMenuItems()
-    await act(async () => {
-      await userEvent.click(alphaParagraphHandle)
-      await userEvent.click(betaHandle)
-    })
-    const headingMenuItems = readMenuItems()
-    const makeChild = page.getByRole('menuitem', { name: 'Make child' })
-    await act(async () => {
-      await userEvent.click(makeChild)
-    })
-
-    const readOutput = () => ({
-      paragraphMenuItems,
-      headingMenuItems,
-      afterMove: body.toJSON(),
-    })
-    expect(readOutput()).toEqual({
-      paragraphMenuItems: [
-        { label: 'Move up', disabled: false },
-        { label: 'Move down', disabled: false },
-      ],
-      headingMenuItems: [
-        { label: 'Move up', disabled: false },
-        { label: 'Move down', disabled: true },
-        { label: 'Make child', disabled: false },
-      ],
-      afterMove: asMarkdown(
-        '# Alpha',
-        '',
-        'Alpha section.',
-        '',
-        '## Beta',
-        '',
-        'Beta section.',
-        '',
-      ),
-    })
-  })
-
-  it('disables Make child on the first heading', async () => {
-    const { view } = createBodyMenuEditor(
-      asMarkdown('# Alpha', '', 'Alpha section.', '', '# Beta', ''),
-    )
-    const handle = view.dom.querySelector<HTMLButtonElement>(
-      '.cm-block-drag-handle',
-    )
-    if (!handle) throw new Error('The first heading move handle is missing')
-
-    await act(async () => {
-      await userEvent.click(handle)
-    })
-
-    const menuItems = [
-      ...document.querySelectorAll<HTMLButtonElement>(
-        '[role="menu"][data-open] [role="menuitem"]',
-      ),
-    ].map((item) => ({ label: item.textContent, disabled: item.disabled }))
-    expect(menuItems).toEqual([
-      { label: 'Move up', disabled: true },
-      { label: 'Move down', disabled: false },
-      { label: 'Make child', disabled: true },
-    ])
-  })
-
   it('moves the editor selection to the heading chosen in the outline', async () => {
     const markdownText = asMarkdown(
       '# Overview',
@@ -441,6 +141,80 @@ describe('outline interactions', () => {
     expect(readSelection()).toEqual({
       selection: markdownText.indexOf('# Details'),
       activeHeadings: ['false', 'true'],
+    })
+  })
+
+  it.each([
+    { dropFraction: 0.25, side: 'upper half' },
+    { dropFraction: 0.95, side: 'lower half' },
+  ])(
+    'drops a heading dragged from the outline into the $side of a body block',
+    async ({ dropFraction }) => {
+      const markdownText =
+        '# Overview\n\nFirst section.\n\n# Details\n\nSecond section.\n\n# Summary\n\nThird section.'
+      const { body, history, source, view } =
+        mountOutlineWithBodyEditor(markdownText)
+      const targetFrom = markdownText.indexOf('# Summary')
+      const targetStart = view.coordsAtPos(targetFrom)
+      const targetEnd = view.coordsAtPos(markdownText.length - 1)
+      if (!targetStart || !targetEnd)
+        throw new Error('The outline heading or body destination is missing')
+      const dropPosition = {
+        x: targetStart.left + 1,
+        y:
+          targetStart.top + (targetEnd.bottom - targetStart.top) * dropFraction,
+      }
+      await vi.waitUntil(() => view.posAtCoords(dropPosition) !== null)
+      const move = vi.spyOn(history, 'move')
+      act(() => {
+        dispatchDragEvents(source, view.contentDOM, dropPosition)
+      })
+
+      const destination = dropFraction < 0.5 ? targetFrom : markdownText.length
+      const expectedBody =
+        dropFraction < 0.5
+          ? '# Details\n\nSecond section.\n\n# Overview\n\nFirst section.\n\n# Summary\n\nThird section.'
+          : '# Details\n\nSecond section.\n\n# Summary\n\nThird section.\n\n# Overview\n\nFirst section.\n'
+      const readOutput = () => ({
+        body: body.toJSON(),
+        editor: view.state.doc.toString(),
+        moveCalls: move.mock.calls.map(([input]) => input),
+      })
+      expect(readOutput()).toEqual({
+        body: expectedBody,
+        editor: expectedBody,
+        moveCalls: [{ from: 0, destination }],
+      })
+    },
+  )
+
+  it('drops an outline heading at the end of the body editor', async () => {
+    const markdownText =
+      '# Overview\n\nFirst section.\n\n# Details\n\nSecond section.'
+    const { body, history, source, view } =
+      mountOutlineWithBodyEditor(markdownText)
+    const move = vi.spyOn(history, 'move')
+    const end = view.coordsAtPos(markdownText.length)
+    if (!end) throw new Error('The body end is missing')
+    const dropPosition = { x: end.left, y: end.bottom - 1 }
+    await vi.waitUntil(
+      () => view.posAtCoords(dropPosition) === markdownText.length,
+    )
+    act(() => {
+      dispatchDragEvents(source, view.contentDOM, dropPosition)
+    })
+
+    const expectedBody =
+      '# Details\n\nSecond section.\n\n# Overview\n\nFirst section.\n'
+    const readOutput = () => ({
+      body: body.toJSON(),
+      editor: view.state.doc.toString(),
+      moveCalls: move.mock.calls.map(([input]) => input),
+    })
+    expect(readOutput()).toEqual({
+      body: expectedBody,
+      editor: expectedBody,
+      moveCalls: [{ from: 0, destination: markdownText.length }],
     })
   })
 
@@ -681,12 +455,10 @@ describe('outline interactions', () => {
     const readOutput = () => ({
       body: body.toJSON(),
       editor: view.state.doc.toString(),
-      handleCount: view.dom.querySelectorAll('.cm-block-drag-handle').length,
     })
     expect(readOutput()).toEqual({
       body: '# Details\n\nSecond section.\n\n# Overview\n\nFirst section.\n',
       editor: '# Details\n\nSecond section.\n\n# Overview\n\nFirst section.\n',
-      handleCount: 4,
     })
   })
 
@@ -780,359 +552,6 @@ describe('outline interactions', () => {
       error: null,
       headings: ['Overview', 'Details'],
     })
-  })
-
-  it.each([
-    {
-      name: 'the lower half of the last paragraph',
-      sourceText: 'First paragraph.',
-      markdownText: 'First paragraph.\n\nSecond paragraph.\n',
-      targetText: 'Second paragraph.',
-      dropHeight: 0.75,
-      expected: 'Second paragraph.\n\nFirst paragraph.\n',
-    },
-    {
-      name: 'the lower half of a paragraph before another paragraph',
-      sourceText: 'First paragraph.',
-      markdownText:
-        'First paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n',
-      targetText: 'Second paragraph.',
-      dropHeight: 0.75,
-      expected: 'Second paragraph.\n\nFirst paragraph.\n\nThird paragraph.\n',
-    },
-    {
-      name: 'the upper half of a paragraph after another paragraph',
-      sourceText: 'Third paragraph.',
-      markdownText:
-        'First paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n',
-      targetText: 'Second paragraph.',
-      dropHeight: 0.25,
-      expected: 'First paragraph.\n\nThird paragraph.\n\nSecond paragraph.\n',
-    },
-  ])(
-    'uses the drop half to place a Markdown block at $name',
-    async ({ markdownText, sourceText, targetText, dropHeight, expected }) => {
-      const doc = new Y.Doc()
-      setBody(doc, markdownText)
-      const body = getBody(doc)
-      const history = createMoveHistory(doc)
-      const editorHost = document.createElement('div')
-      document.body.append(editorHost)
-      const view = new EditorView({
-        parent: editorHost,
-        state: EditorState.create({
-          doc: markdownText,
-          extensions: [
-            markdown({ extensions: GFM }),
-            yCollab(body, null, { undoManager: false }),
-            createOutlineEditorExtension(history),
-          ],
-        }),
-      })
-      cleanups.push(() => {
-        view.destroy()
-        history.destroy()
-        doc.destroy()
-        editorHost.remove()
-      })
-
-      const handles = view.dom.querySelectorAll<HTMLElement>(
-        '.cm-block-drag-handle',
-      )
-      const sourceLine = [
-        ...view.dom.querySelectorAll<HTMLElement>('.cm-line'),
-      ].find((line) => line.textContent.endsWith(sourceText))
-      const sourceHandle = bodyDragHandle(
-        view,
-        markdownText.indexOf(sourceText),
-      )
-      if (handles.length === 0 || !sourceLine || !sourceHandle)
-        throw new Error('The body drag source or target is missing')
-      const targetLine = [
-        ...view.dom.querySelectorAll<HTMLElement>('.cm-line'),
-      ].find((line) => line.textContent.endsWith(targetText))
-      if (!targetLine)
-        throw new Error(
-          `The drop target "${targetText}" is missing from the editor`,
-        )
-      const bounds = targetLine.getBoundingClientRect()
-      await act(async () => {
-        await userEvent.dragAndDrop(sourceHandle, targetLine, {
-          targetPosition: {
-            x: bounds.width / 2,
-            y: bounds.height * dropHeight,
-          },
-        })
-      })
-
-      const readOutput = () => ({
-        body: body.toJSON(),
-        editor: view.state.doc.toString(),
-        menuOpen: document.querySelector('[role="menu"]') !== null,
-      })
-      expect(readOutput()).toEqual({
-        body: expected,
-        editor: expected,
-        menuOpen: false,
-      })
-    },
-  )
-  it('moves a block when the drop position is at the end of the document', async () => {
-    const markdownText =
-      'First paragraph.\n\nSecond paragraph.\n\nThird paragraph.'
-    const { body, history, view } = createBodyMenuEditor(markdownText)
-    const sourceHandle = bodyDragHandle(view, 0)
-    const end = view.coordsAtPos(markdownText.length)
-    if (!sourceHandle || !end)
-      throw new Error('The source handle or document end has no geometry')
-    const dropPosition = {
-      x: end.left,
-      y: end.top + (end.bottom - end.top) * 0.75,
-    }
-    await act(async () => {
-      await vi.waitUntil(
-        () => view.posAtCoords(dropPosition) === markdownText.length,
-      )
-    })
-    const dropPositions: (number | null)[] = []
-    const posAtCoords = view.posAtCoords.bind(view)
-    vi.spyOn(view, 'posAtCoords').mockImplementation((coords) => {
-      const position = posAtCoords(coords)
-      dropPositions.push(position)
-      return position
-    })
-    const move = vi.spyOn(history, 'move')
-
-    act(() => {
-      dispatchDragEvents(sourceHandle, view.contentDOM, dropPosition)
-    })
-
-    const readOutput = () => ({
-      body: body.toJSON(),
-      editor: view.state.doc.toString(),
-      lastDropPosition: dropPositions.at(-1),
-      moveCalls: move.mock.calls.map(([input]) => input),
-    })
-    expect(readOutput()).toEqual({
-      body: 'Second paragraph.\n\nThird paragraph.\n\nFirst paragraph.\n',
-      editor: 'Second paragraph.\n\nThird paragraph.\n\nFirst paragraph.\n',
-      lastDropPosition: markdownText.length,
-      moveCalls: [{ from: 0, destination: markdownText.length }],
-    })
-  })
-
-  it('keeps body drag handles clear of text at mobile width', async () => {
-    const markdownText =
-      '# Overview\n\nA first paragraph.\n\n## Details\n\nA second paragraph.\n'
-    await page.viewport(320, 800)
-    const doc = new Y.Doc()
-    setBody(doc, markdownText)
-    const body = getBody(doc)
-    const history = createMoveHistory(doc)
-    const host = document.createElement('div')
-    host.style.width = '320px'
-    host.style.height = '32rem'
-    document.body.append(host)
-    const root = createRoot(host)
-    const viewRef: { current: EditorView | null } = { current: null }
-    cleanups.push(() => {
-      act(() => {
-        root.unmount()
-      })
-      history.destroy()
-      doc.destroy()
-      host.remove()
-    })
-
-    try {
-      act(() => {
-        root.render(
-          createElement(MarkdownEditor, {
-            extensions: [createOutlineEditorExtension(history)],
-            history,
-            initialSelection: { anchor: 0 },
-            onViewChange: (view: EditorView | null) => {
-              viewRef.current = view
-            },
-            text: body,
-          }),
-        )
-      })
-
-      const view = viewRef.current
-      if (view === null) throw new Error('The markdown editor did not mount')
-      const findLines = () => {
-        const lines = [...view.dom.querySelectorAll<HTMLElement>('.cm-line')]
-        return {
-          headingLine: lines.find((line) =>
-            line.classList.contains('cm-md-heading-1'),
-          ),
-          paragraphLine: lines.find((line) =>
-            line.textContent.endsWith('A first paragraph.'),
-          ),
-          subheadingLine: lines.find((line) =>
-            line.classList.contains('cm-md-heading-2'),
-          ),
-        }
-      }
-      await vi.waitUntil(() => {
-        const { headingLine, paragraphLine, subheadingLine } = findLines()
-        return (
-          headingLine !== undefined &&
-          paragraphLine !== undefined &&
-          subheadingLine !== undefined
-        )
-      })
-      const { headingLine, paragraphLine, subheadingLine } = findLines()
-      if (!headingLine || !paragraphLine || !subheadingLine)
-        throw new Error('A heading or paragraph line is missing')
-
-      const paragraphStart = markdownText.indexOf('A first paragraph.')
-      const subheadingStart = markdownText.indexOf('## Details')
-      const handleIsCentered = (line: HTMLElement, from: number) => {
-        const handle = bodyDragHandle(view, from)
-        if (!handle) return false
-        const handleRect = handle.getBoundingClientRect()
-        const lineRect = line.getBoundingClientRect()
-        return (
-          Math.abs(
-            handleRect.top +
-              handleRect.height / 2 -
-              (lineRect.top + lineRect.height / 2),
-          ) < 1
-        )
-      }
-      await act(async () => {
-        await vi.waitUntil(
-          () =>
-            handleIsCentered(headingLine, 0) &&
-            handleIsCentered(paragraphLine, paragraphStart) &&
-            handleIsCentered(subheadingLine, subheadingStart),
-        )
-      })
-
-      const measureLine = (line: HTMLElement, from: number) => {
-        const handle = bodyDragHandle(view, from)
-        if (!handle) throw new Error('The line drag handle is missing')
-
-        const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT)
-        let firstTextNode = walker.nextNode()
-        while (firstTextNode) {
-          const parent = firstTextNode.parentElement
-          if (
-            firstTextNode.textContent !== '' &&
-            !parent?.closest('.cm-block-drag-handle, .cm-md-hidden-markup')
-          ) {
-            break
-          }
-          firstTextNode = walker.nextNode()
-        }
-        if (!firstTextNode) throw new Error('The line has no visible text')
-
-        const range = document.createRange()
-        range.setStart(firstTextNode, 0)
-        range.setEnd(firstTextNode, 1)
-        const glyph = range.getBoundingClientRect()
-        const handleRect = handle.getBoundingClientRect()
-        const lineRect = line.getBoundingClientRect()
-        const hitTarget = document.elementFromPoint(
-          glyph.left + glyph.width / 2,
-          glyph.top + glyph.height / 2,
-        )
-        return {
-          firstCharacter: firstTextNode.textContent?.[0] ?? '',
-          handleClearsText: handleRect.right <= glyph.left,
-          handleIsCentered:
-            Math.abs(
-              handleRect.top +
-                handleRect.height / 2 -
-                (lineRect.top + lineRect.height / 2),
-            ) < 1,
-          firstCharacterHitByHandle: Boolean(
-            hitTarget?.closest('.cm-block-drag-handle'),
-          ),
-          glyph,
-          lineRect,
-        }
-      }
-
-      const heading = measureLine(headingLine, 0)
-      const paragraph = measureLine(paragraphLine, paragraphStart)
-      const subheading = measureLine(subheadingLine, subheadingStart)
-      const editorRect = view.dom.getBoundingClientRect()
-      view.dispatch({
-        selection: EditorSelection.cursor(markdownText.length),
-      })
-      await page.elementLocator(paragraphLine).click({
-        position: {
-          x:
-            paragraph.glyph.left +
-            paragraph.glyph.width * 0.8 -
-            paragraph.lineRect.left,
-          y:
-            paragraph.glyph.top +
-            paragraph.glyph.height / 2 -
-            paragraph.lineRect.top,
-        },
-      })
-
-      const readOutput = () => ({
-        heading: {
-          firstCharacter: heading.firstCharacter,
-          handleClearsText: heading.handleClearsText,
-          handleIsCentered: heading.handleIsCentered,
-          firstCharacterHitByHandle: heading.firstCharacterHitByHandle,
-        },
-        paragraph: {
-          firstCharacter: paragraph.firstCharacter,
-          handleClearsText: paragraph.handleClearsText,
-          handleIsCentered: paragraph.handleIsCentered,
-          firstCharacterHitByHandle: paragraph.firstCharacterHitByHandle,
-        },
-        subheading: {
-          firstCharacter: subheading.firstCharacter,
-          handleClearsText: subheading.handleClearsText,
-          handleIsCentered: subheading.handleIsCentered,
-          firstCharacterHitByHandle: subheading.firstCharacterHitByHandle,
-        },
-        mobile: {
-          firstCharacterInset: Math.round(
-            paragraph.glyph.left - editorRect.left,
-          ),
-          horizontalOverflow:
-            view.scrollDOM.scrollWidth > view.scrollDOM.clientWidth,
-        },
-        clickMovesCursorAfterFirstCharacter:
-          view.state.selection.main.head === paragraphStart + 1,
-      })
-      expect(readOutput()).toEqual({
-        heading: {
-          firstCharacter: '#',
-          handleClearsText: true,
-          handleIsCentered: true,
-          firstCharacterHitByHandle: false,
-        },
-        paragraph: {
-          firstCharacter: 'A',
-          handleClearsText: true,
-          handleIsCentered: true,
-          firstCharacterHitByHandle: false,
-        },
-        subheading: {
-          firstCharacter: '#',
-          handleClearsText: true,
-          handleIsCentered: true,
-          firstCharacterHitByHandle: false,
-        },
-        mobile: {
-          firstCharacterInset: 72,
-          horizontalOverflow: false,
-        },
-        clickMovesCursorAfterFirstCharacter: true,
-      })
-    } finally {
-      await page.viewport(1280, 800)
-    }
   })
 
   it('keeps the cursor with a Markdown block moved by Alt plus Down', async () => {

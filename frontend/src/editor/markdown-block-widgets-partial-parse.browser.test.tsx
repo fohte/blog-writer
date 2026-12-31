@@ -8,7 +8,6 @@ import { userEvent } from 'vitest/browser'
 import { mountMarkdownEditor } from '#editor/__tests__/markdown-editor-setup.test'
 import { DomWidget } from '#editor/dom-widget'
 import { blockWidgetExclusionProviders } from '#editor/markdown-block-widget-exclusions'
-import { getBlockWidgetReplaceEnds } from '#editor/markdown-block-widgets'
 
 const tableSource = [
   '| Feature | Offline |',
@@ -158,7 +157,10 @@ describe('block previews during interrupted parsing', () => {
         source,
         [interrupter.extension],
         undefined,
-        { initialSelection: { anchor: 'top'.length }, showMoveHandles: true },
+        {
+          initialSelection: { anchor: 'top'.length },
+          enableBlockMovement: true,
+        },
       )
       const view = content ? EditorView.findFromDOM(content) : null
       if (!view || !content)
@@ -237,12 +239,10 @@ describe('block previews during interrupted parsing', () => {
       const readOutput = () => ({
         interruptedParses: interrupter.interruptedParses(),
         tables: content.querySelectorAll('table').length,
-        replaceEnds: [...getBlockWidgetReplaceEnds(view.state)],
       })
       const expected = {
         interruptedParses: [false],
         tables: 0,
-        replaceEnds: [],
       }
       expect(readOutput()).toEqual(expected)
     } finally {
@@ -278,19 +278,16 @@ describe('block previews during interrupted parsing', () => {
           view.dispatch({ changes: { from: insertionAt, insert: inserted } })
         })
 
-        const shift = edge === 'start' ? inserted.length : 0
         const readOutput = () => ({
           body: body.toJSON(),
           interruptedParses: interrupter.interruptedParses(),
           tables: content.querySelectorAll('table').length,
-          replaceEnds: [...getBlockWidgetReplaceEnds(view.state)],
         })
         const expected = {
           body:
             source.slice(0, insertionAt) + inserted + source.slice(insertionAt),
           interruptedParses: [false],
           tables: 1,
-          replaceEnds: [[tableFrom + shift, tableTo + shift]],
         }
         expect(readOutput()).toEqual(expected)
       } finally {
@@ -299,14 +296,17 @@ describe('block previews during interrupted parsing', () => {
     },
   )
 
-  it('moves a retained table from its handle while parsing is interrupted', async () => {
+  it('moves a retained table with Alt plus Up while parsing is interrupted', async () => {
     const source = `Before paragraph.\n\n${tableSource}\n\nAfter paragraph.`
     const interrupter = parseInterrupter(1)
     const { body, content } = mountMarkdownEditor(
       source,
       [interrupter.extension],
       undefined,
-      { initialSelection: { anchor: 0 }, showMoveHandles: true },
+      {
+        initialSelection: { anchor: 0 },
+        enableBlockMovement: true,
+      },
     )
     const view = content ? EditorView.findFromDOM(content) : null
     if (!view || !content) throw new Error('The Markdown editor did not mount')
@@ -323,40 +323,25 @@ describe('block previews during interrupted parsing', () => {
 
       const table = content.querySelector('table')
       const tableWidget = table?.closest('.cm-markdown-block-widget')
-      const tableHandle = tableWidget?.querySelector<HTMLButtonElement>(
-        '.cm-block-drag-handle',
-      )
+      if (!table || !tableWidget)
+        throw new Error('The retained table preview did not mount')
       const parseAvailableBeforeMove = syntaxTreeAvailable(view.state)
       await act(async () => {
-        tableHandle?.click()
-        await Promise.resolve()
-      })
-      const menuItems = [
-        ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-      ]
-      const moveUp = menuItems.find((item) => item.textContent === 'Move up')
-      await act(async () => {
-        moveUp?.click()
-        await Promise.resolve()
+        await userEvent.click(table)
+        await userEvent.keyboard('{Alt>}{ArrowUp}{/Alt}')
       })
 
       const readOutput = () => ({
         body: body.toJSON(),
         interruptedParses: interrupter.interruptedParses(),
         parseAvailableBeforeMove,
-        tableHandleMounted: tableHandle !== null && tableHandle !== undefined,
         tableWidgetReused: tableWidget === initialTableWidget,
-        menuItems: menuItems.map((item) => item.textContent),
-        moveUpActionMounted: moveUp !== undefined,
       })
       expect(readOutput()).toEqual({
         body: `${tableSource}\n\nxBefore paragraph.\n\nAfter paragraph.`,
         interruptedParses: [false],
         parseAvailableBeforeMove: false,
-        tableHandleMounted: true,
         tableWidgetReused: true,
-        menuItems: ['Move up', 'Move down'],
-        moveUpActionMounted: true,
       })
     } finally {
       interrupter.now.mockRestore()
@@ -392,7 +377,6 @@ describe('block previews during interrupted parsing', () => {
         sameWidget:
           content.querySelector('.cm-markdown-block-widget') === initialWidget,
         renderCount: toDOM.mock.calls.length,
-        replaceEnds: [...getBlockWidgetReplaceEnds(view.state)],
       })
       const expected = {
         interruptedParses: [false],
@@ -400,7 +384,6 @@ describe('block previews during interrupted parsing', () => {
         sourceVisible: true,
         sameWidget: true,
         renderCount: initialRenderCount,
-        replaceEnds: [],
       }
       expect(readOutput()).toEqual(expected)
     } finally {
@@ -424,8 +407,6 @@ describe('block previews during interrupted parsing', () => {
     ])
     const view = content ? EditorView.findFromDOM(content) : null
     if (!view || !content) throw new Error('The Markdown editor did not mount')
-    const firstTableFrom = source.indexOf(tableSource)
-    const firstTableTo = firstTableFrom + tableSource.length
     excludeLastTable = true
 
     try {
@@ -436,12 +417,10 @@ describe('block previews during interrupted parsing', () => {
       const readOutput = () => ({
         interruptedParses: interrupter.interruptedParses(),
         tables: content.querySelectorAll('table').length,
-        replaceEnds: [...getBlockWidgetReplaceEnds(view.state)],
       })
       const expected = {
         interruptedParses: [false],
         tables: 1,
-        replaceEnds: [[firstTableFrom + 1, firstTableTo + 1]],
       }
       expect(readOutput()).toEqual(expected)
     } finally {
@@ -467,9 +446,8 @@ describe('block previews during interrupted parsing', () => {
 
     const readOutput = () => ({
       tables: content.querySelectorAll('table').length,
-      replaceEnds: [...getBlockWidgetReplaceEnds(view.state)],
     })
-    const expected = { tables: 0, replaceEnds: [] }
+    const expected = { tables: 0 }
     expect(readOutput()).toEqual(expected)
   })
 
@@ -498,7 +476,6 @@ describe('block previews during interrupted parsing', () => {
         sourceLines: [...content.querySelectorAll<HTMLElement>('.cm-line')].map(
           (line) => line.textContent,
         ),
-        replaceEnds: [...getBlockWidgetReplaceEnds(view.state)],
       })
       const expected = {
         interruptedParses: [false],
@@ -512,7 +489,6 @@ describe('block previews during interrupted parsing', () => {
           '',
           'end',
         ],
-        replaceEnds: [],
       }
       expect(readOutput()).toEqual(expected)
     } finally {
