@@ -505,6 +505,79 @@ sample-text: 'new'
     expect(next).toEqual({ source: test.expected, blockValue: test.blockValue })
   })
 
+  it.each([
+    {
+      name: 'a top-level literal block scalar with keep chomping',
+      source: `sample-block: |+
+  a
+sample-text: old
+
+
+`,
+    },
+    {
+      name: 'a top-level folded block scalar with keep chomping',
+      source: `sample-block: >+
+  a
+sample-text: old
+
+
+`,
+    },
+    {
+      name: 'a nested literal block scalar with keep chomping',
+      source: `sample-map:
+  sample-block: |+
+    a
+sample-text: old
+
+
+`,
+    },
+    {
+      name: 'a nested folded block scalar with keep chomping',
+      source: `sample-map:
+  sample-block: >+
+    a
+sample-text: old
+
+
+`,
+    },
+  ])('rejects deleting a field when it changes $name', ({ source }) => {
+    expect(
+      updateFrontmatterField(source, textField, undefined).match(
+        (updated) => ({ source: updated }),
+        (error) => ({ error: error.message }),
+      ),
+    ).toEqual({ error: 'YAML の更新結果を確認できません。' })
+  })
+
+  it.each([
+    {
+      name: 'template placeholders',
+      source: 'title: {{ title }}\ndate: {{ date }}\nsample-text: old\n',
+      expected: "title: {{ title }}\ndate: {{ date }}\nsample-text: 'new'\n",
+    },
+    {
+      name: 'an unrelated anchor and alias',
+      source:
+        'sample-linked: &shared value\nsample-copy: *shared\nsample-text: old\n',
+      expected:
+        "sample-linked: &shared value\nsample-copy: *shared\nsample-text: 'new'\n",
+    },
+  ])(
+    'keeps $name intact when updating another field',
+    ({ source, expected }) => {
+      expect(
+        updateFrontmatterField(source, textField, 'new').match(
+          (updated) => updated,
+          (error) => error.message,
+        ),
+      ).toEqual(expected)
+    },
+  )
+
   it('allows adding a field after deleting the last key and keeping its comment', () => {
     const deleted = updateFrontmatterField(
       'sample-text: old\n# memo\n',

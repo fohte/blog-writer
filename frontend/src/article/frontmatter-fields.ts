@@ -245,6 +245,47 @@ function nodeSource(node: unknown, source: string) {
   return `${nodeKind(node)}\0${valueSource}`
 }
 
+function nodeValuesMatch(left: unknown, right: unknown): boolean {
+  if (left === right) return true
+  if (left == null || right == null) return false
+  if (isAlias(left) || isAlias(right))
+    return isAlias(left) && isAlias(right) && left.source === right.source
+  if (isScalar(left) || isScalar(right)) {
+    if (!isScalar(left) || !isScalar(right)) return false
+    if (left.value instanceof Date && right.value instanceof Date)
+      return left.value.getTime() === right.value.getTime()
+    return Object.is(left.value, right.value)
+  }
+  if (isSeq(left) || isSeq(right)) {
+    if (
+      !isSeq(left) ||
+      !isSeq(right) ||
+      left.items.length !== right.items.length
+    )
+      return false
+    return left.items.every((item, index) =>
+      nodeValuesMatch(item, right.items[index]),
+    )
+  }
+  if (isMap(left) || isMap(right)) {
+    if (
+      !isMap(left) ||
+      !isMap(right) ||
+      left.items.length !== right.items.length
+    )
+      return false
+    return left.items.every((pair, index) => {
+      const nextPair = right.items[index]
+      return (
+        nextPair !== undefined &&
+        nodeValuesMatch(pair.key, nextPair.key) &&
+        nodeValuesMatch(pair.value, nextPair.value)
+      )
+    })
+  }
+  return false
+}
+
 function unchangedPairsMatch(
   previousSource: string,
   previousMap: YAMLMap | undefined,
@@ -274,7 +315,8 @@ function unchangedPairsMatch(
       previousKey !== undefined &&
       previousKey === nextKey &&
       previousValue !== undefined &&
-      previousValue === nextValue
+      previousValue === nextValue &&
+      nodeValuesMatch(pair.value, nextPair.value)
     )
   })
 }
