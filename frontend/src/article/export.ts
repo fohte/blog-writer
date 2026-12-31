@@ -108,10 +108,37 @@ export function createArticleFrontmatter(
   title: string,
   publishedAt: number,
 ): string {
-  const date = formatLocalDate(publishedAt)
-  return template
-    .replaceAll('{{ title }}', () => JSON.stringify(title))
-    .replaceAll('{{ date }}', () => JSON.stringify(date))
+  return replaceFrontmatterTemplateValue(
+    replaceFrontmatterTemplateValue(template, 'title', JSON.stringify(title)),
+    'date',
+    JSON.stringify(formatLocalDate(publishedAt)),
+  )
+}
+
+export function createArticleFrontmatterForPublish(
+  template: string,
+  publishedAt: number,
+): string {
+  return replaceFrontmatterTemplateValue(
+    template,
+    'date',
+    JSON.stringify(formatLocalDate(publishedAt)),
+  )
+}
+
+function replaceFrontmatterTemplateValue(
+  template: string,
+  name: 'title' | 'date',
+  value: string,
+): string {
+  const pattern = new RegExp(
+    String.raw`^([^#\s][^:]*:[ \t]*)\{\{ ${name} \}\}[ \t]*$`,
+    'gm',
+  )
+  return template.replace(
+    pattern,
+    (_match, prefix: string) => `${prefix}${value}`,
+  )
 }
 
 const editorComponents = new Set([

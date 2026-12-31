@@ -4,6 +4,7 @@ import type * as Y from 'yjs'
 import { readBody } from '#article/body'
 import {
   createArticleFrontmatter,
+  createArticleFrontmatterForPublish,
   exportArticleBody,
   prependArticleFrontmatter,
   resolveArticleExportTarget,
@@ -32,6 +33,7 @@ type PreparedPublish = {
   slug: string
   target: { date?: string; slug: string }
   frontmatter: string
+  exportFrontmatter: string
   body: string
   content: string
   sha: string | null
@@ -41,21 +43,50 @@ type PreparedPublish = {
   fetchedAt: number
 }
 
+type FrontmatterValues = {
+  display: string
+  stored: string
+}
+
 function publishFingerprint(
   destinationId: string,
   slug: string,
   frontmatter: string,
+  exportFrontmatter: string,
   body: string,
 ) {
-  return JSON.stringify([destinationId, slug, frontmatter, body])
+  return JSON.stringify([
+    destinationId,
+    slug,
+    frontmatter,
+    exportFrontmatter,
+    body,
+  ])
 }
 
 function defaultFrontmatter(destination: ExportDestination, article: Article) {
-  return createArticleFrontmatter(
-    destination.frontmatter_template,
-    article.title,
-    Date.now(),
-  )
+  const publishedAt = Date.now()
+  return {
+    display: createArticleFrontmatter(
+      destination.frontmatter_template,
+      article.title,
+      publishedAt,
+    ),
+    stored: createArticleFrontmatterForPublish(
+      destination.frontmatter_template,
+      publishedAt,
+    ),
+  }
+}
+
+function savedFrontmatter(
+  frontmatter: string,
+  title: string,
+): FrontmatterValues {
+  return {
+    display: createArticleFrontmatter(frontmatter, title, Date.now()),
+    stored: frontmatter,
+  }
 }
 
 export function ArticlePublishContainer({
@@ -77,15 +108,19 @@ export function ArticlePublishContainer({
     autoSelectDestination
   const initialDestinationId = initialDestination?.id
   const initialFrontmatter =
-    article.exportFrontmatter ??
-    (initialDestination === undefined
-      ? ''
-      : defaultFrontmatter(initialDestination, article))
+    article.exportFrontmatter === undefined
+      ? initialDestination === undefined
+        ? { display: '', stored: '' }
+        : defaultFrontmatter(initialDestination, article)
+      : savedFrontmatter(article.exportFrontmatter, article.title)
   const [destinationId, setDestinationId] = useState<string | undefined>(
     initialDestinationId,
   )
   const slug = article.exportSlug ?? ''
-  const [frontmatter, setFrontmatter] = useState(initialFrontmatter)
+  const [frontmatter, setFrontmatter] = useState(initialFrontmatter.display)
+  const [exportFrontmatter, setExportFrontmatter] = useState(
+    initialFrontmatter.stored,
+  )
   const frontmatterPersisted = useRef(article.exportFrontmatter !== undefined)
   const initialSettingsToPersist = useRef(
     autoSelectDestination === undefined
@@ -135,12 +170,16 @@ export function ArticlePublishContainer({
   useEffect(() => {
     if (article.exportFrontmatter !== undefined) {
       frontmatterPersisted.current = true
-      setFrontmatter(article.exportFrontmatter)
+      const saved = savedFrontmatter(article.exportFrontmatter, article.title)
+      setFrontmatter(saved.display)
+      setExportFrontmatter(saved.stored)
       return
     }
     if (frontmatterPersisted.current || selectedDestination === undefined)
       return
-    setFrontmatter(defaultFrontmatter(selectedDestination, article))
+    const generated = defaultFrontmatter(selectedDestination, article)
+    setFrontmatter(generated.display)
+    setExportFrontmatter(generated.stored)
   }, [article.exportFrontmatter, article.title, selectedDestination])
 
   useEffect(() => {
@@ -159,6 +198,7 @@ export function ArticlePublishContainer({
     selectedDestinationId ?? '',
     slug,
     frontmatter,
+    exportFrontmatter,
     body,
   )
   const preparedFingerprint = prepared
@@ -166,6 +206,7 @@ export function ArticlePublishContainer({
         prepared.destinationId,
         prepared.slug,
         prepared.frontmatter,
+        prepared.exportFrontmatter,
         prepared.body,
       )
     : undefined
@@ -261,6 +302,7 @@ export function ArticlePublishContainer({
       slug,
       target,
       frontmatter,
+      exportFrontmatter,
       body,
       content,
       sha: fileResult.file.sha,
@@ -283,7 +325,7 @@ export function ArticlePublishContainer({
     setBusyAction('publish')
     setError(undefined)
     const frontmatterResult = client.updateArticleExportSettings(article.id, {
-      exportFrontmatter: prepared.frontmatter,
+      exportFrontmatter: prepared.exportFrontmatter,
     })
     if (frontmatterResult.isErr()) {
       setError(frontmatterResult.error.message)
@@ -353,6 +395,7 @@ export function ArticlePublishContainer({
       onDestinationChange={handleDestinationChange}
       onFrontmatterChange={(value) => {
         setFrontmatter(value)
+        setExportFrontmatter(value)
         frontmatterPersisted.current = true
         updateSettings({ frontmatter: value })
       }}

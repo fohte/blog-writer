@@ -1603,7 +1603,7 @@ describe('ArticlePublishContainer', () => {
         {
           id: 'article-one',
           settings: {
-            exportFrontmatter: 'title: "Current title"\ndate: "2026-01-15"',
+            exportFrontmatter: 'title: {{ title }}\ndate: "2026-01-15"',
           },
         },
       ],
@@ -1627,7 +1627,7 @@ describe('ArticlePublishContainer', () => {
     })
   })
 
-  it('keeps published frontmatter after the title, date, and destination change', async () => {
+  it('keeps the published date while following title and destination changes', async () => {
     const otherDestination: ExportDestination = {
       id: 'another-site',
       repository: 'example/another-site',
@@ -1649,13 +1649,13 @@ describe('ArticlePublishContainer', () => {
     rerender({
       ...article,
       title: 'Later title',
-      exportFrontmatter: 'title: "Current title"\ndate: "2026-01-15"',
+      exportFrontmatter: 'title: {{ title }}\ndate: "2026-01-15"',
     })
     await selectDestination('another-site')
 
     expect(readDestinationState()).toEqual({
       selectedDestination: 'another-site',
-      frontmatter: 'title: "Current title"\ndate: "2026-01-15"',
+      frontmatter: 'title: "Later title"\ndate: "2026-01-15"',
       unavailableMessage: null,
       showDiffDisabled: false,
       canCreatePullRequest: false,
@@ -1663,7 +1663,7 @@ describe('ArticlePublishContainer', () => {
         {
           id: 'article-one',
           settings: {
-            exportFrontmatter: 'title: "Current title"\ndate: "2026-01-15"',
+            exportFrontmatter: 'title: {{ title }}\ndate: "2026-01-15"',
           },
         },
         {
@@ -1684,6 +1684,91 @@ describe('ArticlePublishContainer', () => {
             slug: 'sample-post',
             content:
               "---\ntitle: 'Current title'\ndate: '2026-01-15'\n---\n\n# Sample body",
+            sha: 'base-sha',
+          },
+        },
+      ],
+    })
+  })
+
+  it('publishes the updated title after taking a new diff', async () => {
+    const rerender = renderPublish(
+      {},
+      {
+        article: articleWithoutFrontmatter({ title: 'Original title' }),
+      },
+    )
+    await clickAndWait('差分を見る', waitForDiff)
+    await clickAndWait('PR を作成', waitForPublishedLink)
+    vi.setSystemTime(new Date(2026, 0, 16, 9, 5))
+    rerender({
+      ...article,
+      title: 'Revised title',
+      exportFrontmatter: 'title: {{ title }}\ndate: "2026-01-15"',
+    })
+    await waitForFrontmatter(
+      'title: "Revised title"\ndate: "2026-01-15"',
+      'Waiting for the saved title template to use the updated title',
+    )
+
+    await clickAndWait('差分を見る', waitForDiff)
+    const diffContents = readDiffContents()
+    await clickAndWait('PR を作成', async () => {
+      await vi.waitFor(() => {
+        if (requests.filter(({ method }) => method === 'POST').length !== 2)
+          throw new Error('Waiting for the updated pull request')
+      })
+    })
+    const publishedHref = document.querySelector('a')?.getAttribute('href')
+
+    expect(readPublishedState(diffContents, publishedHref)).toEqual({
+      diffContents: [
+        'Old body',
+        "---\ntitle: 'Revised title'\ndate: '2026-01-15'\n---\n\n# Sample body",
+      ],
+      publishedHref: 'https://github.com/example/site/pull/12',
+      settingsUpdates: [
+        {
+          id: 'article-one',
+          settings: {
+            exportFrontmatter: 'title: {{ title }}\ndate: "2026-01-15"',
+          },
+        },
+        {
+          id: 'article-one',
+          settings: {
+            exportFrontmatter: 'title: {{ title }}\ndate: "2026-01-15"',
+          },
+        },
+      ],
+      requests: [
+        {
+          method: 'GET',
+          url: '/api/export/sample-site/articles/article-one?slug=sample-post',
+          body: null,
+        },
+        {
+          method: 'POST',
+          url: '/api/export/sample-site/articles/article-one',
+          body: {
+            slug: 'sample-post',
+            content:
+              "---\ntitle: 'Original title'\ndate: '2026-01-15'\n---\n\n# Sample body",
+            sha: 'base-sha',
+          },
+        },
+        {
+          method: 'GET',
+          url: '/api/export/sample-site/articles/article-one?slug=sample-post',
+          body: null,
+        },
+        {
+          method: 'POST',
+          url: '/api/export/sample-site/articles/article-one',
+          body: {
+            slug: 'sample-post',
+            content:
+              "---\ntitle: 'Revised title'\ndate: '2026-01-15'\n---\n\n# Sample body",
             sha: 'base-sha',
           },
         },
@@ -2046,7 +2131,7 @@ describe('ArticlePublishContainer', () => {
         {
           id: 'article-one',
           settings: {
-            exportFrontmatter: 'title: "Sample article"\ndate: "2026-01-15"',
+            exportFrontmatter: 'title: {{ title }}\ndate: "2026-01-15"',
           },
         },
       ],

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   createArticleFrontmatter,
+  createArticleFrontmatterForPublish,
   exportArticleBody,
   getArticleExportFilename,
   getArticleExportTargetState,
@@ -188,6 +189,39 @@ describe('article frontmatter', () => {
     expect(prependArticleFrontmatter(frontmatter, 'Article body')).toEqual(
       "---\ntitle: 'A title: with punctuation'\ndate: '2026-01-15'\n---\n\nArticle body",
     )
+  })
+
+  it('replaces only unquoted whole-line template values', () => {
+    const frontmatter = createArticleFrontmatter(
+      [
+        'title: {{ title }}',
+        'quoted: "literal {{ title }}"',
+        'partial: before {{ title }} after',
+        'date: {{ date }}',
+        'quotedDate: "{{ date }}"',
+      ].join('\n'),
+      'A title with $&',
+      Date.UTC(2026, 0, 15, 12),
+    )
+
+    expect(frontmatter).toEqual(
+      [
+        'title: "A title with $&"',
+        'quoted: "literal {{ title }}"',
+        'partial: before {{ title }} after',
+        'date: "2026-01-15"',
+        'quotedDate: "{{ date }}"',
+      ].join('\n'),
+    )
+  })
+
+  it('retains the title template while saving the formatted date', () => {
+    const frontmatter = createArticleFrontmatterForPublish(
+      'title: {{ title }}\ndate: {{ date }}',
+      Date.UTC(2026, 0, 15, 12),
+    )
+
+    expect(frontmatter).toEqual('title: {{ title }}\ndate: "2026-01-15"')
   })
 
   it('escapes title replacement characters and formats the local date', () => {
