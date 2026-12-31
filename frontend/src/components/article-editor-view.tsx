@@ -288,6 +288,7 @@ export function ArticleEditorView({
         {doc && body && history ? (
           <MarkdownEditor
             ariaLabel="本文"
+            // The phone scroller extends beyond the text so its suggestion outline stays inside the page.
             // On desktop, the negative margin offsets the wide start padding that holds suggestion markers in the page margin.
             className={
               isMobile ? 'h-full min-h-96 -mx-2.25' : 'h-full min-h-96 -ms-12'
