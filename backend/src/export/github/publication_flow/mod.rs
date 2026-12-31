@@ -31,13 +31,11 @@ pub(super) struct CheckSuiteList {
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub(super) struct CheckSuite {
-    pub id: u64,
     #[serde(default)]
     pub latest_check_runs_count: usize,
     pub status: String,
     pub conclusion: Option<String>,
     pub app: CheckApp,
-    pub url: String,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
