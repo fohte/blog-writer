@@ -1,86 +1,107 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  articleDateFromPathTemplate,
   articlePublishHasChanges,
   formatArticleFileUpdatedAt,
-  frontmatterWithRemoteArticleDate,
   getArticlePublishTargetState,
 } from '#article/article-publish-content'
 
-describe('articleDateFromPathTemplate', () => {
-  it.each([
-    ['posts/{date}-{slug}.md', 'posts/2032-04-09-new-entry.md', '2032-04-09'],
-    ['posts/{slug}.md', 'posts/new-entry.md', undefined],
-    ['posts/{date}/{slug}.md', 'posts/new-entry/entry.md', undefined],
-  ])(
-    'reads only a date placeholder from the resolved path',
-    (template, path, expected) => {
-      expect(articleDateFromPathTemplate(template, path)).toEqual(expected)
-    },
-  )
-})
-
-describe('frontmatterWithRemoteArticleDate', () => {
-  it.each([
-    [
-      'title: Entry\ndate: 2031-01-02\ntags: [notes]',
-      '---\ntitle: Old title\ndate: "2032-04-09"\n---\n\nBody',
-      undefined,
-      'title: Entry\ndate: "2032-04-09"\ntags: [notes]',
-    ],
-    [
-      'title: Entry\ntags: [notes]',
-      '---\ntitle: Old title\ndate: 2032-04-09\n---\n\nBody',
-      undefined,
-      'title: Entry\ntags: [notes]\ndate: 2032-04-09',
-    ],
-    [
-      'title: Entry\ndate: 2032-04-09',
-      '---\ntitle: Old title\ndate: 2032-04-09\n---\n\nBody',
-      '2031-01-02',
-      'title: Entry\ndate: 2031-01-02',
-    ],
-    [
-      'title: Entry',
-      '---\ntitle: Old title\n---\n\nBody',
-      '2032-04-09',
-      'title: Entry\ndate: 2032-04-09',
-    ],
-    ['title: Entry', null, '2032-04-09', 'title: Entry'],
-  ])(
-    'keeps the local frontmatter and applies the remote date',
-    (frontmatter, remoteContent, pathDate, expected) => {
-      expect(
-        frontmatterWithRemoteArticleDate(frontmatter, remoteContent, pathDate),
-      ).toEqual(expected)
-    },
-  )
-})
-
 describe('getArticlePublishTargetState', () => {
-  it('uses the existing article path date for comparison and publishing', () => {
-    expect(
-      getArticlePublishTargetState({
+  it.each([
+    {
+      name: 'keeps the remote date when a path date exists',
+      input: {
         frontmatter: 'title: Entry\ndate: 2032-04-09',
         path: 'posts/2031-01-02-entry.md',
         pathTemplate: 'posts/{date}-{slug}.md',
         remoteContent: '---\ntitle: Old title\ndate: 2032-04-09\n---\n\nBody',
         slug: '2032-04-09-entry',
-      }),
-    ).toEqual({
-      pathDate: '2031-01-02',
-      targetFrontmatter: 'title: Entry\ndate: 2031-01-02',
-      targetState: {
-        target: {
-          date: '2031-01-02',
-          slug: 'entry',
-          path: 'posts/2031-01-02-entry.md',
-        },
-        slugIssue: undefined,
-        dateIssue: undefined,
       },
-    })
+      expected: {
+        pathDate: '2031-01-02',
+        targetFrontmatter: 'title: Entry\ndate: 2032-04-09',
+        targetState: {
+          target: {
+            date: '2031-01-02',
+            slug: 'entry',
+            path: 'posts/2031-01-02-entry.md',
+          },
+          slugIssue: undefined,
+          dateIssue: undefined,
+        },
+      },
+    },
+    {
+      name: 'preserves the remote time and timezone when a path date exists',
+      input: {
+        frontmatter: 'title: Entry\ndate: 2032-04-09',
+        path: 'posts/2030-07-11-entry.md',
+        pathTemplate: 'posts/{date}-{slug}.md',
+        remoteContent:
+          '---\ntitle: Old title\ndate: 2030-07-11T09:30:00+09:00\n---\n\nBody',
+        slug: '2032-04-09-entry',
+      },
+      expected: {
+        pathDate: '2030-07-11',
+        targetFrontmatter: 'title: Entry\ndate: 2030-07-11T09:30:00+09:00',
+        targetState: {
+          target: {
+            date: '2030-07-11',
+            slug: 'entry',
+            path: 'posts/2030-07-11-entry.md',
+          },
+          slugIssue: undefined,
+          dateIssue: undefined,
+        },
+      },
+    },
+    {
+      name: 'uses the path date when the remote article has no date',
+      input: {
+        frontmatter: 'title: Entry\ndate: 2032-04-09',
+        path: 'posts/2031-01-02-entry.md',
+        pathTemplate: 'posts/{date}-{slug}.md',
+        remoteContent: '---\ntitle: Old title\n---\n\nBody',
+        slug: '2032-04-09-entry',
+      },
+      expected: {
+        pathDate: '2031-01-02',
+        targetFrontmatter: 'title: Entry\ndate: 2031-01-02',
+        targetState: {
+          target: {
+            date: '2031-01-02',
+            slug: 'entry',
+            path: 'posts/2031-01-02-entry.md',
+          },
+          slugIssue: undefined,
+          dateIssue: undefined,
+        },
+      },
+    },
+    {
+      name: 'keeps the local frontmatter when there is no remote article',
+      input: {
+        frontmatter: 'title: Entry',
+        path: null,
+        pathTemplate: 'posts/{slug}.md',
+        remoteContent: null,
+        slug: 'entry',
+      },
+      expected: {
+        pathDate: undefined,
+        targetFrontmatter: 'title: Entry',
+        targetState: {
+          target: {
+            slug: 'entry',
+            path: 'posts/entry.md',
+          },
+          slugIssue: undefined,
+          dateIssue: undefined,
+        },
+      },
+    },
+  ])('$name', ({ input, expected }) => {
+    expect(getArticlePublishTargetState(input)).toEqual(expected)
   })
 })
 

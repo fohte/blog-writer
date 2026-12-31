@@ -8,6 +8,7 @@ import {
 import { readBody } from '#article/body'
 import {
   createArticleFrontmatter,
+  createArticleFrontmatterForPublish,
   exportArticleBody,
   prependArticleFrontmatter,
 } from '#article/export'
@@ -95,6 +96,11 @@ export function ArticlePublishContainer({
   const selectedDestinationId = selectedDestination?.id
   const destinationUnavailable =
     article.exportDestinationId !== undefined && !savedDestinationExists
+  const destinationFormat = selectedDestination?.format
+  const bodyExportIsCurrent =
+    bodyExport !== undefined &&
+    bodyExport.body === body &&
+    bodyExport.format === destinationFormat
 
   useEffect(() => {
     return () => {
@@ -145,6 +151,7 @@ export function ArticlePublishContainer({
     previewEnabled:
       selectedDestination !== undefined &&
       selectedDestination.article_url_template !== null,
+    comparisonReady: bodyExportIsCurrent && bodyExport.status === 'ready',
     frontmatter: resolvedFrontmatter,
     slug,
   })
@@ -158,7 +165,6 @@ export function ArticlePublishContainer({
     })
   const target = exportTargetState.target
 
-  const destinationFormat = selectedDestination?.format
   useEffect(() => {
     if (destinationFormat === undefined) {
       setBodyExport(undefined)
@@ -191,8 +197,6 @@ export function ArticlePublishContainer({
     )
   }, [body, destinationFormat])
 
-  const bodyExportIsCurrent =
-    bodyExport?.body === body && bodyExport.format === destinationFormat
   const bodyError =
     bodyExportIsCurrent && bodyExport.status === 'failed'
       ? bodyExport.error
@@ -216,8 +220,7 @@ export function ArticlePublishContainer({
           target.path,
           remote.response.content ?? '',
           content,
-        ) ||
-        (remote.response.path !== null && remote.response.pull_request === null)
+        )
 
   function updateSettings(next: {
     destinationId?: string
@@ -270,9 +273,22 @@ export function ArticlePublishContainer({
     const sentContent = content
     const sentTarget = target
     const sentDestinationId = selectedDestinationId
-    const sentSha = remote.response.sha
+    const sentResponse = remote.response
+    const sentSha = sentResponse.sha
     setActionBusy(true)
     setActionError(undefined)
+    if (sentResponse.content === null) {
+      const storedFrontmatter = createArticleFrontmatterForPublish(
+        frontmatter,
+        frontmatterCreatedAt,
+      )
+      if (!updateSettings({ frontmatter: storedFrontmatter })) {
+        setActionBusy(false)
+        return
+      }
+      frontmatterPersisted.current = true
+      setFrontmatter(storedFrontmatter)
+    }
     const result = await publishArticle(fetch, sentDestinationId, article.id, {
       ...(sentTarget.date === undefined ? {} : { date: sentTarget.date }),
       slug: sentTarget.slug,
@@ -296,12 +312,32 @@ export function ArticlePublishContainer({
         ) {
           return
         }
-        const changed = articlePublishHasChanges(
-          refreshed.response.path,
-          sentTarget.path,
-          refreshed.response.content ?? '',
-          sentContent,
-        )
+        const refreshedTargetState = getArticlePublishTargetState({
+          frontmatter: resolvedFrontmatter,
+          path: refreshed.response.path,
+          pathTemplate: selectedDestination?.path_template ?? '',
+          remoteContent: refreshed.response.content,
+          slug,
+        })
+        const refreshedTarget = refreshedTargetState.targetState.target
+        const refreshedContent =
+          refreshedTarget === undefined ||
+          bodyExport?.status !== 'ready' ||
+          !bodyExportIsCurrent
+            ? undefined
+            : prependArticleFrontmatter(
+                refreshedTargetState.targetFrontmatter,
+                bodyExport.content,
+              )
+        const changed =
+          refreshedTarget !== undefined &&
+          refreshedContent !== undefined &&
+          articlePublishHasChanges(
+            refreshed.response.path,
+            refreshedTarget.path,
+            refreshed.response.content ?? '',
+            refreshedContent,
+          )
         setActionError(
           changed
             ? `${result.requestError.message}最新の差分を取り直しました。`
@@ -339,6 +375,7 @@ export function ArticlePublishContainer({
       onContentOpenChange={setContentOpen}
       onDestinationChange={handleDestinationChange}
       onFrontmatterChange={(value) => {
+        setContentOpen(true)
         setFrontmatter(value)
         frontmatterPersisted.current = true
         updateSettings({ frontmatter: value })
@@ -346,6 +383,7 @@ export function ArticlePublishContainer({
       onPublish={() => void handlePublish()}
       onRetry={() => void remote.refresh()}
       onSlugChange={(value) => {
+        setContentOpen(true)
         return updateSettings({ slug: value })
       }}
       preview={remote.preview}

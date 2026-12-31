@@ -26,6 +26,7 @@ import type { ArticleFileSyncChangedLine } from '#lib/article-file-sync-diff-lin
 export type ArticlePublishViewProps = {
   destinations: ExportDestination[]
   selectedDestinationId?: string | undefined
+  destinationSelectionOpen?: boolean | undefined
   destinationUnavailable?: boolean | undefined
   slug: string
   frontmatter: string
@@ -53,6 +54,7 @@ export type ArticlePublishViewProps = {
 export function ArticlePublishView({
   destinations,
   selectedDestinationId,
+  destinationSelectionOpen = false,
   destinationUnavailable = false,
   slug,
   frontmatter,
@@ -78,7 +80,10 @@ export function ArticlePublishView({
 }: ArticlePublishViewProps) {
   const [slugEditing, setSlugEditing] = useState(slug === '')
   const [destinationEditing, setDestinationEditing] = useState(
-    selectedDestinationId === undefined,
+    selectedDestinationId === undefined || destinationSelectionOpen,
+  )
+  const [destinationSelectorOpen, setDestinationSelectorOpen] = useState(
+    destinationSelectionOpen,
   )
   const frontmatterInputId = useId()
   const dateErrorId = `${frontmatterInputId}-date-error`
@@ -119,12 +124,16 @@ export function ArticlePublishView({
     remoteStatus === 'ready' && hasChanges === false && pull?.state === 'merged'
       ? pull
       : undefined
+  const noPullAndNoChanges =
+    remoteStatus === 'ready' && hasChanges === false && pull === undefined
   const isDifferent = remoteStatus === 'ready' && hasChanges === true
   const showInvalidPublishAction =
     remoteStatus === 'idle' && (slugUnavailable || dateUnavailable)
   const showDetails =
     isDifferent ||
-    (contentOpen && sameOpenPull !== undefined) ||
+    (contentOpen &&
+      (sameOpenPull !== undefined || sameMergedPull !== undefined)) ||
+    noPullAndNoChanges ||
     (remoteStatus === 'ready' && hasChanges === undefined) ||
     ((remoteStatus === 'checking' || remoteStatus === 'failed') &&
       !initialCheck) ||
@@ -165,7 +174,7 @@ export function ArticlePublishView({
         <div className="flex min-w-0 flex-1 flex-col gap-3.5">
           <div className="flex flex-col gap-1">
             <h2 className="text-base font-bold leading-6">PR</h2>
-            {isDifferent || showDetails ? (
+            {isDifferent ? (
               <p className="text-sm leading-relaxed text-muted-foreground-strong">
                 記事の PR を GitHub に作り、更新します。読者にはまだ見えません。
               </p>
@@ -178,7 +187,7 @@ export function ArticlePublishView({
               {' は本文と同じ内容です'}
               {updatedAt === undefined ? '' : ` (${updatedAt} に更新)`}。{' '}
               <button
-                className="whitespace-nowrap text-foreground underline underline-offset-4"
+                className="whitespace-nowrap text-muted-foreground-strong underline underline-offset-4"
                 onClick={() => {
                   onContentOpenChange(!contentOpen)
                 }}
@@ -217,6 +226,7 @@ export function ArticlePublishView({
                       disabled={actionBusy}
                       onClick={() => {
                         setDestinationEditing(true)
+                        setDestinationSelectorOpen(true)
                       }}
                       type="button"
                     >
@@ -225,29 +235,39 @@ export function ArticlePublishView({
                   </div>
                 ) : (
                   <div className="flex flex-col gap-1">
-                    <Select
-                      disabled={actionBusy || destinations.length === 0}
-                      onValueChange={(value) => {
-                        if (value === null) return
-                        setDestinationEditing(false)
-                        onDestinationChange(value)
-                      }}
-                      value={selectedDestinationId ?? null}
-                    >
-                      <SelectTrigger
-                        aria-label="公開先"
-                        className="h-8 w-fit min-w-48"
+                    <div className="flex items-center gap-3">
+                      <Select
+                        disabled={actionBusy || destinations.length === 0}
+                        onOpenChange={(open) => {
+                          setDestinationSelectorOpen(open)
+                          if (!open && selectedDestination !== undefined) {
+                            setDestinationEditing(false)
+                          }
+                        }}
+                        onValueChange={(value) => {
+                          if (value === null) return
+                          setDestinationSelectorOpen(false)
+                          setDestinationEditing(false)
+                          onDestinationChange(value)
+                        }}
+                        open={destinationSelectorOpen}
+                        value={selectedDestinationId ?? null}
                       >
-                        <SelectValue placeholder="公開先を選択" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {destinations.map(({ id }) => (
-                          <SelectItem key={id} value={id}>
-                            {id}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                        <SelectTrigger
+                          aria-label="公開先"
+                          className="h-8 w-fit min-w-48"
+                        >
+                          <SelectValue placeholder="公開先を選択" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {destinations.map(({ id }) => (
+                            <SelectItem key={id} value={id}>
+                              {id}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
                     {destinationUnavailable ? (
                       <p className="text-xs text-foreground" role="status">
                         保存済みの公開先は利用できません。公開先を選び直してください。
@@ -354,10 +374,16 @@ export function ArticlePublishView({
             </p>
           ) : null}
 
+          {contentOpen && sameOpenPull !== undefined ? (
+            <p className="text-sm leading-relaxed text-muted-foreground-strong">
+              ここを変えると、もう一度 PR の更新が必要になります。
+            </p>
+          ) : null}
+
           {isDifferent ||
           showInvalidPublishAction ||
           sameOpenPull !== undefined ? (
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex w-full flex-col items-stretch gap-3 md:w-auto md:flex-row md:flex-wrap md:items-center">
               {isDifferent || showInvalidPublishAction ? (
                 <Button
                   disabled={
@@ -367,7 +393,9 @@ export function ArticlePublishView({
                     dateUnavailable ||
                     !canPublish
                   }
+                  className="h-12 w-full md:h-9 md:w-auto"
                   onClick={onPublish}
+                  style={{ fontSize: 15 }}
                   type="button"
                   variant="solid"
                 >
@@ -385,12 +413,6 @@ export function ArticlePublishView({
               preview は、いま PR に入っている内容です。
             </p>
           ) : null}
-
-          {contentOpen && sameOpenPull !== undefined ? (
-            <p className="text-sm leading-relaxed text-muted-foreground-strong">
-              ここを変えると、もう一度 PR の更新が必要になります。
-            </p>
-          ) : null}
         </div>
       </div>
     </section>
@@ -400,7 +422,7 @@ export function ArticlePublishView({
 function PullLink({ number, url }: { number: number; url: string }) {
   return (
     <a
-      className="font-mono text-foreground underline-offset-4 hover:underline"
+      className="font-mono text-destructive underline-offset-4 hover:underline"
       href={url}
       rel="noreferrer"
       target="_blank"
@@ -415,7 +437,13 @@ function PreviewAction({ preview }: { preview: ArticlePreview | undefined }) {
   if (preview.status === 'building') {
     return (
       <div className="flex flex-col gap-1.5">
-        <Button disabled type="button" variant="outline">
+        <Button
+          className="h-12 w-full md:h-9 md:w-auto"
+          disabled
+          style={{ fontSize: 15 }}
+          type="button"
+          variant="outline"
+        >
           ◐ preview を作成中
         </Button>
         <p className="text-sm leading-relaxed text-muted-foreground-strong">
@@ -427,10 +455,10 @@ function PreviewAction({ preview }: { preview: ArticlePreview | undefined }) {
   if (preview.status === 'ready') {
     return (
       <a
-        className="inline-flex h-10 items-center justify-center border border-muted-foreground-strong px-4 text-sm text-foreground hover:bg-muted md:h-9"
+        className="inline-flex h-12 w-full items-center justify-center border border-muted-foreground-strong px-4 text-foreground hover:bg-muted md:h-9 md:w-auto"
         href={preview.url}
         rel="noreferrer"
-        style={{ fontSize: 13 }}
+        style={{ fontSize: 15 }}
         target="_blank"
       >
         preview を開く ↗
@@ -445,10 +473,10 @@ function PreviewAction({ preview }: { preview: ArticlePreview | undefined }) {
       </p>
       {preview.log_url === null ? null : (
         <a
-          className="inline-flex h-10 items-center justify-center border border-muted-foreground-strong px-4 text-sm text-foreground hover:bg-muted md:h-9"
+          className="inline-flex h-12 w-full items-center justify-center border border-muted-foreground-strong px-4 text-foreground hover:bg-muted md:h-9 md:w-auto"
           href={preview.log_url}
           rel="noreferrer"
-          style={{ fontSize: 13 }}
+          style={{ fontSize: 15 }}
           target="_blank"
         >
           CI のログを見る ↗
@@ -473,7 +501,12 @@ function CheckFailure({
           {message ?? '公開先を確認できませんでした。'}
         </p>
       </div>
-      <Button onClick={onRetry} type="button" variant="outline">
+      <Button
+        className="self-start"
+        onClick={onRetry}
+        type="button"
+        variant="outline"
+      >
         もう一度確認する
       </Button>
     </>

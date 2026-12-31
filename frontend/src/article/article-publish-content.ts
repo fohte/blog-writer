@@ -53,7 +53,7 @@ export function getArticlePublishTargetState({
   }
 }
 
-export function articleDateFromPathTemplate(
+function articleDateFromPathTemplate(
   pathTemplate: string,
   path: string,
 ): string | undefined {
@@ -86,17 +86,15 @@ export function articleDateFromPathTemplate(
     : undefined
 }
 
-export function frontmatterWithRemoteArticleDate(
+function frontmatterWithRemoteArticleDate(
   frontmatter: string,
   remoteContent: string | null,
   pathDate: string | undefined,
 ): string {
+  if (remoteContent === null) return frontmatter
   const dateLine =
-    remoteContent === null
-      ? undefined
-      : pathDate === undefined
-        ? articleDateLine(remoteContent)
-        : `date: ${pathDate}`
+    articleDateLine(remoteContent) ??
+    (pathDate === undefined ? undefined : `date: ${pathDate}`)
   if (dateLine === undefined) return frontmatter
 
   const lines = frontmatter.split('\n')

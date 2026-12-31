@@ -93,6 +93,18 @@ export const SameAsOpenPull: Story = {
   args: { changeLines: [], hasChanges: false },
 }
 
+export const SameAsOpenPullWithPreview: Story = {
+  name: 'the matching pull request has a ready preview',
+  args: {
+    changeLines: [],
+    hasChanges: false,
+    preview: {
+      status: 'ready',
+      url: 'https://preview.example.test/sample-entry',
+    },
+  },
+}
+
 export const OpenPullContents: Story = {
   name: 'the matching pull request contents are open for review',
   args: { changeLines: [], contentOpen: true, hasChanges: false },
@@ -110,6 +122,28 @@ export const MergedPull: Story = {
   },
 }
 
+export const MergedPullContents: Story = {
+  name: 'the merged pull request contents stay open for review',
+  args: {
+    changeLines: [],
+    contentOpen: true,
+    hasChanges: false,
+    response: {
+      ...openFile,
+      pull_request: { ...openFile.pull_request, state: 'merged' },
+    },
+  },
+}
+
+export const NoChangeWithoutPull: Story = {
+  name: 'the article matches GitHub when no pull request is known',
+  args: {
+    changeLines: [],
+    hasChanges: false,
+    response: { ...openFile, pull_request: null },
+  },
+}
+
 export const NoDestination: Story = {
   name: 'no publishing destination has been selected',
   args: {
@@ -120,6 +154,11 @@ export const NoDestination: Story = {
     remoteStatus: 'idle',
     canPublish: false,
   },
+}
+
+export const DestinationSelectionOpen: Story = {
+  name: 'the publishing destination list is open for selection',
+  args: { destinationSelectionOpen: true },
 }
 
 export const UnavailableDestination: Story = {
@@ -160,7 +199,7 @@ export const InitialCheckFailed: Story = {
     hasChanges: undefined,
     remoteStatus: 'failed',
     initialCheck: true,
-    checkError: '公開先を読み込めませんでした。',
+    checkError: '公開先を確認できませんでした。GitHub に接続できません。',
   },
 }
 

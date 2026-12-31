@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import {
+  ExportApiError,
+  ExportConflictError,
   getArticlePulls,
   getExportArticleFile,
   getExportArticlePreview,
@@ -151,6 +153,48 @@ describe('getExportDestinations', () => {
 })
 
 describe('article export requests', () => {
+  it('keeps the HTTP status when an error response is not JSON', async () => {
+    const actual = await getExportArticleFile(
+      () =>
+        Promise.resolve(new Response('Service unavailable', { status: 503 })),
+      'sample-site',
+      'sample-article',
+      'sample-entry',
+    ).match(
+      () => ({ status: null, message: null }),
+      (error) => ({
+        status: error instanceof ExportApiError ? error.status : null,
+        message: error.message,
+      }),
+    )
+
+    expect(actual).toEqual({
+      status: 503,
+      message:
+        '公開先のファイルを読み込めませんでした: 応答を読み取れませんでした。',
+    })
+  })
+
+  it('recognizes a conflict when a 409 response is not JSON', async () => {
+    const actual = await getExportArticleFile(
+      () => Promise.resolve(new Response('Conflict', { status: 409 })),
+      'sample-site',
+      'sample-article',
+      'sample-entry',
+    ).match(
+      () => ({ conflict: false, message: null }),
+      (error) => ({
+        conflict: error instanceof ExportConflictError,
+        message: error.message,
+      }),
+    )
+
+    expect(actual).toEqual({
+      conflict: true,
+      message: '公開先のファイルが変更されています。',
+    })
+  })
+
   it('accepts the current and published article paths', async () => {
     const response = {
       path: 'posts/current-entry.mdx',

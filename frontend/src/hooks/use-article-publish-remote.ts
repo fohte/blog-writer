@@ -29,6 +29,7 @@ export function useArticlePublishRemote({
   destinationId,
   pathTemplate,
   previewEnabled,
+  comparisonReady,
   frontmatter,
   slug,
 }: {
@@ -36,6 +37,7 @@ export function useArticlePublishRemote({
   destinationId: string | undefined
   pathTemplate: string
   previewEnabled: boolean
+  comparisonReady: boolean
   frontmatter: string
   slug: string
 }) {
@@ -50,6 +52,7 @@ export function useArticlePublishRemote({
     undefined,
   )
   const hasCheckedRef = useRef(false)
+  const autoReadKey = useRef<string | undefined>(undefined)
   const requestId = useRef(0)
   const previewRequestId = useRef(0)
   const previewReadInProgress = useRef(false)
@@ -152,7 +155,7 @@ export function useArticlePublishRemote({
       setError(
         result.requestError instanceof ExportApiError &&
           result.requestError.status >= 500
-          ? '公開先を読み込めませんでした。'
+          ? '公開先を確認できませんでした。GitHub に接続できません。'
           : '公開先を確認できませんでした。',
       )
       return { ok: false }
@@ -162,7 +165,7 @@ export function useArticlePublishRemote({
     setStatus('ready')
     const pull = result.response.pull_request
     if (pull?.state === 'open' && previewEnabled) {
-      await readPreview(pull.number)
+      void readPreview(pull.number)
     } else {
       previewRequestId.current += 1
       previewReadInProgress.current = false
@@ -172,8 +175,20 @@ export function useArticlePublishRemote({
   }, [articleId, destinationId, previewEnabled, readPreview])
 
   useEffect(() => {
+    if (!comparisonReady || target === undefined || destinationId === undefined)
+      return
+    const key = JSON.stringify([articleId, destinationId, slug])
+    if (autoReadKey.current === key) return
+    autoReadKey.current = key
     void refresh()
-  }, [articleId, destinationId, refresh, slug, target !== undefined])
+  }, [
+    articleId,
+    comparisonReady,
+    destinationId,
+    refresh,
+    slug,
+    target !== undefined,
+  ])
 
   const response =
     fileState?.articleId === articleId &&

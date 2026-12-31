@@ -124,9 +124,13 @@ function parseResponse<T>(
   isExpected: (value: unknown) => value is T,
   label: string,
 ): ResultAsync<T, Error> {
-  return ResultAsync.fromPromise(
-    response.json() as Promise<unknown>,
-    (cause) => new Error(`${label}: 応答を読み取れませんでした。`, { cause }),
+  return ResultAsync.fromPromise(response.json() as Promise<unknown>, () =>
+    response.status === 409
+      ? new ExportConflictError()
+      : new ExportApiError(
+          `${label}: 応答を読み取れませんでした。`,
+          response.status,
+        ),
   ).andThen((value) => {
     if (!response.ok) {
       const message =

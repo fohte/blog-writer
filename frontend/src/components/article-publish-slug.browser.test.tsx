@@ -1,0 +1,274 @@
+import '#index.css'
+
+import { act, useState } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
+
+import { ArticlePublishSlug } from '#components/article-publish-slug'
+
+let host: HTMLDivElement
+let root: Root
+let updateRemoteSlug: (slug: string) => void
+let slugChanges: Array<string | undefined>
+
+function renderSlug(initialSlug: string) {
+  function Harness() {
+    const [slug, setSlug] = useState(initialSlug)
+    const [editing, setEditing] = useState(false)
+    updateRemoteSlug = setSlug
+
+    return (
+      <ArticlePublishSlug
+        editing={editing}
+        frontmatter="title: Entry"
+        onEditingChange={setEditing}
+        onSlugChange={(nextSlug) => {
+          slugChanges.push(nextSlug)
+          setSlug(nextSlug ?? '')
+          return true
+        }}
+        pathTemplate="posts/{slug}.md"
+        slug={slug}
+      />
+    )
+  }
+
+  act(() => {
+    root.render(<Harness />)
+  })
+}
+
+function readState() {
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="slug"]')
+  const display = host.querySelector('button[aria-label="slug を変更"]')
+
+  return {
+    displayedSlug: display?.parentElement?.querySelector('span')?.textContent,
+    inputValue: input?.value,
+    error: host.querySelector('[role="alert"]')?.textContent,
+    changes: [...slugChanges],
+  }
+}
+
+function readImeOutput(composingState: ReturnType<typeof readState>) {
+  return { composingState, afterEnter: readState() }
+}
+
+function readInvalidInputOutput(invalidState: ReturnType<typeof readState>) {
+  return { invalidState, afterCorrection: readState() }
+}
+
+function readRemoteUpdateOutput(
+  closedState: ReturnType<typeof readState>,
+  editingState: ReturnType<typeof readState>,
+) {
+  return { closedState, editingState, afterCancel: readState() }
+}
+
+async function openEditor() {
+  await act(async () => {
+    await userEvent.click(page.getByRole('button', { name: 'slug を変更' }))
+  })
+}
+
+async function fillSlug(value: string) {
+  await act(async () => {
+    await userEvent.fill(page.getByRole('textbox', { name: 'slug' }), value)
+  })
+}
+
+async function press(key: string) {
+  await act(async () => {
+    await userEvent.keyboard(key)
+  })
+}
+
+function blurInput() {
+  act(() => {
+    host.querySelector<HTMLInputElement>('input[aria-label="slug"]')?.blur()
+  })
+}
+
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  await page.viewport(1280, 800)
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+  slugChanges = []
+})
+
+afterEach(() => {
+  act(() => {
+    root.unmount()
+  })
+  host.remove()
+  vi.unstubAllGlobals()
+})
+
+describe('ArticlePublishSlug', () => {
+  it('saves a confirmed slug', async () => {
+    renderSlug('sample-post')
+    await openEditor()
+    await fillSlug('changed-post')
+    await press('{Enter}')
+
+    expect(readState()).toEqual({
+      displayedSlug: 'changed-post',
+      inputValue: undefined,
+      error: undefined,
+      changes: ['changed-post'],
+    })
+  })
+
+  it('saves a slug when the input loses focus', async () => {
+    renderSlug('sample-post')
+    await openEditor()
+    await fillSlug('blurred-post')
+    blurInput()
+
+    expect(readState()).toEqual({
+      displayedSlug: 'blurred-post',
+      inputValue: undefined,
+      error: undefined,
+      changes: ['blurred-post'],
+    })
+  })
+
+  it('cancels an edit without changing the saved slug', async () => {
+    renderSlug('sample-post')
+    await openEditor()
+    await fillSlug('discarded-post')
+    await press('{Escape}')
+
+    expect(readState()).toEqual({
+      displayedSlug: 'sample-post',
+      inputValue: undefined,
+      error: undefined,
+      changes: [],
+    })
+  })
+
+  it('keeps an unset slug empty when Escape is pressed', async () => {
+    renderSlug('')
+    await fillSlug('temporary-post')
+    await press('{Escape}')
+
+    expect(readState()).toEqual({
+      displayedSlug: undefined,
+      inputValue: '',
+      error: '! slug が未設定です。決めると PR を作れます。',
+      changes: [],
+    })
+  })
+
+  it('keeps the slug editor open when an empty value is confirmed', async () => {
+    renderSlug('sample-post')
+    await openEditor()
+    await fillSlug('')
+    await press('{Enter}')
+
+    expect(readState()).toEqual({
+      displayedSlug: undefined,
+      inputValue: '',
+      error: '! slug が未設定です。決めると PR を作れます。',
+      changes: [undefined],
+    })
+  })
+
+  it('does not confirm the Enter key that ends an IME composition', async () => {
+    renderSlug('sample-post')
+    await openEditor()
+    await fillSlug('sample-post-ja')
+    act(() => {
+      host
+        .querySelector<HTMLInputElement>('input[aria-label="slug"]')
+        ?.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            bubbles: true,
+            isComposing: true,
+            key: 'Enter',
+          }),
+        )
+    })
+    const composingState = readState()
+    await press('{Enter}')
+
+    expect(readImeOutput(composingState)).toEqual({
+      composingState: {
+        displayedSlug: undefined,
+        inputValue: 'sample-post-ja',
+        error: undefined,
+        changes: [],
+      },
+      afterEnter: {
+        displayedSlug: 'sample-post-ja',
+        inputValue: undefined,
+        error: undefined,
+        changes: ['sample-post-ja'],
+      },
+    })
+  })
+
+  it('keeps invalid input open until it is corrected', async () => {
+    renderSlug('sample-post')
+    await openEditor()
+    await fillSlug('sample post')
+    await press('{Enter}')
+    const invalidState = readState()
+    await fillSlug('corrected-post')
+    await press('{Enter}')
+
+    expect(readInvalidInputOutput(invalidState)).toEqual({
+      invalidState: {
+        displayedSlug: undefined,
+        inputValue: 'sample post',
+        error: '! 英数字と . _ - だけを使えます。先頭は英数字にしてください。',
+        changes: [],
+      },
+      afterCorrection: {
+        displayedSlug: 'corrected-post',
+        inputValue: undefined,
+        error: undefined,
+        changes: ['corrected-post'],
+      },
+    })
+  })
+
+  it('shows remote updates when closed and keeps the draft while editing', async () => {
+    renderSlug('sample-post')
+    act(() => {
+      updateRemoteSlug('remote-post')
+    })
+    const closedState = readState()
+    await openEditor()
+    await fillSlug('local-draft')
+    act(() => {
+      updateRemoteSlug('new-remote-post')
+    })
+    const editingState = readState()
+    await press('{Escape}')
+
+    expect(readRemoteUpdateOutput(closedState, editingState)).toEqual({
+      closedState: {
+        displayedSlug: 'remote-post',
+        inputValue: undefined,
+        error: undefined,
+        changes: [],
+      },
+      editingState: {
+        displayedSlug: undefined,
+        inputValue: 'local-draft',
+        error: undefined,
+        changes: [],
+      },
+      afterCancel: {
+        displayedSlug: 'new-remote-post',
+        inputValue: undefined,
+        error: undefined,
+        changes: [],
+      },
+    })
+  })
+})

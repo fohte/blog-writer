@@ -20,7 +20,7 @@ export function ArticlePublishDiffView({ lines }: ArticlePublishDiffViewProps) {
       <div className="max-h-96 overflow-auto bg-card py-2 font-mono text-xs leading-relaxed">
         {lines.map(({ kind, text }, index) => (
           <div
-            className={`flex min-w-0 gap-1 px-3 ${kind === 'removed' ? 'bg-red-400/10 text-red-400' : 'bg-green-400/10 text-green-400'}`}
+            className={`flex min-w-0 gap-1 px-3 ${kind === 'removed' ? 'bg-red-400/12 text-red-400' : 'bg-green-400/12 text-green-400'}`}
             key={`${kind}-${String(index)}`}
           >
             <span aria-hidden="true" className="shrink-0">

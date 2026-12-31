@@ -143,10 +143,7 @@ export function ArticlePublishSlug({
   }
 
   return (
-    <div
-      className="col-span-2 grid min-w-0 gap-x-4 gap-y-1.5"
-      style={{ gridTemplateColumns: 'max-content minmax(0, 1fr)' }}
-    >
+    <div className="col-span-2 grid min-w-0 grid-cols-subgrid gap-x-4 gap-y-1.5">
       <span className="pt-1 text-xs font-bold text-muted-foreground-strong">
         slug
       </span>
