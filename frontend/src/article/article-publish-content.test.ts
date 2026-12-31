@@ -5,6 +5,7 @@ import {
   formatArticleFileUpdatedAt,
   getArticlePublishTargetState,
 } from '#article/article-publish-content'
+import { exportArticleBody } from '#article/export'
 
 describe('getArticlePublishTargetState', () => {
   it.each([
@@ -135,6 +136,7 @@ describe('compareArticlePublish', () => {
       name: 'detects a path change',
       input: {
         body: 'Body',
+        format: 'markdown' as const,
         frontmatter: 'date: 2031-01-02',
         pathTemplate: 'posts/{slug}.md',
         response: {
@@ -159,6 +161,7 @@ describe('compareArticlePublish', () => {
       name: 'matches when path and content are unchanged',
       input: {
         body: 'Body',
+        format: 'markdown' as const,
         frontmatter: 'date: 2031-01-02',
         pathTemplate: 'posts/{slug}.md',
         response: {
@@ -183,6 +186,7 @@ describe('compareArticlePublish', () => {
       name: 'detects a content change',
       input: {
         body: 'Edited body',
+        format: 'markdown' as const,
         frontmatter: 'date: 2031-01-02',
         pathTemplate: 'posts/{slug}.md',
         response: {
@@ -207,6 +211,7 @@ describe('compareArticlePublish', () => {
       name: 'keeps the remote date when local frontmatter has no date',
       input: {
         body: 'Body',
+        format: 'markdown' as const,
         frontmatter: 'title: Entry',
         pathTemplate: 'posts/{date}-{slug}.md',
         response: {
@@ -235,6 +240,7 @@ describe('compareArticlePublish', () => {
       name: 'preserves the remote date quote in the exported content',
       input: {
         body: 'Body',
+        format: 'markdown' as const,
         frontmatter: 'title: Entry\ndate: 2029-02-03',
         pathTemplate: 'posts/{date}-{slug}.md',
         response: {
@@ -259,8 +265,185 @@ describe('compareArticlePublish', () => {
         hasChanges: true,
       },
     },
-  ])('$name', ({ input, expected }) => {
-    expect(compareArticlePublish(input)).toEqual(expected)
+  ])('$name', async ({ input, expected }) => {
+    expect(await compareArticlePublish(input)).toEqual(expected)
+  })
+
+  it('keeps destination spelling for unchanged MDX blocks and scalar frontmatter values', async () => {
+    const body = [
+      'https://example.test/path?a=1&b=2',
+      '',
+      '![sample](https://example.test/image.png?a=1&b=2)',
+      '',
+      '| 項目 | 値 |',
+      '| --- | --- |',
+      '| 内容 | 例 |',
+      '',
+      'Line one  ',
+      'line two with <!-- inline note --> and `<!-- code note -->`.',
+      '',
+      '```md',
+      '{/* code note */}',
+      '```',
+    ].join('\n')
+    const remoteContent = [
+      '---',
+      "title: 'Example title'",
+      'count: 2.0',
+      'enabled: TRUE',
+      '---',
+      '',
+      'https://example.test/path?a=1&b=2',
+      '',
+      '![sample](https://example.test/image.png?a=1&b=2)',
+      '',
+      '| 項目 | 値 |',
+      '| --- | --- |',
+      '| 内容 | 例 |',
+      '',
+      'Line one  ',
+      'line two with {/* inline note */} and `<!-- code note -->`.',
+      '',
+      '```md',
+      '{/* code note */}',
+      '```',
+      '',
+    ].join('\n')
+    const input = {
+      body: await exportArticleBody(body, 'mdx').match(
+        (value) => value,
+        () => '',
+      ),
+      format: 'mdx' as const,
+      frontmatter: 'title: "Example title"\ncount: 2\nenabled: true',
+      pathTemplate: 'posts/{slug}.mdx',
+      response: { path: 'posts/example.md', content: remoteContent },
+      slug: 'example',
+    }
+
+    expect(await compareArticlePublish(input)).toEqual({
+      pathDate: undefined,
+      targetFrontmatter: 'title: "Example title"\ncount: 2\nenabled: true',
+      targetState: {
+        target: { slug: 'example', path: 'posts/example.mdx' },
+        slugIssue: undefined,
+        dateIssue: undefined,
+      },
+      content: remoteContent,
+      hasChanges: true,
+    })
+  })
+
+  it('keeps the full Markdown destination content when the body is unchanged', async () => {
+    const remoteContent = [
+      '---',
+      "title: 'Example title'",
+      '---',
+      '',
+      'https://example.test/path?a=1&b=2',
+      '',
+      'A line with two spaces  ',
+      'before the next line.',
+      '',
+    ].join('\n')
+    const input = {
+      body: 'https://example.test/path?a=1&b=2\n\nA line with two spaces  \nbefore the next line.\n',
+      format: 'markdown' as const,
+      frontmatter: 'title: "Example title"',
+      pathTemplate: 'posts/{slug}.md',
+      response: { path: 'posts/example.md', content: remoteContent },
+      slug: 'example',
+    }
+
+    expect(await compareArticlePublish(input)).toEqual({
+      pathDate: undefined,
+      targetFrontmatter: 'title: "Example title"',
+      targetState: {
+        target: { slug: 'example', path: 'posts/example.md' },
+        slugIssue: undefined,
+        dateIssue: undefined,
+      },
+      content: remoteContent,
+      hasChanges: false,
+    })
+  })
+
+  it('uses exported frontmatter when scalar YAML values differ by type', async () => {
+    const input = {
+      body: 'Body',
+      format: 'markdown' as const,
+      frontmatter: 'title: "Example title"\ncount: "2"',
+      pathTemplate: 'posts/{slug}.md',
+      response: {
+        path: 'posts/example.md',
+        content: "---\ntitle: 'Example title'\ncount: 2\n---\n\nBody",
+      },
+      slug: 'example',
+    }
+
+    expect(await compareArticlePublish(input)).toEqual({
+      pathDate: undefined,
+      targetFrontmatter: 'title: "Example title"\ncount: "2"',
+      targetState: {
+        target: { slug: 'example', path: 'posts/example.md' },
+        slugIssue: undefined,
+        dateIssue: undefined,
+      },
+      content: "---\ntitle: 'Example title'\ncount: '2'\n---\n\nBody",
+      hasChanges: true,
+    })
+  })
+
+  it('keeps the existing export when top-level block counts differ', async () => {
+    const input = {
+      body: 'First block\n\nSecond block',
+      format: 'markdown' as const,
+      frontmatter: 'title: Example',
+      pathTemplate: 'posts/{slug}.md',
+      response: {
+        path: 'posts/example.md',
+        content: '---\ntitle: Example\n---\n\nFirst block',
+      },
+      slug: 'example',
+    }
+
+    expect(await compareArticlePublish(input)).toEqual({
+      pathDate: undefined,
+      targetFrontmatter: 'title: Example',
+      targetState: {
+        target: { slug: 'example', path: 'posts/example.md' },
+        slugIssue: undefined,
+        dateIssue: undefined,
+      },
+      content: '---\ntitle: Example\n---\n\nFirst block\n\nSecond block',
+      hasChanges: true,
+    })
+  })
+
+  it('keeps the existing frontmatter export when destination YAML is invalid', async () => {
+    const input = {
+      body: 'Body',
+      format: 'markdown' as const,
+      frontmatter: 'title: Example',
+      pathTemplate: 'posts/{slug}.md',
+      response: {
+        path: 'posts/example.md',
+        content: '---\ntitle: [invalid\n---\n\nBody',
+      },
+      slug: 'example',
+    }
+
+    expect(await compareArticlePublish(input)).toEqual({
+      pathDate: undefined,
+      targetFrontmatter: 'title: Example',
+      targetState: {
+        target: { slug: 'example', path: 'posts/example.md' },
+        slugIssue: undefined,
+        dateIssue: undefined,
+      },
+      content: '---\ntitle: Example\n---\n\nBody',
+      hasChanges: true,
+    })
   })
 })
 

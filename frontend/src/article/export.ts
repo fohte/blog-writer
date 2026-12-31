@@ -198,6 +198,10 @@ type ExportNode = {
   children?: unknown[]
 }
 
+type ArticleBodyExportOptions = {
+  restoreMdxComments?: boolean
+}
+
 function isExportNode(value: unknown): value is ExportNode {
   return (
     typeof value === 'object' &&
@@ -296,7 +300,41 @@ function rewriteTree(node: ExportNode): void {
   }
 }
 
-async function convertMdx(body: string): Promise<string> {
+function restoreMdxComments(node: ExportNode): void {
+  if (node.children === undefined) return
+
+  node.children = node.children.flatMap((child) => {
+    if (!isExportNode(child)) return [child]
+    if (child.type === 'text' && child.value !== undefined) {
+      const children: ExportNode[] = []
+      let previousEnd = 0
+      for (const match of child.value.matchAll(/\{\/\*([\s\S]*?)\*\/\}/g)) {
+        const start = match.index
+        const comment = match[0]
+        if (start > previousEnd) {
+          children.push({
+            type: 'text',
+            value: child.value.slice(previousEnd, start),
+          })
+        }
+        children.push({ type: 'html', value: `<!--${match[1] ?? ''}-->` })
+        previousEnd = start + comment.length
+      }
+      if (previousEnd === 0) return [child]
+      if (previousEnd < child.value.length) {
+        children.push({ type: 'text', value: child.value.slice(previousEnd) })
+      }
+      return children
+    }
+    restoreMdxComments(child)
+    return [child]
+  })
+}
+
+async function convertMdx(
+  body: string,
+  options: ArticleBodyExportOptions = {},
+): Promise<string> {
   const [{ remark }, { default: remarkMdx }, { default: remarkGfm }] =
     await Promise.all([
       import('remark'),
@@ -304,6 +342,7 @@ async function convertMdx(body: string): Promise<string> {
       import('remark-gfm'),
     ])
   const tree = remark().use(remarkGfm).parse(body)
+  if (options.restoreMdxComments === true) restoreMdxComments(tree)
   rewriteTree(tree)
 
   const processor = remark().use(remarkMdx).use(remarkGfm).data('settings', {
@@ -318,11 +357,12 @@ async function convertMdx(body: string): Promise<string> {
 export function exportArticleBody(
   body: string,
   format: ExportFormat,
+  options: ArticleBodyExportOptions = {},
 ): ResultAsync<string, ArticleExportError> {
   if (format === 'markdown') return okAsync(body)
 
   return ResultAsync.fromPromise(
-    convertMdx(body),
+    convertMdx(body, options),
     (cause) => new ArticleExportError(cause),
   )
 }

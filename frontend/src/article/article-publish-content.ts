@@ -1,9 +1,11 @@
 import {
   type ArticleExportTargetState,
+  type ExportFormat,
   getArticleExportTargetState,
   prependArticleFrontmatter,
 } from '#article/export'
 import { formatLocalDate, formatLocalTime } from '#article/format-local-date'
+import { preserveDestinationSpelling } from '#article/preserve-destination-spelling'
 import type { ArticleFileResponse } from '#lib/article-export-api'
 
 export function getArticlePublishTargetState({
@@ -55,14 +57,16 @@ export function getArticlePublishTargetState({
   }
 }
 
-export function compareArticlePublish({
+export async function compareArticlePublish({
   body,
+  format,
   frontmatter,
   pathTemplate,
   response,
   slug,
 }: {
   body: string | undefined
+  format: ExportFormat
   frontmatter: string
   pathTemplate: string
   response: Pick<ArticleFileResponse, 'content' | 'path'> | undefined
@@ -80,12 +84,23 @@ export function compareArticlePublish({
     response?.content === null || response === undefined
       ? undefined
       : articleDateLine(response.content)
-  const content =
+  const defaultContent =
     body === undefined || target === undefined
       ? undefined
       : prependArticleFrontmatter(targetState.targetFrontmatter, body, {
           verbatimLine: remoteDateLine,
         })
+  const content =
+    defaultContent === undefined || response?.content == null
+      ? defaultContent
+      : await preserveDestinationSpelling(
+          defaultContent,
+          response.content,
+          format,
+        ).then(
+          (preservedContent) => preservedContent,
+          () => defaultContent,
+        )
 
   return {
     ...targetState,
