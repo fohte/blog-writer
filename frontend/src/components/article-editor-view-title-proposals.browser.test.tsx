@@ -221,6 +221,15 @@ function readMobileProposalSlugGap() {
     : undefined
 }
 
+function readImageUploadErrorOutput(alert: HTMLElement) {
+  const alertRect = alert.getBoundingClientRect()
+  return {
+    message: alert.textContent,
+    leftInset: Math.round(alertRect.left),
+    rightInset: Math.round(window.innerWidth - alertRect.right),
+  }
+}
+
 /** What the writer can see about the suggestions, so one assertion covers the whole screen. */
 function screen() {
   return {
@@ -504,6 +513,35 @@ describe('title suggestions in the article editor', () => {
       headingLineHeights: ['1.45', '1.45', '1.45'],
       bodyTextLeft: 16,
       bodyRightInset: 16,
+    })
+  })
+
+  it('keeps a failed phone image upload error within the page inset', async () => {
+    await page.viewport(375, 667)
+    render({ layout: 'mobile' })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValue(new Error('Upload failed')),
+    )
+    const content = host.querySelector<HTMLElement>('.cm-content')
+    if (!content) throw new Error('The phone body editor did not mount')
+    const file = new File(['image data'], 'sample.png', { type: 'image/png' })
+    const transfer = new DataTransfer()
+    transfer.items.add(file)
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', { value: transfer })
+
+    await act(async () => {
+      content.dispatchEvent(event)
+      await vi.waitUntil(() => host.querySelector('[role="alert"]') !== null)
+    })
+
+    const alert = host.querySelector<HTMLElement>('[role="alert"]')
+    if (!alert) throw new Error('The image upload error did not mount')
+    expect(readImageUploadErrorOutput(alert)).toEqual({
+      message: '画像をアップロードできませんでした: 接続できませんでした。',
+      leftInset: 16,
+      rightInset: 16,
     })
   })
 

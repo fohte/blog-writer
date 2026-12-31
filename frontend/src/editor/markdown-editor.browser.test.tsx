@@ -402,8 +402,8 @@ describe('MarkdownEditor', () => {
     })
 
     expect(readOutput()).toEqual({
-      wrapperClassName: 'relative h-[240px]',
-      editorHostClassName: 'h-full',
+      wrapperClassName: 'relative h-full',
+      editorHostClassName: 'h-[240px]',
     })
   })
 

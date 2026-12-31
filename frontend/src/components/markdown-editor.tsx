@@ -288,14 +288,15 @@ export const MarkdownEditor = forwardRef<
 
   return (
     <>
-      <div
-        className={
-          className !== undefined && className.length > 0
-            ? `relative ${className}`
-            : 'relative h-full'
-        }
-      >
-        <div className="h-full" ref={hostRef} />
+      <div className="relative h-full">
+        <div
+          className={
+            className !== undefined && className.length > 0
+              ? className
+              : 'h-full'
+          }
+          ref={hostRef}
+        />
         {activeEvidence ? (
           <div className="absolute right-4 top-4 z-20">
             <ClaimEvidenceCard
