@@ -4,8 +4,8 @@ use crate::{config::ExportDestination, safe_fetch::SafeFetchService};
 
 use super::{
     ArticleContent, CreatePullRequest, ExportError, ExportService, PullResponse, article_branch,
-    article_location, commit::BranchCommitRequest, compare, ogp_json, successful_response,
-    validate_article_target,
+    article_location, commit::BranchCommitRequest, compare, ogp_json, published_article,
+    successful_response, validate_article_target,
 };
 
 pub(super) async fn publish_article(
@@ -41,31 +41,20 @@ pub(super) async fn publish_article(
         },
     )
     .await?;
+    let request_frontmatter_date = published_article::frontmatter_date(&request.content);
     if let Some(published) = &location.published
         && (target_path != published.path
             || published
                 .date
                 .as_deref()
-                .is_some_and(|date| request.date.as_deref() != Some(date)))
+                .is_some_and(|date| request_frontmatter_date.as_deref() != Some(date)))
     {
         return Err(ExportError::PublishedArticleConflict {
             path: published.path.clone(),
             date: published.date.clone(),
         });
     }
-    let current_file = match location.current_file {
-        Some(file) => Some(file),
-        None => {
-            service
-                .get_contents_file(
-                    destination,
-                    &location.current_path,
-                    &location.head_oid,
-                    &token,
-                )
-                .await?
-        }
-    };
+    let current_file = location.current_file;
     if current_file.as_ref().map(|file| file.sha.as_str()) != request.sha.as_deref() {
         return Err(ExportError::RemoteConflict);
     }

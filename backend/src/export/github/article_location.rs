@@ -46,18 +46,25 @@ pub(super) async fn resolve_article_location(
         }
         None => Vec::new(),
     };
-    let current_file = match &published {
-        Some(article) if pull.is_some() => {
+    let published_file = match (&published, pull) {
+        (Some(article), Some(_)) => {
             service
                 .get_contents_file(destination, &article.path, &head_oid, token)
                 .await?
         }
-        None => None,
-        Some(_) => None,
+        _ => None,
     };
     let current_path = match &published {
-        Some(article) if pull.is_none() || current_file.is_some() => article.path.clone(),
+        Some(article) if pull.is_none() || published_file.is_some() => article.path.clone(),
         _ => compare::current_article_path(target_path, &candidate_paths),
+    };
+    let current_file = match published_file {
+        Some(file) => Some(file),
+        None => {
+            service
+                .get_contents_file(destination, &current_path, &head_oid, token)
+                .await?
+        }
     };
 
     Ok(ArticleLocation {

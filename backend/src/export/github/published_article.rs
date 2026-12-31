@@ -89,7 +89,7 @@ async fn pull_request_files(
         .map_err(|_| ExportError::InvalidResponse)
 }
 
-fn frontmatter_date(content: &str) -> Option<String> {
+pub(super) fn frontmatter_date(content: &str) -> Option<String> {
     let mut lines = content.lines();
     if lines.next()?.trim() != "---" {
         return None;
@@ -143,7 +143,9 @@ mod tests {
         title: Entry
         ---
     "}, None)]
-    #[case::without_frontmatter("date: 2032-04-09\n", None)]
+    #[case::without_frontmatter(indoc! {"
+        date: 2032-04-09
+    "}, None)]
     fn reads_the_frontmatter_date(#[case] content: &str, #[case] expected: Option<&str>) {
         assert_eq!(frontmatter_date(content).as_deref(), expected);
     }

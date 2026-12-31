@@ -190,18 +190,7 @@ impl ExportService {
             },
         )
         .await?;
-        let file = match location.current_file {
-            Some(file) => Some(file),
-            None => {
-                self.get_contents_file(
-                    destination,
-                    &location.current_path,
-                    &location.head_oid,
-                    &token,
-                )
-                .await?
-            }
-        };
+        let file = location.current_file;
         Ok(ArticleFileSnapshot {
             path: file.as_ref().map(|_| location.current_path),
             file,
@@ -1711,12 +1700,30 @@ mod tests {
     }
 
     #[rstest]
-    #[case::path("other-entry", "2030-12-31")]
-    #[case::date("published-entry", "2031-01-01")]
+    #[case::path(
+        "other-entry",
+        indoc! {"
+            ---
+            date: 2030-12-31
+            ---
+
+            # Updated entry
+        "}
+    )]
+    #[case::date(
+        "published-entry",
+        indoc! {"
+            ---
+            date: 2031-01-01
+            ---
+
+            # Updated entry
+        "}
+    )]
     #[tokio::test]
     async fn rejects_updates_that_change_a_published_path_or_date(
         #[case] slug: &str,
-        #[case] date: &str,
+        #[case] content: &str,
     ) {
         let fixture = fixture().await;
         let published_path = "posts/published-entry.mdx";
@@ -1740,8 +1747,7 @@ mod tests {
                     .body(Body::from(
                         json!({
                             "slug": slug,
-                            "date": date,
-                            "content": BODY,
+                            "content": content,
                             "sha": null
                         })
                         .to_string(),
@@ -1764,8 +1770,44 @@ mod tests {
         fixture.octo_sts.verify().await;
     }
 
+    #[rstest]
+    #[case::preserves_existing_date(
+        indoc! {"
+            ---
+            date: 2030-12-31
+            ---
+
+            # Existing entry
+        "},
+        indoc! {"
+            ---
+            date: 2030-12-31
+            ---
+
+            # Updated entry
+        "}
+    )]
+    #[case::allows_new_date_when_published_date_is_missing(
+        indoc! {"
+            ---
+            title: Existing entry
+            ---
+
+            # Existing entry
+        "},
+        indoc! {"
+            ---
+            date: 2031-01-01
+            ---
+
+            # Updated entry
+        "}
+    )]
     #[tokio::test]
-    async fn updates_a_published_article_at_its_existing_path_and_removes_extra_candidates() {
+    async fn updates_a_published_article_at_its_existing_path_and_removes_extra_candidates(
+        #[case] published_content: &str,
+        #[case] updated_content: &str,
+    ) {
         let fixture = fixture().await;
         let published_path = "posts/published-entry.mdx";
         let extra_path = "posts/extra-entry.mdx";
@@ -1788,13 +1830,7 @@ mod tests {
             &fixture,
             published_path,
             "main",
-            Some(indoc! {"
-                ---
-                date: 2030-12-31
-                ---
-
-                # Existing entry
-            "}),
+            Some(published_content),
             Some("base-published-sha"),
         )
         .await;
@@ -1809,7 +1845,7 @@ mod tests {
         mock_exact_graphql_commit(
             &fixture,
             BRANCH_HEAD_SHA,
-            &[(published_path, BODY)],
+            &[(published_path, updated_content)],
             &[extra_path],
             &format!("Publish {published_path}"),
         )
@@ -1821,9 +1857,9 @@ mod tests {
                 &destination(),
                 ARTICLE_ID,
                 &ArticleContent {
-                    date: Some("2030-12-31".to_owned()),
+                    date: None,
                     slug: "published-entry".to_owned(),
-                    content: BODY.to_owned(),
+                    content: updated_content.to_owned(),
                     sha: Some("current-published-sha".to_owned()),
                 },
                 TestFetcher::unavailable(),
