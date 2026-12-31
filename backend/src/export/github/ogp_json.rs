@@ -46,7 +46,7 @@ impl ExportService {
         destination: &ExportDestination,
         json_path: &str,
         reference: &str,
-        base_reference: Option<&str>,
+        base_reference: &str,
         card_links: Vec<CardLink>,
         token: &str,
     ) -> Result<Option<PreparedOgpJson>, ExportError> {
@@ -54,16 +54,14 @@ impl ExportService {
             .get_contents_file(destination, json_path, reference, token)
             .await?;
         let entries = parse_ogp_entries(remote_file.as_ref())?;
-        let base_entries =
-            match base_reference.filter(|base_reference| *base_reference != reference) {
-                Some(base_reference) => {
-                    let base_file = self
-                        .get_contents_file(destination, json_path, base_reference, token)
-                        .await?;
-                    parse_ogp_entries(base_file.as_ref())?
-                }
-                None => entries.clone(),
-            };
+        let base_entries = if base_reference == reference {
+            entries.clone()
+        } else {
+            let base_file = self
+                .get_contents_file(destination, json_path, base_reference, token)
+                .await?;
+            parse_ogp_entries(base_file.as_ref())?
+        };
 
         let Some(plan) = prepare_ogp_entries(entries, base_entries, card_links)? else {
             return Ok(None);
@@ -88,12 +86,10 @@ impl ExportService {
         mut prepared: PreparedOgpJson,
         safe_fetch: Arc<dyn SafeFetchService>,
     ) -> Result<(), ExportError> {
-        let mut refreshed_hrefs = HashSet::new();
         for (href, metadata) in fetch_ogp_entries(&prepared.hrefs_to_fetch, safe_fetch).await? {
             if prepared.refresh_hrefs.contains(&href) {
                 if metadata.available {
                     replace_ogp_metadata(&mut prepared.entries, &href, &metadata);
-                    refreshed_hrefs.insert(href);
                 } else {
                     tracing::warn!(href = %href, "OGP metadata refresh is unavailable");
                 }
@@ -102,15 +98,7 @@ impl ExportService {
                 prepared.entries.insert(href, value);
             }
         }
-        let overrides = prepared
-            .overrides
-            .iter()
-            .filter(|(href, _)| {
-                !prepared.refresh_hrefs.contains(*href) || refreshed_hrefs.contains(*href)
-            })
-            .map(|(href, fields)| (href.clone(), fields.clone()))
-            .collect();
-        apply_card_link_overrides(&mut prepared.entries, &overrides);
+        apply_card_link_overrides(&mut prepared.entries, &prepared.overrides);
 
         if prepared.entries == prepared.original_entries {
             return Ok(());
@@ -186,8 +174,9 @@ fn prepare_ogp_entries(
     }
 
     let mut entries_with_overrides = entries.clone();
-    apply_card_link_overrides(&mut entries_with_overrides, &overrides);
-    if missing_hrefs.is_empty() && refresh_hrefs.is_empty() && entries_with_overrides == entries {
+    let overrides_changed_entries =
+        apply_card_link_overrides(&mut entries_with_overrides, &overrides);
+    if missing_hrefs.is_empty() && refresh_hrefs.is_empty() && !overrides_changed_entries {
         return Ok(None);
     }
 
@@ -281,13 +270,14 @@ fn apply_card_link_overrides(
     entries: &mut serde_json::Map<String, serde_json::Value>,
     overrides: &HashMap<String, CardLinkOverrides>,
 ) -> bool {
-    let before = entries.clone();
+    let mut changed = false;
     for (href, fields) in overrides {
         let Some(entry) = entries.get_mut(href) else {
             continue;
         };
         if !entry.is_object() {
             *entry = serde_json::json!({});
+            changed = true;
         }
         let Some(object) = entry.as_object_mut() else {
             continue;
@@ -298,11 +288,15 @@ fn apply_card_link_overrides(
             ("image", fields.image.as_ref()),
         ] {
             if let Some(value) = value {
-                object.insert(field.to_owned(), serde_json::Value::String(value.clone()));
+                let value = serde_json::Value::String(value.clone());
+                if object.get(field) != Some(&value) {
+                    object.insert(field.to_owned(), value);
+                    changed = true;
+                }
             }
         }
     }
-    *entries != before
+    changed
 }
 
 #[cfg(test)]
@@ -644,7 +638,7 @@ mod tests {
                 &destination,
                 "data/card-links.json",
                 "main",
-                None,
+                "main",
                 card_links(&article),
                 "example-token",
             )
