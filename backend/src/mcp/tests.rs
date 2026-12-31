@@ -3026,7 +3026,7 @@ fn expected_tool_list() -> Value {
                 },
                 {
                     "name": "propose_article_metadata",
-                    "description": "Propose an article title, slug, or both. Title proposals can be reviewed in the editor; slug proposals are stored but not shown in the editor yet. The article remains unchanged until a proposal is accepted. Slugs must not include a publication date.",
+                    "description": "Propose an article title, slug, or both. Title and slug proposals can be reviewed, accepted, or rejected in the editor. The article remains unchanged until a proposal is accepted. Slugs must not include a publication date.",
                     "inputSchema": {
                         "$schema": "https://json-schema.org/draft/2020-12/schema",
                         "required": ["id", "note", "request_id"],

@@ -75,15 +75,25 @@ export function listPendingTitleProposals(doc: Y.Doc): TitleProposal[] {
 
 /** Settles every pending suggestion, because the others were made for the title that is being replaced. */
 export function acceptTitleProposal(doc: Y.Doc, id: string): void {
+  settleTitleProposal(doc, id, 'accepted')
+}
+
+export function settleTitleProposal(
+  doc: Y.Doc,
+  id: string,
+  status: 'accepted' | 'rejected',
+): void {
   doc.transact(() => {
     for (const { proposal, data } of readPendingProposals(doc)) {
-      data.set('status', proposal.id === id ? 'accepted' : 'rejected')
+      if (status === 'accepted' || proposal.id === id)
+        data.set(
+          'status',
+          proposal.id === id && status === 'accepted' ? 'accepted' : 'rejected',
+        )
     }
   })
 }
 
 export function rejectTitleProposal(doc: Y.Doc, id: string): void {
-  readPendingProposals(doc)
-    .find(({ proposal }) => proposal.id === id)
-    ?.data.set('status', 'rejected')
+  settleTitleProposal(doc, id, 'rejected')
 }

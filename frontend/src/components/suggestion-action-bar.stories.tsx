@@ -63,6 +63,46 @@ export const WithNavigation: Story = {
   },
 }
 
+const selection = {
+  title: true,
+  slug: true,
+  onTitleChange: () => undefined,
+  onSlugChange: () => undefined,
+}
+
+export const PairedMetadata: Story = {
+  name: 'the band lets the writer choose both suggested metadata fields.',
+  args: {
+    target: 'タイトルと slug',
+    note: 'The title and slug describe the article more clearly.',
+    selection,
+    acceptLabel: '両方を採用',
+    tabAcceptEnabled: true,
+  },
+}
+
+export const NoMetadataSelected: Story = {
+  name: 'the band disables accepting when neither metadata field is selected.',
+  args: {
+    target: 'タイトルと slug',
+    selection: { ...selection, title: false, slug: false },
+    acceptDisabled: true,
+    acceptLabel: '採用',
+    tabAcceptEnabled: false,
+  },
+}
+
+export const StalePairedMetadata: Story = {
+  name: 'the band warns that a selected metadata field changed after the suggestion.',
+  args: {
+    target: 'タイトルと slug',
+    staleOriginals: { title: 'Earlier title', slug: '' },
+    selection,
+    acceptLabel: '今の値を置き換える',
+    tabAcceptEnabled: false,
+  },
+}
+
 const phoneScreen: NonNullable<Story['decorators']> = [
   (Story) => (
     <div className="relative h-96 w-full max-w-97.5 transform-gpu">
@@ -86,6 +126,19 @@ export const SheetWithNavigation: Story = {
     presentation: 'sheet',
     target: '段落を置き換え',
     navigation,
+  },
+  decorators: phoneScreen,
+}
+
+export const SheetWithMetadata: Story = {
+  name: 'the phone sheet lets the writer choose metadata before accepting.',
+  args: {
+    presentation: 'sheet',
+    target: 'タイトルと slug',
+    selection,
+    acceptLabel: '両方を採用',
+    navigation,
+    tabAcceptEnabled: true,
   },
   decorators: phoneScreen,
 }

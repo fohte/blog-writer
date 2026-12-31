@@ -5,17 +5,14 @@ import * as Y from 'yjs'
 import { readBody } from '#article/body'
 import { DEFAULT_ARTICLE_TITLE, TRASH_RETENTION_MS } from '#article/constants'
 import { listMemos } from '#article/memos'
+import { listPendingArticleMetadataProposals } from '#article/metadata-proposals'
 import {
   clearProposals,
   listPendingProposalSuggestions,
 } from '#article/proposals'
 import { clearSlugProposals } from '#article/slug-proposals'
 import { clearResearch } from '#article/sources'
-import {
-  clearTitleProposals,
-  listPendingTitleProposals,
-  withoutCurrentTitle,
-} from '#article/title-proposals'
+import { clearTitleProposals } from '#article/title-proposals'
 import { withoutOverlaps } from '#editor/suggestion-layer-range'
 import type { ArticleFileSyncStatus } from '#lib/file-sync-api'
 import {
@@ -311,15 +308,17 @@ class SyncClient implements SyncClientApi {
   getArticleSummary(id: string) {
     const document = this.loadedDocument(id)
     if (!document) return undefined
-    const title = this.index.doc
+    const articleData = this.index.doc
       .getMap<Y.Map<unknown>>('articles')
       .get(id)
-      ?.get('title')
+    const title = articleData?.get('title')
+    const slug = articleData?.get('exportSlug')
     return {
       proposalCount:
-        withoutCurrentTitle(
-          listPendingTitleProposals(document.doc),
+        listPendingArticleMetadataProposals(
+          document.doc,
           typeof title === 'string' ? title : DEFAULT_ARTICLE_TITLE,
+          typeof slug === 'string' ? slug : undefined,
         ).length +
         withoutOverlaps(listPendingProposalSuggestions(document.doc)).length,
       memoCount: listMemos(document.doc).filter(

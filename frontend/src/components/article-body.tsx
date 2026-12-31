@@ -2,6 +2,7 @@ import { Button } from '@fohte/ui/button'
 import { Kbd } from '@fohte/ui/kbd'
 import type { ReactNode } from 'react'
 
+import type { ArticleMetadataProposalView } from '#components/article-proposal-types'
 import { ArticleSlug } from '#components/article-slug'
 import {
   ArticleTitle,
@@ -15,6 +16,8 @@ type ArticleBodyProps = {
   mobile?: boolean | undefined
   onSlugChange: (slug: string | undefined) => boolean
   titleProposal?: ArticleTitleProposal | undefined
+  slugProposal?: ArticleMetadataProposalView | undefined
+  slugMarkerProposal?: ArticleMetadataProposalView | undefined
   onNextSuggestion?: (() => boolean) | undefined
   loading: boolean
   empty: boolean
@@ -31,6 +34,8 @@ export function ArticleBody({
   mobile = false,
   onSlugChange,
   titleProposal,
+  slugProposal,
+  slugMarkerProposal,
   onNextSuggestion,
   loading,
   empty,
@@ -45,6 +50,9 @@ export function ArticleBody({
           <ArticleSlug
             mobile={mobile}
             onSlugChange={onSlugChange}
+            onNextSuggestion={onNextSuggestion}
+            proposal={slugProposal}
+            markerProposal={slugMarkerProposal}
             slug={slug}
           />
         }
