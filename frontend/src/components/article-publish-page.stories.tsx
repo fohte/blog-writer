@@ -45,6 +45,9 @@ const publishForm = (
     onFrontmatterChange={() => {}}
     onPublish={() => {}}
     onRetry={() => {}}
+    onPreviewOgpRetry={() => {}}
+    onPreviewOgpImageLoad={() => {}}
+    onPreviewOgpImageError={() => {}}
     onContentOpenChange={() => {}}
     onSlugChange={() => true}
     selectedDestinationId="sample-site"

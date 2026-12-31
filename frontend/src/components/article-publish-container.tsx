@@ -10,6 +10,7 @@ import {
 } from '#article/export'
 import { preserveMdxBodySpelling } from '#article/preserve-destination-spelling'
 import { ArticlePublishView } from '#components/article-publish-view'
+import { useArticlePreviewOgp } from '#hooks/use-article-preview-ogp'
 import { useArticlePublishRemote } from '#hooks/use-article-publish-remote'
 import type { ArticlePulls } from '#hooks/use-article-pulls'
 import {
@@ -165,6 +166,12 @@ export function ArticlePublishContainer({
     comparisonReady: bodyExportIsCurrent && bodyExport.status === 'ready',
     frontmatter: resolvedFrontmatter,
     slug,
+  })
+  const previewOgp = useArticlePreviewOgp({
+    articleId: article.id,
+    destinationId: selectedDestinationId,
+    articleUrlTemplate: selectedDestination?.article_url_template ?? undefined,
+    preview: remote.preview,
   })
   const remoteContent = remote.response?.content
   const hasCurrentBodySpelling =
@@ -464,6 +471,10 @@ export function ArticlePublishContainer({
         return updateSettings({ slug: value })
       }}
       preview={remote.preview}
+      previewOgpState={previewOgp.state}
+      onPreviewOgpRetry={previewOgp.retry}
+      onPreviewOgpImageLoad={previewOgp.onImageLoad}
+      onPreviewOgpImageError={previewOgp.onImageError}
       remoteStatus={remote.status}
       response={remote.response}
       checkError={remote.error}
