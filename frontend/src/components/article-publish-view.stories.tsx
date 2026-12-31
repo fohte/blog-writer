@@ -249,11 +249,9 @@ export const PreviewReady: Story = {
   },
 }
 
-export const PreviewReadyWithOgp: Story = {
-  name: 'the preview and its OG image are ready',
+export const PreviewReadyWithUncommittedChanges: Story = {
+  name: 'the article has changes while its preview OG image is ready',
   args: {
-    changeLines: [],
-    hasChanges: false,
     preview: {
       status: 'ready',
       url: 'https://preview.example.test/sample-entry',

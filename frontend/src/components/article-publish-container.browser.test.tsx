@@ -41,6 +41,7 @@ type MockResponse =
   | { error: Error }
 
 let root: Root | undefined
+const ogpImageObservers: MutationObserver[] = []
 let doc: Y.Doc | undefined
 let requests: Array<{ method: string; url: string; body: unknown }> = []
 let fileResponses: MockResponse[] = []
@@ -123,6 +124,44 @@ function withoutPreviewOgpRequest(value: string | undefined) {
   const url = new URL(value)
   url.searchParams.delete('preview_ogp_request')
   return url.toString()
+}
+
+function dispatchOgpImageEventOnInsert(eventName: 'error' | 'load', count = 1) {
+  const imageUrls: string[] = []
+  const processed = new WeakSet<HTMLImageElement>()
+  const observer = new MutationObserver(() => {
+    const image = document.querySelector<HTMLImageElement>('img[alt=""]')
+    if (image === null || processed.has(image)) return
+    processed.add(image)
+    imageUrls.push(image.src)
+    act(() => {
+      image.dispatchEvent(new Event(eventName))
+    })
+    if (imageUrls.length === count) observer.disconnect()
+  })
+  observer.observe(document.body, { childList: true, subtree: true })
+  ogpImageObservers.push(observer)
+  return {
+    imageUrls,
+    disconnect: () => {
+      observer.disconnect()
+    },
+  }
+}
+
+function summarizePreviewImageRefresh(
+  first: string | undefined,
+  second: string | undefined,
+) {
+  return {
+    firstImageUrl: withoutPreviewOgpRequest(first),
+    secondImageUrl: withoutPreviewOgpRequest(second),
+    refreshIdsDiffer:
+      first === undefined ||
+      second === undefined ||
+      new URL(first).searchParams.get('preview_ogp_request') !==
+        new URL(second).searchParams.get('preview_ogp_request'),
+  }
 }
 
 function ogpResponse(image: string | null, available = true) {
@@ -236,6 +275,14 @@ function getFileRequestCount() {
   ).length
 }
 
+function getPublishRequestCount() {
+  return requests.filter(
+    ({ method, url }) =>
+      method === 'POST' &&
+      url === '/api/export/sample-site/articles/sample-article',
+  ).length
+}
+
 function readDiffRows() {
   return [
     ...document.querySelectorAll<HTMLElement>(
@@ -293,9 +340,7 @@ async function fillTextbox(name: string, value: string) {
 }
 
 async function waitForReact(callback: () => void) {
-  await act(async () => {
-    await vi.waitFor(callback)
-  })
+  await vi.waitFor(callback)
 }
 
 async function waitForButton(name: string) {
@@ -384,6 +429,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  for (const observer of ogpImageObservers) observer.disconnect()
+  ogpImageObservers.length = 0
   act(() => root?.unmount())
   root = undefined
   doc?.destroy()
@@ -1468,6 +1515,11 @@ describe('ArticlePublishContainer', () => {
             url: '/api/export/sample-site/articles/sample-article/preview?slug=sample-entry',
             body: null,
           },
+          {
+            method: 'POST',
+            url: '/api/ogp',
+            body: { url: 'https://preview.example.test/sample-entry' },
+          },
         ],
         reloadPulls: [[]],
         settingsUpdates: [],
@@ -2326,7 +2378,7 @@ describe('ArticlePublishContainer', () => {
     const successCopy = [...document.querySelectorAll('p')]
       .map(({ textContent }) => textContent)
       .find((text) =>
-        text.includes('preview は、いま PR に入っている内容です。'),
+        text.includes('preview と OG 画像は、いま PR に入っている内容です。'),
       )
     await act(async () => {
       await vi.advanceTimersByTimeAsync(15_000)
@@ -2355,13 +2407,13 @@ describe('ArticlePublishContainer', () => {
           },
         ],
         previewLinkTarget: '_blank',
-        successCopy: 'preview は、いま PR に入っている内容です。',
-        totalRequests: 3,
+        successCopy: 'preview と OG 画像は、いま PR に入っている内容です。',
+        totalRequests: 4,
       },
     )
   })
 
-  it('fetches the OG image again when a ready preview is refreshed unchanged', async () => {
+  it('reloads the same OG image URL when a ready preview is refreshed unchanged', async () => {
     const previewDestination: ExportDestination = {
       ...destination,
       article_url_template: 'https://blog.example.test/posts/{slug}',
@@ -2375,37 +2427,61 @@ describe('ArticlePublishContainer', () => {
       response({ preview: { ...preview } }),
     )
     ogpResponses.push(
-      ogpResponse('https://assets.example.test/sample.png?rev=old'),
-      ogpResponse('https://assets.example.test/sample.png?rev=new'),
+      ogpResponse('https://blog.example.test/sample.png?size=large'),
+      ogpResponse('https://blog.example.test/sample.png?size=large'),
     )
+    const imageLoad = dispatchOgpImageEventOnInsert('load', 2)
     renderPublish({}, { destinations: [previewDestination] })
     await waitForButton('PR #14 を更新')
     await waitForReact(() => {
-      if (requests.filter(({ url }) => url === '/api/ogp').length !== 1) {
+      if (
+        requests.filter(({ url }) => url === '/api/ogp').length !== 1 ||
+        imageLoad.imageUrls.length !== 1 ||
+        document.querySelector('img[alt="記事の OG 画像"]') === null
+      ) {
         throw new Error('Waiting for the first OG image request')
       }
     })
+    const firstImageUrl = imageLoad.imageUrls[0]
     await clickButton('PR #14 を更新')
     await waitForReact(() => {
-      if (requests.filter(({ url }) => url === '/api/ogp').length !== 2) {
+      if (
+        requests.filter(({ url }) => url === '/api/ogp').length !== 2 ||
+        imageLoad.imageUrls.length !== 2 ||
+        document.querySelector('img[alt="記事の OG 画像"]') === null
+      ) {
         throw new Error('Waiting for the refreshed OG image request')
       }
     })
+    const secondImageUrl = imageLoad.imageUrls[1]
 
     expectState(
-      requests
-        .filter(({ url }) => url === '/api/ogp')
-        .map(({ method, body }) => ({ method, body })),
-      [
-        {
-          method: 'POST',
-          body: { url: 'https://preview.example.test/sample-entry' },
+      {
+        requests: requests
+          .filter(({ url }) => url === '/api/ogp')
+          .map(({ method, body }) => ({ method, body })),
+        imageRefresh: summarizePreviewImageRefresh(
+          firstImageUrl,
+          secondImageUrl,
+        ),
+      },
+      {
+        requests: [
+          {
+            method: 'POST',
+            body: { url: 'https://preview.example.test/sample-entry' },
+          },
+          {
+            method: 'POST',
+            body: { url: 'https://preview.example.test/sample-entry' },
+          },
+        ],
+        imageRefresh: {
+          firstImageUrl: 'https://preview.example.test/sample.png?size=large',
+          secondImageUrl: 'https://preview.example.test/sample.png?size=large',
+          refreshIdsDiffer: true,
         },
-        {
-          method: 'POST',
-          body: { url: 'https://preview.example.test/sample-entry' },
-        },
-      ],
+      },
     )
   })
 
@@ -2425,17 +2501,13 @@ describe('ArticlePublishContainer', () => {
     ogpResponses.push(
       ogpResponse('https://blog.example.test/images/sample.png?size=large'),
     )
+    const imageLoad = dispatchOgpImageEventOnInsert('load')
     renderPublish({}, { destinations: [previewDestination] })
     await waitForReact(() => {
-      if (document.querySelector('img[alt=""]') === null) {
-        throw new Error('Waiting for the hidden image request')
-      }
-    })
-    act(() => {
-      document.querySelector('img[alt=""]')?.dispatchEvent(new Event('load'))
-    })
-    await waitForReact(() => {
-      if (document.querySelector('img[alt="記事の OG 画像"]') === null) {
+      if (
+        imageLoad.imageUrls.length !== 1 ||
+        document.querySelector('img[alt="記事の OG 画像"]') === null
+      ) {
         throw new Error('Waiting for the displayed OG image')
       }
     })
@@ -2505,6 +2577,156 @@ describe('ArticlePublishContainer', () => {
         notice: 'この記事には OG 画像がありません。',
         publishButton: { label: 'PR #14 を更新', disabled: false },
         alert: null,
+      },
+    )
+  })
+
+  it('keeps publishing available while the preview is building', async () => {
+    const previewDestination: ExportDestination = {
+      ...destination,
+      article_url_template: 'https://blog.example.test/posts/{slug}',
+    }
+    previewResponses.push(
+      response({ preview: { status: 'building' } }),
+      response({ preview: { status: 'building' } }),
+    )
+    renderPublish({}, { destinations: [previewDestination] })
+    await waitForText(
+      '.article-publish-ogp-image-state',
+      'preview ができると表示します。',
+    )
+    const publishButtonBeforeClick = buttonState('PR #14 を更新')
+    await clickButton('PR #14 を更新')
+
+    expectState(
+      {
+        publishButtonBeforeClick,
+        publishRequests: getPublishRequestCount(),
+      },
+      {
+        publishButtonBeforeClick: {
+          label: 'PR #14 を更新',
+          disabled: false,
+        },
+        publishRequests: 1,
+      },
+    )
+  })
+
+  it('keeps publishing available when the preview fails and hides the OG image section', async () => {
+    const previewDestination: ExportDestination = {
+      ...destination,
+      article_url_template: 'https://blog.example.test/posts/{slug}',
+    }
+    const failedPreview = { status: 'failed', log_url: null } as const
+    previewResponses.push(
+      response({ preview: failedPreview }),
+      response({ preview: failedPreview }),
+    )
+    renderPublish({}, { destinations: [previewDestination] })
+    await waitForText('[role="status"]', '! preview を作れませんでした。')
+    const publishButtonBeforeClick = buttonState('PR #14 を更新')
+    const hasOgpHeading = [...document.querySelectorAll('span')].some(
+      ({ textContent }) => textContent === 'OG 画像',
+    )
+    await clickButton('PR #14 を更新')
+
+    expectState(
+      {
+        publishButtonBeforeClick,
+        hasOgpHeading,
+        publishRequests: getPublishRequestCount(),
+      },
+      {
+        publishButtonBeforeClick: {
+          label: 'PR #14 を更新',
+          disabled: false,
+        },
+        hasOgpHeading: false,
+        publishRequests: 1,
+      },
+    )
+  })
+
+  it('keeps publishing available while the OG API is unavailable', async () => {
+    const previewDestination: ExportDestination = {
+      ...destination,
+      article_url_template: 'https://blog.example.test/posts/{slug}',
+    }
+    const readyPreview = {
+      status: 'ready',
+      url: 'https://preview.example.test/sample-entry',
+    }
+    previewResponses.push(
+      response({ preview: readyPreview }),
+      response({ preview: { ...readyPreview } }),
+    )
+    ogpResponses.push(ogpResponse(null, false))
+    renderPublish({}, { destinations: [previewDestination] })
+    await waitForButton('もう一度読み込む')
+    const publishButtonBeforeClick = buttonState('PR #14 を更新')
+    const retryButtonBeforeClick = buttonState('もう一度読み込む')
+    await clickButton('PR #14 を更新')
+
+    expectState(
+      {
+        publishButtonBeforeClick,
+        retryButtonBeforeClick,
+        publishRequests: getPublishRequestCount(),
+      },
+      {
+        publishButtonBeforeClick: {
+          label: 'PR #14 を更新',
+          disabled: false,
+        },
+        retryButtonBeforeClick: {
+          label: 'もう一度読み込む',
+          disabled: false,
+        },
+        publishRequests: 1,
+      },
+    )
+  })
+
+  it('keeps publishing available after the OG image fails to load', async () => {
+    const previewDestination: ExportDestination = {
+      ...destination,
+      article_url_template: 'https://blog.example.test/posts/{slug}',
+    }
+    const readyPreview = {
+      status: 'ready',
+      url: 'https://preview.example.test/sample-entry',
+    }
+    previewResponses.push(
+      response({ preview: readyPreview }),
+      response({ preview: { ...readyPreview } }),
+    )
+    ogpResponses.push(
+      ogpResponse('https://blog.example.test/images/sample.png'),
+    )
+    dispatchOgpImageEventOnInsert('error')
+    renderPublish({}, { destinations: [previewDestination] })
+    await waitForButton('もう一度読み込む')
+    const publishButtonBeforeClick = buttonState('PR #14 を更新')
+    const retryButtonBeforeClick = buttonState('もう一度読み込む')
+    await clickButton('PR #14 を更新')
+
+    expectState(
+      {
+        publishButtonBeforeClick,
+        retryButtonBeforeClick,
+        publishRequests: getPublishRequestCount(),
+      },
+      {
+        publishButtonBeforeClick: {
+          label: 'PR #14 を更新',
+          disabled: false,
+        },
+        retryButtonBeforeClick: {
+          label: 'もう一度読み込む',
+          disabled: false,
+        },
+        publishRequests: 1,
       },
     )
   })
@@ -2579,6 +2801,7 @@ describe('ArticlePublishContainer', () => {
       }),
     )
     ogpResponses.push(ogpResponse('https://assets.example.test/current.png'))
+    dispatchOgpImageEventOnInsert('error')
     renderPublish({}, { destinations: [previewDestination] })
     await waitForReact(() => {
       if (requests.filter(({ url }) => url === '/api/ogp').length !== 1) {
@@ -2592,14 +2815,6 @@ describe('ArticlePublishContainer', () => {
       if (requests.filter(({ url }) => url === '/api/ogp').length !== 2) {
         throw new Error('Waiting for the current OG request')
       }
-    })
-    await waitForReact(() => {
-      if (document.querySelector('img[alt=""]') === null) {
-        throw new Error('Waiting for the current image request')
-      }
-    })
-    act(() => {
-      document.querySelector('img[alt=""]')?.dispatchEvent(new Event('error'))
     })
     await waitForButton('もう一度読み込む')
     await act(async () => {

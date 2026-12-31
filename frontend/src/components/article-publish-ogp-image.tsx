@@ -21,7 +21,9 @@ export function ArticlePublishOgpImage({
   if (preview.status === 'building') {
     return (
       <OgpImageFrame>
-        <span>preview ができると表示します。</span>
+        <span className="article-publish-ogp-image-state">
+          preview ができると表示します。
+        </span>
       </OgpImageFrame>
     )
   }
@@ -59,7 +61,7 @@ export function ArticlePublishOgpImage({
           画像を読み込めませんでした。
         </span>
         <Button
-          className="article-publish-action-text h-12 md:article-publish-action-text-desktop md:h-9"
+          className="article-publish-ogp-image-retry"
           onClick={onRetry}
           type="button"
           variant="outline"

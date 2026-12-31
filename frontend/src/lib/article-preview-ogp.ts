@@ -14,12 +14,20 @@ export function resolvePreviewOgpImageUrl(
   const imageUrl = new URL(image)
   const preview = new URL(previewUrl)
   const articleOrigin = new URL(articleUrlTemplate).origin
-  if (imageUrl.origin === articleOrigin) {
-    imageUrl.protocol = preview.protocol
-    imageUrl.hostname = preview.hostname
-    imageUrl.port = preview.port
-  }
+  if (imageUrl.origin !== articleOrigin) return image
 
-  imageUrl.searchParams.set('preview_ogp_request', requestId)
-  return imageUrl.toString()
+  const authorityStart = image.indexOf('://') + 3
+  const suffixOffset = image.slice(authorityStart).search(/[/?#]/)
+  const suffix =
+    suffixOffset === -1 ? '' : image.slice(authorityStart + suffixOffset)
+  const hashOffset = suffix.indexOf('#')
+  const pathAndQuery = hashOffset === -1 ? suffix : suffix.slice(0, hashOffset)
+  const hash = hashOffset === -1 ? '' : suffix.slice(hashOffset)
+  const separator = pathAndQuery.includes('?')
+    ? /[?&]$/.test(pathAndQuery)
+      ? ''
+      : '&'
+    : '?'
+
+  return `${preview.origin}${pathAndQuery}${separator}preview_ogp_request=${encodeURIComponent(requestId)}${hash}`
 }
