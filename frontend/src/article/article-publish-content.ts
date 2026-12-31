@@ -61,11 +61,13 @@ export async function compareArticlePublish({
   body,
   format,
   frontmatter,
+  bodySpelling,
   pathTemplate,
   response,
   slug,
 }: {
   body: string | undefined
+  bodySpelling?: Promise<string> | undefined
   format: ExportFormat
   frontmatter: string
   pathTemplate: string
@@ -97,9 +99,13 @@ export async function compareArticlePublish({
           defaultContent,
           response.content,
           format,
+          bodySpelling,
         ).then(
           (preservedContent) => preservedContent,
-          () => defaultContent,
+          (error: unknown) => {
+            console.warn('Could not preserve destination spelling', error)
+            return defaultContent
+          },
         )
 
   return {

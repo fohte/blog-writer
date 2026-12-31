@@ -12,18 +12,30 @@ type Block = {
 type ContentParts = {
   frontmatter: string | undefined
   body: string
+  frontmatterPrefix: string
+  frontmatterSuffix: string
 }
 
 function splitContent(content: string): ContentParts {
-  const match = /^---[ \t]*\r?\n([\s\S]*?)(?:\r?\n)^---[ \t]*(?:\r?\n|$)/m.exec(
-    content,
-  )
+  const match =
+    /^---[ \t]*\r?\n([\s\S]*?)(\r?\n)?(^---[ \t]*)(?:\r?\n|$)/m.exec(content)
   if (match === null || match.index !== 0) {
-    return { frontmatter: undefined, body: content }
+    return {
+      frontmatter: undefined,
+      body: content,
+      frontmatterPrefix: '',
+      frontmatterSuffix: '',
+    }
   }
+  const openingEnd = content.indexOf('\n') + 1
+  const closingStart = match[0].lastIndexOf(match[3] ?? '')
+  const frontmatterSuffixStart =
+    match.index + closingStart - (match[2]?.length ?? 0)
   return {
     frontmatter: match[1],
     body: content.slice(match[0].length),
+    frontmatterPrefix: content.slice(0, openingEnd),
+    frontmatterSuffix: match[0].slice(frontmatterSuffixStart),
   }
 }
 
@@ -48,7 +60,7 @@ function getBlocks(source: string): Block[] {
   return blocks
 }
 
-function preserveBodySpelling(
+function preserveMatchingBlockSpelling(
   exportedBody: string,
   convertedRemoteBody: string,
   remoteBody: string,
@@ -107,6 +119,69 @@ function preserveBodySpelling(
   return result
 }
 
+function hasSameBlockContent(left: string, right: string): boolean {
+  const leftBlocks = getBlocks(left)
+  const rightBlocks = getBlocks(right)
+  return (
+    leftBlocks.length === rightBlocks.length &&
+    leftBlocks.every((leftBlock, index) => {
+      const rightBlock = rightBlocks[index]
+      return (
+        rightBlock !== undefined &&
+        left.slice(leftBlock.contentFrom, leftBlock.contentTo) ===
+          right.slice(rightBlock.contentFrom, rightBlock.contentTo)
+      )
+    })
+  )
+}
+
+function normalizeBodyForComparison(
+  body: string,
+  format: ExportFormat,
+): Promise<string | undefined> {
+  return exportArticleBody(body, format, { restoreMdxComments: true }).match(
+    (value) => value,
+    (error) => {
+      console.warn('Could not export a body for destination comparison', error)
+      return undefined
+    },
+  )
+}
+
+export async function preserveDestinationBodySpelling(
+  exportedBody: string,
+  remoteContent: string,
+  format: ExportFormat,
+): Promise<string> {
+  const remoteBody = splitContent(remoteContent).body
+  const convertedRemoteBody = await normalizeBodyForComparison(
+    remoteBody,
+    format,
+  )
+  if (convertedRemoteBody === undefined) return exportedBody
+
+  const preservedBody = preserveMatchingBlockSpelling(
+    exportedBody,
+    convertedRemoteBody,
+    remoteBody,
+  )
+  if (preservedBody === undefined) return exportedBody
+
+  const [roundTrip, normalizedExport] = await Promise.all([
+    normalizeBodyForComparison(preservedBody, format),
+    normalizeBodyForComparison(exportedBody, format),
+  ])
+  if (
+    roundTrip === undefined ||
+    normalizedExport === undefined ||
+    !hasSameBlockContent(roundTrip, normalizedExport)
+  ) {
+    return exportedBody
+  }
+
+  return preservedBody
+}
+
 function scalarValue(value: unknown): string | number | boolean | undefined {
   if (
     typeof value === 'string' ||
@@ -158,74 +233,50 @@ function preserveFrontmatterValues(
     ) {
       continue
     }
+    const exportedValue = exportedFrontmatter.slice(range[0], range[1])
+    const remoteValueText = remoteFrontmatter.slice(
+      remoteRange[0],
+      remoteRange[1],
+    )
+    const trailingNewline = /(?:\r?\n)+$/.exec(exportedValue)?.[0] ?? ''
     replacements.push({
       from: range[0],
       to: range[1],
-      value: remoteFrontmatter.slice(remoteRange[0], remoteRange[1]),
+      value:
+        trailingNewline !== '' && !remoteValueText.endsWith('\n')
+          ? `${remoteValueText}${trailingNewline}`
+          : remoteValueText,
     })
   }
 
   replacements.sort((left, right) => right.from - left.from)
-  return replacements.reduce(
+  const preservedFrontmatter = replacements.reduce(
     (result, replacement) =>
       `${result.slice(0, replacement.from)}${replacement.value}${result.slice(replacement.to)}`,
     exportedFrontmatter,
   )
+  return parseDocument(preservedFrontmatter).errors.length === 0
+    ? preservedFrontmatter
+    : exportedFrontmatter
 }
 
 export async function preserveDestinationSpelling(
   exportedContent: string,
   remoteContent: string,
   format: ExportFormat,
+  bodySpelling?: Promise<string>,
 ): Promise<string> {
   const exportedParts = splitContent(exportedContent)
   const remoteParts = splitContent(remoteContent)
-  const remoteExport = await exportArticleBody(remoteParts.body, format, {
-    restoreMdxComments: true,
-  }).match(
-    (value) => ({ value }) as const,
-    () => undefined,
-  )
-  if (remoteExport === undefined) return exportedContent
-
-  const preservedBody = preserveBodySpelling(
-    exportedParts.body,
-    remoteExport.value,
-    remoteParts.body,
-  )
-  if (preservedBody === undefined) return exportedContent
-  const roundTrip = await exportArticleBody(preservedBody, format, {
-    restoreMdxComments: true,
-  }).match(
-    (value) => ({ value }) as const,
-    () => undefined,
-  )
-  const normalizedExport = await exportArticleBody(exportedParts.body, format, {
-    restoreMdxComments: true,
-  }).match(
-    (value) => ({ value }) as const,
-    () => undefined,
-  )
-  if (roundTrip?.value !== normalizedExport?.value) return exportedContent
-
-  if (
+  const preservedBody = await (bodySpelling ??
+    preserveDestinationBodySpelling(exportedParts.body, remoteContent, format))
+  const preservedFrontmatter =
     exportedParts.frontmatter === undefined ||
     remoteParts.frontmatter === undefined
-  ) {
-    return `${exportedContent.slice(0, exportedContent.length - exportedParts.body.length)}${preservedBody}`
-  }
-
-  const preservedFrontmatter = preserveFrontmatterValues(
-    exportedParts.frontmatter,
-    remoteParts.frontmatter,
-  )
-  const exportedPrefixLength =
-    exportedContent.length - exportedParts.body.length
-  const exportedPrefix = exportedContent.slice(0, exportedPrefixLength)
-  const frontmatterStart = exportedPrefix.indexOf('\n') + 1
-  const frontmatterEnd = exportedPrefix.lastIndexOf('\n---')
-  if (frontmatterStart <= 0 || frontmatterEnd < frontmatterStart) {
-    return `${exportedPrefix}${preservedBody}`
-  }
-  return `${exportedPrefix.slice(0, frontmatterStart)}${preservedFrontmatter}${exportedPrefix.slice(frontmatterEnd)}${preservedBody}`
+      ? (exportedParts.frontmatter ?? '')
+      : preserveFrontmatterValues(
+          exportedParts.frontmatter,
+          remoteParts.frontmatter,
+        )
+  return `${exportedParts.frontmatterPrefix}${preservedFrontmatter}${exportedParts.frontmatterSuffix}${preservedBody}`
 }
