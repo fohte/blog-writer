@@ -41,6 +41,10 @@ fn select_asset<T>(
         return Some((asset_path, asset));
     }
 
+    if asset_path.starts_with("assets/") {
+        return None;
+    }
+
     get("index.html").map(|asset| ("index.html", asset))
 }
 
@@ -69,10 +73,8 @@ mod tests {
         Some(("assets/app.js", "text/javascript", "app script"))
     )]
     #[case::unknown_path("/settings", Some(("index.html", "text/html", "app shell")))]
-    #[case::unknown_asset(
-        "/assets/missing.js",
-        Some(("index.html", "text/html", "app shell"))
-    )]
+    #[case::unknown_asset("/assets/missing.js", None)]
+    #[case::asset_directory("/assets/", None)]
     fn selects_asset_for_request(
         #[case] request_path: &str,
         #[case] expected: Option<(&str, &str, &str)>,
