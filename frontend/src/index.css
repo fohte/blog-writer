@@ -123,6 +123,32 @@
   height: auto !important;
 }
 
+.article-publish-ogp-image-frame {
+  aspect-ratio: 1200 / 630;
+  width: 100%;
+}
+
+.article-publish-ogp-image-state {
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.article-publish-ogp-image-media {
+  height: auto;
+  width: 100%;
+}
+
+.article-publish-ogp-image-media-link {
+  width: 100%;
+}
+
+@media (min-width: 48rem) {
+  .article-publish-ogp-image-frame,
+  .article-publish-ogp-image-media-link {
+    width: 400px;
+  }
+}
+
 @utility editor-slug-edit-grid {
   grid-template-columns: max-content max-content minmax(0, 1fr);
 }
