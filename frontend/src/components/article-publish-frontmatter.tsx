@@ -1,6 +1,7 @@
 import { Textarea } from '@fohte/ui/textarea'
 import { useId } from 'react'
 
+import { frontmatterWithLockedDateLine } from '#article/article-publish-content'
 import { hasArticleFrontmatterTemplateValue } from '#article/export'
 
 export type ArticlePublishFrontmatterProps = {
@@ -118,10 +119,9 @@ function hasLockedDateLine(
   frontmatter: string,
   lockedDateLine: string,
 ): boolean {
-  const dateLines = frontmatter
-    .split('\n')
-    .filter((line) => /^date:/.test(line))
-  return dateLines.length === 1 && dateLines[0] === lockedDateLine
+  return (
+    frontmatterWithLockedDateLine(frontmatter, lockedDateLine) === frontmatter
+  )
 }
 
 function mapRejectedSelection(

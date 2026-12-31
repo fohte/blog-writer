@@ -2219,13 +2219,14 @@ describe('ArticlePublishContainer', () => {
       {
         afterDelete: dateAfterDelete,
         afterChange: dateAfterChange,
+        settingsUpdates,
       },
       {
         afterDelete: `title: {{ title }}\ndate: ${publishedDate}`,
         afterChange: `title: {{ title }}\ndate: ${publishedDate}`,
+        settingsUpdates: [],
       },
     )
-    expect(settingsUpdates).toEqual([])
   })
 
   it('ends slug editing after the selected destination reports a published path', async () => {
