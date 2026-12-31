@@ -469,6 +469,7 @@ describe('title suggestions in the article editor', () => {
     const readOutput = () => ({
       phoneTag: phoneTitle.tagName,
       phoneTitleFontSize: getComputedStyle(phoneTitle).fontSize,
+      phoneTitleLineHeight: lineHeightRatio(phoneTitle),
       phoneTitleWraps: initialTitleHeight > titleLineHeight + 1,
       phoneTitleGrows: titleRect.height > initialTitleHeight + 1,
       phoneTitleLeft: Math.round(titleRect.left),
@@ -499,6 +500,7 @@ describe('title suggestions in the article editor', () => {
     expect(readOutput()).toEqual({
       phoneTag: 'TEXTAREA',
       phoneTitleFontSize: '22px',
+      phoneTitleLineHeight: '1.40',
       phoneTitleWraps: true,
       phoneTitleGrows: true,
       phoneTitleLeft: 16,

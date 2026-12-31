@@ -286,29 +286,27 @@ export function ArticleEditorView({
         title={title}
       >
         {doc && body && history ? (
-          <>
-            {/* スマートフォン幅では本文の外側に提案枠の余白を確保し、枠をページ内に収める。 */}
-            <div
-              className={
-                isMobile
-                  ? 'relative -mx-2.25 [&>[role=alert]]:mx-2.25'
-                  : 'relative'
-              }
-            >
-              <MarkdownEditor
-                ariaLabel="本文"
-                // PC では提案マーカーをページの余白に置くため、広い開始 padding を負の margin で相殺する。
-                className={isMobile ? 'min-h-96' : 'min-h-96 -ms-12'}
-                extensions={editorViewExtensions}
-                fetchOgp={fetchOgp}
-                history={history}
-                onViewChange={handleViewChange}
-                ref={editorRef}
-                text={body}
-                uploadArticleImage={uploadArticleImage}
-              />
-            </div>
-          </>
+          <div
+            // On phones, the scroller extends past the text so the suggestion outline stays inside the page.
+            className={
+              isMobile
+                ? 'relative -mx-2.25 [&>[role=alert]]:mx-2.25'
+                : 'relative'
+            }
+          >
+            <MarkdownEditor
+              ariaLabel="本文"
+              // Desktop only: The negative margin offsets the editor's wide start padding, which holds the suggestion markers in the page margin.
+              className={isMobile ? 'min-h-96' : 'min-h-96 -ms-12'}
+              extensions={editorViewExtensions}
+              fetchOgp={fetchOgp}
+              history={history}
+              onViewChange={handleViewChange}
+              ref={editorRef}
+              text={body}
+              uploadArticleImage={uploadArticleImage}
+            />
+          </div>
         ) : null}
       </ArticleBody>
     )
