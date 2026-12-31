@@ -211,6 +211,7 @@ function finishCaption(
   cancel: boolean,
   returnFocus = false,
   preserveSelection = false,
+  finishPosition?: (view: EditorView, activeRangeTo: number) => number,
 ) {
   const active = view.state.field(markdownImageCaptionStateField)
   if (active?.id !== id) return
@@ -235,8 +236,11 @@ function finishCaption(
     ? changes.insert.length - (changes.to - changes.from)
     : 0
   const lineTo = (image?.lineTo ?? active.range.to) + changeDelta
-  const nextLine =
-    lineTo < view.state.doc.length + changeDelta ? lineTo + 1 : lineTo
+  const nextLine = finishPosition
+    ? finishPosition(view, active.range.to) + changeDelta
+    : lineTo < view.state.doc.length + changeDelta
+      ? lineTo + 1
+      : lineTo
   view.dispatch({
     ...(changes ? { changes } : {}),
     effects: markdownImageCaptionEffect.of({ action: 'close', id }),
@@ -325,6 +329,7 @@ function captionProps(
   image: MarkdownImageData,
   id: string,
   occurrence: number,
+  finishPosition?: (view: EditorView, activeRangeTo: number) => number,
 ) {
   const active = view.state.field(markdownImageCaptionStateField)
   return {
@@ -332,7 +337,7 @@ function captionProps(
       currentCaption(view, id) ?? unescapeMarkdownImageCaption(image.alt),
     editing: active?.id === id,
     onCancel: () => {
-      finishCaption(view, id, true)
+      finishCaption(view, id, true, false, false, finishPosition)
     },
     onChange: (value: string) => {
       updateCaption(view, id, value)
@@ -351,7 +356,14 @@ function captionProps(
         finishCaption(view, id, false, true)
     },
     onFinish: (returnFocus?: boolean, preserveSelection?: boolean) => {
-      finishCaption(view, id, false, returnFocus, preserveSelection)
+      finishCaption(
+        view,
+        id,
+        false,
+        returnFocus,
+        preserveSelection,
+        finishPosition,
+      )
     },
     onFocus: () => {
       focusCaption(view, image, id, occurrence)
@@ -367,10 +379,11 @@ function captionPropsWithDraft(
   image: MarkdownImageData,
   id: string,
   occurrence: number,
+  finishPosition?: (view: EditorView, activeRangeTo: number) => number,
 ) {
   return {
     draft: captionDraftByView.get(view)?.get(id),
-    props: captionProps(view, image, id, occurrence),
+    props: captionProps(view, image, id, occurrence, finishPosition),
   }
 }
 
@@ -379,6 +392,7 @@ export function createMarkdownImageCaptionWidget(
   id: string,
   occurrence: number,
   editing: boolean,
+  finishPosition?: (view: EditorView, activeRangeTo: number) => number,
 ) {
   return createBlockWidget(
     (view) => {
@@ -395,6 +409,7 @@ export function createMarkdownImageCaptionWidget(
         initialImage,
         id,
         occurrence,
+        finishPosition,
       )
       const caption = createMarkdownImageCaption(props)
       caption.dataset['imageCaptionId'] = id
@@ -450,6 +465,7 @@ export function createMarkdownImageCaptionWidget(
           current ?? image,
           id,
           occurrence,
+          finishPosition,
         )
         updateMarkdownImageCaption(caption, props)
       },

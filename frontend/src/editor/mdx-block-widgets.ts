@@ -2,8 +2,6 @@ import { syntaxTree } from '@codemirror/language'
 import type { EditorState } from '@codemirror/state'
 import { Decoration, type DecorationSet } from '@codemirror/view'
 
-import { createMarkdownImagePreview } from '#components/markdown-image-preview'
-import { createMdxImageGridPreview } from '#components/mdx-image-grid-preview'
 import { createMdxSpeakerDeckPreview } from '#components/mdx-speaker-deck-preview'
 import { createBlockWidget } from '#editor/block-widget'
 import {
@@ -14,12 +12,15 @@ import {
   type MarkdownSyntaxNode,
   selectionTouches,
 } from '#editor/markdown-block-widget-utils'
+import { markdownImageCaptionStateField } from '#editor/markdown-image-caption-state'
 import { cardLinkEditorStateField } from '#editor/mdx-card-link-editor-state'
 import {
   createMdxCardLinkEditorTrigger,
   createMdxCardLinkWidget,
 } from '#editor/mdx-card-link-widget'
+import { createMdxImageGridBlockWidget } from '#editor/mdx-image-grid-widget'
 import type { OgpFetcher } from '#lib/ogp-api'
+import { markdownImageData } from '#markdown/image-data'
 import {
   analyzeImageGrids,
   imageGridImageData,
@@ -181,9 +182,34 @@ export function buildMdxBlockWidgetDecorations(
   const ranges: BlockRange[] = []
   const grids = collectImageGrids(state, tags, images)
   const imageGridRanges = grids.map((grid) => grid.range)
+  const imageOccurrences = new Map<number, number>()
+  const occurrencesBySource = new Map<string, number>()
+  const gridOccurrences = new Map<string, number>()
+  const imageCursor = syntaxTree(state).cursor()
+  while (imageCursor.next()) {
+    if (imageCursor.name !== 'Image') continue
+    const image = markdownImageData(state.doc, imageCursor.node)
+    if (!image) continue
+    const occurrence = occurrencesBySource.get(image.src) ?? 0
+    imageOccurrences.set(imageCursor.from, occurrence)
+    occurrencesBySource.set(image.src, occurrence + 1)
+  }
 
   for (const grid of grids) {
     const { images: gridImages, range } = grid
+    const gridSignature = gridImages
+      .map((node) => {
+        const image = imageGridImageData(markdown, node)
+        return `${node.name}:${image?.src ?? ''}`
+      })
+      .join('\u0000')
+    const gridOccurrence = gridOccurrences.get(gridSignature) ?? 0
+    gridOccurrences.set(gridSignature, gridOccurrence + 1)
+    const activeCaption = state.field(markdownImageCaptionStateField)
+    const editingCaptionInGrid =
+      activeCaption !== null &&
+      activeCaption.range.from > range.from &&
+      activeCaption.range.from < range.to
     const imageExclusions = exclusions.filter(
       (excluded) =>
         !gridImages.some(
@@ -191,31 +217,22 @@ export function buildMdxBlockWidgetDecorations(
         ),
     )
     if (
-      selectionTouches(state, range.from, range.to) ||
+      (selectionTouches(state, range.from, range.to) &&
+        !editingCaptionInGrid) ||
       isBlockWidgetExcluded(range, imageExclusions) ||
       !grid.renderable
     )
       continue
 
     const source = state.doc.sliceString(range.from, range.to)
-    const widget = createBlockWidget(
-      () =>
-        createMdxImageGridPreview({
-          images: gridImages.flatMap((node) => {
-            const image = imageGridImageData(markdown, node)
-            return image
-              ? [
-                  createMarkdownImagePreview({
-                    alt: image.alt,
-                    source: image.source,
-                    src: image.src,
-                  }),
-                ]
-              : []
-          }),
-        }),
-      `mdx:image-grid:${source}`,
-      { sourceRange: range },
+    const widget = createMdxImageGridBlockWidget(
+      state,
+      grid,
+      markdown,
+      source,
+      `mdx:image-grid:${gridSignature}:${String(gridOccurrence)}`,
+      editingCaptionInGrid ? activeCaption.id : null,
+      imageOccurrences,
     )
     decorations.push(
       Decoration.replace({ widget, block: true }).range(range.from, range.to),
