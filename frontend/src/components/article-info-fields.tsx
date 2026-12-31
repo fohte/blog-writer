@@ -104,13 +104,13 @@ export function ArticleInfoFields({
   const listValues = useRef<Record<string, string[]>>({})
   const inputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const [activeImageField, setActiveImageField] = useState<FrontmatterField>()
-  const [activeImageDestinationId, setActiveImageDestinationId] =
-    useState<string>()
+  const [activeImage, setActiveImage] = useState<{
+    field: FrontmatterField
+    destinationId: string
+  }>()
   const [imageState, setImageState] = useState<ArticleInfoImageListState>()
   const dialogImageRequest = useRef(0)
   const destinationIdRef = useRef(destination?.id)
-  const previousDestinationId = useRef(destination?.id)
   const inputId = useId()
 
   destinationIdRef.current = destination?.id
@@ -134,14 +134,8 @@ export function ArticleInfoFields({
     setDraft(value)
   }
 
-  const saveValue = (
-    field: FrontmatterField,
-    value: FrontmatterFieldValue,
-    destinationId = destination?.id,
-  ) =>
-    destination && destination.id === destinationId
-      ? onSaveField(destinationId, field, value)
-      : false
+  const saveValue = (field: FrontmatterField, value: FrontmatterFieldValue) =>
+    destination ? onSaveField(destination.id, field, value) : false
 
   const saveList = (field: FrontmatterField, values: string[]) => {
     const normalized = [
@@ -203,12 +197,11 @@ export function ArticleInfoFields({
     return true
   }
 
-  const finishCurrentEdit = (save: boolean) => {
+  const finishCurrentEdit = () => {
     const field = fields.find(({ key }) => key === editingKey)
-    if (field?.type === 'text') return finishTextEdit(save)
+    if (field?.type === 'text') return finishTextEdit(true)
     if (field?.type === 'list') {
-      if (save && !commitDraftListItem(field)) return false
-      if (!save) updateDraft('')
+      if (!commitDraftListItem(field)) return false
       setEditingKey(undefined)
     }
     return true
@@ -251,11 +244,8 @@ export function ArticleInfoFields({
   }, [destination?.id, source])
 
   useEffect(() => {
-    if (previousDestinationId.current === destination?.id) return
-    previousDestinationId.current = destination?.id
     dialogImageRequest.current += 1
-    setActiveImageField(undefined)
-    setActiveImageDestinationId(undefined)
+    setActiveImage(undefined)
     setImageState(undefined)
     setEditingKey(undefined)
     draftRef.current = ''
@@ -306,7 +296,7 @@ export function ArticleInfoFields({
           公開先を読み込めないので、記事の情報を出せません。
         </p>
         <Button
-          className="article-info-error-retry-mobile md:article-info-error-retry-desktop"
+          className="article-info-retry-mobile md:article-info-retry-desktop"
           onClick={onRetryDestinations}
           type="button"
           variant="outline"
@@ -359,24 +349,20 @@ export function ArticleInfoFields({
     (countByType.get('text') ?? 0) > 1 || (countByType.get('list') ?? 0) > 1
 
   const openImageDialog = (field: FrontmatterField) => {
-    setActiveImageField(field)
-    setActiveImageDestinationId(destination.id)
+    setActiveImage({ field, destinationId: destination.id })
     loadImageList(field)
   }
   const closeImageDialog = () => {
-    if (
-      activeImageField !== undefined &&
-      activeImageDestinationId === destination.id
-    )
-      imagePreviews.refresh(activeImageField.key)
+    if (activeImage?.destinationId === destination.id)
+      imagePreviews.refresh(activeImage.field.key)
     dialogImageRequest.current += 1
-    setActiveImageField(undefined)
-    setActiveImageDestinationId(undefined)
+    setActiveImage(undefined)
     setImageState(undefined)
   }
-  const currentImageValue = activeImageField
-    ? parsed.value[activeImageField.key]
-    : undefined
+  const currentImageValue =
+    activeImage?.destinationId === destination.id
+      ? parsed.value[activeImage.field.key]
+      : undefined
   const currentFilename =
     typeof currentImageValue === 'string' ? currentImageValue : undefined
 
@@ -392,8 +378,7 @@ export function ArticleInfoFields({
             key={field.key}
             onDraftChange={updateDraft}
             onListBlur={() => {
-              if (!commitDraftListItem(field)) return
-              setEditingKey(undefined)
+              finishCurrentEdit()
             }}
             onListKeyDown={(event) => {
               if (event.key === 'Escape') {
@@ -407,7 +392,7 @@ export function ArticleInfoFields({
               }
             }}
             onOpenImage={() => {
-              if (editingKey !== undefined && !finishCurrentEdit(true)) return
+              if (editingKey !== undefined && !finishCurrentEdit()) return
               openImageDialog(field)
             }}
             onRemoveListItem={(item) => {
@@ -419,7 +404,7 @@ export function ArticleInfoFields({
               if (saved) inputRef.current?.focus()
             }}
             onStartEdit={() => {
-              if (editingKey !== undefined && !finishCurrentEdit(true)) return
+              if (editingKey !== undefined && !finishCurrentEdit()) return
               const value = parsed.value[field.key]
               if (field.type === 'text') {
                 startTextEdit(
@@ -458,30 +443,32 @@ export function ArticleInfoFields({
       </div>
       <ArticleInfoImageDialog
         open={
-          activeImageField !== undefined &&
-          activeImageDestinationId === destination.id
+          activeImage !== undefined &&
+          activeImage.destinationId === destination.id
         }
         state={imageState}
         destination={destination}
         selectedFilename={currentFilename}
         onClose={closeImageDialog}
         onRetry={() => {
-          if (activeImageField) loadImageList(activeImageField)
+          if (activeImage?.destinationId === destination.id)
+            loadImageList(activeImage.field)
         }}
         onSelect={(image) => {
-          if (!activeImageField) return
           if (
-            activeImageDestinationId !== undefined &&
-            saveValue(activeImageField, image.name, activeImageDestinationId)
-          ) {
+            activeImage === undefined ||
+            activeImage.destinationId !== destination.id
+          )
+            return
+          if (saveValue(activeImage.field, image.name)) {
             closeImageDialog()
           }
         }}
         onClear={() => {
           if (
-            activeImageField &&
-            activeImageDestinationId !== undefined &&
-            saveValue(activeImageField, undefined, activeImageDestinationId)
+            activeImage !== undefined &&
+            activeImage.destinationId === destination.id &&
+            saveValue(activeImage.field, undefined)
           )
             closeImageDialog()
         }}

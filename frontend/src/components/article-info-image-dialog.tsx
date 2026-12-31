@@ -46,7 +46,7 @@ export function ArticleInfoImageDialog({
     >
       {open ? (
         <DialogContent
-          className="article-info-image-dialog-content gap-3.5 rounded-none border border-muted-foreground-strong bg-popover p-5 sm:max-w-140 max-md:fixed max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:article-info-image-dialog-mobile-content max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:overflow-y-auto max-md:border-x-0 max-md:border-b-0"
+          className="article-info-image-dialog-content gap-3.5 rounded-none border border-muted-foreground-strong bg-popover p-5 sm:max-w-140 max-md:fixed max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:border-x-0 max-md:border-b-0"
           showCloseButton={false}
         >
           <div className="flex items-baseline gap-3">
@@ -92,7 +92,7 @@ export function ArticleInfoImageDialog({
                 </p>
               ) : null}
               <Button
-                className="article-info-image-dialog-retry-button self-start justify-self-start md:article-info-image-dialog-retry-button-desktop"
+                className="article-info-retry-mobile self-start justify-self-start md:article-info-retry-desktop"
                 onClick={onRetry}
                 type="button"
                 variant="outline"

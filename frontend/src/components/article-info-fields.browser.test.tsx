@@ -174,6 +174,13 @@ function readEditingState() {
   }
 }
 
+function readEditingAndDialogState() {
+  return {
+    ...readEditingState(),
+    imageDialogOpen: document.querySelector('[role="dialog"]') !== null,
+  }
+}
+
 function readImageListState() {
   return {
     frontmatter: articleState.exportFrontmatter,
@@ -409,7 +416,87 @@ describe('ArticleInfoFields', () => {
     })
   })
 
-  it('moves to another field after one browser click at its original coordinates', async () => {
+  it('saves a text edit before opening the image chooser', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() =>
+        Promise.resolve(
+          Response.json({ directory: 'sample/assets', images: [] }),
+        ),
+      ),
+    )
+    renderInfo('sample-summary: old\n')
+    await perform(() =>
+      userEvent.click(page.getByRole('button', { name: 'old' })),
+    )
+    await perform(() =>
+      userEvent.fill(page.getByRole('textbox', { name: 'Summary' }), 'updated'),
+    )
+    await perform(() =>
+      userEvent.click(page.getByRole('button', { name: '画像を選ぶ' })),
+    )
+
+    expect(readEditingAndDialogState()).toEqual({
+      frontmatter: "sample-summary: 'updated'\n",
+      textInput: undefined,
+      listInput: undefined,
+      updates: [
+        {
+          destinationId: 'sample-site',
+          field: { key: 'sample-summary', label: 'Summary', type: 'text' },
+          value: 'updated',
+        },
+      ],
+      imageDialogOpen: true,
+    })
+  })
+
+  it('keeps a failed text edit open when the image chooser is clicked', async () => {
+    renderInfo('sample-summary: old\n')
+    await perform(() =>
+      userEvent.click(page.getByRole('button', { name: 'old' })),
+    )
+    await perform(() =>
+      userEvent.fill(page.getByRole('textbox', { name: 'Summary' }), 'draft'),
+    )
+    saveSucceeds = false
+    await perform(() =>
+      userEvent.click(page.getByRole('button', { name: '画像を選ぶ' })),
+    )
+
+    expect(readEditingAndDialogState()).toEqual({
+      frontmatter: 'sample-summary: old\n',
+      textInput: 'draft',
+      listInput: undefined,
+      updates: [],
+      imageDialogOpen: false,
+    })
+  })
+
+  it('discards a text draft when the article destination changes', async () => {
+    renderInfo('sample-summary: old\n', true, [destination, otherDestination])
+    await perform(() =>
+      userEvent.click(page.getByRole('button', { name: 'old' })),
+    )
+    await perform(() =>
+      userEvent.fill(page.getByRole('textbox', { name: 'Summary' }), 'draft'),
+    )
+    await perform(() =>
+      updateHarnessArticle({
+        ...articleState,
+        exportDestinationId: otherDestination.id,
+      }),
+    )
+
+    expect(readEditingState()).toEqual({
+      frontmatter: 'sample-summary: old\n',
+      textInput: undefined,
+      listInput: undefined,
+      updates: [],
+    })
+  })
+
+  it('moves to another field after one click on its add button', async () => {
     renderInfo('sample-summary: old\n')
     await perform(() =>
       userEvent.click(page.getByRole('button', { name: 'old' })),
@@ -420,15 +507,8 @@ describe('ArticleInfoFields', () => {
         'one\ntwo\nthree\nfour',
       ),
     )
-    const button = host?.querySelector<HTMLButtonElement>(
-      'button.article-info-list-add',
-    )
-    if (!button) throw new Error('Labels button not found')
-    const rect = button.getBoundingClientRect()
     await perform(() =>
-      userEvent.click(button, {
-        position: { x: rect.width / 2, y: rect.height / 2 },
-      }),
+      userEvent.click(page.getByRole('button', { name: '+ Labels' })),
     )
 
     expect(readEditingState()).toEqual({

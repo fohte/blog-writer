@@ -147,7 +147,7 @@
   line-height: 1.75;
 }
 
-@utility article-info-error-retry-mobile {
+@utility article-info-retry-mobile {
   border-color: #a1a1aa !important;
   font-size: 15px !important;
   font-weight: 400 !important;
@@ -156,17 +156,13 @@
   padding-right: 16px !important;
 }
 
-@utility article-info-error-retry-desktop {
+@utility article-info-retry-desktop {
   border-color: #a1a1aa !important;
   font-size: 13px !important;
   font-weight: 400 !important;
   height: 34px !important;
   padding-left: 14px !important;
   padding-right: 14px !important;
-}
-
-@utility article-info-image-dialog-mobile-content {
-  max-height: 85dvh;
 }
 
 @utility article-info-image-dialog-content {
@@ -176,24 +172,6 @@
 
 @utility article-info-image-dialog-thumbnail {
   aspect-ratio: 240 / 126;
-}
-
-@utility article-info-image-dialog-retry-button {
-  border-color: #a1a1aa !important;
-  font-size: 15px !important;
-  font-weight: 400 !important;
-  height: 44px !important;
-  padding-left: 16px !important;
-  padding-right: 16px !important;
-}
-
-@utility article-info-image-dialog-retry-button-desktop {
-  border-color: #a1a1aa !important;
-  font-size: 13px !important;
-  font-weight: 400 !important;
-  height: 34px !important;
-  padding-left: 14px !important;
-  padding-right: 14px !important;
 }
 
 @utility article-info-image-dialog-title {
