@@ -134,7 +134,7 @@ export function ArticleEditorActionsMenu({
       (syncFileStatus !== 'unset' ||
         fileSyncConfigurationError !== undefined) ? (
         <span className="inline-flex min-w-0 items-center gap-2 whitespace-nowrap text-xs text-muted-foreground-strong">
-          <span className="shrink-0">ファイル</span>
+          <span className="shrink-0">ファイル</span>{' '}
           {fileSyncConfigurationError !== undefined ||
           syncFileStatus === 'external_changed' ? (
             <span className="min-w-0 truncate text-foreground">
