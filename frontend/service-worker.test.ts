@@ -45,33 +45,51 @@ const createWorker = (
       return Promise.resolve()
     }),
   },
+  cacheName = 'app-shell-test',
+  cacheStorageEntries = new Map<string, Map<string, unknown>>(),
 ) => {
   const listeners = new Map<string, (event: WorkerEvent) => void>()
-  const cacheEntries = new Map<string, unknown>()
+  const cacheEntries =
+    cacheStorageEntries.get(cacheName) ?? new Map<string, unknown>()
+  cacheStorageEntries.set(cacheName, cacheEntries)
   const fetchInputs: unknown[] = []
   const workerFetch = (input: unknown) => {
     fetchInputs.push(input)
     return fetchImpl(input)
   }
-  const cache = {
+  const createCache = (entries: Map<string, unknown>) => ({
     put: vi.fn((request: string, response: unknown) => {
       events.push(`put:${request}`)
-      cacheEntries.set(request, response)
+      entries.set(request, response)
       return Promise.resolve()
     }),
-  }
+  })
+  const cache = createCache(cacheEntries)
   const cacheStorage = {
-    open: vi.fn(() => {
+    open: vi.fn((name: string) => {
       events.push('open')
-      return Promise.resolve(cache)
+      const entries =
+        cacheStorageEntries.get(name) ?? new Map<string, unknown>()
+      cacheStorageEntries.set(name, entries)
+      return Promise.resolve(name === cacheName ? cache : createCache(entries))
     }),
     keys: vi.fn(() => {
       events.push('keys')
-      return Promise.resolve([])
+      return Promise.resolve([...cacheStorageEntries.keys()])
     }),
-    match: vi.fn((request: string) => {
-      events.push(`match:${request}`)
-      return Promise.resolve(cacheEntries.get(request))
+    delete: vi.fn((name: string) => {
+      events.push(`delete:${name}`)
+      return Promise.resolve(cacheStorageEntries.delete(name))
+    }),
+    match: vi.fn((request: string | WorkerRequest) => {
+      const requestPath =
+        typeof request === 'string' ? request : new URL(request.url).pathname
+      events.push(`match:${requestPath}`)
+      return Promise.resolve(
+        [...cacheStorageEntries.values()]
+          .map((entries) => entries.get(requestPath))
+          .find((response) => response !== undefined),
+      )
     }),
   }
   const workerSelf = {
@@ -91,7 +109,7 @@ const createWorker = (
     registration: { navigationPreload },
   }
   const source = template
-    .replace("'__CACHE_NAME__'", JSON.stringify('app-shell-test'))
+    .replace("'__CACHE_NAME__'", JSON.stringify(cacheName))
     .replace("'__PRECACHE_URLS__'", JSON.stringify(precacheUrls))
 
   runInNewContext(source, {
@@ -177,6 +195,13 @@ const dispatchFetch = async (
   }
 }
 
+const updateAndOldPageFetchResult = (
+  installation: Awaited<ReturnType<typeof dispatchInstall>>,
+  response: unknown,
+  cacheNames: string[],
+  events: string[],
+) => ({ installation, response, cacheNames, events })
+
 const navigateRequest = (path: string): WorkerRequest => ({
   url: new URL(path, 'https://site.example.test').href,
   method: 'GET',
@@ -231,9 +256,73 @@ describe('service worker', () => {
         'fetch:/assets/app.js',
         'put:/index.html',
         'put:/assets/app.js',
-        'skipWaiting',
       ],
-      skipWaitingCalls: 1,
+      skipWaitingCalls: 0,
+    })
+  })
+
+  it('keeps cached files for an open page while the new worker waits', async () => {
+    const cacheStorageEntries = new Map<string, Map<string, unknown>>()
+    const oldPageResponse = 'old page JavaScript'
+    const oldEvents: string[] = []
+    const oldWorker = createWorker(
+      ['/assets/old-chunk.js'],
+      (input) =>
+        Promise.resolve(
+          typeof input === 'string'
+            ? createResponse({ cloneValue: oldPageResponse })
+            : createResponse({ ok: false }),
+        ),
+      oldEvents,
+      undefined,
+      'blog-writer-app-shell-old',
+      cacheStorageEntries,
+    )
+    await dispatchInstall(oldWorker)
+    oldWorker.cacheEntries.set('/assets/old-chunk.js', oldPageResponse)
+    oldEvents.length = 0
+
+    const newEvents: string[] = []
+    const newWorker = createWorker(
+      ['/assets/new-chunk.js'],
+      (input) => {
+        newEvents.push(`fetch:${String(input)}`)
+        return Promise.resolve(createResponse())
+      },
+      newEvents,
+      undefined,
+      'blog-writer-app-shell-new',
+      cacheStorageEntries,
+    )
+    const installation = await dispatchInstall(newWorker)
+    const request: WorkerRequest = {
+      url: 'https://site.example.test/assets/old-chunk.js',
+      method: 'GET',
+      mode: 'cors',
+    }
+    const result = await dispatchFetch(oldWorker, request)
+
+    expect(
+      updateAndOldPageFetchResult(
+        installation,
+        result.response,
+        [...cacheStorageEntries.keys()],
+        result.events,
+      ),
+    ).toEqual({
+      installation: {
+        installation: 'installed',
+        cachedUrls: ['/assets/new-chunk.js'],
+        events: [
+          'open',
+          'fetch:/assets/new-chunk.js',
+          'put:/assets/new-chunk.js',
+        ],
+        skipWaitingCalls: 0,
+      },
+      response: oldPageResponse,
+      cacheNames: ['blog-writer-app-shell-old', 'blog-writer-app-shell-new'],
+      events: ['match:/assets/old-chunk.js'],
     })
   })
 
@@ -428,6 +517,49 @@ describe('service worker', () => {
       fetchInputs: [request],
       cacheEntries: [],
       events: ['fetch', 'open'],
+    })
+  })
+
+  it('uses a cached asset when the server returns a non-ok response', async () => {
+    const events: string[] = []
+    const networkResponse = createResponse({ ok: false })
+    const fetchMock = vi.fn(() => Promise.resolve(networkResponse))
+    const worker = createWorker([], fetchMock, events)
+    worker.cacheEntries.set('/assets/old-chunk.js', 'cached old chunk')
+    const request: WorkerRequest = {
+      url: 'https://site.example.test/assets/old-chunk.js',
+      method: 'GET',
+      mode: 'cors',
+    }
+    const result = await dispatchFetch(worker, request)
+
+    expect(result).toEqual({
+      handled: true,
+      response: 'cached old chunk',
+      fetchInputs: [request],
+      cacheEntries: [['/assets/old-chunk.js', 'cached old chunk']],
+      events: ['match:/assets/old-chunk.js'],
+    })
+  })
+
+  it('returns a non-ok server response when the cache has no asset', async () => {
+    const events: string[] = []
+    const networkResponse = createResponse({ ok: false })
+    const fetchMock = vi.fn(() => Promise.resolve(networkResponse))
+    const worker = createWorker([], fetchMock, events)
+    const request: WorkerRequest = {
+      url: 'https://site.example.test/assets/missing.js',
+      method: 'GET',
+      mode: 'cors',
+    }
+    const result = await dispatchFetch(worker, request)
+
+    expect(result).toEqual({
+      handled: true,
+      response: networkResponse,
+      fetchInputs: [request],
+      cacheEntries: [],
+      events: ['match:/assets/missing.js'],
     })
   })
 
