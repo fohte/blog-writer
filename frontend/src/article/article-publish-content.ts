@@ -83,10 +83,9 @@ export function compareArticlePublish({
   const content =
     body === undefined || target === undefined
       ? undefined
-      : restoreRemoteArticleDateLine(
-          prependArticleFrontmatter(targetState.targetFrontmatter, body),
-          remoteDateLine,
-        )
+      : prependArticleFrontmatter(targetState.targetFrontmatter, body, {
+          verbatimLine: remoteDateLine,
+        })
 
   return {
     ...targetState,
@@ -101,22 +100,6 @@ export function compareArticlePublish({
             content,
           ),
   }
-}
-
-function restoreRemoteArticleDateLine(
-  content: string,
-  remoteDateLine: string | undefined,
-): string {
-  if (remoteDateLine === undefined) return content
-  const lines = content.split('\n')
-  const frontmatterEnd = lines.indexOf('---', 1)
-  if (frontmatterEnd < 0) return content
-  const dateIndex = lines.findIndex(
-    (line, index) => index > 0 && index < frontmatterEnd && /^date:/.test(line),
-  )
-  if (dateIndex < 0) return content
-  lines[dateIndex] = remoteDateLine
-  return lines.join('\n')
 }
 
 function articleDateFromPathTemplate(

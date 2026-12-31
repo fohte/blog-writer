@@ -143,10 +143,12 @@ export function ArticlePublishView({
 
   useEffect(() => {
     if (!destinationSelectorOpen && restoreDestinationFocus.current) {
+      const button = destinationChangeButtonRef.current
+      if (button === null) return
       restoreDestinationFocus.current = false
-      destinationChangeButtonRef.current?.focus()
+      button.focus()
     }
-  }, [destinationSelectorOpen, selectedDestinationId])
+  }, [destinationSelectorOpen, remoteStatus, selectedDestinationId])
 
   if (
     initialCheck &&

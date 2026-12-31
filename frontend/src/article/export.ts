@@ -65,10 +65,13 @@ export function getArticleExportTargetState(
 export function prependArticleFrontmatter(
   frontmatter: string,
   body: string,
+  options: { verbatimLine?: string | undefined } = {},
 ): string {
   const normalizedFrontmatter = frontmatter
     .split('\n')
-    .map(normalizeFrontmatterLine)
+    .map((line) =>
+      line === options.verbatimLine ? line : normalizeFrontmatterLine(line),
+    )
     .join('\n')
   return `---\n${normalizedFrontmatter}\n---\n\n${body}`
 }

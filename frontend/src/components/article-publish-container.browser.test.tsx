@@ -1150,21 +1150,23 @@ describe('ArticlePublishContainer', () => {
         throw new Error('Waiting for the replacement destination')
       }
     })
+    await waitForButton('PR #14 を更新')
 
     expectState(
       {
         destinationButton: buttonState('変更'),
-        hasUnavailableMessage: [...document.querySelectorAll('[role="status"]')]
-          .map(({ textContent }) => textContent)
-          .some((value) => value.includes('保存済みの公開先')),
+        focusedDestinationButton: document.activeElement?.textContent ?? null,
         fileRequests: requests.filter(
           ({ method, url }) => method === 'GET' && !url.includes('/preview?'),
+        ),
+        statusMessages: [...document.querySelectorAll('[role="status"]')].map(
+          ({ textContent }) => textContent,
         ),
         settingsUpdates,
       },
       {
         destinationButton: { label: '変更', disabled: false },
-        hasUnavailableMessage: false,
+        focusedDestinationButton: '変更',
         fileRequests: [
           {
             method: 'GET',
@@ -1172,6 +1174,7 @@ describe('ArticlePublishContainer', () => {
             body: null,
           },
         ],
+        statusMessages: [],
         settingsUpdates: [
           {
             id: 'sample-article',
@@ -1209,11 +1212,13 @@ describe('ArticlePublishContainer', () => {
       {
         picker:
           document.querySelector('[aria-label="公開先"]')?.textContent ?? null,
+        focusedDestinationButton: document.activeElement?.textContent ?? null,
         destinationButton: buttonState('変更'),
         fileRequestCount: getFileRequestCount(),
       },
       {
         picker: null,
+        focusedDestinationButton: '変更',
         destinationButton: { label: '変更', disabled: false },
         fileRequestCount: 1,
       },
