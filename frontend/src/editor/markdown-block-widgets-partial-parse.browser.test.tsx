@@ -67,6 +67,58 @@ function parseInterrupter(interruptAt: number, steps = 1) {
 }
 
 describe('block previews during interrupted parsing', () => {
+  it('adds heading decorations when an interrupted parse completes', async () => {
+    const prefix = Array.from(
+      { length: 15 },
+      (_, index) => `paragraph ${String(index)}`,
+    ).join('\n\n')
+    const heading = '## delayed heading'
+    const source = `${prefix}\n\n${heading}`
+    const interrupter = parseInterrupter(1)
+    const { content } = mountMarkdownEditor(
+      source,
+      [interrupter.extension],
+      undefined,
+      { initialSelection: { anchor: 0 } },
+    )
+    const view = content ? EditorView.findFromDOM(content) : null
+    if (!view || !content) throw new Error('The Markdown editor did not mount')
+
+    try {
+      act(() => {
+        view.dispatch({ changes: { from: 0, insert: 'x' } })
+      })
+
+      const readOutput = () => ({
+        headingClass: content.querySelector('.cm-md-heading-2') !== null,
+        interruptedParses: interrupter.interruptedParses(),
+        parseAvailable: syntaxTreeAvailable(view.state),
+        headingBeyondParse:
+          syntaxTree(view.state).length < source.indexOf(heading),
+      })
+      const expectedInterruptedOutput = {
+        headingClass: false,
+        interruptedParses: [false],
+        parseAvailable: false,
+        headingBeyondParse: true,
+      }
+      expect(readOutput()).toEqual(expectedInterruptedOutput)
+
+      await vi.waitUntil(() => syntaxTreeAvailable(view.state), {
+        timeout: 5_000,
+      })
+
+      expect(readOutput()).toEqual({
+        headingClass: true,
+        interruptedParses: [false],
+        parseAvailable: true,
+        headingBeyondParse: false,
+      })
+    } finally {
+      interrupter.now.mockRestore()
+    }
+  })
+
   it('keeps one image grid preview when parsing stops inside its source', async () => {
     const image = (alt: string) => imageSource.replace('Sample', alt)
     const source = `intro\n\n<ImageGrid>\n${image('first')}\n\n${image('second')}\n</ImageGrid>\n\nend`
