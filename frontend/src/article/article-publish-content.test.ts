@@ -520,6 +520,37 @@ describe('compareArticlePublish', () => {
 
   it.each([
     {
+      name: 'when there is no blank line after frontmatter',
+      remoteContent: '---\ntitle: Example\n---\nhttps://example.test/path',
+    },
+    {
+      name: 'when there are two blank lines after frontmatter',
+      remoteContent: '---\ntitle: Example\n---\n\n\nhttps://example.test/path',
+    },
+  ])(
+    'preserves spacing after frontmatter for a matching first block: $name',
+    async ({ remoteContent }) => {
+      expect(
+        await compareMdxArticlePublish(
+          'https://example.test/path',
+          remoteContent,
+        ),
+      ).toEqual({
+        pathDate: undefined,
+        targetFrontmatter: 'title: Example',
+        targetState: {
+          target: { slug: 'example', path: 'posts/example.mdx' },
+          slugIssue: undefined,
+          dateIssue: undefined,
+        },
+        content: remoteContent,
+        hasChanges: false,
+      })
+    },
+  )
+
+  it.each([
+    {
       name: 'preserves unchanged blocks around an edited block',
       sourceBody: '# First\n\nNew middle\n\n## Last',
       remoteContent:

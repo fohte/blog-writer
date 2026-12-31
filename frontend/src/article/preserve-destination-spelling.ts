@@ -146,8 +146,9 @@ export async function preserveMdxBodySpelling(
   exportedBody: string,
   remoteContent: string,
 ): Promise<string> {
-  const bodyWithSeparator = `\n${exportedBody}`
   const remoteBody = splitContent(remoteContent).body
+  const leadingNewlines = /^(?:\r?\n)*/.exec(remoteBody)?.[0] ?? ''
+  const bodyWithSeparator = `${leadingNewlines}${exportedBody}`
   const convertedRemoteBody = await normalizeBodyForComparison(remoteBody)
   if (convertedRemoteBody === undefined) return exportedBody
 
@@ -170,7 +171,9 @@ export async function preserveMdxBodySpelling(
     return exportedBody
   }
 
-  return preservedBody.startsWith('\n') ? preservedBody.slice(1) : preservedBody
+  return preservedBody.startsWith(leadingNewlines)
+    ? preservedBody.slice(leadingNewlines.length)
+    : preservedBody
 }
 
 function scalarValue(value: unknown): string | number | boolean | undefined {
@@ -263,10 +266,11 @@ export function preserveDestinationSpelling(
 ): string {
   const exportedParts = splitContent(exportedContent)
   const remoteParts = splitContent(remoteContent)
+  const remoteLeadingNewlines = /^(?:\r?\n)*/.exec(remoteParts.body)?.[0] ?? ''
   const body =
     preservedBody === undefined
       ? exportedParts.body
-      : `${exportedParts.body.startsWith('\n') ? '\n' : ''}${preservedBody}`
+      : `${remoteLeadingNewlines}${preservedBody}`
   const preservedFrontmatter =
     exportedParts.frontmatter === undefined ||
     remoteParts.frontmatter === undefined
