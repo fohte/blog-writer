@@ -27,7 +27,7 @@ export const markdownImageCaptionEffect =
         ? {
             ...effect,
             range: {
-              from: changes.mapPos(effect.range.from, -1),
+              from: changes.mapPos(effect.range.from, 1),
               to: changes.mapPos(effect.range.to, 1),
             },
           }
@@ -40,7 +40,7 @@ function mapRange(
   transaction: Transaction,
 ): MarkdownImageCaptionRange {
   return {
-    from: transaction.changes.mapPos(range.from, -1),
+    from: transaction.changes.mapPos(range.from, 1),
     to: transaction.changes.mapPos(range.to, 1),
   }
 }

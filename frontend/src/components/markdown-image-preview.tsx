@@ -49,3 +49,20 @@ export function createMarkdownImagePreview({
   if (withCaption) figure.append(media)
   return figure
 }
+
+export function updateMarkdownImagePreview(
+  figure: HTMLElement,
+  {
+    alt,
+    source,
+    src,
+  }: Pick<MarkdownImagePreviewProps, 'alt' | 'source' | 'src'>,
+) {
+  const image = figure.querySelector('img')
+  if (image) {
+    if (image.alt !== alt) image.alt = alt
+    if (image.getAttribute('src') !== src) image.setAttribute('src', src)
+  }
+  const code = figure.querySelector('code')
+  if (code) code.textContent = source
+}

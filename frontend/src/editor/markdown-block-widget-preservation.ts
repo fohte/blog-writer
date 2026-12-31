@@ -109,6 +109,7 @@ export function carryUnparsedBlockWidgets(
   transaction: Transaction,
   exclusions: readonly BlockWidgetExclusionRange[],
   parsedTo: number,
+  preservedRange?: BlockSourceRange,
 ): BlockWidgetSet {
   const { changes, state } = transaction
   const mappedPrevious = mapPreviousBlockWidgets(
@@ -116,23 +117,33 @@ export function carryUnparsedBlockWidgets(
     changes,
     transaction.startState.doc.length,
   )
-  if (parsedTo >= state.doc.length) return built
+  const isPreservedRange = (range: BlockSourceRange) =>
+    preservedRange !== undefined &&
+    range.from <= preservedRange.from &&
+    preservedRange.from <= range.to
 
   const candidates = mappedPrevious.replacements.filter(
     ({ range }) =>
-      range.to > parsedTo &&
-      !selectionTouches(state, range.from, range.to) &&
+      (isPreservedRange(range) ||
+        (range.to > parsedTo &&
+          !selectionTouches(state, range.from, range.to))) &&
       !isBlockWidgetExcluded(range, exclusions),
   )
   const retained = candidates.filter(({ range }) =>
     built.ranges.every(
       (builtRange) =>
         !rangesOverlap(range, builtRange) ||
-        strictlyContains(range, builtRange),
+        strictlyContains(range, builtRange) ||
+        (isPreservedRange(range) && sameRange(range, builtRange)),
     ),
   )
   const superseded = built.ranges.filter((range) =>
-    retained.some((candidate) => strictlyContains(candidate.range, range)),
+    retained.some(
+      (candidate) =>
+        strictlyContains(candidate.range, range) ||
+        (isPreservedRange(candidate.range) &&
+          sameRange(candidate.range, range)),
+    ),
   )
 
   const decorations: Range<Decoration>[] = []

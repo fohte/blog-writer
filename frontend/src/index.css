@@ -229,6 +229,15 @@ body[data-column-resizing] * {
   line-height: 1.8;
 }
 
+.markdown-image-caption-input::placeholder {
+  color: var(--markdown-image-caption-placeholder);
+  opacity: 1;
+}
+
+:root {
+  --markdown-image-caption-placeholder: #8b8b94;
+}
+
 .memo-detail-editor-phone .cm-editor {
   font-size: 16px;
 }
