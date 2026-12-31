@@ -1,5 +1,8 @@
+mod commit;
 mod contents;
 mod ogp_json;
+mod publication;
+mod pull_files;
 mod pulls;
 
 use std::{fs, sync::Arc, time::Duration};
@@ -44,6 +47,10 @@ pub struct ArticleContent {
 pub enum ExportError {
     #[error("GitHub rejected the file update because the remote file changed")]
     RemoteConflict,
+    #[error("the requested export path already contains another file")]
+    ArticlePathOccupied,
+    #[error("there are no changes to publish")]
+    NoChanges,
     #[error("octo-sts token exchange failed")]
     TokenExchange,
     #[error("octo-sts returned HTTP status {0}")]
@@ -75,8 +82,13 @@ struct TokenResponse {
 
 #[derive(Debug, Deserialize)]
 struct PullResponse {
+    number: u64,
     html_url: String,
-    state: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct CreatedPullResponse {
+    html_url: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -107,15 +119,6 @@ struct CreateReferenceRequest<'a> {
 struct UpdateReferenceRequest<'a> {
     sha: &'a str,
     force: bool,
-}
-
-#[derive(Debug, Serialize)]
-struct PutContentsRequest<'a> {
-    message: String,
-    content: String,
-    branch: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    sha: Option<&'a str>,
 }
 
 #[derive(Debug, Serialize)]
@@ -167,18 +170,23 @@ impl ExportService {
         let token = self.exchange_token(owner, repo).await?;
         let branch = article_branch(article_id);
         let pull = self.find_open_pull(owner, repo, &branch, &token).await?;
-        let reference = article_reference(
-            pull.as_ref(),
-            destination.base_branch.as_str(),
-            branch.as_str(),
-        );
-        self.get_contents_file(
-            destination,
-            &destination.file_path(date, slug),
-            reference,
-            &token,
-        )
-        .await
+        let reference = if pull.is_some() {
+            self.get_reference_sha(owner, repo, &branch, &token)
+                .await?
+                .ok_or(ExportError::GitHubRequest)?
+        } else {
+            destination.base_branch.clone()
+        };
+        let target_path = destination.file_path(date, slug);
+        let candidate_paths = match &pull {
+            Some(pull) => {
+                pull_files::article_paths(self, owner, repo, destination, pull, &token).await?
+            }
+            None => Vec::new(),
+        };
+        let path = pull_files::current_article_path(&target_path, &candidate_paths);
+        self.get_contents_file(destination, &path, &reference, &token)
+            .await
     }
 
     pub(crate) async fn publish_article(
@@ -188,66 +196,7 @@ impl ExportService {
         request: &ArticleContent,
         safe_fetch: Arc<dyn SafeFetchService>,
     ) -> Result<String, ExportError> {
-        validate_article_target(
-            destination,
-            article_id,
-            request.date.as_deref(),
-            &request.slug,
-        )?;
-        let (owner, repo) = destination
-            .repository_parts()
-            .ok_or(ExportError::InvalidConfiguration)?;
-        let token = self.exchange_token(owner, repo).await?;
-        let branch = article_branch(article_id);
-        let pull = self.find_open_pull(owner, repo, &branch, &token).await?;
-
-        let ogp_update = if let Some(json_path) = &destination.ogp_json_path {
-            let reference = article_reference(
-                pull.as_ref(),
-                destination.base_branch.as_str(),
-                branch.as_str(),
-            );
-            self.prepare_ogp_update(destination, json_path, reference, request, &token)
-                .await?
-        } else {
-            None
-        };
-
-        if pull.is_none() {
-            self.reset_branch(owner, repo, destination, &branch, &token)
-                .await?;
-        }
-
-        let path = destination.file_path(request.date.as_deref(), &request.slug);
-        self.put_contents(destination, &path, &branch, request, &token)
-            .await?;
-
-        if let Some(ogp_update) = ogp_update {
-            self.commit_ogp_json(destination, &branch, &token, ogp_update, safe_fetch)
-                .await?;
-        }
-
-        match pull {
-            Some(pull) if pull.state == "open" => Ok(pull.html_url),
-            _ => {
-                let url = self.github_url(owner, repo, &["pulls"])?;
-                let body = CreatePullRequest {
-                    title: format!("Publish {}", request.slug),
-                    head: &branch,
-                    base: &destination.base_branch,
-                    body: "Published from blog-writer.".to_owned(),
-                };
-                let response = self
-                    .send_github(self.github_request(Method::POST, url, &token).json(&body))
-                    .await?;
-                let response = successful_response(response).await?;
-                response
-                    .json::<PullResponse>()
-                    .await
-                    .map(|pull| pull.html_url)
-                    .map_err(|_| ExportError::InvalidResponse)
-            }
-        }
+        publication::publish_article(self, destination, article_id, request, safe_fetch).await
     }
 
     async fn exchange_token(&self, owner: &str, repo: &str) -> Result<String, ExportError> {
@@ -289,39 +238,6 @@ impl ExportService {
         Ok(token_response.token)
     }
 
-    async fn prepare_ogp_update(
-        &self,
-        destination: &ExportDestination,
-        json_path: &str,
-        reference: &str,
-        request: &ArticleContent,
-        token: &str,
-    ) -> Result<Option<ogp_json::PreparedOgpJson>, ExportError> {
-        let card_links = ogp_json::card_links(&request.content);
-        if card_links.is_empty() {
-            return Ok(None);
-        }
-
-        self.validate_article_file(
-            destination,
-            &destination.file_path(request.date.as_deref(), &request.slug),
-            reference,
-            request.sha.as_deref(),
-            token,
-        )
-        .await?;
-
-        self.prepare_ogp_json(
-            destination,
-            json_path,
-            reference,
-            destination.base_branch.as_str(),
-            card_links,
-            token,
-        )
-        .await
-    }
-
     async fn find_open_pull(
         &self,
         owner: &str,
@@ -350,21 +266,17 @@ impl ExportService {
         &self,
         owner: &str,
         repo: &str,
-        destination: &ExportDestination,
         branch: &str,
+        base_sha: &str,
         token: &str,
     ) -> Result<(), ExportError> {
-        let base_sha = self
-            .get_reference_sha(owner, repo, &destination.base_branch, token)
-            .await?
-            .ok_or(ExportError::GitHubRequest)?;
         match self.get_reference_sha(owner, repo, branch, token).await? {
             Some(_) => {
-                self.update_reference(owner, repo, branch, &base_sha, token)
+                self.update_reference(owner, repo, branch, base_sha, token)
                     .await
             }
             None => {
-                self.create_reference(owner, repo, branch, &base_sha, token)
+                self.create_reference(owner, repo, branch, base_sha, token)
                     .await
             }
         }
@@ -461,14 +373,6 @@ fn article_branch(article_id: &str) -> String {
     format!("{ARTICLE_BRANCH_PREFIX}{article_id}")
 }
 
-fn article_reference<'a>(
-    pull: Option<&PullResponse>,
-    base_branch: &'a str,
-    branch: &'a str,
-) -> &'a str {
-    if pull.is_some() { branch } else { base_branch }
-}
-
 pub(super) fn validate_article_target(
     destination: &ExportDestination,
     article_id: &str,
@@ -559,7 +463,7 @@ mod tests {
         safe_fetch::{FetchResponse, SafeFetchError, SafeFetchFuture, SafeFetchService},
     };
 
-    use super::{ArticleContent, ExportError, ExportService};
+    use super::{ArticleContent, ExportError, ExportService, commit::CREATE_COMMIT_MUTATION};
 
     const ARTICLE_ID: &str = "01f00000-0000-7000-8000-000000000001";
     const ARTICLE_BRANCH: &str = "blog-writer/01f00000-0000-7000-8000-000000000001";
@@ -571,10 +475,13 @@ mod tests {
 
         Body
     "};
+    const OLD_BODY: &str = "previous article content\n";
     const FILE_PATH: &str = "posts/sample-entry.mdx";
     const EXPORT_DATE: &str = "2031-04-07";
     const DATED_FILE_PATH: &str = "posts/2031-04-07-sample-entry.mdx";
     const OGP_JSON_PATH: &str = "data/link-cards.json";
+    const BASE_HEAD_SHA: &str = "base-sha";
+    const BRANCH_HEAD_SHA: &str = "branch-head-sha";
 
     static NEXT_TOKEN_FILE: AtomicUsize = AtomicUsize::new(0);
 
@@ -750,6 +657,14 @@ mod tests {
     }
 
     async fn mock_pulls(fixture: &Fixture, pulls: serde_json::Value) {
+        let mut pulls = pulls;
+        let open_pull_number = pulls.as_array_mut().and_then(|pulls| {
+            let first = pulls.first_mut()?;
+            if first.get("number").is_none() {
+                first["number"] = json!(12);
+            }
+            first.get("number").and_then(serde_json::Value::as_u64)
+        });
         Mock::given(method("GET"))
             .and(path("/repos/writer/notes/pulls"))
             .and(query_param("state", "open"))
@@ -762,41 +677,178 @@ mod tests {
             .expect(1)
             .mount(&fixture.github)
             .await;
+        if let Some(number) = open_pull_number {
+            mock_open_pull_head_and_files(fixture, number).await;
+        }
     }
 
-    async fn mock_contents_commit(fixture: &Fixture, sha: Option<&str>, status: u16) {
-        mock_file_commit(
-            fixture,
-            FILE_PATH,
-            BODY,
-            &format!("Publish {FILE_PATH}"),
-            sha,
-            status,
-        )
-        .await;
+    async fn mock_base_article_graphql_commit(fixture: &Fixture, sha: Option<&str>, status: u16) {
+        let (content, sha) = match sha {
+            Some(sha) => (Some(OLD_BODY), Some(sha)),
+            None => (None, None),
+        };
+        mock_article_contents_read(fixture, FILE_PATH, BASE_HEAD_SHA, content, sha).await;
+        mock_graphql_commit_response(fixture, status).await;
     }
 
-    async fn mock_file_commit(
+    async fn mock_article_graphql_commit(
         fixture: &Fixture,
         file_path: &str,
         content: &str,
-        message: &str,
         sha: Option<&str>,
         status: u16,
     ) {
-        let mut body = json!({
-            "message": message,
-            "content": STANDARD.encode(content.as_bytes()),
-            "branch": format!("blog-writer/{ARTICLE_ID}"),
-        });
-        if let Some(sha) = sha {
-            body["sha"] = json!(sha);
-        }
-        Mock::given(method("PUT"))
-            .and(path(format!("/repos/writer/notes/contents/{file_path}")))
-            .and(body_json(body))
+        let (content, sha) = match sha {
+            Some(sha) => (Some(content), Some(sha)),
+            None => (None, None),
+        };
+        mock_article_contents_read(fixture, file_path, BRANCH_HEAD_SHA, content, sha).await;
+        mock_graphql_commit_response(fixture, status).await;
+    }
+
+    async fn mock_graphql_commit_response(fixture: &Fixture, status: u16) {
+        let response = if (200..300).contains(&status) {
+            ResponseTemplate::new(status).set_body_json(json!({
+                "data": {
+                    "createCommitOnBranch": {
+                        "commit": { "oid": "new-commit-sha" }
+                    }
+                }
+            }))
+        } else {
+            ResponseTemplate::new(status)
+        };
+        Mock::given(method("POST"))
+            .and(path("/graphql"))
             .and(github_auth())
-            .respond_with(ResponseTemplate::new(status))
+            .respond_with(response)
+            .mount(&fixture.github)
+            .await;
+    }
+
+    async fn mock_open_pull_head_and_files(fixture: &Fixture, number: u64) {
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/repos/writer/notes/git/ref/heads/{ARTICLE_BRANCH}"
+            )))
+            .and(github_auth())
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "object": { "sha": BRANCH_HEAD_SHA }
+            })))
+            .expect(1)
+            .mount(&fixture.github)
+            .await;
+        mock_pull_files(fixture, number, json!([])).await;
+    }
+
+    async fn mock_pull_files(fixture: &Fixture, number: u64, files: serde_json::Value) {
+        Mock::given(method("GET"))
+            .and(path(format!("/repos/writer/notes/pulls/{number}/files")))
+            .and(query_param("per_page", "100"))
+            .and(github_auth())
+            .respond_with(ResponseTemplate::new(200).set_body_json(files))
+            .expect(1)
+            .mount(&fixture.github)
+            .await;
+    }
+
+    async fn mock_open_pull_with_files(fixture: &Fixture, files: serde_json::Value) {
+        mock_token_exchange(fixture).await;
+        Mock::given(method("GET"))
+            .and(path("/repos/writer/notes/pulls"))
+            .and(query_param("state", "open"))
+            .and(query_param(
+                "head",
+                format!("writer:blog-writer/{ARTICLE_ID}"),
+            ))
+            .and(github_auth())
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
+                "number": 12,
+                "html_url": "https://github.example/writer/notes/pull/12",
+                "state": "open"
+            }])))
+            .expect(1)
+            .mount(&fixture.github)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/repos/writer/notes/git/ref/heads/{ARTICLE_BRANCH}"
+            )))
+            .and(github_auth())
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "object": { "sha": BRANCH_HEAD_SHA }
+            })))
+            .expect(1)
+            .mount(&fixture.github)
+            .await;
+        mock_pull_files(fixture, 12, files).await;
+    }
+
+    async fn mock_open_pull_list(fixture: &Fixture) {
+        mock_token_exchange(fixture).await;
+        Mock::given(method("GET"))
+            .and(path("/repos/writer/notes/pulls"))
+            .and(query_param("state", "open"))
+            .and(query_param(
+                "head",
+                format!("writer:blog-writer/{ARTICLE_ID}"),
+            ))
+            .and(github_auth())
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
+                "number": 12,
+                "html_url": "https://github.example/writer/notes/pull/12",
+                "state": "open"
+            }])))
+            .expect(1)
+            .mount(&fixture.github)
+            .await;
+        mock_pull_files(fixture, 12, json!([])).await;
+    }
+
+    async fn mock_exact_graphql_commit(
+        fixture: &Fixture,
+        expected_head: &str,
+        additions: &[(&str, &str)],
+        deletions: &[&str],
+        message: &str,
+    ) {
+        let additions = additions
+            .iter()
+            .map(|(path, content)| {
+                json!({
+                    "path": path,
+                    "contents": STANDARD.encode(content.as_bytes()),
+                })
+            })
+            .collect::<Vec<_>>();
+        let deletions = deletions
+            .iter()
+            .map(|path| json!({ "path": path }))
+            .collect::<Vec<_>>();
+        Mock::given(method("POST"))
+            .and(path("/graphql"))
+            .and(body_json(json!({
+                "query": CREATE_COMMIT_MUTATION,
+                "variables": {
+                    "input": {
+                        "branch": {
+                            "repositoryNameWithOwner": "writer/notes",
+                            "branchName": ARTICLE_BRANCH,
+                        },
+                        "expectedHeadOid": expected_head,
+                        "fileChanges": { "additions": additions, "deletions": deletions },
+                        "message": { "headline": message, "body": "" },
+                    }
+                }
+            })))
+            .and(github_auth())
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": {
+                    "createCommitOnBranch": {
+                        "commit": { "oid": "new-commit-sha" }
+                    }
+                }
+            })))
             .expect(1)
             .mount(&fixture.github)
             .await;
@@ -809,15 +861,7 @@ mod tests {
         status: u16,
     ) {
         mock_open_pull(fixture).await;
-        mock_file_commit(
-            fixture,
-            FILE_PATH,
-            article_content,
-            &format!("Publish {FILE_PATH}"),
-            sha,
-            status,
-        )
-        .await;
+        mock_article_graphql_commit(fixture, FILE_PATH, article_content, sha, status).await;
     }
 
     async fn mock_open_pull(fixture: &Fixture) {
@@ -825,26 +869,10 @@ mod tests {
         mock_pulls(
             fixture,
             json!([{
+                "number": 12,
                 "html_url": "https://github.example/writer/notes/pull/12",
                 "state": "open"
             }]),
-        )
-        .await;
-    }
-
-    async fn mock_open_pull_article_commit_with_preflight(
-        fixture: &Fixture,
-        article_content: &str,
-        sha: Option<&str>,
-        status: u16,
-    ) {
-        mock_open_pull_article_commit(fixture, article_content, sha, status).await;
-        mock_article_contents_read(
-            fixture,
-            FILE_PATH,
-            ARTICLE_BRANCH,
-            Some(article_content),
-            sha,
         )
         .await;
     }
@@ -876,7 +904,7 @@ mod tests {
     }
 
     async fn mock_no_github_writes(fixture: &Fixture) {
-        for request_method in ["POST", "PATCH", "PUT"] {
+        for request_method in ["POST", "PATCH"] {
             Mock::given(method(request_method))
                 .respond_with(ResponseTemplate::new(500))
                 .expect(0)
@@ -892,7 +920,7 @@ mod tests {
     }
 
     async fn mock_ogp_json_read(fixture: &Fixture, content: Option<&str>) {
-        mock_ogp_json_read_for_reference(fixture, ARTICLE_BRANCH, content).await;
+        mock_ogp_json_read_for_reference(fixture, BRANCH_HEAD_SHA, content).await;
     }
 
     async fn mock_base_ogp_json_read(fixture: &Fixture, content: Option<&str>) {
@@ -919,32 +947,6 @@ mod tests {
             .and(query_param("ref", reference))
             .and(github_auth())
             .respond_with(response)
-            .expect(1)
-            .mount(&fixture.github)
-            .await;
-    }
-
-    async fn mock_ogp_json_commit(
-        fixture: &Fixture,
-        content: &str,
-        sha: Option<&str>,
-        status: u16,
-    ) {
-        let mut body = json!({
-            "message": format!("Update {OGP_JSON_PATH}"),
-            "content": STANDARD.encode(content.as_bytes()),
-            "branch": ARTICLE_BRANCH,
-        });
-        if let Some(sha) = sha {
-            body["sha"] = json!(sha);
-        }
-        Mock::given(method("PUT"))
-            .and(path(format!(
-                "/repos/writer/notes/contents/{OGP_JSON_PATH}"
-            )))
-            .and(body_json(body))
-            .and(github_auth())
-            .respond_with(ResponseTemplate::new(status))
             .expect(1)
             .mount(&fixture.github)
             .await;
@@ -1024,7 +1026,22 @@ mod tests {
             .expect(1)
             .mount(&fixture.github)
             .await;
-        mock_contents_commit(&fixture, Some("file-sha"), 200).await;
+        mock_article_contents_read(
+            &fixture,
+            FILE_PATH,
+            BASE_HEAD_SHA,
+            Some(OLD_BODY),
+            Some("file-sha"),
+        )
+        .await;
+        mock_exact_graphql_commit(
+            &fixture,
+            BASE_HEAD_SHA,
+            &[(FILE_PATH, BODY)],
+            &[],
+            &format!("Publish {FILE_PATH}"),
+        )
+        .await;
         Mock::given(method("POST"))
             .and(path("/repos/writer/notes/pulls"))
             .and(body_json(json!({
@@ -1061,24 +1078,70 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn commits_to_an_open_pull_request_branch() {
+    async fn returns_bad_request_without_writes_when_base_has_no_changes() {
         let fixture = fixture().await;
         mock_token_exchange(&fixture).await;
-        mock_pulls(
-            &fixture,
-            json!([{
-                "html_url": "https://github.example/writer/notes/pull/12",
-                "state": "open"
-            }]),
-        )
-        .await;
-        mock_contents_commit(&fixture, Some("file-sha"), 200).await;
-        Mock::given(method("POST"))
-            .and(path("/repos/writer/notes/pulls"))
-            .respond_with(ResponseTemplate::new(500))
-            .expect(0)
+        mock_pulls(&fixture, json!([])).await;
+        Mock::given(method("GET"))
+            .and(path("/repos/writer/notes/git/ref/heads/main"))
+            .and(github_auth())
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "object": { "sha": BASE_HEAD_SHA }
+            })))
+            .expect(1)
             .mount(&fixture.github)
             .await;
+        mock_article_contents_read(
+            &fixture,
+            FILE_PATH,
+            BASE_HEAD_SHA,
+            Some(BODY),
+            Some("file-sha"),
+        )
+        .await;
+        mock_no_github_writes(&fixture).await;
+
+        let response = api_router(&fixture)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/export/site-one/articles/{ARTICLE_ID}"))
+                    .header("host", "localhost:3000")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "slug": SLUG,
+                            "content": BODY,
+                            "sha": "file-sha"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            response_json(response).await,
+            (400, json!({ "error": "There are no changes to publish" }))
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn returns_the_open_pull_url_without_a_commit_when_article_is_unchanged() {
+        let fixture = fixture().await;
+        mock_open_pull(&fixture).await;
+        mock_article_contents_read(
+            &fixture,
+            FILE_PATH,
+            BRANCH_HEAD_SHA,
+            Some(BODY),
+            Some("file-sha"),
+        )
+        .await;
+        mock_no_github_writes(&fixture).await;
 
         let actual = fixture
             .service
@@ -1093,6 +1156,203 @@ mod tests {
         assert_eq!(
             actual,
             Ok("https://github.example/writer/notes/pull/12".to_owned())
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn commits_article_ogp_and_pr_added_file_deletion_together() {
+        let fixture = fixture().await;
+        let article = "<CardLink href=\"https://new.example/page\" />";
+        let expected_ogp = expected_ogp_content(json!({
+            "https://new.example/page": {
+                "title": "Card title",
+                "description": "Card description",
+                "image": "https://new.example/card.png"
+            }
+        }));
+        mock_open_pull_with_files(
+            &fixture,
+            json!([
+                { "filename": "posts/old-entry.mdx", "status": "added" },
+                { "filename": "posts/older-entry.mdx", "status": "renamed" },
+                { "filename": "posts/protected-entry.mdx", "status": "modified" },
+                { "filename": "assets/image.png", "status": "added" }
+            ]),
+        )
+        .await;
+        mock_article_contents_read(
+            &fixture,
+            "posts/old-entry.mdx",
+            BRANCH_HEAD_SHA,
+            Some(OLD_BODY),
+            Some("old-file-sha"),
+        )
+        .await;
+        mock_article_contents_read(&fixture, "posts/new-entry.mdx", BRANCH_HEAD_SHA, None, None)
+            .await;
+        mock_ogp_json_read(&fixture, None).await;
+        mock_base_ogp_json_read(&fixture, None).await;
+        mock_exact_graphql_commit(
+            &fixture,
+            BRANCH_HEAD_SHA,
+            &[
+                ("posts/new-entry.mdx", article),
+                (OGP_JSON_PATH, &expected_ogp),
+            ],
+            &["posts/old-entry.mdx", "posts/older-entry.mdx"],
+            "Publish posts/new-entry.mdx",
+        )
+        .await;
+
+        let actual = fixture
+            .service
+            .publish_article(
+                &destination_with_ogp_json(),
+                ARTICLE_ID,
+                &ArticleContent {
+                    date: None,
+                    slug: "new-entry".to_owned(),
+                    content: article.to_owned(),
+                    sha: Some("old-file-sha".to_owned()),
+                },
+                TestFetcher::available(),
+            )
+            .await;
+
+        assert_eq!(
+            actual,
+            Ok("https://github.example/writer/notes/pull/12".to_owned())
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn rejects_a_new_article_path_occupied_by_another_file() {
+        let fixture = fixture().await;
+        mock_open_pull_with_files(
+            &fixture,
+            json!([{ "filename": "posts/old-entry.mdx", "status": "added" }]),
+        )
+        .await;
+        mock_article_contents_read(
+            &fixture,
+            "posts/old-entry.mdx",
+            BRANCH_HEAD_SHA,
+            Some(OLD_BODY),
+            Some("old-file-sha"),
+        )
+        .await;
+        mock_article_contents_read(
+            &fixture,
+            "posts/new-entry.mdx",
+            BRANCH_HEAD_SHA,
+            Some("another file\n"),
+            Some("other-file-sha"),
+        )
+        .await;
+        mock_no_github_writes(&fixture).await;
+
+        let response = api_router(&fixture)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/export/site-one/articles/{ARTICLE_ID}"))
+                    .header("host", "localhost:3000")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({
+                            "slug": "new-entry",
+                            "content": BODY,
+                            "sha": "old-file-sha"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            response_json(response).await,
+            (
+                400,
+                json!({ "error": "The requested article path already contains another file" })
+            )
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn get_prefers_the_requested_path_among_pr_article_candidates() {
+        let fixture = fixture().await;
+        mock_open_pull_with_files(
+            &fixture,
+            json!([
+                { "filename": "posts/older-entry.mdx", "status": "added" },
+                { "filename": FILE_PATH, "status": "copied" }
+            ]),
+        )
+        .await;
+        mock_article_contents_read(
+            &fixture,
+            FILE_PATH,
+            BRANCH_HEAD_SHA,
+            Some(BODY),
+            Some("current-file-sha"),
+        )
+        .await;
+
+        let actual = fixture
+            .service
+            .get_article_file(&destination(), ARTICLE_ID, None, SLUG)
+            .await;
+
+        assert_eq!(
+            actual,
+            Ok(Some(super::RemoteFile {
+                content: BODY.to_owned(),
+                sha: "current-file-sha".to_owned(),
+            }))
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn get_uses_the_first_candidate_when_requested_path_is_not_in_the_pr() {
+        let fixture = fixture().await;
+        mock_open_pull_with_files(
+            &fixture,
+            json!([
+                { "filename": "posts/first-entry.mdx", "status": "added" },
+                { "filename": "posts/sample-entry.mdx", "status": "modified" }
+            ]),
+        )
+        .await;
+        mock_article_contents_read(
+            &fixture,
+            "posts/first-entry.mdx",
+            BRANCH_HEAD_SHA,
+            Some(OLD_BODY),
+            Some("first-file-sha"),
+        )
+        .await;
+
+        let actual = fixture
+            .service
+            .get_article_file(&destination(), ARTICLE_ID, None, SLUG)
+            .await;
+
+        assert_eq!(
+            actual,
+            Ok(Some(super::RemoteFile {
+                content: OLD_BODY.to_owned(),
+                sha: "first-file-sha".to_owned(),
+            }))
         );
         fixture.github.verify().await;
         fixture.octo_sts.verify().await;
@@ -1136,15 +1396,29 @@ mod tests {
         });
         let expected_content = expected_ogp_content(expected_json);
 
-        mock_open_pull_article_commit_with_preflight(&fixture, article, Some("file-sha"), 200)
-            .await;
+        mock_open_pull(&fixture).await;
+        mock_article_contents_read(
+            &fixture,
+            FILE_PATH,
+            BRANCH_HEAD_SHA,
+            Some(article),
+            Some("file-sha"),
+        )
+        .await;
         mock_ogp_json_read(&fixture, Some(existing)).await;
         mock_base_ogp_json_read(
             &fixture,
             Some(r#"{"https://cached.example/page":{"title":"Cached title"}}"#),
         )
         .await;
-        mock_ogp_json_commit(&fixture, &expected_content, Some("json-sha"), 200).await;
+        mock_exact_graphql_commit(
+            &fixture,
+            BRANCH_HEAD_SHA,
+            &[(OGP_JSON_PATH, &expected_content)],
+            &[],
+            &format!("Publish {FILE_PATH}"),
+        )
+        .await;
 
         let actual = fixture
             .service
@@ -1178,22 +1452,13 @@ mod tests {
         let fetcher = TestFetcher::available();
         let article = "<CardLink href=\"https://cached.example/page\" />";
         let existing = r#"{"https://cached.example/page":{"title":"Cached title"}}"#;
-        mock_open_pull_article_commit_with_preflight(&fixture, article, Some("file-sha"), 200)
-            .await;
+        mock_open_pull_article_commit(&fixture, article, Some("file-sha"), 200).await;
         mock_ogp_json_read(&fixture, Some(existing)).await;
         mock_base_ogp_json_read(
             &fixture,
             Some(r#"{"https://cached.example/page":{"title":"Cached title"}}"#),
         )
         .await;
-        Mock::given(method("PUT"))
-            .and(path(format!(
-                "/repos/writer/notes/contents/{OGP_JSON_PATH}"
-            )))
-            .respond_with(ResponseTemplate::new(500))
-            .expect(0)
-            .mount(&fixture.github)
-            .await;
 
         let actual = fixture
             .service
@@ -1250,15 +1515,24 @@ mod tests {
                 "provider": "Other publisher"
             }
         });
-        mock_open_pull_article_commit_with_preflight(&fixture, &article, Some("file-sha"), 200)
-            .await;
+        let expected_content = expected_ogp_content(expected);
+        mock_open_pull(&fixture).await;
+        mock_article_contents_read(
+            &fixture,
+            FILE_PATH,
+            BRANCH_HEAD_SHA,
+            Some(&article),
+            Some("file-sha"),
+        )
+        .await;
         mock_ogp_json_read(&fixture, Some(&serde_json::to_string(&existing).unwrap())).await;
         mock_base_ogp_json_read(&fixture, Some("{}")).await;
-        mock_ogp_json_commit(
+        mock_exact_graphql_commit(
             &fixture,
-            &expected_ogp_content(expected),
-            Some("json-sha"),
-            200,
+            BRANCH_HEAD_SHA,
+            &[(OGP_JSON_PATH, &expected_content)],
+            &[],
+            &format!("Publish {FILE_PATH}"),
         )
         .await;
 
@@ -1310,15 +1584,24 @@ mod tests {
                 "provider": "Fictional publisher"
             }
         });
-        mock_open_pull_article_commit_with_preflight(&fixture, &article, Some("file-sha"), 200)
-            .await;
+        let expected_content = expected_ogp_content(expected);
+        mock_open_pull(&fixture).await;
+        mock_article_contents_read(
+            &fixture,
+            FILE_PATH,
+            BRANCH_HEAD_SHA,
+            Some(&article),
+            Some("file-sha"),
+        )
+        .await;
         mock_ogp_json_read(&fixture, Some("{}")).await;
         mock_base_ogp_json_read(&fixture, Some(&serde_json::to_string(&base).unwrap())).await;
-        mock_ogp_json_commit(
+        mock_exact_graphql_commit(
             &fixture,
-            &expected_ogp_content(expected),
-            Some("json-sha"),
-            200,
+            BRANCH_HEAD_SHA,
+            &[(OGP_JSON_PATH, &expected_content)],
+            &[],
+            &format!("Publish {FILE_PATH}"),
         )
         .await;
 
@@ -1416,27 +1699,29 @@ mod tests {
             }),
             false => expected.clone(),
         };
-        mock_open_pull_article_commit_with_preflight(&fixture, &article, Some("file-sha"), 200)
-            .await;
+        mock_open_pull(&fixture).await;
+        mock_article_contents_read(
+            &fixture,
+            FILE_PATH,
+            BRANCH_HEAD_SHA,
+            Some(&article),
+            Some("file-sha"),
+        )
+        .await;
         mock_ogp_json_read(&fixture, Some(&serde_json::to_string(&existing).unwrap())).await;
         mock_base_ogp_json_read(&fixture, Some("{}")).await;
         if should_commit {
-            mock_ogp_json_commit(
+            let expected_content = expected_ogp_content(expected.clone());
+            mock_exact_graphql_commit(
                 &fixture,
-                &expected_ogp_content(expected),
-                Some("json-sha"),
-                200,
+                BRANCH_HEAD_SHA,
+                &[(OGP_JSON_PATH, &expected_content)],
+                &[],
+                &format!("Publish {FILE_PATH}"),
             )
             .await;
         } else {
-            Mock::given(method("PUT"))
-                .and(path(format!(
-                    "/repos/writer/notes/contents/{OGP_JSON_PATH}"
-                )))
-                .respond_with(ResponseTemplate::new(500))
-                .expect(0)
-                .mount(&fixture.github)
-                .await;
+            mock_no_github_writes(&fixture).await;
         }
 
         let fetcher = if unavailable {
@@ -1483,10 +1768,24 @@ mod tests {
             }
         });
         let expected_content = expected_ogp_content(expected_json);
-        mock_open_pull_article_commit_with_preflight(&fixture, article, Some("file-sha"), 200)
-            .await;
+        mock_open_pull(&fixture).await;
+        mock_article_contents_read(
+            &fixture,
+            FILE_PATH,
+            BRANCH_HEAD_SHA,
+            Some(article),
+            Some("file-sha"),
+        )
+        .await;
         mock_ogp_json_read(&fixture, None).await;
-        mock_ogp_json_commit(&fixture, &expected_content, None, 201).await;
+        mock_exact_graphql_commit(
+            &fixture,
+            BRANCH_HEAD_SHA,
+            &[(OGP_JSON_PATH, &expected_content)],
+            &[],
+            &format!("Publish {FILE_PATH}"),
+        )
+        .await;
 
         let actual = fixture
             .service
@@ -1536,10 +1835,24 @@ mod tests {
             }
         });
         let expected_content = expected_ogp_content(expected_json);
-        mock_open_pull_article_commit_with_preflight(&fixture, &article, Some("file-sha"), 200)
-            .await;
+        mock_open_pull(&fixture).await;
+        mock_article_contents_read(
+            &fixture,
+            FILE_PATH,
+            BRANCH_HEAD_SHA,
+            Some(&article),
+            Some("file-sha"),
+        )
+        .await;
         mock_ogp_json_read(&fixture, None).await;
-        mock_ogp_json_commit(&fixture, &expected_content, None, 201).await;
+        mock_exact_graphql_commit(
+            &fixture,
+            BRANCH_HEAD_SHA,
+            &[(OGP_JSON_PATH, &expected_content)],
+            &[],
+            &format!("Publish {FILE_PATH}"),
+        )
+        .await;
 
         let actual = fixture
             .service
@@ -1581,14 +1894,6 @@ mod tests {
             .expect(0)
             .mount(&fixture.github)
             .await;
-        Mock::given(method("PUT"))
-            .and(path(format!(
-                "/repos/writer/notes/contents/{OGP_JSON_PATH}"
-            )))
-            .respond_with(ResponseTemplate::new(500))
-            .expect(0)
-            .mount(&fixture.github)
-            .await;
 
         let fetcher = TestFetcher::available();
         let actual = fixture
@@ -1623,7 +1928,7 @@ mod tests {
         mock_article_contents_read(
             &fixture,
             FILE_PATH,
-            ARTICLE_BRANCH,
+            BRANCH_HEAD_SHA,
             Some(article.as_str()),
             Some("file-sha"),
         )
@@ -1678,10 +1983,24 @@ mod tests {
             );
         }
         let expected_content = expected_ogp_content(Value::Object(entries));
-        mock_open_pull_article_commit_with_preflight(&fixture, &article, Some("file-sha"), 200)
-            .await;
+        mock_open_pull(&fixture).await;
+        mock_article_contents_read(
+            &fixture,
+            FILE_PATH,
+            BRANCH_HEAD_SHA,
+            Some(&article),
+            Some("file-sha"),
+        )
+        .await;
         mock_ogp_json_read(&fixture, None).await;
-        mock_ogp_json_commit(&fixture, &expected_content, None, 201).await;
+        mock_exact_graphql_commit(
+            &fixture,
+            BRANCH_HEAD_SHA,
+            &[(OGP_JSON_PATH, &expected_content)],
+            &[],
+            &format!("Publish {FILE_PATH}"),
+        )
+        .await;
 
         let fetcher = TestFetcher::available();
         let actual = fixture
@@ -1733,7 +2052,7 @@ mod tests {
         mock_article_contents_read(
             &fixture,
             FILE_PATH,
-            ARTICLE_BRANCH,
+            BRANCH_HEAD_SHA,
             Some(&article),
             Some("file-sha"),
         )
@@ -1788,14 +2107,6 @@ mod tests {
             .expect(0)
             .mount(&fixture.github)
             .await;
-        Mock::given(method("PUT"))
-            .and(path(format!(
-                "/repos/writer/notes/contents/{OGP_JSON_PATH}"
-            )))
-            .respond_with(ResponseTemplate::new(500))
-            .expect(0)
-            .mount(&fixture.github)
-            .await;
 
         let actual = fixture
             .service
@@ -1832,7 +2143,7 @@ mod tests {
         mock_article_contents_read(
             &fixture,
             FILE_PATH,
-            ARTICLE_BRANCH,
+            BRANCH_HEAD_SHA,
             Some(article),
             Some("current-sha"),
         )
@@ -1870,23 +2181,62 @@ mod tests {
         fixture.octo_sts.verify().await;
     }
 
+    #[rstest]
+    #[case::unchanged_head(BRANCH_HEAD_SHA, ExportError::GitHubRequest)]
+    #[case::advanced_head("newer-head-sha", ExportError::RemoteConflict)]
     #[tokio::test]
-    async fn reports_ogp_json_commit_conflicts_as_export_errors() {
+    async fn classifies_graphql_errors_by_the_current_branch_head(
+        #[case] head_after_error: &str,
+        #[case] expected_error: ExportError,
+    ) {
         let fixture = fixture().await;
-        let fetcher = TestFetcher::available();
         let article = "<CardLink href=\"https://new.example/page\" />";
-        let expected_json = json!({
-            "https://new.example/page": {
-                "title": "Card title",
-                "description": "Card description",
-                "image": "https://new.example/card.png"
-            }
-        });
-        let expected_content = expected_ogp_content(expected_json);
-        mock_open_pull_article_commit_with_preflight(&fixture, article, Some("file-sha"), 200)
+        let fetcher = TestFetcher::available();
+        let head_after_error = head_after_error.to_owned();
+        mock_open_pull_list(&fixture).await;
+        let head_reads = Arc::new(AtomicUsize::new(0));
+        let head_reads_for_response = Arc::clone(&head_reads);
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/repos/writer/notes/git/ref/heads/{ARTICLE_BRANCH}"
+            )))
+            .and(github_auth())
+            .respond_with(move |_: &wiremock::Request| {
+                let head = if head_reads_for_response.fetch_add(1, Ordering::SeqCst) == 0 {
+                    BRANCH_HEAD_SHA
+                } else {
+                    head_after_error.as_str()
+                };
+                ResponseTemplate::new(200).set_body_json(json!({ "object": { "sha": head } }))
+            })
+            .expect(2)
+            .mount(&fixture.github)
             .await;
+        mock_article_contents_read(
+            &fixture,
+            FILE_PATH,
+            BRANCH_HEAD_SHA,
+            Some(OLD_BODY),
+            Some("file-sha"),
+        )
+        .await;
         mock_ogp_json_read(&fixture, None).await;
-        mock_ogp_json_commit(&fixture, &expected_content, None, 409).await;
+        mock_base_ogp_json_read(&fixture, None).await;
+        Mock::given(method("POST"))
+            .and(path("/graphql"))
+            .and(github_auth())
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "errors": [{ "message": "Commit failed" }]
+            })))
+            .expect(1)
+            .mount(&fixture.github)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/repos/writer/notes/pulls"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&fixture.github)
+            .await;
 
         let actual = fixture
             .service
@@ -1903,7 +2253,7 @@ mod tests {
             )
             .await;
 
-        assert_eq!(actual, Err(ExportError::HttpStatus(409)));
+        assert_eq!(actual, Err(expected_error));
         fixture.github.verify().await;
         fixture.octo_sts.verify().await;
     }
@@ -1918,8 +2268,17 @@ mod tests {
         let article = "<CardLink href=\"https://card.example/page\" />";
         mock_token_exchange(&fixture).await;
         mock_pulls(&fixture, json!([])).await;
-        mock_article_contents_read(&fixture, FILE_PATH, "main", None, None).await;
-        mock_ogp_json_read_for_reference(&fixture, "main", Some(existing)).await;
+        Mock::given(method("GET"))
+            .and(path("/repos/writer/notes/git/ref/heads/main"))
+            .and(github_auth())
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "object": { "sha": BASE_HEAD_SHA }
+            })))
+            .expect(1)
+            .mount(&fixture.github)
+            .await;
+        mock_article_contents_read(&fixture, FILE_PATH, BASE_HEAD_SHA, None, None).await;
+        mock_ogp_json_read_for_reference(&fixture, BASE_HEAD_SHA, Some(existing)).await;
         mock_no_github_writes(&fixture).await;
 
         let actual = fixture
@@ -1953,7 +2312,7 @@ mod tests {
         mock_article_contents_read(
             &fixture,
             FILE_PATH,
-            ARTICLE_BRANCH,
+            BRANCH_HEAD_SHA,
             Some(article),
             Some("file-sha"),
         )
@@ -2021,7 +2380,7 @@ mod tests {
             .expect(1)
             .mount(&fixture.github)
             .await;
-        mock_contents_commit(&fixture, None, 201).await;
+        mock_base_article_graphql_commit(&fixture, None, 201).await;
         Mock::given(method("POST"))
             .and(path("/repos/writer/notes/pulls"))
             .and(github_auth())
@@ -2067,10 +2426,10 @@ mod tests {
         mock_token_exchange(&fixture).await;
         mock_pulls(&fixture, json!([])).await;
         mock_base_reference_and_missing_article_branch(&fixture).await;
-        mock_article_contents_read(&fixture, FILE_PATH, "main", None, None).await;
+        mock_article_contents_read(&fixture, FILE_PATH, BASE_HEAD_SHA, None, None).await;
         mock_ogp_json_read_for_reference(
             &fixture,
-            "main",
+            BASE_HEAD_SHA,
             Some(&serde_json::to_string(&existing).unwrap()),
         )
         .await;
@@ -2085,23 +2444,7 @@ mod tests {
             .expect(1)
             .mount(&fixture.github)
             .await;
-        mock_file_commit(
-            &fixture,
-            FILE_PATH,
-            &article,
-            &format!("Publish {FILE_PATH}"),
-            None,
-            201,
-        )
-        .await;
-        Mock::given(method("PUT"))
-            .and(path(format!(
-                "/repos/writer/notes/contents/{OGP_JSON_PATH}"
-            )))
-            .respond_with(ResponseTemplate::new(500))
-            .expect(0)
-            .mount(&fixture.github)
-            .await;
+        mock_graphql_commit_response(&fixture, 201).await;
         Mock::given(method("POST"))
             .and(path("/repos/writer/notes/pulls"))
             .and(github_auth())
@@ -2141,28 +2484,34 @@ mod tests {
     }
 
     #[rstest]
-    #[case::sha_mismatch(409)]
-    #[case::file_deleted(404)]
+    #[case::changed_file(Some(OLD_BODY), Some("current-file-sha"))]
+    #[case::deleted_file(None, None)]
     #[tokio::test]
-    async fn returns_conflict_when_sha_is_stale_or_the_remote_file_is_missing(#[case] status: u16) {
+    async fn returns_conflict_when_submitted_sha_does_not_match_the_base(
+        #[case] current_content: Option<&str>,
+        #[case] current_sha: Option<&str>,
+    ) {
         let fixture = fixture().await;
         mock_token_exchange(&fixture).await;
         mock_pulls(&fixture, json!([])).await;
-        mock_base_reference_and_missing_article_branch(&fixture).await;
-        Mock::given(method("POST"))
-            .and(path("/repos/writer/notes/git/refs"))
+        Mock::given(method("GET"))
+            .and(path("/repos/writer/notes/git/ref/heads/main"))
             .and(github_auth())
-            .respond_with(ResponseTemplate::new(201))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "object": { "sha": BASE_HEAD_SHA }
+            })))
             .expect(1)
             .mount(&fixture.github)
             .await;
-        mock_contents_commit(&fixture, Some("stale-sha"), status).await;
-        Mock::given(method("POST"))
-            .and(path("/repos/writer/notes/pulls"))
-            .respond_with(ResponseTemplate::new(500))
-            .expect(0)
-            .mount(&fixture.github)
-            .await;
+        mock_article_contents_read(
+            &fixture,
+            FILE_PATH,
+            BASE_HEAD_SHA,
+            current_content,
+            current_sha,
+        )
+        .await;
+        mock_no_github_writes(&fixture).await;
 
         let response = api_router(&fixture)
             .oneshot(
@@ -2202,15 +2551,24 @@ mod tests {
         let fixture = fixture().await;
         mock_token_exchange(&fixture).await;
         mock_pulls(&fixture, json!([])).await;
-        mock_base_reference_and_missing_article_branch(&fixture).await;
-        Mock::given(method("POST"))
-            .and(path("/repos/writer/notes/git/refs"))
+        Mock::given(method("GET"))
+            .and(path("/repos/writer/notes/git/ref/heads/main"))
             .and(github_auth())
-            .respond_with(ResponseTemplate::new(201))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "object": { "sha": BASE_HEAD_SHA }
+            })))
             .expect(1)
             .mount(&fixture.github)
             .await;
-        mock_contents_commit(&fixture, None, 422).await;
+        mock_article_contents_read(
+            &fixture,
+            FILE_PATH,
+            BASE_HEAD_SHA,
+            Some(OLD_BODY),
+            Some("file-sha"),
+        )
+        .await;
+        mock_no_github_writes(&fixture).await;
 
         let actual = fixture
             .service
@@ -2240,7 +2598,7 @@ mod tests {
             .expect(1)
             .mount(&fixture.github)
             .await;
-        mock_contents_commit(&fixture, Some("file-sha"), 422).await;
+        mock_base_article_graphql_commit(&fixture, Some("file-sha"), 422).await;
         Mock::given(method("POST"))
             .and(path("/repos/writer/notes/pulls"))
             .respond_with(ResponseTemplate::new(500))
@@ -2440,7 +2798,7 @@ mod tests {
         mock_article_contents_read(
             &fixture,
             FILE_PATH,
-            ARTICLE_BRANCH,
+            BRANCH_HEAD_SHA,
             Some(&format!("![a]({public_path})")),
             Some("file-sha"),
         )
@@ -2476,7 +2834,7 @@ mod tests {
     #[case::open_pull_request_branch(json!([{
         "html_url": "https://github.example/writer/notes/pull/12",
         "state": "open"
-    }]), ARTICLE_BRANCH, "branch-file-sha")]
+    }]), BRANCH_HEAD_SHA, "branch-file-sha")]
     #[tokio::test]
     async fn reads_existing_file_content_and_sha(
         #[case] pulls: serde_json::Value,
@@ -2556,12 +2914,15 @@ mod tests {
     async fn publishes_to_the_resolved_date_path_on_an_open_pull_request() {
         let destination = dated_destination();
         let fixture = fixture_with_destination(destination.clone()).await;
-        mock_open_pull(&fixture).await;
-        mock_file_commit(
+        mock_open_pull_with_files(
+            &fixture,
+            json!([{ "filename": DATED_FILE_PATH, "status": "added" }]),
+        )
+        .await;
+        mock_article_graphql_commit(
             &fixture,
             DATED_FILE_PATH,
-            BODY,
-            &format!("Publish {DATED_FILE_PATH}"),
+            OLD_BODY,
             Some("dated-file-sha"),
             200,
         )
@@ -2598,29 +2959,12 @@ mod tests {
         };
         let fixture = fixture_with_destination(destination.clone()).await;
         let article = "<CardLink href=\"https://card.example.test/page\" />";
-        let expected_content = expected_ogp_content(json!({
-            "https://card.example.test/page": {
-                "title": "Card title",
-                "description": "Card description",
-                "image": "https://card.example.test/card.png"
-            }
-        }));
         mock_open_pull(&fixture).await;
-        mock_article_contents_read(
-            &fixture,
-            DATED_FILE_PATH,
-            ARTICLE_BRANCH,
-            Some(article),
-            Some("dated-file-sha"),
-        )
-        .await;
         mock_ogp_json_read(&fixture, None).await;
-        mock_ogp_json_commit(&fixture, &expected_content, None, 201).await;
-        mock_file_commit(
+        mock_article_graphql_commit(
             &fixture,
             DATED_FILE_PATH,
             article,
-            &format!("Publish {DATED_FILE_PATH}"),
             Some("dated-file-sha"),
             200,
         )

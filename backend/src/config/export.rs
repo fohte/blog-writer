@@ -144,6 +144,92 @@ impl ExportDestination {
     pub fn repository_parts(&self) -> Option<(&str, &str)> {
         self.repository.split_once('/')
     }
+
+    pub(crate) fn file_path_parameters(&self, file_path: &str) -> Option<ExportPathParameters> {
+        let mut parameters = ExportPathParameters::default();
+        if match_path_template(
+            self.path_template.as_bytes(),
+            file_path.as_bytes(),
+            &mut parameters,
+        ) {
+            Some(parameters)
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct ExportPathParameters {
+    pub date: Option<String>,
+    pub slug: Option<String>,
+}
+
+fn match_path_template(
+    template: &[u8],
+    path: &[u8],
+    parameters: &mut ExportPathParameters,
+) -> bool {
+    if template.is_empty() {
+        return path.is_empty();
+    }
+
+    if let Some(remaining_template) = template.strip_prefix(b"{date}") {
+        if path.len() < 10 {
+            return false;
+        }
+        let candidate = &path[..10];
+        if !valid_date_path_segment(candidate) {
+            return false;
+        }
+        let previous = parameters
+            .date
+            .replace(String::from_utf8_lossy(candidate).into_owned());
+        if match_path_template(remaining_template, &path[10..], parameters) {
+            return true;
+        }
+        parameters.date = previous;
+        return false;
+    }
+
+    if let Some(remaining_template) = template.strip_prefix(b"{slug}") {
+        for length in (1..=path.len()).rev() {
+            let candidate = &path[..length];
+            if !valid_slug_path_segment(candidate) {
+                continue;
+            }
+            let previous = parameters
+                .slug
+                .replace(String::from_utf8_lossy(candidate).into_owned());
+            if match_path_template(remaining_template, &path[length..], parameters) {
+                return true;
+            }
+            parameters.slug = previous;
+        }
+        return false;
+    }
+
+    if template[0] == path.first().copied().unwrap_or_default() && !path.is_empty() {
+        match_path_template(&template[1..], &path[1..], parameters)
+    } else {
+        false
+    }
+}
+
+fn valid_date_path_segment(value: &[u8]) -> bool {
+    value.len() == 10
+        && value[..4].iter().all(u8::is_ascii_digit)
+        && value[4] == b'-'
+        && value[5..7].iter().all(u8::is_ascii_digit)
+        && value[7] == b'-'
+        && value[8..].iter().all(u8::is_ascii_digit)
+}
+
+fn valid_slug_path_segment(value: &[u8]) -> bool {
+    value.first().is_some_and(u8::is_ascii_alphanumeric)
+        && value
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
 #[cfg(test)]

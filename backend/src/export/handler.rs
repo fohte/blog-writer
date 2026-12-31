@@ -128,7 +128,7 @@ pub async fn list_article_pulls(
         SlugQuery
     ),
     responses(
-        (status = 200, description = "Current file contents, or null when the file does not exist", body = ArticleFileResponse),
+        (status = 200, description = "Current article file contents, or null when the file does not exist", body = ArticleFileResponse),
         (status = 400, description = "Invalid article ID, slug, or date", body = ErrorResponse),
         (status = 404, description = "Destination not found", body = ErrorResponse),
         (status = 503, description = "Export publishing is not configured", body = ErrorResponse)
@@ -168,11 +168,11 @@ pub async fn get_article_file(
     request_body = PublishArticleRequest,
     responses(
         (status = 200, description = "Pull request URL", body = PublishArticleResponse),
-        (status = 400, description = "Invalid article ID, slug, or date, or more than 50 unregistered HTTP(S) CardLink hrefs", body = ErrorResponse),
+        (status = 400, description = "Invalid article ID, slug, or date; an occupied article path; no changes to publish; or more than 50 unregistered HTTP(S) CardLink hrefs", body = ErrorResponse),
         (status = 404, description = "Destination not found", body = ErrorResponse),
         (status = 409, description = "Remote file changed; fetch its current version before retrying", body = ErrorResponse),
         (status = 422, description = "The article links to an image that is not stored", body = ErrorResponse),
-        (status = 500, description = "Export failed, including an image upload failure or a conflict while updating OGP metadata after the article commit", body = ErrorResponse),
+        (status = 500, description = "Export failed, including a GitHub API or image upload failure", body = ErrorResponse),
         (status = 503, description = "Export publishing or, for an article with images, image publishing is not configured", body = ErrorResponse)
     )
 )]
@@ -236,6 +236,14 @@ fn map_export_error(error: ExportError) -> AppError {
         ExportError::InvalidInput => AppError::Client {
             status: axum::http::StatusCode::BAD_REQUEST,
             message: "Invalid article ID, slug, or date".to_owned(),
+        },
+        ExportError::ArticlePathOccupied => AppError::Client {
+            status: axum::http::StatusCode::BAD_REQUEST,
+            message: "The requested article path already contains another file".to_owned(),
+        },
+        ExportError::NoChanges => AppError::Client {
+            status: axum::http::StatusCode::BAD_REQUEST,
+            message: "There are no changes to publish".to_owned(),
         },
         ExportError::TooManyOgpHrefs => AppError::Client {
             status: axum::http::StatusCode::BAD_REQUEST,
