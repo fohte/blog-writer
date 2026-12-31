@@ -5,7 +5,8 @@ use utoipa::ToSchema;
 use crate::config::ExportDestination;
 
 use super::{
-    ExportError, ExportService, article_branch, article_location::ArticleLocationRequest,
+    ExportError, ExportService, article_branch,
+    article_location::{self, ArticleLocationRequest},
     successful_response, validate_article_target,
 };
 
@@ -65,19 +66,19 @@ impl ExportService {
             return Ok(None);
         };
         let target_path = destination.file_path(date, slug);
-        let location = self
-            .get_article_file_with_location(
-                destination,
-                ArticleLocationRequest {
-                    owner,
-                    repo,
-                    branch: &branch,
-                    pull: Some(pull),
-                    target_path: &target_path,
-                    token: &token,
-                },
-            )
-            .await?;
+        let location = article_location::resolve_article_location(
+            self,
+            destination,
+            ArticleLocationRequest {
+                owner,
+                repo,
+                branch: &branch,
+                pull: Some(pull),
+                target_path: &target_path,
+                token: &token,
+            },
+        )
+        .await?;
         if location.current_file.is_none() {
             return Ok(None);
         }

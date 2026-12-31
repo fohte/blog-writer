@@ -180,19 +180,19 @@ impl ExportService {
         let branch = article_branch(article_id);
         let pull = self.find_open_pull(owner, repo, &branch, &token).await?;
         let target_path = destination.file_path(date, slug);
-        let location = self
-            .get_article_file_with_location(
-                destination,
-                article_location::ArticleLocationRequest {
-                    owner,
-                    repo,
-                    branch: &branch,
-                    pull: pull.as_ref(),
-                    target_path: &target_path,
-                    token: &token,
-                },
-            )
-            .await?;
+        let location = article_location::resolve_article_location(
+            self,
+            destination,
+            article_location::ArticleLocationRequest {
+                owner,
+                repo,
+                branch: &branch,
+                pull: pull.as_ref(),
+                target_path: &target_path,
+                token: &token,
+            },
+        )
+        .await?;
         Ok(ArticleFileSnapshot {
             path: location
                 .current_file
@@ -201,34 +201,6 @@ impl ExportService {
             file: location.current_file,
             published: location.published,
         })
-    }
-
-    async fn get_article_file_with_location(
-        &self,
-        destination: &ExportDestination,
-        request: article_location::ArticleLocationRequest<'_>,
-    ) -> Result<article_location::ArticleLocation, ExportError> {
-        let article_location::ArticleLocationRequest {
-            owner,
-            repo,
-            branch,
-            pull,
-            target_path,
-            token,
-        } = request;
-        article_location::resolve_article_location(
-            self,
-            destination,
-            article_location::ArticleLocationRequest {
-                owner,
-                repo,
-                branch,
-                pull,
-                target_path,
-                token,
-            },
-        )
-        .await
     }
 
     pub(crate) async fn publish_article(
