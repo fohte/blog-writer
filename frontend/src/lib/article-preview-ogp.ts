@@ -14,7 +14,8 @@ export function resolvePreviewOgpImageUrl(
   const imageUrl = new URL(image)
   const preview = new URL(previewUrl)
   const articleOrigin = new URL(articleUrlTemplate).origin
-  if (imageUrl.origin !== articleOrigin) return image
+  if (imageUrl.origin !== articleOrigin && imageUrl.origin !== preview.origin)
+    return image
 
   const separator = imageUrl.search === '' ? '?' : '&'
 

@@ -5,25 +5,31 @@ import { resolvePreviewOgpImageUrl } from '#lib/article-preview-ogp'
 describe('resolvePreviewOgpImageUrl', () => {
   it.each([
     {
-      case: 'an encoded query',
+      case: 'a published-origin image with an encoded query',
       image:
         'https://blog.example.test/images/sample.png?caption=two%20words&mode=a%2Bb',
       expected:
         'https://preview.example.test/images/sample.png?caption=two%20words&mode=a%2Bb&preview_ogp_request=request-first',
     },
     {
-      case: 'no query',
+      case: 'a published-origin image without a query',
       image: 'https://blog.example.test/images/sample.png',
       expected:
         'https://preview.example.test/images/sample.png?preview_ogp_request=request-first',
     },
     {
-      case: 'a fragment',
+      case: 'a published-origin image with a fragment',
       image: 'https://blog.example.test/images/sample.png#crop',
       expected:
         'https://preview.example.test/images/sample.png?preview_ogp_request=request-first#crop',
     },
-  ])('rewrites a same-origin image with $case', ({ image, expected }) => {
+    {
+      case: 'a preview-origin image',
+      image: 'https://preview.example.test/images/sample.png?size=large',
+      expected:
+        'https://preview.example.test/images/sample.png?size=large&preview_ogp_request=request-first',
+    },
+  ])('adds a request identifier to $case', ({ image, expected }) => {
     expect(
       resolvePreviewOgpImageUrl(
         image,
