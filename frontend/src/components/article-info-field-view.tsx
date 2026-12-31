@@ -158,7 +158,7 @@ export function ArticleInfoFieldView({
             <Input
               aria-label={field.label}
               autoComplete="off"
-              className="article-info-tag-input border-0 bg-transparent text-base shadow-none focus-visible:ring-0"
+              className="article-info-tag-input border-0 bg-transparent font-mono text-base shadow-none focus-visible:ring-0 dark:bg-transparent"
               onBlur={(event) => {
                 if (
                   event.relatedTarget instanceof Node &&

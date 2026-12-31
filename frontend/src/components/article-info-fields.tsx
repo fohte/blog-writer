@@ -1,12 +1,5 @@
 import { Button } from '@fohte/ui/button'
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import {
   type FrontmatterFieldType,
@@ -120,14 +113,6 @@ export function ArticleInfoFields({
     if (field?.type === 'text') textareaRef.current?.focus()
     else if (field?.type === 'list') inputRef.current?.focus()
   }, [editingKey, fields])
-
-  useLayoutEffect(() => {
-    if (editingKey === undefined) return
-    const field = fields.find(({ key }) => key === editingKey)
-    if (field?.type !== 'text' || textareaRef.current === null) return
-    textareaRef.current.style.height = 'auto'
-    textareaRef.current.style.height = `${textareaRef.current.scrollHeight.toString()}px`
-  }, [draft, editingKey, fields])
 
   const updateDraft = (value: string) => {
     draftRef.current = value

@@ -48,24 +48,26 @@ export function ArticleBody({
     <article
       className={`mx-auto flex w-full max-w-175 flex-col gap-4 ${mobile ? 'px-4' : ''}`}
     >
-      <ArticleTitle
-        belowTitle={
-          <ArticleSlug
-            mobile={mobile}
-            onSlugChange={onSlugChange}
-            onNextSuggestion={onNextSlugSuggestion}
-            proposal={slugProposal}
-            markerProposal={slugMarkerProposal}
-            slug={slug}
-          />
-        }
-        mobile={mobile}
-        onTitleChange={onTitleChange}
-        onNextSuggestion={onNextSuggestion}
-        proposal={titleProposal}
-        title={title}
-      />
-      {belowSlug}
+      <div className="flex flex-col">
+        <ArticleTitle
+          belowTitle={
+            <ArticleSlug
+              mobile={mobile}
+              onSlugChange={onSlugChange}
+              onNextSuggestion={onNextSlugSuggestion}
+              proposal={slugProposal}
+              markerProposal={slugMarkerProposal}
+              slug={slug}
+            />
+          }
+          mobile={mobile}
+          onTitleChange={onTitleChange}
+          onNextSuggestion={onNextSuggestion}
+          proposal={titleProposal}
+          title={title}
+        />
+        {belowSlug}
+      </div>
       {loading ? (
         <div aria-busy="true" className="flex flex-col gap-3" role="status">
           <span className="sr-only">記事を開いています</span>

@@ -230,6 +230,7 @@
 
 .article-info-textarea {
   box-sizing: border-box;
+  field-sizing: content;
   min-height: 72px;
   overflow: hidden;
   padding: 9px 11px;

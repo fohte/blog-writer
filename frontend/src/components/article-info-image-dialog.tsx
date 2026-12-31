@@ -132,7 +132,9 @@ export function ArticleInfoImageDialog({
                       className={`article-info-image-dialog-thumbnail w-full border object-cover ${image.name === selectedFilename ? 'border-2 border-foreground' : 'border-border'}`}
                       src={image.url}
                     />
-                    <span className="article-info-text-micro truncate text-muted-foreground-strong">
+                    <span
+                      className={`article-info-text-micro truncate ${image.name === selectedFilename ? 'text-foreground' : 'text-muted-foreground-strong'}`}
+                    >
                       {image.name === selectedFilename ? (
                         <span className="font-mono">✓ </span>
                       ) : null}
