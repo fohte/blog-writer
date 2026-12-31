@@ -14,8 +14,8 @@ use crate::{
     error::{ApiJson, AppError, ErrorResponse},
     export::PublicationStartError,
     export::github::{
-        ArticleContent, ArticlePreview, ArticlePull, ExportError, FrontmatterFieldImage,
-        PublishedArticle, validate_article_target,
+        ArticleContent, ArticleFilePullRequest, ArticlePreview, ArticlePull, ExportError,
+        FrontmatterFieldImage, PublishedArticle, validate_article_target,
     },
     images,
 };
@@ -78,6 +78,12 @@ pub struct ArticleFileResponse {
     pub content: Option<String>,
     #[schema(required = true)]
     pub sha: Option<String>,
+    /// Timestamp of the latest commit that changed this article file, or null when no file exists.
+    #[schema(required = true, format = DateTime)]
+    pub updated_at: Option<String>,
+    /// Open pull request, or the merged pull request that published this article.
+    #[schema(required = true)]
+    pub pull_request: Option<ArticleFilePullRequest>,
     /// Published path and frontmatter date, or null when the article has not been published.
     #[schema(required = true)]
     pub published: Option<PublishedArticleResponse>,
@@ -223,7 +229,7 @@ pub async fn list_frontmatter_field_images(
         SlugQuery
     ),
     responses(
-        (status = 200, description = "Current article file path and contents, with the published path and frontmatter date when the article has been published", body = ArticleFileResponse),
+        (status = 200, description = "Current article file path and contents, its last update time and pull request, with the published path and frontmatter date when the article has been published", body = ArticleFileResponse),
         (status = 400, description = "Invalid article ID, slug, or date", body = ErrorResponse),
         (status = 404, description = "Destination not found", body = ErrorResponse),
         (status = 503, description = "Export publishing is not configured", body = ErrorResponse)
@@ -252,6 +258,8 @@ pub async fn get_article_file(
         path: article.path,
         content,
         sha,
+        updated_at: article.updated_at,
+        pull_request: article.pull_request,
         published: article.published.map(to_published_article_response),
     }))
 }

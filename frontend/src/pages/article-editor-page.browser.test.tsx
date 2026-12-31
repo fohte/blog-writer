@@ -8,7 +8,7 @@ import { page, userEvent } from 'vitest/browser'
 import * as Y from 'yjs'
 
 import { setBody } from '#article/index'
-import { ArticlePublishContainer } from '#components/article-publish-container'
+import { ArticlePublishScreen } from '#components/article-publish-screen'
 import type { ArticlePulls } from '#hooks/use-article-pulls'
 import type { ExportDestination } from '#lib/article-export-api'
 import type { Article, SyncClientApi } from '#lib/sync-client'
@@ -111,13 +111,14 @@ async function renderEditorAndPublish() {
           onOpen: () => {
             setPublishActive(true)
           },
-          screen: ({ doc: articleDoc }) => (
-            <ArticlePublishContainer
+          screen: (context) => (
+            <ArticlePublishScreen
               article={article}
               articlePulls={articlePulls}
               client={client}
               destinations={[destination]}
-              doc={articleDoc}
+              context={context}
+              onRetryDestinations={() => {}}
             />
           ),
         }}
@@ -174,17 +175,41 @@ afterEach(() => {
 describe('ArticleEditorPage slug', () => {
   it('shows the editor slug in publishing and keeps it after a title change', async () => {
     await renderEditorAndPublish()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() =>
+        Promise.resolve(
+          Response.json({
+            path: null,
+            content: null,
+            sha: null,
+            updated_at: null,
+            pull_request: null,
+            published: null,
+          }),
+        ),
+      ),
+    )
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: '公開' }))
+    })
     await vi.waitFor(() => {
-      if (host.querySelector('button[aria-label="slug を変更"]') === null)
+      if (host.querySelector('input[aria-label="slug"]') === null)
         throw new Error('Waiting for the slug field')
     })
     await act(async () => {
-      await userEvent.click(page.getByRole('button', { name: 'slug を変更' }))
       await userEvent.fill(
         page.getByRole('textbox', { name: 'slug' }),
         'early-notes',
       )
       await userEvent.keyboard('{Enter}')
+    })
+    await vi.waitFor(() => {
+      if (readPublishedSlug() !== 'early-notes')
+        throw new Error('Waiting for the saved publishing slug')
+    })
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: '本文に戻る' }))
       await userEvent.fill(
         page.getByRole('textbox', { name: 'タイトル' }),
         'A revised headline',

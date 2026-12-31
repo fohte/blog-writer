@@ -797,58 +797,44 @@ describe('browser history navigation', () => {
     })
   })
 
-  it('reloads pull request status when publishing opens', async () => {
-    const destination: ExportDestination = {
-      id: 'sample-site',
-      repository: 'example/site',
-      base_branch: 'main',
-      path_template: 'posts/{slug}.md',
-      article_url_template: null,
-      format: 'markdown',
-      frontmatter_template: 'title: {{ title }}',
-      frontmatter_fields: [],
-    }
-    installFetch(
-      (url) =>
-        url.endsWith('/pulls')
-          ? Response.json({ pulls: [] })
-          : new Response('{}'),
-      false,
-      undefined,
-      [Response.json({ destinations: [destination] })],
-    )
-    await renderApp(doc, '/articles/article-a', true)
+  it('shows a destination error and retry action for a non-JSON 503', async () => {
+    installFetch(() => new Response('{}'), false, undefined, [
+      new Response('Service unavailable', { status: 503 }),
+    ])
+    await renderApp(doc, '/articles/article-a/export', true)
     await waitFor(() => {
-      if (!hasPublishAction())
-        throw new Error('The publish action did not appear after loading')
-    })
-    await waitFor(() => {
-      const pullRequests = fetchMock.mock.calls.filter(([input]) =>
-        String(input).includes('/api/export/sample-site/pulls'),
+      if (
+        document.querySelector('[role="alert"]')?.textContent !==
+        '! 公開先を読み込めませんでした。'
       )
-      if (pullRequests.length !== 1)
-        throw new Error('The initial pull request status did not load')
-    })
-    await act(async () => {
-      await userEvent.click(page.getByRole('button', { name: '公開' }))
+        throw new Error('The destination load error did not render')
     })
     await waitFor(() => {
-      const pullRequests = fetchMock.mock.calls.filter(([input]) =>
-        String(input).includes('/api/export/sample-site/pulls'),
+      if (
+        [...(host?.querySelectorAll('button') ?? [])].some(
+          ({ textContent }) => textContent === 'もう一度読み込む',
+        )
       )
-      if (pullRequests.length !== 2)
-        throw new Error('The pull request status did not reload')
+        return
+      throw new Error('The destination retry action did not render')
     })
 
-    const readPullStatusOutput = () => ({
-      pullRequests: fetchMock.mock.calls.filter(([input]) =>
-        String(input).includes('/api/export/sample-site/pulls'),
+    const readDestinationFailureOutput = () => ({
+      destinationRequests: fetchMock.mock.calls.filter(([input]) =>
+        String(input).includes('/api/export/destinations'),
       ).length,
-      heading: host?.querySelector('main h1')?.textContent,
+      alert: document.querySelector('[role="alert"]')?.textContent ?? null,
+      retryAction: [...(host?.querySelectorAll('button') ?? [])].some(
+        ({ textContent }) => textContent === 'もう一度読み込む',
+      ),
+      formVisible: host?.querySelector('section[aria-label="PR"]') !== null,
     })
-    expect(readPullStatusOutput()).toEqual({
-      pullRequests: 2,
-      heading: '公開',
+
+    expect(readDestinationFailureOutput()).toEqual({
+      destinationRequests: 1,
+      alert: '! 公開先を読み込めませんでした。',
+      retryAction: true,
+      formVisible: false,
     })
   })
 
@@ -872,7 +858,7 @@ describe('browser history navigation', () => {
       mainChildren: [...(visibleMain?.children ?? [])].map((child) =>
         child.tagName.toLowerCase(),
       ),
-      formVisible: host?.querySelector('[aria-label="PR を作成"]') !== null,
+      formVisible: host?.querySelector('section[aria-label="PR"]') !== null,
       publishAction: hasPublishAction(),
     })
 
@@ -928,7 +914,7 @@ describe('browser history navigation', () => {
       )
     })
     await waitFor(() => {
-      if (host?.querySelector('[aria-label="PR を作成"]') === null)
+      if (host?.querySelector('section[aria-label="PR"]') === null)
         throw new Error('The publish form did not render after retry')
     })
 
@@ -940,7 +926,7 @@ describe('browser history navigation', () => {
         document.querySelector('[role="alert"]')?.textContent ===
         '! 公開先を読み込めませんでした。',
       heading: host?.querySelector('main h1')?.textContent,
-      formVisible: host?.querySelector('[aria-label="PR を作成"]') !== null,
+      formVisible: host?.querySelector('section[aria-label="PR"]') !== null,
       publishAction: hasPublishAction(),
     })
 

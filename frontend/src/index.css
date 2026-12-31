@@ -98,6 +98,14 @@
   font-size: 13px;
 }
 
+@utility article-publish-action-text {
+  font-size: 15px;
+}
+
+@utility article-publish-action-text-desktop {
+  font-size: 13px;
+}
+
 @utility article-publish-error {
   border: 1px solid var(--foreground);
   color: var(--foreground);

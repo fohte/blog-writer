@@ -9,7 +9,7 @@ export function isValidArticleSlug(slug: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(slug)
 }
 
-export type ArticleExportTarget = {
+type ArticleExportTarget = {
   date?: string
   slug: string
   path: string
@@ -62,21 +62,16 @@ export function getArticleExportTargetState(
   }
 }
 
-export function resolveArticleExportTarget(
-  pathTemplate: string,
-  slug: string,
-  frontmatter: string,
-): ArticleExportTarget | undefined {
-  return getArticleExportTargetState(pathTemplate, slug, frontmatter).target
-}
-
 export function prependArticleFrontmatter(
   frontmatter: string,
   body: string,
+  options: { verbatimLine?: string | undefined } = {},
 ): string {
   const normalizedFrontmatter = frontmatter
     .split('\n')
-    .map(normalizeFrontmatterLine)
+    .map((line) =>
+      line === options.verbatimLine ? line : normalizeFrontmatterLine(line),
+    )
     .join('\n')
   return `---\n${normalizedFrontmatter}\n---\n\n${body}`
 }

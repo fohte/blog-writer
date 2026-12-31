@@ -1,23 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import type * as Y from 'yjs'
 
+import { compareArticlePublish } from '#article/article-publish-content'
 import { readBody } from '#article/body'
 import {
   createArticleFrontmatter,
   createArticleFrontmatterForPublish,
   exportArticleBody,
-  prependArticleFrontmatter,
-  resolveArticleExportTarget,
 } from '#article/export'
 import { ArticlePublishView } from '#components/article-publish-view'
+import { useArticlePublishRemote } from '#hooks/use-article-publish-remote'
 import type { ArticlePulls } from '#hooks/use-article-pulls'
 import {
   ExportConflictError,
   type ExportDestination,
-  getExportArticleFile,
   publishArticle,
 } from '#lib/article-export-api'
-import { countDiffLines } from '#lib/count-diff-lines'
+import { getArticleFileSyncChangedLines } from '#lib/article-file-sync-diff-lines'
 import type { Article, SyncClientApi } from '#lib/sync-client'
 
 type ArticlePublishContainerProps = {
@@ -28,29 +27,20 @@ type ArticlePublishContainerProps = {
   client: SyncClientApi
 }
 
-type PreparedPublish = {
-  destinationId: string
-  slug: string
-  target: { date?: string; slug: string }
-  frontmatter: string
-  publishedAt: number
-  body: string
-  content: string
-  sha: string | null
-  original: string
-  added: number
-  removed: number
-  fetchedAt: number
-}
-
-function publishFingerprint(
-  destinationId: string,
-  slug: string,
-  frontmatter: string,
-  body: string,
-) {
-  return JSON.stringify([destinationId, slug, frontmatter, body])
-}
+type BodyExportState =
+  | { body: string; format: ExportDestination['format']; status: 'pending' }
+  | {
+      body: string
+      format: ExportDestination['format']
+      status: 'ready'
+      content: string
+    }
+  | {
+      body: string
+      format: ExportDestination['format']
+      status: 'failed'
+      error: string
+    }
 
 export function ArticlePublishContainer({
   article,
@@ -69,14 +59,14 @@ export function ArticlePublishContainer({
   const initialDestination =
     destinations.find(({ id }) => id === article.exportDestinationId) ??
     autoSelectDestination
-  const initialDestinationId = initialDestination?.id
-  const initialFrontmatter =
-    article.exportFrontmatter ?? initialDestination?.frontmatter_template ?? ''
   const [destinationId, setDestinationId] = useState<string | undefined>(
-    initialDestinationId,
+    initialDestination?.id,
   )
   const slug = article.exportSlug ?? ''
-  const [exportFrontmatter, setExportFrontmatter] = useState(initialFrontmatter)
+  const [frontmatterCreatedAt] = useState(() => Date.now())
+  const [frontmatter, setFrontmatter] = useState(
+    article.exportFrontmatter ?? initialDestination?.frontmatter_template ?? '',
+  )
   const frontmatterPersisted = useRef(article.exportFrontmatter !== undefined)
   const initialSettingsToPersist = useRef(
     autoSelectDestination === undefined
@@ -84,16 +74,16 @@ export function ArticlePublishContainer({
       : { exportDestinationId: autoSelectDestination.id },
   )
   const [body, setBody] = useState(() => readBody(doc))
-  const [prepared, setPrepared] = useState<PreparedPublish>()
-  const [busyAction, setBusyAction] = useState<'diff' | 'publish'>()
-  const [error, setError] = useState<string>()
-  const [publishedUrl, setPublishedUrl] = useState<string>()
-  const mounted = useRef(false)
-  const requestId = useRef(0)
+  const [bodyExport, setBodyExport] = useState<BodyExportState>()
+  const [actionBusy, setActionBusy] = useState(false)
+  const [actionError, setActionError] = useState<string>()
+  const [contentOpen, setContentOpen] = useState(false)
+  const bodyExportId = useRef(0)
+  const actionRequestId = useRef(0)
   const resolvedFrontmatter = createArticleFrontmatter(
-    exportFrontmatter,
+    frontmatter,
     article.title,
-    prepared?.publishedAt ?? Date.now(),
+    frontmatterCreatedAt,
   )
 
   const selectedDestination = destinations.find(
@@ -102,17 +92,16 @@ export function ArticlePublishContainer({
   const selectedDestinationId = selectedDestination?.id
   const destinationUnavailable =
     article.exportDestinationId !== undefined && !savedDestinationExists
-  const pull = articlePulls.read(selectedDestinationId, article.id)
-
-  function isCurrentRequest(id: number) {
-    return mounted.current && requestId.current === id
-  }
+  const destinationFormat = selectedDestination?.format
+  const bodyExportIsCurrent =
+    bodyExport !== undefined &&
+    bodyExport.body === body &&
+    bodyExport.format === destinationFormat
 
   useEffect(() => {
-    mounted.current = true
     return () => {
-      mounted.current = false
-      requestId.current += 1
+      bodyExportId.current += 1
+      actionRequestId.current += 1
     }
   }, [])
 
@@ -131,12 +120,12 @@ export function ArticlePublishContainer({
   useEffect(() => {
     if (article.exportFrontmatter !== undefined) {
       frontmatterPersisted.current = true
-      setExportFrontmatter(article.exportFrontmatter)
+      setFrontmatter(article.exportFrontmatter)
       return
     }
     if (frontmatterPersisted.current || selectedDestination === undefined)
       return
-    setExportFrontmatter(selectedDestination.frontmatter_template)
+    setFrontmatter(selectedDestination.frontmatter_template)
   }, [article.exportFrontmatter, selectedDestination])
 
   useEffect(() => {
@@ -146,31 +135,87 @@ export function ArticlePublishContainer({
     client.updateArticleExportSettings(article.id, settings).match(
       () => {},
       (updateError) => {
-        setError(updateError.message)
+        setActionError(updateError.message)
       },
     )
   }, [article.id, client])
 
-  const currentFingerprint = publishFingerprint(
-    selectedDestinationId ?? '',
+  const remote = useArticlePublishRemote({
+    articleId: article.id,
+    destinationId: selectedDestinationId,
+    pathTemplate: selectedDestination?.path_template ?? '',
+    previewEnabled:
+      selectedDestination !== undefined &&
+      selectedDestination.article_url_template !== null,
+    comparisonReady: bodyExportIsCurrent && bodyExport.status === 'ready',
+    frontmatter: resolvedFrontmatter,
     slug,
-    resolvedFrontmatter,
-    body,
-  )
-  const preparedFingerprint = prepared
-    ? publishFingerprint(
-        prepared.destinationId,
-        prepared.slug,
-        prepared.frontmatter,
-        prepared.body,
-      )
-    : undefined
+  })
+  const publishComparison = compareArticlePublish({
+    body:
+      bodyExportIsCurrent && bodyExport.status === 'ready'
+        ? bodyExport.content
+        : undefined,
+    frontmatter: resolvedFrontmatter,
+    pathTemplate: selectedDestination?.path_template ?? '',
+    response: remote.response,
+    slug,
+  })
+  const {
+    content,
+    targetFrontmatter,
+    targetState: exportTargetState,
+  } = publishComparison
+  const target = exportTargetState.target
+
+  useEffect(() => {
+    if (destinationFormat === undefined) {
+      setBodyExport(undefined)
+      return
+    }
+    const currentExportId = bodyExportId.current + 1
+    bodyExportId.current = currentExportId
+    setBodyExport({ body, format: destinationFormat, status: 'pending' })
+    void exportArticleBody(body, destinationFormat).match(
+      (content) => {
+        if (bodyExportId.current === currentExportId) {
+          setBodyExport({
+            body,
+            format: destinationFormat,
+            status: 'ready',
+            content,
+          })
+        }
+      },
+      (exportError) => {
+        if (bodyExportId.current === currentExportId) {
+          setBodyExport({
+            body,
+            format: destinationFormat,
+            status: 'failed',
+            error: exportError.message,
+          })
+        }
+      },
+    )
+  }, [body, destinationFormat])
+
+  const bodyError =
+    bodyExportIsCurrent && bodyExport.status === 'failed'
+      ? bodyExport.error
+      : undefined
+  const changeLines =
+    content === undefined || remote.response === undefined
+      ? []
+      : getArticleFileSyncChangedLines(remote.response.content ?? '', content)
+  const hasChanges =
+    remote.status === 'ready' ? publishComparison.hasChanges : undefined
 
   function updateSettings(next: {
     destinationId?: string
     slug?: string | undefined
     frontmatter?: string
-  }): boolean {
+  }) {
     return client
       .updateArticleExportSettings(article.id, {
         ...(next.destinationId === undefined
@@ -182,9 +227,12 @@ export function ArticlePublishContainer({
           : { exportFrontmatter: next.frontmatter }),
       })
       .match(
-        () => true,
+        () => {
+          setActionError(undefined)
+          return true
+        },
         (updateError) => {
-          setError(updateError.message)
+          setActionError(updateError.message)
           return false
         },
       )
@@ -193,198 +241,132 @@ export function ArticlePublishContainer({
   function handleDestinationChange(nextId: string) {
     if (!destinations.some(({ id }) => id === nextId)) return
     setDestinationId(nextId)
-    setPrepared(undefined)
-    setPublishedUrl(undefined)
+    setActionError(undefined)
     updateSettings({ destinationId: nextId })
   }
 
-  async function loadDiff(
-    preserveError: boolean,
-    sourceFrontmatter = exportFrontmatter,
-  ): Promise<number | undefined> {
-    const destination = selectedDestination
-    const destinationId = selectedDestinationId
-    const publishedAt = Date.now()
-    const preparedFrontmatter = createArticleFrontmatter(
-      sourceFrontmatter,
-      article.title,
-      publishedAt,
-    )
-    const target =
-      destination === undefined
-        ? undefined
-        : resolveArticleExportTarget(
-            destination.path_template,
-            slug,
-            preparedFrontmatter,
-          )
-    if (
-      destination === undefined ||
-      destinationId === undefined ||
-      target === undefined
-    ) {
-      return undefined
-    }
-    const currentRequestId = requestId.current + 1
-    requestId.current = currentRequestId
-    setBusyAction('diff')
-    if (!preserveError) setError(undefined)
-    setPublishedUrl(undefined)
-    const exportResult = await exportArticleBody(
-      body,
-      destination.format,
-    ).match(
-      (value) => ({ content: value }) as const,
-      (exportError) => ({ error: exportError.message }) as const,
-    )
-    if (!isCurrentRequest(currentRequestId)) return undefined
-    if ('error' in exportResult) {
-      setError(exportResult.error)
-      setBusyAction(undefined)
-      return undefined
-    }
-    const content = prependArticleFrontmatter(
-      preparedFrontmatter,
-      exportResult.content,
-    )
-    const fileResult = await getExportArticleFile(
-      fetch,
-      destinationId,
-      article.id,
-      target.slug,
-      target.date,
-    ).match(
-      (value) => ({ file: value }) as const,
-      (requestError) => ({ error: requestError.message }) as const,
-    )
-    if (!isCurrentRequest(currentRequestId)) return undefined
-    if ('error' in fileResult) {
-      setError(fileResult.error)
-      setBusyAction(undefined)
-      return undefined
-    }
-    const original = fileResult.file.content ?? ''
-    setPrepared({
-      destinationId,
-      slug,
-      target,
-      frontmatter: preparedFrontmatter,
-      publishedAt,
-      body,
-      content,
-      sha: fileResult.file.sha,
-      original,
-      ...countDiffLines(original, content),
-      fetchedAt: Date.now(),
-    })
-    setBusyAction(undefined)
-    return currentRequestId
-  }
-
-  function handleShowDiff() {
-    void loadDiff(false)
-  }
-
   async function handlePublish() {
-    if (!prepared || preparedFingerprint !== currentFingerprint) return
-    const currentRequestId = requestId.current + 1
-    requestId.current = currentRequestId
-    setBusyAction('publish')
-    setError(undefined)
-    const storedFrontmatter = createArticleFrontmatterForPublish(
-      exportFrontmatter,
-      prepared.publishedAt,
-    )
-    const frontmatterResult = client.updateArticleExportSettings(article.id, {
-      exportFrontmatter: storedFrontmatter,
-    })
-    if (frontmatterResult.isErr()) {
-      setError(frontmatterResult.error.message)
-      setBusyAction(undefined)
+    if (
+      actionBusy ||
+      hasChanges !== true ||
+      content === undefined ||
+      target === undefined ||
+      selectedDestinationId === undefined ||
+      remote.response === undefined
+    ) {
       return
     }
-    setExportFrontmatter(storedFrontmatter)
-    frontmatterPersisted.current = true
-    const result = await publishArticle(
-      fetch,
-      prepared.destinationId,
-      article.id,
-      {
-        ...(prepared.target.date === undefined
-          ? {}
-          : { date: prepared.target.date }),
-        slug: prepared.target.slug,
-        content: prepared.content,
-        sha: prepared.sha,
-      },
-    ).match(
-      (response) => ({ url: response.url }) as const,
-      (requestError) => ({ error: requestError }) as const,
-    )
-    if (!isCurrentRequest(currentRequestId)) return
-    if ('error' in result) {
-      setError(result.error.message)
-      if (result.error instanceof ExportConflictError) {
-        const conflictMessage = result.error.message
-        setPrepared(undefined)
-        const refreshRequestId = await loadDiff(true, storedFrontmatter)
-        if (
-          refreshRequestId !== undefined &&
-          isCurrentRequest(refreshRequestId)
-        ) {
-          setError(`${conflictMessage}最新の差分を取り直しました。`)
-        }
+
+    const currentActionRequestId = actionRequestId.current + 1
+    actionRequestId.current = currentActionRequestId
+    const sentContent = content
+    const sentTarget = target
+    const sentDestinationId = selectedDestinationId
+    const sentResponse = remote.response
+    const sentSha = sentResponse.sha
+    setActionBusy(true)
+    setActionError(undefined)
+    if (sentResponse.content === null) {
+      const storedFrontmatter = createArticleFrontmatterForPublish(
+        frontmatter,
+        frontmatterCreatedAt,
+      )
+      if (!updateSettings({ frontmatter: storedFrontmatter })) {
+        setActionBusy(false)
         return
       }
-    } else {
-      setPrepared(undefined)
-      setPublishedUrl(result.url)
-      articlePulls.reload()
+      frontmatterPersisted.current = true
+      setFrontmatter(storedFrontmatter)
     }
-    setBusyAction(undefined)
+    const result = await publishArticle(fetch, sentDestinationId, article.id, {
+      ...(sentTarget.date === undefined ? {} : { date: sentTarget.date }),
+      slug: sentTarget.slug,
+      content: sentContent,
+      sha: sentSha,
+    }).match(
+      (response) => ({ response }) as const,
+      (requestError) => ({ requestError }) as const,
+    )
+    if (actionRequestId.current !== currentActionRequestId) {
+      return
+    }
+
+    if ('requestError' in result) {
+      if (result.requestError instanceof ExportConflictError) {
+        setActionBusy(false)
+        const refreshed = await remote.refresh()
+        if (
+          actionRequestId.current !== currentActionRequestId ||
+          !refreshed.ok
+        ) {
+          return
+        }
+        const refreshedComparison = compareArticlePublish({
+          body:
+            bodyExport?.status === 'ready' && bodyExportIsCurrent
+              ? bodyExport.content
+              : undefined,
+          frontmatter: resolvedFrontmatter,
+          pathTemplate: selectedDestination?.path_template ?? '',
+          response: refreshed.response,
+          slug,
+        })
+        setActionError(
+          refreshedComparison.hasChanges === true
+            ? `${result.requestError.message}最新の差分を取り直しました。`
+            : undefined,
+        )
+        return
+      }
+      setActionError(result.requestError.message)
+      setActionBusy(false)
+      return
+    }
+
+    setContentOpen(false)
+    articlePulls.reload()
+    await remote.refresh()
+    if (actionRequestId.current === currentActionRequestId) {
+      setActionBusy(false)
+    }
   }
 
   return (
     <ArticlePublishView
-      canPublish={preparedFingerprint === currentFingerprint}
-      destinations={destinations}
+      actionBusy={actionBusy}
+      actionError={actionError}
+      bodyError={bodyError}
+      canPublish={hasChanges === true && content !== undefined}
+      changeLines={changeLines}
+      contentOpen={contentOpen}
       destinationUnavailable={
         destinationUnavailable && selectedDestinationId === undefined
       }
-      diff={
-        prepared === undefined
-          ? undefined
-          : {
-              original: prepared.original,
-              modified: prepared.content,
-              added: prepared.added,
-              removed: prepared.removed,
-              fetchedAt: prepared.fetchedAt,
-            }
-      }
-      error={error}
-      frontmatter={exportFrontmatter}
-      resolvedFrontmatter={resolvedFrontmatter}
+      destinations={destinations}
+      frontmatter={frontmatter}
+      initialCheck={remote.isInitialCheck}
+      onContentOpenChange={setContentOpen}
       onDestinationChange={handleDestinationChange}
       onFrontmatterChange={(value) => {
-        setExportFrontmatter(value)
+        setContentOpen(true)
+        setFrontmatter(value)
         frontmatterPersisted.current = true
         updateSettings({ frontmatter: value })
       }}
-      onPublish={() => {
-        void handlePublish()
-      }}
-      onShowDiff={handleShowDiff}
+      onPublish={() => void handlePublish()}
+      onRetry={() => void remote.refresh()}
       onSlugChange={(value) => {
-        const updated = updateSettings({ slug: value })
-        if (updated) setPublishedUrl(undefined)
-        return updated
+        setContentOpen(true)
+        return updateSettings({ slug: value })
       }}
-      openPull={pull?.state === 'open' ? pull : undefined}
-      publishedUrl={publishedUrl}
+      preview={remote.preview}
+      remoteStatus={remote.status}
+      response={remote.response}
+      checkError={remote.error}
+      hasChanges={hasChanges}
       selectedDestinationId={selectedDestinationId}
       slug={slug}
-      busyAction={busyAction}
+      targetFrontmatter={targetFrontmatter}
     />
   )
 }

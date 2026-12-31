@@ -113,5 +113,3 @@ export const editorTheme = EditorView.theme({
     color: 'var(--foreground)',
   },
 })
-
-export const editorDarkMode = EditorView.theme({}, { dark: true })
