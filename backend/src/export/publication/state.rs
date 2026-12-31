@@ -262,7 +262,7 @@ fn json_to_any(value: serde_json::Value) -> Result<Any, PublicationStateError> {
 mod tests {
     use std::error::Error;
 
-    use yrs::{Doc, Map, MapPrelim, ReadTxn, StateVector, Transact};
+    use yrs::{Any, Doc, Map, MapPrelim, ReadTxn, StateVector, Transact};
 
     use crate::{db, sync::SyncService};
 
@@ -376,9 +376,15 @@ mod tests {
             let article = articles.insert(&mut transaction, *article_id, MapPrelim::default());
             article.insert(&mut transaction, "createdAt", 1_i64);
             if invalid_article_id == Some(*article_id) {
-                let publication =
-                    article.insert(&mut transaction, "publication", MapPrelim::default());
-                publication.insert(&mut transaction, "status", "unknown");
+                let mut publication = serde_json::to_value(running_progress())?;
+                publication
+                    .as_object_mut()
+                    .expect("publication progress serializes as a JSON object")
+                    .remove("waiting_for_generated_commits");
+                let Any::Map(publication) = super::json_to_any(publication)? else {
+                    unreachable!("publication progress serializes as a JSON object");
+                };
+                article.insert(&mut transaction, "publication", Any::Map(publication));
             }
         }
         drop(transaction);

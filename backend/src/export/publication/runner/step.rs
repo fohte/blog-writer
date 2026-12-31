@@ -186,29 +186,6 @@ pub(super) async fn tick(
     progress.checks_done = snapshot.completed;
     progress.checks_total = snapshot.total;
     persist(service, article_id, progress).await;
-    if !snapshot.failures.is_empty() {
-        let latest_pull = service
-            .inner
-            .export
-            .pull_for_publication(&destination, progress.pull_number)
-            .await
-            .map_err(StepError::connection)?;
-        if let Some(terminal) = pull_terminal_result(&latest_pull) {
-            return Ok(terminal);
-        }
-        if latest_pull.head_oid != pull.head_oid {
-            progress.waiting_for_generated_commits = true;
-            *stable_snapshot = None;
-            persist(service, article_id, progress).await;
-            return Ok(Tick::Continue);
-        }
-        return Ok(Tick::Failed(failure(
-            PublicationFailureKind::CheckFailure,
-            "One or more check runs or commit statuses did not succeed".to_owned(),
-            Vec::new(),
-            snapshot.failures,
-        )));
-    }
     if !snapshot.ready {
         *stable_snapshot = None;
         return Ok(Tick::Continue);
@@ -246,6 +223,14 @@ pub(super) async fn tick(
         .map_err(StepError::connection)?;
     if let Some(failure) = change_failure(final_changes, "The article file changed before merge") {
         return Ok(Tick::Failed(failure));
+    }
+    if !snapshot.failures.is_empty() {
+        return Ok(Tick::Failed(failure(
+            PublicationFailureKind::CheckFailure,
+            "One or more check runs or commit statuses did not succeed".to_owned(),
+            Vec::new(),
+            snapshot.failures,
+        )));
     }
 
     progress.stage = PublicationStage::Merge;

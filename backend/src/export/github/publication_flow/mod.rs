@@ -1212,13 +1212,13 @@ mod tests {
         let failures = if has_failure {
             json!([{
                 "name":"github-actions",
-                "url":"https://example.test/suite/11"
+                "url":"https://github.com/writer/notes/commit/head-sha/checks"
             }])
         } else {
             json!([])
         };
         let expected: CheckSnapshot = serde_json::from_value(json!({
-            "ready":false,
+            "ready":has_failure,
             "total":0,
             "completed":0,
             "failures":failures,

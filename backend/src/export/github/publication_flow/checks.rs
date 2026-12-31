@@ -73,6 +73,7 @@ impl ExportService {
         let mut failed_checks = Vec::new();
         let mut github_actions_completed = false;
         let mut relevant_suites_completed = true;
+        let mut has_failed_suite_without_runs = false;
 
         for suite in suites {
             let has_checks = suite.latest_check_runs_count > 0;
@@ -84,9 +85,10 @@ impl ExportService {
                         Some("failure" | "startup_failure" | "action_required")
                     )
                 {
+                    has_failed_suite_without_runs = true;
                     failed_checks.push(FailedCheck {
                         name: suite.app.slug.clone(),
-                        url: suite.url.clone(),
+                        url: format!("https://github.com/{owner}/{repo}/commit/{head_oid}/checks"),
                     });
                 }
             }
@@ -155,7 +157,7 @@ impl ExportService {
         failed_checks.dedup();
         let total = check_run_count + status_count;
         let completed = completed_runs + completed_statuses;
-        let ready = check_run_count > 0
+        let ready = (check_run_count > 0 || has_failed_suite_without_runs)
             && suite_check_run_count == check_run_count
             && github_actions_completed
             && relevant_suites_completed

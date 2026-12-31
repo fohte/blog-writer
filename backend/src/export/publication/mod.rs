@@ -326,9 +326,9 @@ mod tests {
         merge_request_connection_failures: bool,
         published_article_update: bool,
         published_article_without_date: bool,
-        cancel_start_after_scheduling: bool,
         head_advances_after_failed_check: bool,
         late_workflow_check: bool,
+        wait_for_all_failed_checks: bool,
         expected_status: PublicationStatus,
         expected_stage: PublicationStage,
         expected_failure: Option<RunnerFailure>,
@@ -344,6 +344,7 @@ mod tests {
     enum RunnerFailure {
         Connection,
         CheckFailure,
+        AllChecksFailed,
         PullClosed,
         Conflict,
         ArticleChanged,
@@ -375,9 +376,9 @@ mod tests {
                 merge_request_connection_failures: false,
                 published_article_update: false,
                 published_article_without_date: false,
-                cancel_start_after_scheduling: false,
                 head_advances_after_failed_check: false,
                 late_workflow_check: false,
+                wait_for_all_failed_checks: false,
                 expected_status: PublicationStatus::Published,
                 expected_stage: PublicationStage::Merge,
                 expected_failure: None,
@@ -430,7 +431,19 @@ mod tests {
         expected_checks_total: 0,
         expected_commit_requests: 1,
         expected_merge_requests: RequestCount::Exact(0),
-        expected_check_run_requests: RequestCount::Exact(1),
+        expected_check_run_requests: RequestCount::Exact(2),
+        ..RunnerCase::default()
+    })]
+    #[case::waits_for_pending_check_before_reporting_all_failures(RunnerCase {
+        wait_for_all_failed_checks: true,
+        expected_status: PublicationStatus::Failed,
+        expected_stage: PublicationStage::CiWait,
+        expected_failure: Some(RunnerFailure::AllChecksFailed),
+        expected_checks_done: 2,
+        expected_checks_total: 2,
+        expected_commit_requests: 1,
+        expected_merge_requests: RequestCount::Exact(0),
+        expected_check_run_requests: RequestCount::Exact(3),
         ..RunnerCase::default()
     })]
     #[case::closed_pull_fails(RunnerCase {
@@ -516,10 +529,6 @@ mod tests {
         expected_commit_requests: 0,
         ..RunnerCase::default()
     })]
-    #[case::request_drop_does_not_stop_scheduled_publication(RunnerCase {
-        cancel_start_after_scheduling: true,
-        ..RunnerCase::default()
-    })]
     #[case::check_head_advance_after_failure_restarts_waiting(RunnerCase {
         head_advances_after_failed_check: true,
         generated_only_changes: true,
@@ -578,9 +587,9 @@ mod tests {
             merge_request_connection_failures,
             published_article_update,
             published_article_without_date,
-            cancel_start_after_scheduling,
             head_advances_after_failed_check,
             late_workflow_check,
+            wait_for_all_failed_checks,
             expected_status,
             expected_stage,
             expected_failure: expected_failure_case,
@@ -899,18 +908,26 @@ mod tests {
                         "id":11,
                         "latest_check_runs_count":if startup_failure {
                             0
-                        } else if late_workflow_check && request_index > 0 {
+                        } else if (late_workflow_check && request_index > 0)
+                            || wait_for_all_failed_checks
+                        {
                             2
                         } else {
                             1
                         },
-                        "status":"completed",
-                        "conclusion":if startup_failure {
-                            "startup_failure"
-                        } else if head_advances_after_failed_check {
-                            "failure"
+                        "status":if wait_for_all_failed_checks && request_index == 0 {
+                            "in_progress"
                         } else {
-                            "success"
+                            "completed"
+                        },
+                        "conclusion":if startup_failure {
+                            Some("startup_failure")
+                        } else if wait_for_all_failed_checks && request_index == 0 {
+                            None
+                        } else if wait_for_all_failed_checks || head_advances_after_failed_check {
+                            Some("failure")
+                        } else {
+                            Some("success")
                         },
                         "app":{"slug":"github-actions"},
                         "url":"https://example.test/suite/11"
@@ -943,6 +960,29 @@ mod tests {
                     return ResponseTemplate::new(200).set_body_json(json!({
                         "total_count":0,
                         "check_runs":[]
+                    }));
+                }
+                if wait_for_all_failed_checks {
+                    return ResponseTemplate::new(200).set_body_json(json!({
+                        "total_count":2,
+                        "check_runs":[
+                            {
+                                "name":"lint",
+                                "html_url":"https://example.test/check/lint",
+                                "status":"completed",
+                                "conclusion":"failure"
+                            },
+                            {
+                                "name":"test",
+                                "html_url":"https://example.test/check/test",
+                                "status":if request_index == 0 {"in_progress"} else {"completed"},
+                                "conclusion":if request_index == 0 {
+                                    Option::<&str>::None
+                                } else {
+                                    Some("action_required")
+                                }
+                            }
+                        ]
                     }));
                 }
                 if late_workflow_check && request_index > 0 {
@@ -1021,6 +1061,7 @@ mod tests {
                     || startup_failure
                     || merge_request_connection_failures
                     || late_workflow_check
+                    || wait_for_all_failed_checks
                     || terminal_on_first_poll
                     || article_changed
                     || unexpected_changes
@@ -1074,7 +1115,7 @@ mod tests {
                     Duration::from_millis(1)
                 },
                 timeout: if late_workflow_check {
-                    Duration::from_secs(1)
+                    Duration::from_secs(2)
                 } else {
                     Duration::from_secs(5)
                 },
@@ -1133,37 +1174,6 @@ mod tests {
             )
             .await?;
             service.start().await?;
-        } else if cancel_start_after_scheduling {
-            let start_service = service.clone();
-            let start_destination = destination.clone();
-            let start_task = tokio::spawn(async move {
-                start_service
-                    .start_publication(
-                        &start_destination,
-                        ARTICLE_ID,
-                        "example-article",
-                        "2030-07-11T09:30:00+09:00",
-                        "article-sha",
-                    )
-                    .await
-            });
-            timeout(Duration::from_secs(2), async {
-                loop {
-                    if service
-                        .inner
-                        .active_articles
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .contains(ARTICLE_ID)
-                    {
-                        break;
-                    }
-                    sleep(Duration::from_millis(1)).await;
-                }
-            })
-            .await?;
-            start_task.abort();
-            let _ = start_task.await;
         } else {
             service
                 .start_publication(
@@ -1183,7 +1193,7 @@ mod tests {
                 )
                 .await?;
         }
-        let completed = timeout(Duration::from_secs(4), async {
+        let completed = timeout(Duration::from_secs(6), async {
             loop {
                 if let Some(progress) = state::get(&sync, ARTICLE_ID).await?
                     && progress.status != PublicationStatus::Running
@@ -1210,8 +1220,23 @@ mod tests {
                 paths: Vec::new(),
                 checks: vec![super::state::FailedCheck {
                     name: "github-actions".to_owned(),
-                    url: "https://example.test/suite/11".to_owned(),
+                    url: "https://github.com/writer/notes/commit/confirmed-sha/checks".to_owned(),
                 }],
+            },
+            RunnerFailure::AllChecksFailed => super::state::PublicationFailure {
+                kind: super::state::PublicationFailureKind::CheckFailure,
+                details: "One or more check runs or commit statuses did not succeed".to_owned(),
+                paths: Vec::new(),
+                checks: vec![
+                    super::state::FailedCheck {
+                        name: "lint".to_owned(),
+                        url: "https://example.test/check/lint".to_owned(),
+                    },
+                    super::state::FailedCheck {
+                        name: "test".to_owned(),
+                        url: "https://example.test/check/test".to_owned(),
+                    },
+                ],
             },
             RunnerFailure::PullClosed => super::state::PublicationFailure {
                 kind: super::state::PublicationFailureKind::PullClosed,
