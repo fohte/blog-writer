@@ -304,7 +304,7 @@ export function createMdxCardLinkWidget(options: CardLinkWidgetOptions) {
 export function createMdxCardLinkEditorTrigger(
   sourceRange: CardLinkSourceRange,
 ) {
-  const id = `mdx:card-link-editor-trigger:${String(sourceRange.from)}`
+  const id = `mdx:card-link-editor-trigger:${String(sourceRange.from)}:${String(sourceRange.to)}`
   return createBlockWidget(
     (view) => {
       const host = document.createElement('div')

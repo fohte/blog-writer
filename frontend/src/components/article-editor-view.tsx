@@ -66,6 +66,15 @@ function isSidePanel(value: ArticleEditorPanel) {
 }
 
 const emptyExtensions: Extension[] = []
+const desktopBodyTheme = EditorView.theme({
+  '.cm-content': { paddingInlineStart: '2.5rem' },
+  '.cm-suggestion-marker': {
+    right: 'calc(100% + 0.125rem)',
+    fontSize: '12px',
+    lineHeight: '16px',
+    padding: '0 2px',
+  },
+})
 
 export function ArticleEditorView({
   articleId,
@@ -99,6 +108,7 @@ export function ArticleEditorView({
   const viewportIsDesktop = useDesktopViewport()
   const isMobile =
     layout === 'mobile' || (layout === 'responsive' && viewportIsMobile)
+  const isDesktop = viewportIsDesktop && !isMobile
   const visibleArea = useVisualViewportArea()
   const mobileVisibleArea = isMobile ? visibleArea : undefined
   const [panel, setPanel] = useState<ArticleEditorPanel>(initialPanel)
@@ -131,22 +141,9 @@ export function ArticleEditorView({
             createOutlineEditorExtension(history),
             ...(isMobile ? [suggestionActionsPresentation.of('sheet')] : []),
             ...suppliedExtensions,
-            ...(viewportIsDesktop && !isMobile
-              ? [
-                  EditorView.theme({
-                    '.cm-content': { paddingInlineStart: '2.5rem' },
-                    '.cm-suggestion-marker': {
-                      right: 'calc(100% + 0.125rem)',
-                      fontSize: '12px',
-                      lineHeight: '16px',
-                      padding: '0 2px',
-                    },
-                  }),
-                ]
-              : []),
           ]
         : [],
-    [doc, history, isMobile, suppliedExtensions, viewportIsDesktop],
+    [doc, history, isMobile, suppliedExtensions],
   )
   const metadataProposals = useArticleMetadataProposals({
     doc,
@@ -159,8 +156,12 @@ export function ArticleEditorView({
   })
   // Kept apart from the memo above, which would recreate its extensions and drop their state.
   const editorViewExtensions = useMemo(
-    () => [...extensions, metadataProposals.editorExtension],
-    [extensions, metadataProposals.editorExtension],
+    () => [
+      ...extensions,
+      ...(isDesktop ? [desktopBodyTheme] : []),
+      metadataProposals.editorExtension,
+    ],
+    [extensions, isDesktop, metadataProposals.editorExtension],
   )
 
   useEffect(() => {
@@ -272,11 +273,7 @@ export function ArticleEditorView({
             <MarkdownEditor
               ariaLabel="本文"
               // The negative margin offsets the editor's wide start padding, which holds the suggestion markers in the page margin.
-              className={
-                viewportIsDesktop && !isMobile
-                  ? 'min-h-96 -ms-12'
-                  : 'min-h-96 -ms-7'
-              }
+              className={isDesktop ? 'min-h-96 -ms-12' : 'min-h-96 -ms-7'}
               extensions={editorViewExtensions}
               fetchOgp={fetchOgp}
               history={history}

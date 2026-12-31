@@ -1,3 +1,5 @@
+import '#index.css'
+
 import { syntaxTreeAvailable } from '@codemirror/language'
 import { EditorView } from '@codemirror/view'
 import { act } from 'react'
@@ -661,24 +663,18 @@ describe('Markdown block widget interactions', () => {
       ),
     )
     const frame = widget.querySelector('iframe')
-    if (!frame) throw new Error('The SpeakerDeck frame did not mount')
+    const preview = frame?.parentElement
+    if (!preview) throw new Error('The SpeakerDeck preview did not mount')
     const widgetRect = widget.getBoundingClientRect()
-    const preview = frame.parentElement
-    if (
-      preview?.classList.contains('my-8') !== true ||
-      getComputedStyle(widget).display !== 'flow-root'
-    )
-      throw new Error('The SpeakerDeck preview margin is not contained')
+    const previewRect = preview.getBoundingClientRect()
+    const topMargin = previewRect.top - widgetRect.top
+    if (topMargin <= 0)
+      throw new Error('The SpeakerDeck top margin is outside its block widget')
 
     await act(async () => {
-      widget.dispatchEvent(
-        new MouseEvent('click', {
-          bubbles: true,
-          cancelable: true,
-          clientX: widgetRect.left + widgetRect.width / 2,
-          clientY: widgetRect.top + 4,
-        }),
-      )
+      await userEvent.click(widget, {
+        position: { x: widgetRect.width / 2, y: topMargin / 2 },
+      })
       await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}')
     })
 

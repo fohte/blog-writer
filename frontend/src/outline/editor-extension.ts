@@ -131,10 +131,5 @@ export function createOutlineEditorExtension(history: MoveHistory): Extension {
     ),
     createCompositionTrackingExtension(composingViews),
     createDragPlugin(history, composingViews),
-    EditorView.baseTheme({
-      '.cm-markdown-block-widget': {
-        display: 'flow-root',
-      },
-    }),
   ]
 }

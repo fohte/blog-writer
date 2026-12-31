@@ -97,77 +97,91 @@ describe('outline interactions', () => {
     })
   })
 
-  it('drops a heading dragged from the outline into the body editor', async () => {
-    const markdownText =
-      '# Overview\n\nFirst section.\n\n# Details\n\nSecond section.'
-    const doc = new Y.Doc()
-    setBody(doc, markdownText)
-    const body = getBody(doc)
-    const history = createMoveHistory(doc)
-    const editorHost = document.createElement('div')
-    const outlineHost = document.createElement('div')
-    document.body.append(editorHost, outlineHost)
-    const editorRoot = createRoot(editorHost)
-    const outlineRoot: Root = createRoot(outlineHost)
-    const viewRef: { current: EditorView | null } = { current: null }
-    cleanups.push(() => {
-      act(() => {
-        editorRoot.unmount()
-        outlineRoot.unmount()
+  it.each([
+    { dropFraction: 0.25, side: 'upper half' },
+    { dropFraction: 0.95, side: 'lower half' },
+  ])(
+    'drops a heading dragged from the outline into the $side of a body block',
+    async ({ dropFraction }) => {
+      const markdownText =
+        '# Overview\n\nFirst section.\n\n# Details\n\nSecond section.\n\n# Summary\n\nThird section.'
+      const doc = new Y.Doc()
+      setBody(doc, markdownText)
+      const body = getBody(doc)
+      const history = createMoveHistory(doc)
+      const editorHost = document.createElement('div')
+      const outlineHost = document.createElement('div')
+      document.body.append(editorHost, outlineHost)
+      const editorRoot = createRoot(editorHost)
+      const outlineRoot: Root = createRoot(outlineHost)
+      const viewRef: { current: EditorView | null } = { current: null }
+      cleanups.push(() => {
+        act(() => {
+          editorRoot.unmount()
+          outlineRoot.unmount()
+        })
+        history.destroy()
+        doc.destroy()
+        editorHost.remove()
+        outlineHost.remove()
       })
-      history.destroy()
-      doc.destroy()
-      editorHost.remove()
-      outlineHost.remove()
-    })
 
-    act(() => {
-      editorRoot.render(
-        createElement(MarkdownEditor, {
-          extensions: [createOutlineEditorExtension(history)],
-          history,
-          onViewChange: (view: EditorView | null) => {
-            viewRef.current = view
-          },
-          text: body,
-        }),
+      act(() => {
+        editorRoot.render(
+          createElement(MarkdownEditor, {
+            extensions: [createOutlineEditorExtension(history)],
+            history,
+            onViewChange: (view: EditorView | null) => {
+              viewRef.current = view
+            },
+            text: body,
+          }),
+        )
+      })
+      const view = viewRef.current
+      if (view === null) throw new Error('The markdown editor did not mount')
+      act(() => {
+        outlineRoot.render(
+          createElement(ArticleOutline, { doc, history, view }),
+        )
+      })
+
+      const source = outlineHost.querySelector<HTMLButtonElement>(
+        'button[aria-label="Move Overview"]',
       )
-    })
-    const view = viewRef.current
-    if (view === null) throw new Error('The markdown editor did not mount')
-    act(() => {
-      outlineRoot.render(createElement(ArticleOutline, { doc, history, view }))
-    })
+      const targetFrom = markdownText.indexOf('# Summary')
+      const targetStart = view.coordsAtPos(targetFrom)
+      const targetEnd = view.coordsAtPos(markdownText.length - 1)
+      if (!source || !targetStart || !targetEnd)
+        throw new Error('The outline heading or body destination is missing')
+      const dropPosition = {
+        x: targetStart.left + 1,
+        y:
+          targetStart.top + (targetEnd.bottom - targetStart.top) * dropFraction,
+      }
+      await vi.waitUntil(() => view.posAtCoords(dropPosition) !== null)
+      const move = vi.spyOn(history, 'move')
+      act(() => {
+        dispatchDragEvents(source, view.contentDOM, dropPosition)
+      })
 
-    const source = outlineHost.querySelector<HTMLButtonElement>(
-      'button[aria-label="Move Overview"]',
-    )
-    const end = view.coordsAtPos(markdownText.length)
-    if (!source || !end)
-      throw new Error('The outline heading or body destination is missing')
-    const dropPosition = {
-      x: end.left,
-      y: end.top + (end.bottom - end.top) * 0.75,
-    }
-    await vi.waitUntil(
-      () => view.posAtCoords(dropPosition) === markdownText.length,
-    )
-    const move = vi.spyOn(history, 'move')
-    act(() => {
-      dispatchDragEvents(source, view.contentDOM, dropPosition)
-    })
-
-    const readOutput = () => ({
-      body: body.toJSON(),
-      editor: view.state.doc.toString(),
-      moveCalls: move.mock.calls.map(([input]) => input),
-    })
-    expect(readOutput()).toEqual({
-      body: '# Details\n\nSecond section.\n\n# Overview\n\nFirst section.\n',
-      editor: '# Details\n\nSecond section.\n\n# Overview\n\nFirst section.\n',
-      moveCalls: [{ from: 0, destination: markdownText.length }],
-    })
-  })
+      const destination = dropFraction < 0.5 ? targetFrom : markdownText.length
+      const expectedBody =
+        dropFraction < 0.5
+          ? '# Details\n\nSecond section.\n\n# Overview\n\nFirst section.\n\n# Summary\n\nThird section.'
+          : '# Details\n\nSecond section.\n\n# Summary\n\nThird section.\n\n# Overview\n\nFirst section.\n'
+      const readOutput = () => ({
+        body: body.toJSON(),
+        editor: view.state.doc.toString(),
+        moveCalls: move.mock.calls.map(([input]) => input),
+      })
+      expect(readOutput()).toEqual({
+        body: expectedBody,
+        editor: expectedBody,
+        moveCalls: [{ from: 0, destination }],
+      })
+    },
+  )
 
   it('shows move errors and clears them after the next outline action', async () => {
     const markdownText = '# Overview\n\nFirst section.\n'

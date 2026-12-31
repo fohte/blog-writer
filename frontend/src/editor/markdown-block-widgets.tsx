@@ -438,6 +438,11 @@ const compositionEndPlugin = ViewPlugin.define(
 )
 
 export const markdownBlockWidgets: Extension = [
+  EditorView.baseTheme({
+    '.cm-markdown-block-widget': {
+      display: 'flow-root',
+    },
+  }),
   cardLinkEditorStateField,
   blockWidgetStateField,
   blockWidgetExclusionProviders.of(mdxImageGridImageExclusions),
