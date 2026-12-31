@@ -1,4 +1,4 @@
-import { indentMore } from '@codemirror/commands'
+import { indentLess, indentMore } from '@codemirror/commands'
 import { Facet } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
 
@@ -109,4 +109,22 @@ export function indentListOrMoveToNextSuggestion(view: EditorView): boolean {
     return true
   }
   return moveToNextSuggestion(view)
+}
+
+export function dedentSelectedListLines(view: EditorView): boolean {
+  const hasListLine = view.state.selection.ranges.some((range) => {
+    for (let position = range.from; position <= range.to;) {
+      const line = view.state.doc.lineAt(position)
+      if (
+        (range.empty || range.to > line.from) &&
+        /^\s*(?:[-*+]|\d+[.)])\s/.test(line.text)
+      ) {
+        return true
+      }
+      position = line.to + 1
+    }
+    return false
+  })
+
+  return hasListLine && indentLess(view)
 }
