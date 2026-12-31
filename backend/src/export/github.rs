@@ -1720,7 +1720,13 @@ mod tests {
             # Existing entry
         "},
         "other-entry",
-        BODY,
+        indoc! {"
+            ---
+            date: 2030-12-31
+            ---
+
+            # Updated entry
+        "},
         "Published article is at `posts/published-entry.mdx` with date `2030-12-31`. Use that path and date to update it"
     )]
     #[case::date(
