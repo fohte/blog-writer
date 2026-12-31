@@ -307,6 +307,12 @@ export function ArticlePublishContainer({
       : getArticleFileSyncChangedLines(remote.response.content ?? '', content)
   const hasChanges =
     remote.status === 'ready' ? publishComparison.hasChanges : undefined
+  const initialCheck =
+    !initialPublishComparisonComplete &&
+    remote.isInitialCheck &&
+    (remote.status !== 'ready' ||
+      (publishComparisonInput.response !== undefined &&
+        !comparisonBodyIsSettled))
 
   function updateSettings(next: {
     destinationId?: string
@@ -446,16 +452,7 @@ export function ArticlePublishContainer({
       }
       destinations={destinations}
       frontmatter={frontmatter}
-      initialCheck={
-        (!initialPublishComparisonComplete &&
-          remote.isInitialCheck &&
-          remote.status !== 'ready') ||
-        (remote.status === 'ready' &&
-          remote.isInitialCheck &&
-          !initialPublishComparisonComplete &&
-          publishComparisonInput.response !== undefined &&
-          !comparisonBodyIsSettled)
-      }
+      initialCheck={initialCheck}
       onContentOpenChange={setContentOpen}
       onDestinationChange={handleDestinationChange}
       onFrontmatterChange={(value) => {
