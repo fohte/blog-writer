@@ -14,6 +14,7 @@ const destinations: ExportDestination[] = [
     article_url_template: null,
     format: 'markdown',
     frontmatter_template: 'title: {{ title }}',
+    frontmatter_fields: [],
   },
 ]
 

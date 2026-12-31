@@ -27,7 +27,27 @@ pub struct ExportDestination {
     pub format: ExportFormat,
     pub frontmatter_template: String,
     #[serde(default)]
+    pub frontmatter_fields: Vec<FrontmatterField>,
+    #[serde(default)]
     pub ogp_json_path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct FrontmatterField {
+    pub key: String,
+    pub label: String,
+    #[serde(rename = "type")]
+    pub field_type: FrontmatterFieldType,
+    #[serde(default)]
+    pub directory: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum FrontmatterFieldType {
+    Text,
+    List,
+    Image,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -114,12 +134,25 @@ fn validate_destinations(
                 .ogp_json_path
                 .as_deref()
                 .is_some_and(|path| !valid_repository_path(path))
+            || !valid_frontmatter_fields(&destination.frontmatter_fields)
         {
             return Err(DestinationValidationError::InvalidValue);
         }
     }
 
     Ok(())
+}
+
+fn valid_frontmatter_fields(fields: &[FrontmatterField]) -> bool {
+    fields.iter().enumerate().all(|(index, field)| {
+        !field.key.trim().is_empty()
+            && !field.label.trim().is_empty()
+            && !fields[..index]
+                .iter()
+                .any(|previous| previous.key == field.key)
+            && (field.field_type != FrontmatterFieldType::Image || field.directory.is_some())
+            && field.directory.as_deref().is_none_or(valid_repository_path)
+    })
 }
 
 fn valid_repository_path(path: &str) -> bool {
@@ -249,7 +282,7 @@ pub(crate) fn valid_export_slug(slug: &str) -> bool {
 mod tests {
     use rstest::rstest;
 
-    use super::ExportConfig;
+    use super::{ExportConfig, FrontmatterField, FrontmatterFieldType};
     use crate::config::{ConfigError, ExportFormat};
 
     const DESTINATIONS: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","format":"mdx","frontmatter_template":"title: {{ title }}"}]"#;
@@ -263,6 +296,13 @@ mod tests {
     const DESTINATIONS_WITH_MULTIPLE_URL_DATES: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{date}-{slug}.mdx","article_url_template":"https://writer.example/{date}/{date}/{slug}","format":"mdx","frontmatter_template":""}]"#;
     const DESTINATIONS_WITH_OGP_PATH: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","format":"mdx","frontmatter_template":"title: {{ title }}","ogp_json_path":"data/link-cards.json"}]"#;
     const DESTINATIONS_WITH_INVALID_OGP_PATH: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","format":"mdx","frontmatter_template":"","ogp_json_path":"../cards.json"}]"#;
+    const DESTINATIONS_WITH_FRONTMATTER_FIELDS: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","format":"mdx","frontmatter_template":"title: {{ title }}","frontmatter_fields":[{"key":"sample-field-one","label":"Sample field one","type":"text"},{"key":"sample-field-two","label":"Sample field two","type":"list"},{"key":"sample-image","label":"Sample image","type":"image","directory":"sample/media"}]}]"#;
+    const DESTINATIONS_WITH_EMPTY_FRONTMATTER_KEY: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","format":"mdx","frontmatter_template":"","frontmatter_fields":[{"key":" ","label":"Sample field one","type":"text"}]}]"#;
+    const DESTINATIONS_WITH_EMPTY_FRONTMATTER_LABEL: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","format":"mdx","frontmatter_template":"","frontmatter_fields":[{"key":"sample-field-one","label":" ","type":"text"}]}]"#;
+    const DESTINATIONS_WITH_DUPLICATE_FRONTMATTER_KEYS: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","format":"mdx","frontmatter_template":"","frontmatter_fields":[{"key":"sample-field-one","label":"Sample field one","type":"text"},{"key":"sample-field-one","label":"Another sample field","type":"list"}]}]"#;
+    const DESTINATIONS_WITH_UNSUPPORTED_FRONTMATTER_TYPE: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","format":"mdx","frontmatter_template":"","frontmatter_fields":[{"key":"sample-field-one","label":"Sample field one","type":"choice"}]}]"#;
+    const DESTINATIONS_WITH_IMAGE_WITHOUT_DIRECTORY: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","format":"mdx","frontmatter_template":"","frontmatter_fields":[{"key":"sample-image","label":"Sample image","type":"image"}]}]"#;
+    const DESTINATIONS_WITH_INVALID_FRONTMATTER_DIRECTORY: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","format":"mdx","frontmatter_template":"","frontmatter_fields":[{"key":"sample-image","label":"Sample image","type":"image","directory":"sample/../media"}]}]"#;
     const DUPLICATE_ID_DESTINATIONS: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","format":"mdx","frontmatter_template":""},{"id":"site-one","repository":"writer/other","base_branch":"main","path_template":"posts/{slug}.mdx","format":"mdx","frontmatter_template":""}]"#;
     const TRAVERSAL_PATH_DESTINATIONS: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/../{slug}.mdx","format":"mdx","frontmatter_template":""}]"#;
     const PATH_WITHOUT_SLUG_DESTINATIONS: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/article.mdx","format":"mdx","frontmatter_template":""}]"#;
@@ -385,6 +425,48 @@ mod tests {
         Some("/var/run/token"),
         Err(ConfigError::InvalidExportDestinations)
     )]
+    #[case::empty_frontmatter_key(
+        Some(DESTINATIONS_WITH_EMPTY_FRONTMATTER_KEY),
+        Some("https://sts.example"),
+        Some("writer-export"),
+        Some("/var/run/token"),
+        Err(ConfigError::InvalidExportDestinations)
+    )]
+    #[case::empty_frontmatter_label(
+        Some(DESTINATIONS_WITH_EMPTY_FRONTMATTER_LABEL),
+        Some("https://sts.example"),
+        Some("writer-export"),
+        Some("/var/run/token"),
+        Err(ConfigError::InvalidExportDestinations)
+    )]
+    #[case::duplicate_frontmatter_key(
+        Some(DESTINATIONS_WITH_DUPLICATE_FRONTMATTER_KEYS),
+        Some("https://sts.example"),
+        Some("writer-export"),
+        Some("/var/run/token"),
+        Err(ConfigError::InvalidExportDestinations)
+    )]
+    #[case::unsupported_frontmatter_type(
+        Some(DESTINATIONS_WITH_UNSUPPORTED_FRONTMATTER_TYPE),
+        Some("https://sts.example"),
+        Some("writer-export"),
+        Some("/var/run/token"),
+        Err(ConfigError::InvalidExportDestinations)
+    )]
+    #[case::image_frontmatter_field_without_directory(
+        Some(DESTINATIONS_WITH_IMAGE_WITHOUT_DIRECTORY),
+        Some("https://sts.example"),
+        Some("writer-export"),
+        Some("/var/run/token"),
+        Err(ConfigError::InvalidExportDestinations)
+    )]
+    #[case::invalid_frontmatter_directory(
+        Some(DESTINATIONS_WITH_INVALID_FRONTMATTER_DIRECTORY),
+        Some("https://sts.example"),
+        Some("writer-export"),
+        Some("/var/run/token"),
+        Err(ConfigError::InvalidExportDestinations)
+    )]
     fn parses_export_configuration(
         #[case] destinations: Option<&str>,
         #[case] octo_sts_url: Option<&str>,
@@ -399,30 +481,60 @@ mod tests {
     }
 
     #[rstest]
-    #[case::without_optional_paths(DESTINATIONS, "posts/{slug}.mdx", None, None)]
+    #[case::without_optional_paths(DESTINATIONS, "posts/{slug}.mdx", None, None, Vec::new())]
     #[case::with_ogp_path(
         DESTINATIONS_WITH_OGP_PATH,
         "posts/{slug}.mdx",
         Some("data/link-cards.json"),
-        None
+        None,
+        Vec::new()
     )]
     #[case::with_article_url_template(
         DESTINATIONS_WITH_ARTICLE_URL_TEMPLATE,
         "posts/{date}-{slug}.mdx",
         None,
-        Some("https://writer.example/posts/{date}-{slug}")
+        Some("https://writer.example/posts/{date}-{slug}"),
+        Vec::new()
     )]
     #[case::with_http_article_url_template(
         DESTINATIONS_WITH_HTTP_ARTICLE_URL_TEMPLATE,
         "posts/{slug}.mdx",
         None,
-        Some("http://writer.example/posts/{slug}")
+        Some("http://writer.example/posts/{slug}"),
+        Vec::new()
+    )]
+    #[case::with_frontmatter_fields(
+        DESTINATIONS_WITH_FRONTMATTER_FIELDS,
+        "posts/{slug}.mdx",
+        None,
+        None,
+        vec![
+            FrontmatterField {
+                key: "sample-field-one".to_owned(),
+                label: "Sample field one".to_owned(),
+                field_type: FrontmatterFieldType::Text,
+                directory: None,
+            },
+            FrontmatterField {
+                key: "sample-field-two".to_owned(),
+                label: "Sample field two".to_owned(),
+                field_type: FrontmatterFieldType::List,
+                directory: None,
+            },
+            FrontmatterField {
+                key: "sample-image".to_owned(),
+                label: "Sample image".to_owned(),
+                field_type: FrontmatterFieldType::Image,
+                directory: Some("sample/media".to_owned()),
+            },
+        ]
     )]
     fn parses_valid_destination(
         #[case] raw_destinations: &str,
         #[case] path_template: &str,
         #[case] ogp_json_path: Option<&str>,
         #[case] article_url_template: Option<&str>,
+        #[case] frontmatter_fields: Vec<FrontmatterField>,
     ) {
         let actual = ExportConfig::from_values(
             Some(raw_destinations),
@@ -443,6 +555,7 @@ mod tests {
                     article_url_template: article_url_template.map(str::to_owned),
                     format: ExportFormat::Mdx,
                     frontmatter_template: "title: {{ title }}".to_owned(),
+                    frontmatter_fields,
                     ogp_json_path: ogp_json_path.map(str::to_owned),
                 }],
                 octo_sts_url: "https://sts.example".to_owned(),
@@ -495,6 +608,7 @@ mod tests {
             article_url_template: None,
             format: ExportFormat::Mdx,
             frontmatter_template: String::new(),
+            frontmatter_fields: Vec::new(),
             ogp_json_path: None,
         };
 
@@ -526,6 +640,7 @@ mod tests {
             article_url_template: None,
             format: ExportFormat::Mdx,
             frontmatter_template: String::new(),
+            frontmatter_fields: Vec::new(),
             ogp_json_path: None,
         };
         assert_eq!(destination.file_path_parameters(file_path), expected);

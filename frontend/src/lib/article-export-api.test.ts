@@ -15,6 +15,11 @@ const destination = {
   article_url_template: null,
   format: 'markdown',
   frontmatter_template: 'title: {{ title }}',
+  frontmatter_fields: [
+    { key: 'field-one', label: 'First field', type: 'text' },
+    { key: 'field-two', label: 'Second field', type: 'list' },
+    { key: 'field-three', label: 'Third field', type: 'image' },
+  ],
 }
 
 function readDestinations(payload: unknown) {
@@ -85,7 +90,19 @@ describe('getExportDestinations', () => {
     })
   })
 
-  it.each(['repository', 'base_branch', 'path_template'])(
+  it('accepts a destination without configured frontmatter fields', async () => {
+    const destinationWithoutFields = { ...destination, frontmatter_fields: [] }
+    const actual = await readDestinations({
+      destinations: [destinationWithoutFields],
+    })
+
+    expect(actual).toEqual({
+      result: 'ok',
+      value: { destinations: [destinationWithoutFields] },
+    })
+  })
+
+  it.each(['repository', 'base_branch', 'path_template', 'frontmatter_fields'])(
     'rejects a destination without %s',
     async (field) => {
       const incomplete = Object.fromEntries(
@@ -99,6 +116,37 @@ describe('getExportDestinations', () => {
       })
     },
   )
+
+  it.each([
+    ['without a key', { label: 'Sample field', type: 'text' }],
+    ['without a label', { key: 'sample-field', type: 'text' }],
+    ['without a type', { key: 'sample-field', label: 'Sample field' }],
+    [
+      'with an unsupported type',
+      { key: 'sample-field', label: 'Sample field', type: 'number' },
+    ],
+    ['with a non-object value', null],
+  ] as const)('rejects a frontmatter field %s', async (_case, field) => {
+    const actual = await readDestinations({
+      destinations: [{ ...destination, frontmatter_fields: [field] }],
+    })
+
+    expect(actual).toEqual({
+      result: 'error',
+      message: '公開先を読み込めませんでした: 応答の形式が正しくありません。',
+    })
+  })
+
+  it('rejects frontmatter fields that are not an array', async () => {
+    const actual = await readDestinations({
+      destinations: [{ ...destination, frontmatter_fields: null }],
+    })
+
+    expect(actual).toEqual({
+      result: 'error',
+      message: '公開先を読み込めませんでした: 応答の形式が正しくありません。',
+    })
+  })
 })
 
 describe('article export requests', () => {

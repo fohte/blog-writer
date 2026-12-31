@@ -124,6 +124,7 @@ function installPublishingFetch() {
     article_url_template: null,
     format: 'markdown',
     frontmatter_template: 'title: {{ title }}',
+    frontmatter_fields: [],
   }
   installFetch(() => new Response('{}'), false, undefined, [
     Response.json({ destinations: [destination] }),
@@ -724,6 +725,7 @@ describe('browser history navigation', () => {
       article_url_template: null,
       format: 'markdown',
       frontmatter_template: 'title: {{ title }}',
+      frontmatter_fields: [],
     }
     let resolveDestinations: ((response: Response) => void) | undefined
     const pendingResponse = new Promise<Response>((resolve) => {
@@ -804,6 +806,7 @@ describe('browser history navigation', () => {
       article_url_template: null,
       format: 'markdown',
       frontmatter_template: 'title: {{ title }}',
+      frontmatter_fields: [],
     }
     installFetch(
       (url) =>
@@ -892,6 +895,7 @@ describe('browser history navigation', () => {
       article_url_template: null,
       format: 'markdown',
       frontmatter_template: 'title: {{ title }}',
+      frontmatter_fields: [],
     }
     installFetch(() => new Response('{}'), false, undefined, [
       Response.json({ error: 'Temporary failure' }, { status: 500 }),
