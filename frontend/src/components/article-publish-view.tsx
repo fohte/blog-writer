@@ -193,7 +193,7 @@ export function ArticlePublishView({
   return (
     <>
       {publishedMessage === undefined ? null : (
-        <p className="text-sm leading-relaxed text-muted-foreground-strong md:article-publish-page-published-message">
+        <p className="text-sm leading-relaxed text-muted-foreground-strong [h1+&]:-mt-4.5">
           {publishedMessage}
         </p>
       )}

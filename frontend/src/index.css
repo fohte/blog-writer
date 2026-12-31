@@ -94,10 +94,6 @@
   font-size: 22px;
 }
 
-@utility article-publish-page-published-message {
-  margin-top: -18px;
-}
-
 @utility article-publish-page-header {
   font-size: 13px;
 }
