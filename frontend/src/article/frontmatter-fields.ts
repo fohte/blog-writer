@@ -237,7 +237,9 @@ function nodeSource(node: unknown, source: string) {
   if (range === undefined) return undefined
   const raw = source.slice(range[0], range[1])
   const valueSource =
-    (isMap(node) && node.flow !== true) || (isSeq(node) && node.flow !== true)
+    ((isMap(node) || isSeq(node)) && node.flow !== true) ||
+    (isScalar(node) &&
+      (node.type === 'BLOCK_LITERAL' || node.type === 'BLOCK_FOLDED'))
       ? raw.replace(/[\r\n]+$/u, '')
       : raw
   return `${nodeKind(node)}\0${valueSource}`

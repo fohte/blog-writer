@@ -457,6 +457,54 @@ describe('updateFrontmatterField', () => {
     ).toEqual(test.expected)
   })
 
+  it.each([
+    {
+      name: 'a literal block scalar',
+      source: `sample-block: |
+  a`,
+      expected: `sample-block: |
+  a
+sample-text: 'new'
+`,
+      blockValue: 'a\n',
+    },
+    {
+      name: 'a folded block scalar with strip chomping',
+      source: `sample-block: >-
+  a`,
+      expected: `sample-block: >-
+  a
+sample-text: 'new'
+`,
+      blockValue: 'a',
+    },
+    {
+      name: 'a literal block scalar with keep chomping',
+      source: `sample-block: |+
+  a`,
+      expected: `sample-block: |+
+  a
+sample-text: 'new'
+`,
+      blockValue: 'a\n',
+    },
+  ])('appends a field after $name without changing its value', (test) => {
+    const next = updateFrontmatterField(test.source, textField, 'new').match(
+      (source) => ({
+        source,
+        blockValue: readFrontmatterFields(source, [
+          { key: 'sample-block', type: 'text' },
+        ]).match(
+          (values) => values['sample-block'],
+          (error) => error.message,
+        ),
+      }),
+      (error) => ({ error: error.message }),
+    )
+
+    expect(next).toEqual({ source: test.expected, blockValue: test.blockValue })
+  })
+
   it('allows adding a field after deleting the last key and keeping its comment', () => {
     const deleted = updateFrontmatterField(
       'sample-text: old\n# memo\n',
