@@ -3,6 +3,7 @@ use std::sync::Arc;
 use axum::{
     Json,
     extract::{Path, Query, State},
+    http::StatusCode,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -11,6 +12,7 @@ use crate::{
     app::AppState,
     config::{ExportDestination, ExportFormat},
     error::{ApiJson, AppError, ErrorResponse},
+    export::PublicationStartError,
     export::github::{
         ArticleContent, ArticlePreview, ArticlePull, ExportError, PublishedArticle,
         validate_article_target,
@@ -97,6 +99,18 @@ pub struct PublishArticleRequest {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PublishArticleResponse {
     pub url: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct StartPublicationRequest {
+    /// Slug that starts with an ASCII letter or digit and contains only ASCII letters, digits, dots, underscores, or hyphens.
+    #[schema(pattern = "^[A-Za-z0-9][A-Za-z0-9._-]*$")]
+    pub slug: String,
+    /// Publication date and time with an explicit numeric UTC offset.
+    #[schema(pattern = "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?[+-]\\d{2}:\\d{2}$")]
+    pub published_at: String,
+    /// GitHub blob SHA for the article file shown by the client.
+    pub sha: String,
 }
 
 #[utoipa::path(
@@ -244,6 +258,22 @@ pub async fn publish_article(
 ) -> Result<Json<PublishArticleResponse>, AppError> {
     let export = state.export.as_ref().ok_or(AppError::ExportUnavailable)?;
     let destination = find_destination(export.destinations(), &destination_id)?;
+    let _publication_guard = if let Some(publication) = state.publication.as_ref() {
+        let guard = publication.article_guard(&article_id).await;
+        if publication
+            .is_running(&article_id)
+            .await
+            .map_err(|error| AppError::Internal(error.to_string()))?
+        {
+            return Err(AppError::Client {
+                status: StatusCode::LOCKED,
+                message: "Article publication is already running".to_owned(),
+            });
+        }
+        Some(guard)
+    } else {
+        None
+    };
     // Rejected input must not make the draft's images public.
     validate_article_target(
         destination,
@@ -269,6 +299,49 @@ pub async fn publish_article(
         .map_err(map_export_error)?;
 
     Ok(Json(PublishArticleResponse { url }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/export/{destination_id}/articles/{article_id}/publication",
+    params(
+        ("destination_id" = String, Path, description = "Configured export destination ID"),
+        ("article_id" = String, Path, description = "Article ID")
+    ),
+    request_body = StartPublicationRequest,
+    responses(
+        (status = 202, description = "Publication accepted and continues in the background"),
+        (status = 400, description = "Invalid slug, publication date, open pull request, article file, or frontmatter; or the target article path is occupied", body = ErrorResponse),
+        (status = 404, description = "Destination not found", body = ErrorResponse),
+        (status = 409, description = "The article file SHA differs from the version shown by the client", body = ErrorResponse),
+        (status = 423, description = "Publication is already running for this article", body = ErrorResponse),
+        (status = 500, description = "Publication could not be started", body = ErrorResponse),
+        (status = 503, description = "Export publishing is not configured", body = ErrorResponse)
+    )
+)]
+pub async fn start_article_publication(
+    State(state): State<AppState>,
+    Path((destination_id, article_id)): Path<(String, String)>,
+    ApiJson(request): ApiJson<StartPublicationRequest>,
+) -> Result<StatusCode, AppError> {
+    let export = state.export.as_ref().ok_or(AppError::ExportUnavailable)?;
+    let publication = state
+        .publication
+        .as_ref()
+        .ok_or(AppError::ExportUnavailable)?;
+    let destination = find_destination(export.destinations(), &destination_id)?;
+    publication
+        .start_publication(
+            destination,
+            &article_id,
+            &request.slug,
+            &request.published_at,
+            &request.sha,
+        )
+        .await
+        .map_err(map_publication_start_error)?;
+
+    Ok(StatusCode::ACCEPTED)
 }
 
 fn find_destination<'a>(
@@ -329,6 +402,32 @@ fn map_export_error(error: ExportError) -> AppError {
                 .to_owned(),
         },
         other => AppError::Internal(other.to_string()),
+    }
+}
+
+fn map_publication_start_error(error: PublicationStartError) -> AppError {
+    match error {
+        PublicationStartError::Running => AppError::Client {
+            status: StatusCode::LOCKED,
+            message: "Article publication is already running".to_owned(),
+        },
+        PublicationStartError::InvalidInput => AppError::Client {
+            status: StatusCode::BAD_REQUEST,
+            message: "Invalid publication slug, date, article file, or frontmatter".to_owned(),
+        },
+        PublicationStartError::RemoteConflict => AppError::Client {
+            status: StatusCode::CONFLICT,
+            message:
+                "The remote file changed. Fetch its current version before starting publication."
+                    .to_owned(),
+        },
+        PublicationStartError::ArticlePathOccupied => AppError::Client {
+            status: StatusCode::BAD_REQUEST,
+            message: "The requested article path already contains another file".to_owned(),
+        },
+        error @ (PublicationStartError::State | PublicationStartError::GitHub(_)) => {
+            AppError::Internal(error.to_string())
+        }
     }
 }
 

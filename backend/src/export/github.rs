@@ -5,6 +5,7 @@ mod contents;
 mod ogp_json;
 mod preview;
 mod publication;
+pub(crate) mod publication_flow;
 mod published_article;
 mod pulls;
 
@@ -98,6 +99,23 @@ struct TokenResponse {
 #[derive(Debug, Deserialize)]
 struct PullResponse {
     html_url: String,
+    #[serde(default)]
+    number: u64,
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    merged_at: Option<String>,
+    #[serde(default)]
+    head: Option<PullHead>,
+    #[serde(default)]
+    mergeable: Option<bool>,
+    #[serde(default)]
+    mergeable_state: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PullHead {
+    sha: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -143,7 +161,7 @@ impl ExportService {
         Self::with_github_api_url(config, GITHUB_API_URL.to_owned())
     }
 
-    fn with_github_api_url(
+    pub(super) fn with_github_api_url(
         config: ExportConfig,
         github_api_url: String,
     ) -> Result<Self, ExportError> {
@@ -363,6 +381,29 @@ impl ExportService {
             .request(method, url)
             .bearer_auth(token)
             .header("Accept", GITHUB_ACCEPT)
+    }
+
+    pub(super) async fn public_read_github(
+        &self,
+        method: Method,
+        url: Url,
+        token: &str,
+    ) -> Result<Response, ExportError> {
+        let response = self
+            .send_github(self.github_request(method.clone(), url.clone(), token))
+            .await?;
+        if !matches!(
+            response.status(),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+        ) {
+            return Ok(response);
+        }
+        self.send_github(
+            self.client
+                .request(method, url)
+                .header("Accept", GITHUB_ACCEPT),
+        )
+        .await
     }
 
     async fn send_github(&self, request: RequestBuilder) -> Result<Response, ExportError> {
@@ -587,6 +628,7 @@ mod tests {
             format: ExportFormat::Mdx,
             frontmatter_template: "title: {{ title }}".to_owned(),
             ogp_json_path: None,
+            generated_paths: Vec::new(),
         }
     }
 

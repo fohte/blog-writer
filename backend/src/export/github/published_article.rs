@@ -103,13 +103,25 @@ pub(super) fn frontmatter_date(content: &str) -> Option<String> {
             continue;
         };
         let value = value.trim();
-        if value.len() >= 2
-            && ((value.starts_with('\'') && value.ends_with('\''))
-                || (value.starts_with('"') && value.ends_with('"')))
-        {
-            return Some(value[1..value.len() - 1].to_owned());
+        if let Some(quote @ ('\'' | '"')) = value.chars().next() {
+            let closing_quote = value[1..].find(quote)? + 1;
+            let trailing = value[closing_quote + 1..].trim_start();
+            if trailing.is_empty() || trailing.starts_with('#') {
+                return Some(value[1..closing_quote].to_owned());
+            }
         }
-        return Some(value.to_owned());
+        let value_end = value
+            .char_indices()
+            .find_map(|(index, character)| {
+                (character == '#'
+                    && value[..index]
+                        .chars()
+                        .next_back()
+                        .is_some_and(char::is_whitespace))
+                .then(|| value[..index].trim_end_matches(char::is_whitespace).len())
+            })
+            .unwrap_or(value.len());
+        return Some(value[..value_end].trim_end().to_owned());
     }
 
     None
@@ -138,6 +150,21 @@ mod tests {
         date: "2032-04-09"
         ---
     "#}, Some("2032-04-09"))]
+    #[case::quoted_with_comment(indoc! {r#"
+        ---
+        date: '2032-04-09' # publication date
+        ---
+    "#}, Some("2032-04-09"))]
+    #[case::unquoted_with_comment(indoc! {"
+        ---
+        date: 2032-04-09 # publication date
+        ---
+    "}, Some("2032-04-09"))]
+    #[case::unquoted_with_tab_comment(indoc! {"
+        ---
+        date: 2032-04-09\t# publication date
+        ---
+    "}, Some("2032-04-09"))]
     #[case::missing(indoc! {"
         ---
         title: Entry

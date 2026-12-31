@@ -596,6 +596,7 @@ mod tests {
             format: ExportFormat::Mdx,
             frontmatter_template: String::new(),
             ogp_json_path: Some("data/card-links.json".to_owned()),
+            generated_paths: Vec::new(),
         };
         let service = ExportService::with_github_api_url(
             ExportConfig {

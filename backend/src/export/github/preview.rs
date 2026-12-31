@@ -749,6 +749,7 @@ mod tests {
             format: ExportFormat::Mdx,
             frontmatter_template: String::new(),
             ogp_json_path: None,
+            generated_paths: Vec::new(),
         }
     }
 }
