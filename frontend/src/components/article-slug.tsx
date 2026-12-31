@@ -17,6 +17,7 @@ import { isNextSuggestionKey } from '#editor/suggestion-layer-navigation'
 
 export type ArticleSlugProps = {
   slug?: string | undefined
+  published?: boolean | undefined
   mobile?: boolean | undefined
   defaultEditing?: boolean | undefined
   proposal?: ArticleMetadataProposalView | undefined
@@ -35,6 +36,7 @@ function isCompositionKey(event: KeyboardEvent<HTMLInputElement>) {
 
 export function ArticleSlug({
   slug,
+  published = false,
   mobile = false,
   defaultEditing = false,
   proposal,
@@ -56,6 +58,26 @@ export function ArticleSlug({
   const open = proposal?.open === true && slugProposal !== undefined
   const paired = proposal?.title !== undefined
   const hasStandaloneProposal = markerProposal !== undefined
+
+  if (published) {
+    return mobile ? (
+      <div className="editor-slug-text flex h-11 items-center gap-2.5 font-mono text-xs text-muted-foreground-strong">
+        <span className="shrink-0">slug</span>
+        <span className="min-w-0 truncate text-foreground">
+          {slug ?? '未設定'}
+        </span>
+        <span className="shrink-0 text-muted-foreground-strong">公開済み</span>
+      </div>
+    ) : (
+      <div className="editor-slug-text relative mt-2 flex min-h-7 items-center gap-2.5 font-mono text-xs text-muted-foreground-strong">
+        <span>slug</span>
+        <span className="min-w-0 wrap-anywhere text-foreground">
+          {slug ?? '未設定'}
+        </span>
+        <span className="shrink-0 whitespace-nowrap">公開済み</span>
+      </div>
+    )
+  }
 
   const finishEditing = useCallback(
     (keepOnSaveFailure: boolean) => {

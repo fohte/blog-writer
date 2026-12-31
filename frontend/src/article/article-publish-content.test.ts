@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import {
   compareArticlePublish,
   formatArticleFileUpdatedAt,
+  formatPublishedArticleDate,
+  frontmatterWithLockedDateLine,
   getArticlePublishTargetState,
 } from '#article/article-publish-content'
 
@@ -259,8 +261,161 @@ describe('compareArticlePublish', () => {
         hasChanges: true,
       },
     },
+    {
+      name: 'restores the published path and date when the saved metadata and open pull drift',
+      input: {
+        body: 'Edited body',
+        frontmatter: 'title: Entry\ndate: 2034-08-09',
+        pathTemplate: 'posts/{date}-{slug}.md',
+        response: {
+          path: 'posts/2035-09-10-changed-entry.md',
+          content: '---\ntitle: Entry\ndate: 2035-09-10\n---\n\nOld body',
+          published: {
+            path: 'posts/2033-07-08-original-entry.md',
+            date: '2033-07-08T11:12:13+09:00',
+          },
+        },
+        slug: 'changed-entry',
+      },
+      expected: {
+        pathDate: '2033-07-08',
+        targetFrontmatter: 'title: Entry\ndate: 2033-07-08T11:12:13+09:00',
+        targetState: {
+          target: {
+            date: '2033-07-08',
+            slug: 'original-entry',
+            path: 'posts/2033-07-08-original-entry.md',
+          },
+          slugIssue: undefined,
+          dateIssue: undefined,
+        },
+        content:
+          '---\ntitle: Entry\ndate: 2033-07-08T11:12:13+09:00\n---\n\nEdited body',
+        hasChanges: true,
+      },
+    },
+    {
+      name: 'keeps the pull request date line when its value matches the published date',
+      input: {
+        body: 'Body',
+        frontmatter: 'title: Entry\ndate: 2034-08-09',
+        pathTemplate: 'posts/{date}-{slug}.md',
+        response: {
+          path: 'posts/2033-07-08-original-entry.md',
+          content:
+            '---\ntitle: Entry\ndate: "2033-07-08T11:12:13+09:00"\n---\n\nBody',
+          published: {
+            path: 'posts/2033-07-08-original-entry.md',
+            date: '2033-07-08T11:12:13+09:00',
+          },
+        },
+        slug: 'changed-entry',
+      },
+      expected: {
+        pathDate: '2033-07-08',
+        targetFrontmatter: 'title: Entry\ndate: "2033-07-08T11:12:13+09:00"',
+        targetState: {
+          target: {
+            date: '2033-07-08',
+            slug: 'original-entry',
+            path: 'posts/2033-07-08-original-entry.md',
+          },
+          slugIssue: undefined,
+          dateIssue: undefined,
+        },
+        content:
+          '---\ntitle: Entry\ndate: "2033-07-08T11:12:13+09:00"\n---\n\nBody',
+        hasChanges: false,
+      },
+    },
+    {
+      name: 'keeps current slug and path behavior when the published path does not match the template',
+      input: {
+        body: 'Body',
+        frontmatter: 'title: Entry\ndate: 2034-08-09',
+        pathTemplate: 'posts/{date}-{slug}.md',
+        response: {
+          path: 'legacy/entry.md',
+          content: '---\ntitle: Entry\ndate: 2034-08-09\n---\n\nBody',
+          published: {
+            path: 'legacy/entry.md',
+            date: '2033-07-08',
+          },
+        },
+        slug: 'changed-entry',
+      },
+      expected: {
+        pathDate: undefined,
+        targetFrontmatter: 'title: Entry\ndate: 2033-07-08',
+        targetState: {
+          target: {
+            date: '2033-07-08',
+            slug: 'changed-entry',
+            path: 'posts/2033-07-08-changed-entry.md',
+          },
+          slugIssue: undefined,
+          dateIssue: undefined,
+        },
+        content: '---\ntitle: Entry\ndate: 2033-07-08\n---\n\nBody',
+        hasChanges: true,
+      },
+    },
+    {
+      name: 'keeps date handling unchanged when the published article has no date',
+      input: {
+        body: 'Body',
+        frontmatter: 'title: Entry\ndate: 2034-08-09',
+        pathTemplate: 'posts/{date}-{slug}.md',
+        response: {
+          path: 'posts/2034-08-09-changed-entry.md',
+          content: '---\ntitle: Entry\ndate: 2034-08-09\n---\n\nBody',
+          published: {
+            path: 'posts/2033-07-08-original-entry.md',
+            date: null,
+          },
+        },
+        slug: 'changed-entry',
+      },
+      expected: {
+        pathDate: '2033-07-08',
+        targetFrontmatter: 'title: Entry\ndate: 2034-08-09',
+        targetState: {
+          target: {
+            date: '2033-07-08',
+            slug: 'original-entry',
+            path: 'posts/2033-07-08-original-entry.md',
+          },
+          slugIssue: undefined,
+          dateIssue: undefined,
+        },
+        content: '---\ntitle: Entry\ndate: 2034-08-09\n---\n\nBody',
+        hasChanges: true,
+      },
+    },
   ])('$name', ({ input, expected }) => {
     expect(compareArticlePublish(input)).toEqual(expected)
+  })
+})
+
+describe('frontmatterWithLockedDateLine', () => {
+  it('keeps one canonical date line when the input adds another date', () => {
+    expect(
+      frontmatterWithLockedDateLine(
+        'title: Entry\ndate: 2034-08-09\ndate: 2035-09-10',
+        'date: 2033-07-08',
+      ),
+    ).toEqual('title: Entry\ndate: 2033-07-08')
+  })
+})
+
+describe('formatPublishedArticleDate', () => {
+  it.each([
+    ['2033-07-08T11:12:13+09:00', '2033-07-08 11:12 (+09:00) に公開しました。'],
+    ['2033-07-08T11:12:13Z', '2033-07-08 11:12 (+00:00) に公開しました。'],
+    ['2033-07-08', '2033-07-08 に公開しました。'],
+    ['custom date', 'custom date に公開しました。'],
+  ])('formats %s without changing its time zone', (value, expected) => {
+    expect(formatPublishedArticleDate(value)).toEqual(expected)
   })
 })
 

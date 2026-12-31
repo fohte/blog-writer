@@ -2115,6 +2115,190 @@ describe('ArticlePublishContainer', () => {
     ])
   })
 
+  it('locks a published article to its published path and date in the UI and update payload', async () => {
+    const datedDestination: ExportDestination = {
+      ...destination,
+      path_template: 'posts/{date}-{slug}.md',
+    }
+    const publishedDate = '2031-01-02T14:05:00+09:00'
+    fileResponses.push(
+      response(
+        fileResponse({
+          path: 'posts/2034-08-09-changed-entry.md',
+          content: contentFor(
+            'Old body',
+            'title: "Sample article"\ndate: 2034-08-09',
+          ),
+          published: {
+            path: 'posts/2031-01-02-sample-entry.md',
+            date: publishedDate,
+          },
+        }),
+      ),
+      response(
+        fileResponse({
+          path: 'posts/2031-01-02-sample-entry.md',
+          content: contentFor(
+            '# Sample body',
+            `title: "Edited article"\ndate: ${publishedDate}`,
+          ),
+          published: {
+            path: 'posts/2031-01-02-sample-entry.md',
+            date: publishedDate,
+          },
+        }),
+      ),
+    )
+    renderPublish(
+      {},
+      {
+        article: {
+          ...article,
+          exportFrontmatter: 'title: {{ title }}\ndate: {{ date }}',
+        },
+        destinations: [datedDestination],
+      },
+    )
+    await waitForButton('PR #14 を更新')
+
+    const textarea = document.querySelector<HTMLTextAreaElement>('textarea')
+    expect(textarea?.value).toEqual(
+      `title: {{ title }}\ndate: ${publishedDate}`,
+    )
+    expectState(
+      {
+        publishedMessage: document.querySelector('section[aria-label="PR"]')
+          ?.previousElementSibling?.textContent,
+        slugRow: document
+          .querySelector('section[aria-label="PR"] dl')
+          ?.children.item(2)?.textContent,
+        dateNote: [...document.querySelectorAll('p')].find((item) =>
+          item.textContent.startsWith('date は初回の公開日時'),
+        )?.textContent,
+        templateNote: [...document.querySelectorAll('p')].find((item) =>
+          item.textContent.startsWith('{{ title }} と {{ date }}'),
+        )?.textContent,
+      },
+      {
+        publishedMessage: '2031-01-02 14:05 (+09:00) に公開しました。',
+        slugRow: 'slugsample-entry公開済みのため変えられません',
+        dateNote: 'date は初回の公開日時のまま変えられません',
+        templateNote:
+          '{{ title }} と {{ date }} は、書き出すときに記事のタイトルと日付に変わります。',
+      },
+    )
+
+    await fillTextbox('frontmatter', 'title: "Edited article"')
+    const dateAfterDelete =
+      document.querySelector<HTMLTextAreaElement>('textarea')
+    expect(dateAfterDelete?.value).toEqual(
+      `title: "Edited article"\ndate: ${publishedDate}`,
+    )
+    await fillTextbox(
+      'frontmatter',
+      `title: "Edited article"\ndate: 2034-08-09\ndate: 2035-09-10`,
+    )
+    const editedTextarea =
+      document.querySelector<HTMLTextAreaElement>('textarea')
+    expect(editedTextarea?.value).toEqual(
+      `title: "Edited article"\ndate: ${publishedDate}`,
+    )
+    if (editedTextarea === null) throw new Error('Frontmatter input is missing')
+    editedTextarea.setSelectionRange(12, 12)
+    await act(async () => userEvent.type(editedTextarea, 'x'))
+    const readEditedValue = () => ({
+      value: editedTextarea.value,
+      selectionStart: editedTextarea.selectionStart,
+    })
+    expect(readEditedValue()).toEqual({
+      value: `title: "Editxed article"\ndate: ${publishedDate}`,
+      selectionStart: 13,
+    })
+
+    await clickButton('PR #14 を更新')
+    await waitForReact(() => {
+      if (requests.filter(({ method }) => method === 'POST').length !== 1)
+        throw new Error('Waiting for the published article update')
+    })
+    expect(requests.filter(({ method }) => method === 'POST')).toEqual([
+      {
+        method: 'POST',
+        url: '/api/export/sample-site/articles/sample-article',
+        body: {
+          date: '2031-01-02',
+          slug: 'sample-entry',
+          content: contentFor(
+            '# Sample body',
+            `title: "Editxed article"\ndate: ${publishedDate}`,
+          ),
+          sha: 'fictional-old-sha',
+        },
+      },
+    ])
+  })
+
+  it('keeps the date editable when the published article has no date', async () => {
+    const datedDestination: ExportDestination = {
+      ...destination,
+      path_template: 'posts/{date}-{slug}.md',
+    }
+    const publishedPath = 'posts/2031-01-02-sample-entry.md'
+    fileResponses.push(
+      response(
+        fileResponse({
+          path: publishedPath,
+          content: contentFor(
+            'Old body',
+            'title: "Sample article"\ndate: 2032-04-09',
+          ),
+          published: { path: publishedPath, date: null },
+        }),
+      ),
+    )
+    renderPublish(
+      {},
+      {
+        article: {
+          ...article,
+          exportFrontmatter: 'title: {{ title }}\ndate: 2032-04-09',
+        },
+        destinations: [datedDestination],
+      },
+    )
+    await waitForButton('PR #14 を更新')
+
+    expectState(
+      {
+        publishedMessage:
+          document.querySelector('section[aria-label="PR"]')
+            ?.previousElementSibling?.textContent ?? null,
+        slugRow: document
+          .querySelector('section[aria-label="PR"] dl')
+          ?.children.item(2)?.textContent,
+        dateNote:
+          [...document.querySelectorAll('p')].find((item) =>
+            item.textContent.startsWith('date は初回の公開日時'),
+          )?.textContent ?? null,
+        frontmatter:
+          document.querySelector<HTMLTextAreaElement>('textarea')?.value,
+      },
+      {
+        publishedMessage: null,
+        slugRow: 'slugsample-entry公開済みのため変えられません',
+        dateNote: null,
+        frontmatter: 'title: {{ title }}\ndate: 2032-04-09',
+      },
+    )
+
+    await fillTextbox(
+      'frontmatter',
+      'title: "Edited article"\ndate: 2034-08-09',
+    )
+    expect(
+      document.querySelector<HTMLTextAreaElement>('textarea')?.value,
+    ).toEqual('title: "Edited article"\ndate: 2034-08-09')
+  })
+
   it('shows the initial server error and retries the article read', async () => {
     fileResponses.push(
       response({ error: 'server failed' }, 500),

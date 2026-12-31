@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type * as Y from 'yjs'
 
-import { compareArticlePublish } from '#article/article-publish-content'
+import {
+  compareArticlePublish,
+  frontmatterWithLockedDateLine,
+} from '#article/article-publish-content'
 import { readBody } from '#article/body'
 import {
   createArticleFrontmatter,
@@ -167,6 +170,15 @@ export function ArticlePublishContainer({
     targetState: exportTargetState,
   } = publishComparison
   const target = exportTargetState.target
+  const publishedDate = remote.response?.published?.date
+  const lockedDateLine =
+    publishedDate === null || publishedDate === undefined
+      ? undefined
+      : `date: ${publishedDate}`
+  const publishedPathMatchesTemplate =
+    remote.response?.published !== null &&
+    remote.response?.published !== undefined &&
+    target?.path === remote.response.published.path
 
   useEffect(() => {
     if (destinationFormat === undefined) {
@@ -343,15 +355,16 @@ export function ArticlePublishContainer({
         destinationUnavailable && selectedDestinationId === undefined
       }
       destinations={destinations}
-      frontmatter={frontmatter}
+      frontmatter={frontmatterWithLockedDateLine(frontmatter, lockedDateLine)}
       initialCheck={remote.isInitialCheck}
       onContentOpenChange={setContentOpen}
       onDestinationChange={handleDestinationChange}
       onFrontmatterChange={(value) => {
+        const next = frontmatterWithLockedDateLine(value, lockedDateLine)
         setContentOpen(true)
-        setFrontmatter(value)
+        setFrontmatter(next)
         frontmatterPersisted.current = true
-        updateSettings({ frontmatter: value })
+        updateSettings({ frontmatter: next })
       }}
       onPublish={() => void handlePublish()}
       onRetry={() => void remote.refresh()}
@@ -365,7 +378,9 @@ export function ArticlePublishContainer({
       checkError={remote.error}
       hasChanges={hasChanges}
       selectedDestinationId={selectedDestinationId}
-      slug={slug}
+      templateFrontmatter={frontmatter}
+      publishedSlug={publishedPathMatchesTemplate}
+      slug={publishedPathMatchesTemplate ? target.slug : slug}
       targetFrontmatter={targetFrontmatter}
     />
   )
