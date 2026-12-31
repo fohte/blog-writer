@@ -463,8 +463,8 @@ export const markdownBlockWidgets: Extension = [
   cardLinkEditorStateField,
   markdownImageCaptionStateField,
   EditorView.domEventHandlers({
-    mousedown(_event, view) {
-      rememberMarkdownImageCaptionBodyMouseDown(view)
+    mousedown(event, view) {
+      if (event.button === 0) rememberMarkdownImageCaptionBodyMouseDown(view)
       return false
     },
   }),
@@ -474,6 +474,9 @@ export const markdownBlockWidgets: Extension = [
         update.view,
         update.startState,
         update.changes,
+        !update.transactions.some((transaction) =>
+          transaction.isUserEvent('input.type'),
+        ),
       )
   }),
   blockWidgetStateField,

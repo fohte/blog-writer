@@ -59,6 +59,32 @@ describe('Markdown image captions', () => {
     })
   })
 
+  it('keeps the caret in place while editing within the caption', async () => {
+    const source = '![before](https://image.example.test/photo.png)'
+    const { body, content } = mountMarkdownEditor(source)
+    const input = content?.querySelector<HTMLTextAreaElement>(
+      'figcaption textarea',
+    )
+    if (!input) throw new Error('The image caption input did not mount')
+
+    await userEvent.fill(input, 'before')
+    input.setSelectionRange(3, 3)
+    await userEvent.keyboard('XY')
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      end: input.selectionEnd,
+      start: input.selectionStart,
+      value: input.value,
+    })
+    expect(readOutput()).toEqual({
+      body: '![befXYore](https://image.example.test/photo.png)',
+      end: 5,
+      start: 5,
+      value: 'befXYore',
+    })
+  })
+
   it('keeps caption editing active when text is inserted at the image start', async () => {
     const markdown = '![before](https://image.example.test/photo.png)'
     const { body, content } = mountMarkdownEditor(markdown)
@@ -827,6 +853,60 @@ describe('Markdown image captions', () => {
         empty: true,
         head: expectedPosition,
       },
+    })
+  })
+
+  it('finishes caption editing when the window loses focus during a mouse press', async () => {
+    const source = '![before](https://image.example.test/photo.png)\nAfter'
+    const { body, content } = mountMarkdownEditor(source)
+    const view = content ? EditorView.findFromDOM(content) : null
+    const input = content?.querySelector<HTMLTextAreaElement>(
+      'figcaption textarea',
+    )
+    if (!view || !input) throw new Error('The image editor did not mount')
+
+    await userEvent.fill(input, 'edited')
+    const position = body.toJSON().indexOf('After') + 2
+    const coords = view.coordsAtPos(position)
+    if (!coords) throw new Error('The body position did not have coordinates')
+    const point = {
+      x: (coords.left + coords.right) / 2,
+      y: (coords.top + coords.bottom) / 2,
+    }
+    const target = document.elementFromPoint(point.x, point.y)
+    if (!target) throw new Error('The clicked body position has no element')
+    target.dispatchEvent(
+      new MouseEvent('mousedown', {
+        bubbles: true,
+        button: 0,
+        buttons: 1,
+        cancelable: true,
+        clientX: point.x,
+        clientY: point.y,
+        detail: 1,
+      }),
+    )
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 80)
+    })
+    const editingWhileHeld =
+      view.state.field(markdownImageCaptionStateField)?.id !== undefined
+    window.dispatchEvent(new Event('blur'))
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        resolve()
+      })
+    })
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      editing: view.state.field(markdownImageCaptionStateField),
+      editingWhileHeld,
+    })
+    expect(readOutput()).toEqual({
+      body: '![edited](https://image.example.test/photo.png)\nAfter',
+      editing: null,
+      editingWhileHeld: true,
     })
   })
 
