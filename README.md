@@ -64,7 +64,7 @@ The destination's preview build must report a GitHub deployment for the article 
 
 ### Frontmatter field images
 
-`GET /api/export/{destination_id}/frontmatter-fields/{key}/images` resolves the image field's configured `directory` and reads it on the destination's `base_branch`. It returns top-level files with `.avif`, `.gif`, `.jpg`, `.jpeg`, `.png`, `.svg`, or `.webp` extensions (case-insensitive), using GitHub's `download_url` and response order. Callers provide only the destination ID and field key. GitHub's Contents API returns up to 1,000 entries per directory, so larger directories may yield an incomplete list.
+`GET /api/export/{destination_id}/frontmatter-fields/{key}/images` resolves the image field's configured `directory` and reads it on the destination's `base_branch`. The response includes that `directory` and top-level files with `.avif`, `.gif`, `.jpg`, `.jpeg`, `.png`, `.svg`, or `.webp` extensions (case-insensitive), using GitHub's `download_url` and response order. Callers provide only the destination ID and field key. GitHub's Contents API returns up to 1,000 entries per directory, so larger directories may yield an incomplete list.
 
 ## Run the container image
 
