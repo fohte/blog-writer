@@ -1,4 +1,7 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use tokio::task::JoinSet;
@@ -19,16 +22,21 @@ const MAX_OGP_HREFS_PER_ARTICLE: usize = 50;
 
 #[derive(Debug, Eq, PartialEq)]
 struct OgpEntriesPlan {
+    original_entries: serde_json::Map<String, serde_json::Value>,
     entries: serde_json::Map<String, serde_json::Value>,
     missing_hrefs: Vec<String>,
+    hrefs_to_fetch: Vec<String>,
+    refresh_hrefs: HashSet<String>,
     overrides: HashMap<String, CardLinkOverrides>,
 }
 
 pub(super) struct PreparedOgpJson {
     path: String,
     sha: Option<String>,
+    original_entries: serde_json::Map<String, serde_json::Value>,
     entries: serde_json::Map<String, serde_json::Value>,
-    missing_hrefs: Vec<String>,
+    hrefs_to_fetch: Vec<String>,
+    refresh_hrefs: HashSet<String>,
     overrides: HashMap<String, CardLinkOverrides>,
 }
 
@@ -38,29 +46,36 @@ impl ExportService {
         destination: &ExportDestination,
         json_path: &str,
         reference: &str,
+        base_reference: Option<&str>,
         card_links: Vec<CardLink>,
         token: &str,
     ) -> Result<Option<PreparedOgpJson>, ExportError> {
         let remote_file = self
             .get_contents_file(destination, json_path, reference, token)
             .await?;
-        let entries = match remote_file.as_ref() {
-            Some(file) => {
-                serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&file.content)
-                    .map_err(|_| ExportError::InvalidResponse)?
-            }
-            None => serde_json::Map::new(),
-        };
+        let entries = parse_ogp_entries(remote_file.as_ref())?;
+        let base_entries =
+            match base_reference.filter(|base_reference| *base_reference != reference) {
+                Some(base_reference) => {
+                    let base_file = self
+                        .get_contents_file(destination, json_path, base_reference, token)
+                        .await?;
+                    parse_ogp_entries(base_file.as_ref())?
+                }
+                None => entries.clone(),
+            };
 
-        let Some(plan) = prepare_ogp_entries(entries, card_links)? else {
+        let Some(plan) = prepare_ogp_entries(entries, base_entries, card_links)? else {
             return Ok(None);
         };
 
         Ok(Some(PreparedOgpJson {
             path: json_path.to_owned(),
             sha: remote_file.map(|file| file.sha),
+            original_entries: plan.original_entries,
             entries: plan.entries,
-            missing_hrefs: plan.missing_hrefs,
+            hrefs_to_fetch: plan.hrefs_to_fetch,
+            refresh_hrefs: plan.refresh_hrefs,
             overrides: plan.overrides,
         }))
     }
@@ -73,10 +88,33 @@ impl ExportService {
         mut prepared: PreparedOgpJson,
         safe_fetch: Arc<dyn SafeFetchService>,
     ) -> Result<(), ExportError> {
-        for (href, value) in fetch_ogp_entries(&prepared.missing_hrefs, safe_fetch).await? {
-            prepared.entries.insert(href, value);
+        let mut refreshed_hrefs = HashSet::new();
+        for (href, metadata) in fetch_ogp_entries(&prepared.hrefs_to_fetch, safe_fetch).await? {
+            if prepared.refresh_hrefs.contains(&href) {
+                if metadata.available {
+                    replace_ogp_metadata(&mut prepared.entries, &href, &metadata);
+                    refreshed_hrefs.insert(href);
+                } else {
+                    tracing::warn!(href = %href, "OGP metadata refresh is unavailable");
+                }
+            } else {
+                let value = ogp_metadata_entry(&metadata);
+                prepared.entries.insert(href, value);
+            }
         }
-        apply_card_link_overrides(&mut prepared.entries, &prepared.overrides);
+        let overrides = prepared
+            .overrides
+            .iter()
+            .filter(|(href, _)| {
+                !prepared.refresh_hrefs.contains(*href) || refreshed_hrefs.contains(*href)
+            })
+            .map(|(href, fields)| (href.clone(), fields.clone()))
+            .collect();
+        apply_card_link_overrides(&mut prepared.entries, &overrides);
+
+        if prepared.entries == prepared.original_entries {
+            return Ok(());
+        }
 
         let mut content = serde_json::to_string_pretty(&prepared.entries)
             .map_err(|_| ExportError::InvalidResponse)?;
@@ -96,8 +134,21 @@ impl ExportService {
     }
 }
 
+fn parse_ogp_entries(
+    remote_file: Option<&super::RemoteFile>,
+) -> Result<serde_json::Map<String, serde_json::Value>, ExportError> {
+    match remote_file {
+        Some(file) => {
+            serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&file.content)
+                .map_err(|_| ExportError::InvalidResponse)
+        }
+        None => Ok(serde_json::Map::new()),
+    }
+}
+
 fn prepare_ogp_entries(
-    mut entries: serde_json::Map<String, serde_json::Value>,
+    original_entries: serde_json::Map<String, serde_json::Value>,
+    base_entries: serde_json::Map<String, serde_json::Value>,
     card_links: Vec<CardLink>,
 ) -> Result<Option<OgpEntriesPlan>, ExportError> {
     let mut hrefs = Vec::with_capacity(card_links.len());
@@ -109,22 +160,43 @@ fn prepare_ogp_entries(
         }
     }
 
-    let missing_hrefs: Vec<_> = hrefs
-        .into_iter()
-        .filter(|href| !entries.contains_key(href))
-        .collect();
+    let mut entries = original_entries.clone();
+    let mut missing_hrefs = Vec::new();
+    let mut hrefs_to_fetch = Vec::new();
+    let mut refresh_hrefs = HashSet::new();
+    let mut seen_hrefs = HashSet::new();
+    for href in hrefs {
+        if !seen_hrefs.insert(href.clone()) {
+            continue;
+        }
+        if !original_entries.contains_key(&href) {
+            missing_hrefs.push(href.clone());
+            if let Some(base_entry) = base_entries.get(&href) {
+                entries.insert(href, base_entry.clone());
+            } else {
+                hrefs_to_fetch.push(href);
+            }
+        } else if !base_entries.contains_key(&href) {
+            hrefs_to_fetch.push(href.clone());
+            refresh_hrefs.insert(href);
+        }
+    }
     if missing_hrefs.len() > MAX_OGP_HREFS_PER_ARTICLE {
         return Err(ExportError::TooManyOgpHrefs);
     }
 
-    let overrides_changed_entries = apply_card_link_overrides(&mut entries, &overrides);
-    if missing_hrefs.is_empty() && !overrides_changed_entries {
+    let mut entries_with_overrides = entries.clone();
+    apply_card_link_overrides(&mut entries_with_overrides, &overrides);
+    if missing_hrefs.is_empty() && refresh_hrefs.is_empty() && entries_with_overrides == entries {
         return Ok(None);
     }
 
     Ok(Some(OgpEntriesPlan {
+        original_entries,
         entries,
         missing_hrefs,
+        hrefs_to_fetch,
+        refresh_hrefs,
         overrides,
     }))
 }
@@ -132,7 +204,7 @@ fn prepare_ogp_entries(
 async fn fetch_ogp_entries(
     hrefs: &[String],
     safe_fetch: Arc<dyn SafeFetchService>,
-) -> Result<Vec<(String, serde_json::Value)>, ExportError> {
+) -> Result<Vec<(String, OgpResponse)>, ExportError> {
     let mut pending = hrefs.iter().enumerate();
     let mut fetches = JoinSet::new();
     for _ in 0..MAX_CONCURRENT_OGP_FETCHES {
@@ -154,21 +226,43 @@ async fn fetch_ogp_entries(
 
     let entries = results
         .into_iter()
-        .map(|(_, href, metadata)| {
-            let value = if metadata.available {
-                serde_json::json!({
-                    "title": metadata.title.unwrap_or_default(),
-                    "description": metadata.description.unwrap_or_default(),
-                    "image": metadata.image.unwrap_or_default(),
-                })
-            } else {
-                tracing::warn!(href = %href, "OGP metadata is unavailable");
-                serde_json::json!({ "title": "", "description": "", "image": "" })
-            };
-            (href, value)
-        })
+        .map(|(_, href, metadata)| (href, metadata))
         .collect();
     Ok(entries)
+}
+
+fn ogp_metadata_entry(metadata: &OgpResponse) -> serde_json::Value {
+    if !metadata.available {
+        return serde_json::json!({ "title": "", "description": "", "image": "" });
+    }
+    serde_json::json!({
+        "title": metadata.title.as_deref().unwrap_or_default(),
+        "description": metadata.description.as_deref().unwrap_or_default(),
+        "image": metadata.image.as_deref().unwrap_or_default(),
+    })
+}
+
+fn replace_ogp_metadata(
+    entries: &mut serde_json::Map<String, serde_json::Value>,
+    href: &str,
+    metadata: &OgpResponse,
+) {
+    let value = ogp_metadata_entry(metadata);
+    let Some(entry) = entries.get_mut(href) else {
+        return;
+    };
+    let Some(entry_object) = entry.as_object_mut() else {
+        *entry = value;
+        return;
+    };
+    let Some(metadata_object) = value.as_object() else {
+        return;
+    };
+    for field in ["title", "description", "image"] {
+        if let Some(value) = metadata_object.get(field) {
+            entry_object.insert(field.to_owned(), value.clone());
+        }
+    }
 }
 
 fn spawn_ogp_fetch(
@@ -213,7 +307,11 @@ fn apply_card_link_overrides(
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, path::PathBuf, sync::Arc};
+    use std::{
+        collections::{HashMap, HashSet},
+        path::PathBuf,
+        sync::Arc,
+    };
 
     use base64::{Engine, engine::general_purpose::STANDARD};
     use reqwest::Url;
@@ -226,13 +324,14 @@ mod tests {
 
     use crate::{
         config::{ExportConfig, ExportDestination, ExportFormat},
+        ogp::OgpResponse,
         safe_fetch::{FetchResponse, SafeFetchError, SafeFetchFuture, SafeFetchService},
     };
 
     use super::card_link_scan::test_support::card_link;
     use super::{
         CardLink, CardLinkOverrides, OgpEntriesPlan, apply_card_link_overrides, card_links,
-        prepare_ogp_entries,
+        ogp_metadata_entry, prepare_ogp_entries, replace_ogp_metadata,
     };
 
     use super::super::{ExportError, ExportService};
@@ -247,8 +346,8 @@ mod tests {
                 Err(SafeFetchError::DisallowedAddress)
             } else {
                 Url::parse(url)
-                    .map(|final_url| FetchResponse {
-                        final_url,
+                    .map(|_| FetchResponse {
+                        final_url: Url::parse("https://redirected.example/landing").unwrap(),
                         body: br#"<meta property="og:title" content="Fetched title"><meta property="og:description" content="Fetched description"><meta property="og:image" content="https://example.test/fetched.png">"#.to_vec(),
                         content_type: Some("text/html".to_owned()),
                     })
@@ -319,7 +418,68 @@ mod tests {
     }
 
     #[rstest]
+    #[case::object_preserves_unrelated_fields(
+        json!({
+            "title": "Previous title",
+            "description": "Previous description",
+            "image": "https://example.test/previous.png",
+            "provider": "Fictional publisher"
+        }),
+        json!({
+            "title": "",
+            "description": "Fetched description",
+            "image": "",
+            "provider": "Fictional publisher"
+        }),
+    )]
+    #[case::non_object_is_replaced(
+        json!("Previous value"),
+        json!({
+            "title": "",
+            "description": "Fetched description",
+            "image": ""
+        }),
+    )]
+    fn refresh_replaces_only_ogp_fields(
+        #[case] entry: serde_json::Value,
+        #[case] expected_entry: serde_json::Value,
+    ) {
+        let href = "https://example.test/guide";
+        let mut entries = Map::from_iter([(href.to_owned(), entry)]);
+        let metadata = OgpResponse {
+            available: true,
+            final_url: Some("https://redirected.example/page".to_owned()),
+            title: None,
+            description: Some("Fetched description".to_owned()),
+            image: None,
+        };
+        replace_ogp_metadata(&mut entries, href, &metadata);
+
+        assert_eq!(entries, Map::from_iter([(href.to_owned(), expected_entry)]));
+    }
+
+    #[test]
+    fn missing_fields_from_available_metadata_become_empty_strings() {
+        let metadata = OgpResponse {
+            available: true,
+            final_url: Some("https://redirected.example/page".to_owned()),
+            title: None,
+            description: None,
+            image: None,
+        };
+
+        assert_eq!(
+            ogp_metadata_entry(&metadata),
+            json!({ "title": "", "description": "", "image": "" })
+        );
+    }
+
+    #[rstest]
     #[case::existing_entry_without_overrides(
+        Map::from_iter([(
+            "https://example.test/guide".to_owned(),
+            json!({ "title": "Automatic title", "provider": "Example publisher" }),
+        )]),
         Map::from_iter([(
             "https://example.test/guide".to_owned(),
             json!({ "title": "Automatic title", "provider": "Example publisher" }),
@@ -332,13 +492,23 @@ mod tests {
             "https://example.test/guide".to_owned(),
             json!({ "title": "Automatic title", "provider": "Example publisher" }),
         )]),
+        Map::from_iter([(
+            "https://example.test/guide".to_owned(),
+            json!({ "title": "Automatic title", "provider": "Example publisher" }),
+        )]),
         vec![card_link("https://example.test/guide", Some("Written title"), None, None)],
         Some(OgpEntriesPlan {
+            original_entries: Map::from_iter([(
+                "https://example.test/guide".to_owned(),
+                json!({ "title": "Automatic title", "provider": "Example publisher" }),
+            )]),
             entries: Map::from_iter([(
                 "https://example.test/guide".to_owned(),
-                json!({ "title": "Written title", "provider": "Example publisher" }),
+                json!({ "title": "Automatic title", "provider": "Example publisher" }),
             )]),
             missing_hrefs: vec![],
+            hrefs_to_fetch: vec![],
+            refresh_hrefs: HashSet::new(),
             overrides: HashMap::from([(
                 "https://example.test/guide".to_owned(),
                 CardLinkOverrides {
@@ -354,15 +524,23 @@ mod tests {
             "https://example.test/guide".to_owned(),
             json!({ "title": "Written title", "provider": "Example publisher" }),
         )]),
+        Map::from_iter([(
+            "https://example.test/guide".to_owned(),
+            json!({ "title": "Written title", "provider": "Example publisher" }),
+        )]),
         vec![card_link("https://example.test/guide", Some("Written title"), None, None)],
         None,
     )]
     #[case::new_entry_is_scheduled_for_fetch(
         Map::new(),
+        Map::new(),
         vec![card_link("https://example.test/guide", Some("Written title"), None, None)],
         Some(OgpEntriesPlan {
+            original_entries: Map::new(),
             entries: Map::new(),
             missing_hrefs: vec!["https://example.test/guide".to_owned()],
+            hrefs_to_fetch: vec!["https://example.test/guide".to_owned()],
+            refresh_hrefs: HashSet::new(),
             overrides: HashMap::from([(
                 "https://example.test/guide".to_owned(),
                 CardLinkOverrides {
@@ -375,10 +553,11 @@ mod tests {
     )]
     fn plans_only_missing_fetches_and_changed_overrides(
         #[case] entries: Map<String, serde_json::Value>,
+        #[case] base_entries: Map<String, serde_json::Value>,
         #[case] links: Vec<CardLink>,
         #[case] expected: Option<OgpEntriesPlan>,
     ) {
-        let result = prepare_ogp_entries(entries, links);
+        let result = prepare_ogp_entries(entries, base_entries, links);
         let actual = match result {
             Ok(plan) => (true, plan),
             Err(_) => (false, None),
@@ -406,10 +585,17 @@ mod tests {
             .map(|href| card_link(href, None, None, None))
             .collect();
 
-        let actual = prepare_ogp_entries(entries.clone(), links).unwrap();
+        let actual = prepare_ogp_entries(entries.clone(), Map::new(), links).unwrap();
         let expected = Some(OgpEntriesPlan {
+            original_entries: entries.clone(),
             entries,
-            missing_hrefs,
+            missing_hrefs: missing_hrefs.clone(),
+            hrefs_to_fetch: existing_hrefs
+                .iter()
+                .chain(&missing_hrefs)
+                .cloned()
+                .collect(),
+            refresh_hrefs: existing_hrefs.into_iter().collect(),
             overrides: HashMap::new(),
         });
 
@@ -458,6 +644,7 @@ mod tests {
                 &destination,
                 "data/card-links.json",
                 "main",
+                None,
                 card_links(&article),
                 "example-token",
             )

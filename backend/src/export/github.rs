@@ -202,14 +202,16 @@ impl ExportService {
         let pull = self.find_open_pull(owner, repo, &branch, &token).await?;
 
         let ogp_update = if let Some(json_path) = &destination.ogp_json_path {
+            let reference = article_reference(
+                pull.as_ref(),
+                destination.base_branch.as_str(),
+                branch.as_str(),
+            );
             self.prepare_ogp_update(
                 destination,
                 json_path,
-                article_reference(
-                    pull.as_ref(),
-                    destination.base_branch.as_str(),
-                    branch.as_str(),
-                ),
+                reference,
+                pull.as_ref().map(|_| destination.base_branch.as_str()),
                 request,
                 &token,
             )
@@ -299,6 +301,7 @@ impl ExportService {
         destination: &ExportDestination,
         json_path: &str,
         reference: &str,
+        base_reference: Option<&str>,
         request: &ArticleContent,
         token: &str,
     ) -> Result<Option<ogp_json::PreparedOgpJson>, ExportError> {
@@ -316,8 +319,15 @@ impl ExportService {
         )
         .await?;
 
-        self.prepare_ogp_json(destination, json_path, reference, card_links, token)
-            .await
+        self.prepare_ogp_json(
+            destination,
+            json_path,
+            reference,
+            base_reference,
+            card_links,
+            token,
+        )
+        .await
     }
 
     async fn find_open_pull(
@@ -893,6 +903,10 @@ mod tests {
         mock_ogp_json_read_for_reference(fixture, ARTICLE_BRANCH, content).await;
     }
 
+    async fn mock_base_ogp_json_read(fixture: &Fixture, content: Option<&str>) {
+        mock_ogp_json_read_for_reference(fixture, "main", content).await;
+    }
+
     async fn mock_ogp_json_read_for_reference(
         fixture: &Fixture,
         reference: &str,
@@ -1133,6 +1147,11 @@ mod tests {
         mock_open_pull_article_commit_with_preflight(&fixture, article, Some("file-sha"), 200)
             .await;
         mock_ogp_json_read(&fixture, Some(existing)).await;
+        mock_base_ogp_json_read(
+            &fixture,
+            Some(r#"{"https://cached.example/page":{"title":"Cached title"}}"#),
+        )
+        .await;
         mock_ogp_json_commit(&fixture, &expected_content, Some("json-sha"), 200).await;
 
         let actual = fixture
@@ -1170,6 +1189,11 @@ mod tests {
         mock_open_pull_article_commit_with_preflight(&fixture, article, Some("file-sha"), 200)
             .await;
         mock_ogp_json_read(&fixture, Some(existing)).await;
+        mock_base_ogp_json_read(
+            &fixture,
+            Some(r#"{"https://cached.example/page":{"title":"Cached title"}}"#),
+        )
+        .await;
         Mock::given(method("PUT"))
             .and(path(format!(
                 "/repos/writer/notes/contents/{OGP_JSON_PATH}"
@@ -1199,6 +1223,240 @@ mod tests {
             (
                 Ok("https://github.example/writer/notes/pull/12".to_owned()),
                 vec![]
+            )
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn refreshes_article_branch_only_metadata_and_keeps_other_fields() {
+        let fixture = fixture().await;
+        let href = "https://branch-only.example/page";
+        let article = format!("<CardLink href=\"{href}\" title=\"Written title\" />");
+        let existing = json!({
+            (href): {
+                "title": "Previous title",
+                "description": "Previous description",
+                "image": "https://example.test/previous.png",
+                "provider": "Fictional publisher"
+            },
+            "https://orphan.example/page": {
+                "title": "Unrelated title",
+                "provider": "Other publisher"
+            }
+        });
+        let expected = json!({
+            (href): {
+                "title": "Written title",
+                "description": "Card description",
+                "image": "https://branch-only.example/card.png",
+                "provider": "Fictional publisher"
+            },
+            "https://orphan.example/page": {
+                "title": "Unrelated title",
+                "provider": "Other publisher"
+            }
+        });
+        mock_open_pull_article_commit_with_preflight(&fixture, &article, Some("file-sha"), 200)
+            .await;
+        mock_ogp_json_read(&fixture, Some(&serde_json::to_string(&existing).unwrap())).await;
+        mock_base_ogp_json_read(&fixture, Some("{}")).await;
+        mock_ogp_json_commit(
+            &fixture,
+            &expected_ogp_content(expected),
+            Some("json-sha"),
+            200,
+        )
+        .await;
+
+        let fetcher = TestFetcher::available();
+        let actual = fixture
+            .service
+            .publish_article(
+                &destination_with_ogp_json(),
+                ARTICLE_ID,
+                &ArticleContent {
+                    date: None,
+                    slug: SLUG.to_owned(),
+                    content: article,
+                    sha: Some("file-sha".to_owned()),
+                },
+                fetcher.clone(),
+            )
+            .await;
+
+        assert_eq!(
+            (actual, fetcher.calls.lock().unwrap().clone()),
+            (
+                Ok("https://github.example/writer/notes/pull/12".to_owned()),
+                vec![href.to_owned()]
+            )
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn leaves_a_branch_only_entry_unchanged_when_refresh_fails() {
+        let fixture = fixture().await;
+        let href = "https://unavailable.example/page";
+        let article = format!("<CardLink href=\"{href}\" title=\"Written title\" />");
+        let existing = json!({
+            (href): {
+                "title": "Previous title",
+                "description": "Previous description",
+                "image": "https://example.test/previous.png",
+                "provider": "Fictional publisher"
+            }
+        });
+        mock_open_pull_article_commit_with_preflight(&fixture, &article, Some("file-sha"), 200)
+            .await;
+        mock_ogp_json_read(&fixture, Some(&serde_json::to_string(&existing).unwrap())).await;
+        mock_base_ogp_json_read(&fixture, Some("{}")).await;
+        Mock::given(method("PUT"))
+            .and(path(format!(
+                "/repos/writer/notes/contents/{OGP_JSON_PATH}"
+            )))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&fixture.github)
+            .await;
+
+        let fetcher = TestFetcher::unavailable();
+        let actual = fixture
+            .service
+            .publish_article(
+                &destination_with_ogp_json(),
+                ARTICLE_ID,
+                &ArticleContent {
+                    date: None,
+                    slug: SLUG.to_owned(),
+                    content: article,
+                    sha: Some("file-sha".to_owned()),
+                },
+                fetcher.clone(),
+            )
+            .await;
+
+        assert_eq!(
+            (actual, fetcher.calls.lock().unwrap().clone()),
+            (
+                Ok("https://github.example/writer/notes/pull/12".to_owned()),
+                vec![href.to_owned()]
+            )
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn uses_base_entry_without_fetching_when_the_article_branch_is_missing_it() {
+        let fixture = fixture().await;
+        let href = "https://public.example/page";
+        let article = format!("<CardLink href=\"{href}\" title=\"Written title\" />");
+        let base = json!({
+            (href): {
+                "title": "Public title",
+                "description": "Public description",
+                "image": "https://example.test/public.png",
+                "provider": "Fictional publisher"
+            }
+        });
+        let expected = json!({
+            (href): {
+                "title": "Written title",
+                "description": "Public description",
+                "image": "https://example.test/public.png",
+                "provider": "Fictional publisher"
+            }
+        });
+        mock_open_pull_article_commit_with_preflight(&fixture, &article, Some("file-sha"), 200)
+            .await;
+        mock_ogp_json_read(&fixture, Some("{}")).await;
+        mock_base_ogp_json_read(&fixture, Some(&serde_json::to_string(&base).unwrap())).await;
+        mock_ogp_json_commit(
+            &fixture,
+            &expected_ogp_content(expected),
+            Some("json-sha"),
+            200,
+        )
+        .await;
+
+        let fetcher = TestFetcher::available();
+        let actual = fixture
+            .service
+            .publish_article(
+                &destination_with_ogp_json(),
+                ARTICLE_ID,
+                &ArticleContent {
+                    date: None,
+                    slug: SLUG.to_owned(),
+                    content: article,
+                    sha: Some("file-sha".to_owned()),
+                },
+                fetcher.clone(),
+            )
+            .await;
+
+        assert_eq!(
+            (actual, fetcher.calls.lock().unwrap().clone()),
+            (
+                Ok("https://github.example/writer/notes/pull/12".to_owned()),
+                vec![]
+            )
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn skips_commit_when_refreshed_json_values_are_unchanged() {
+        let fixture = fixture().await;
+        let href = "https://stable.example/page";
+        let article = format!("<CardLink href=\"{href}\" />");
+        let existing = json!({
+            (href): {
+                "title": "Card title",
+                "description": "Card description",
+                "image": "https://stable.example/card.png",
+                "provider": "Fictional publisher"
+            }
+        });
+        mock_open_pull_article_commit_with_preflight(&fixture, &article, Some("file-sha"), 200)
+            .await;
+        mock_ogp_json_read(&fixture, Some(&serde_json::to_string(&existing).unwrap())).await;
+        mock_base_ogp_json_read(&fixture, Some("{}")).await;
+        Mock::given(method("PUT"))
+            .and(path(format!(
+                "/repos/writer/notes/contents/{OGP_JSON_PATH}"
+            )))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&fixture.github)
+            .await;
+
+        let fetcher = TestFetcher::available();
+        let actual = fixture
+            .service
+            .publish_article(
+                &destination_with_ogp_json(),
+                ARTICLE_ID,
+                &ArticleContent {
+                    date: None,
+                    slug: SLUG.to_owned(),
+                    content: article,
+                    sha: Some("file-sha".to_owned()),
+                },
+                fetcher.clone(),
+            )
+            .await;
+
+        assert_eq!(
+            (actual, fetcher.calls.lock().unwrap().clone()),
+            (
+                Ok("https://github.example/writer/notes/pull/12".to_owned()),
+                vec![href.to_owned()]
             )
         );
         fixture.github.verify().await;
@@ -1667,6 +1925,47 @@ mod tests {
                     slug: SLUG.to_owned(),
                     content: article.to_owned(),
                     sha: None,
+                },
+                fetcher.clone(),
+            )
+            .await;
+
+        assert_eq!(
+            (actual, fetcher.calls.lock().unwrap().clone()),
+            (Err(ExportError::InvalidResponse), vec![])
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn rejects_invalid_base_ogp_json_without_committing() {
+        let fixture = fixture().await;
+        let article = "<CardLink href=\"https://card.example/page\" />";
+        mock_open_pull(&fixture).await;
+        mock_article_contents_read(
+            &fixture,
+            FILE_PATH,
+            ARTICLE_BRANCH,
+            Some(article),
+            Some("file-sha"),
+        )
+        .await;
+        mock_ogp_json_read(&fixture, Some("{}")).await;
+        mock_base_ogp_json_read(&fixture, Some("[]")).await;
+        mock_no_github_writes(&fixture).await;
+
+        let fetcher = TestFetcher::available();
+        let actual = fixture
+            .service
+            .publish_article(
+                &destination_with_ogp_json(),
+                ARTICLE_ID,
+                &ArticleContent {
+                    date: None,
+                    slug: SLUG.to_owned(),
+                    content: article.to_owned(),
+                    sha: Some("file-sha".to_owned()),
                 },
                 fetcher.clone(),
             )
