@@ -1,6 +1,6 @@
 import { StateEffect, StateField, type Transaction } from '@codemirror/state'
 
-export type MarkdownImageCaptionRange = Readonly<{ from: number; to: number }>
+type MarkdownImageCaptionRange = Readonly<{ from: number; to: number }>
 
 export type ActiveMarkdownImageCaption = Readonly<{
   altRange: MarkdownImageCaptionRange
