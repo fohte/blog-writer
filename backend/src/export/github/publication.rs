@@ -3,9 +3,8 @@ use std::sync::Arc;
 use crate::{config::ExportDestination, safe_fetch::SafeFetchService};
 
 use super::{
-    ArticleContent, CreatePullRequest, CreatedPullResponse, ExportError, ExportService,
-    article_branch, article_location, compare, ogp_json, successful_response,
-    validate_article_target,
+    ArticleContent, CreatePullRequest, ExportError, ExportService, PullResponse, article_branch,
+    article_location, compare, ogp_json, successful_response, validate_article_target,
 };
 
 pub(super) async fn publish_article(
@@ -154,7 +153,7 @@ async fn create_pull_request(
         .await?;
     let response = successful_response(response).await?;
     response
-        .json::<CreatedPullResponse>()
+        .json::<PullResponse>()
         .await
         .map(|pull| pull.html_url)
         .map_err(|_| ExportError::InvalidResponse)

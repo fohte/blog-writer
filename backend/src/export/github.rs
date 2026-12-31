@@ -1,9 +1,9 @@
 mod article_location;
 mod commit;
+mod compare;
 mod contents;
 mod ogp_json;
 mod publication;
-mod pull_files;
 mod pulls;
 
 use std::{fs, sync::Arc, time::Duration};
@@ -83,12 +83,6 @@ struct TokenResponse {
 
 #[derive(Debug, Deserialize)]
 struct PullResponse {
-    number: u64,
-    html_url: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct CreatedPullResponse {
     html_url: String,
 }
 
@@ -642,14 +636,7 @@ mod tests {
     }
 
     async fn mock_pulls(fixture: &Fixture, pulls: serde_json::Value) {
-        let mut pulls = pulls;
-        let open_pull_number = pulls.as_array_mut().and_then(|pulls| {
-            let first = pulls.first_mut()?;
-            if first.get("number").is_none() {
-                first["number"] = json!(12);
-            }
-            first.get("number").and_then(serde_json::Value::as_u64)
-        });
+        let has_open_pull = pulls.as_array().is_some_and(|pulls| !pulls.is_empty());
         Mock::given(method("GET"))
             .and(path("/repos/writer/notes/pulls"))
             .and(query_param("state", "open"))
@@ -662,8 +649,8 @@ mod tests {
             .expect(1)
             .mount(&fixture.github)
             .await;
-        if let Some(number) = open_pull_number {
-            mock_open_pull_head_and_files(fixture, number).await;
+        if has_open_pull {
+            mock_open_pull_head_and_files(fixture).await;
         }
     }
 
@@ -677,7 +664,7 @@ mod tests {
             .await;
     }
 
-    async fn mock_open_pull_head_and_files(fixture: &Fixture, number: u64) {
+    async fn mock_open_pull_head_and_files(fixture: &Fixture) {
         Mock::given(method("GET"))
             .and(path(format!(
                 "/repos/writer/notes/git/ref/heads/{ARTICLE_BRANCH}"
@@ -689,15 +676,16 @@ mod tests {
             .expect(1)
             .mount(&fixture.github)
             .await;
-        mock_pull_files(fixture, number, json!([])).await;
+        mock_compare_files(fixture, json!([])).await;
     }
 
-    async fn mock_pull_files(fixture: &Fixture, number: u64, files: serde_json::Value) {
+    async fn mock_compare_files(fixture: &Fixture, files: serde_json::Value) {
         Mock::given(method("GET"))
-            .and(path(format!("/repos/writer/notes/pulls/{number}/files")))
-            .and(query_param("per_page", "100"))
+            .and(path(format!(
+                "/repos/writer/notes/compare/main...{BRANCH_HEAD_SHA}"
+            )))
             .and(github_auth())
-            .respond_with(ResponseTemplate::new(200).set_body_json(files))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "files": files })))
             .expect(1)
             .mount(&fixture.github)
             .await;
@@ -714,7 +702,6 @@ mod tests {
             ))
             .and(github_auth())
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
-                "number": 12,
                 "html_url": "https://github.example/writer/notes/pull/12",
                 "state": "open"
             }])))
@@ -732,7 +719,7 @@ mod tests {
             .expect(1)
             .mount(&fixture.github)
             .await;
-        mock_pull_files(fixture, 12, files).await;
+        mock_compare_files(fixture, files).await;
     }
 
     async fn mock_open_pull_list(fixture: &Fixture) {
@@ -746,14 +733,13 @@ mod tests {
             ))
             .and(github_auth())
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
-                "number": 12,
                 "html_url": "https://github.example/writer/notes/pull/12",
                 "state": "open"
             }])))
             .expect(1)
             .mount(&fixture.github)
             .await;
-        mock_pull_files(fixture, 12, json!([])).await;
+        mock_compare_files(fixture, json!([])).await;
     }
 
     async fn mock_exact_graphql_commit(
@@ -1101,6 +1087,52 @@ mod tests {
         )
         .await;
         mock_no_github_writes(&fixture).await;
+
+        let actual = fixture
+            .service
+            .publish_article(
+                &destination(),
+                ARTICLE_ID,
+                &publish_request(Some("file-sha")),
+                TestFetcher::unavailable(),
+            )
+            .await;
+
+        assert_eq!(
+            actual,
+            Ok("https://github.example/writer/notes/pull/12".to_owned())
+        );
+        fixture.github.verify().await;
+        fixture.octo_sts.verify().await;
+    }
+
+    #[tokio::test]
+    async fn commits_only_old_article_deletions_when_target_content_is_unchanged() {
+        let fixture = fixture().await;
+        mock_open_pull_with_files(
+            &fixture,
+            json!([
+                { "filename": "posts/old-entry.mdx", "status": "added" },
+                { "filename": FILE_PATH, "status": "added" }
+            ]),
+        )
+        .await;
+        mock_article_contents_read(
+            &fixture,
+            FILE_PATH,
+            BRANCH_HEAD_SHA,
+            Some(BODY),
+            Some("file-sha"),
+        )
+        .await;
+        mock_exact_graphql_commit(
+            &fixture,
+            BRANCH_HEAD_SHA,
+            &[],
+            &["posts/old-entry.mdx"],
+            &format!("Publish {FILE_PATH}"),
+        )
+        .await;
 
         let actual = fixture
             .service
