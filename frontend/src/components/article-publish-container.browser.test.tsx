@@ -328,6 +328,12 @@ function buttonState(label: string) {
   return button === undefined ? null : { label, disabled: button.disabled }
 }
 
+function buttonElement(label: string) {
+  return [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+    ({ textContent }) => textContent === label,
+  )
+}
+
 function readFrontmatterInputState(input: HTMLTextAreaElement) {
   const description = input
     .getAttribute('aria-describedby')
@@ -376,6 +382,23 @@ async function waitForReact(callback: () => void) {
 async function waitForButton(name: string) {
   await waitForReact(() => {
     if (buttonState(name) === null) throw new Error(`Waiting for ${name}`)
+  })
+}
+
+async function waitForButtonFocus(name: string) {
+  await waitForReact(() => {
+    const button = buttonElement(name)
+    if (button === undefined || document.activeElement !== button) {
+      throw new Error(`Waiting for ${name} to receive focus`)
+    }
+  })
+}
+
+async function waitForPreviewPolling() {
+  await waitForReact(() => {
+    if (vi.getTimerCount() !== 1) {
+      throw new Error('Waiting for preview polling to start')
+    }
   })
 }
 
@@ -1422,6 +1445,7 @@ describe('ArticlePublishContainer', () => {
       resolveFileResponse?.(Response.json(fileResponse()))
     })
     await waitForButton('PR #14 を更新')
+    await waitForButtonFocus('変更')
 
     expectState(
       {
@@ -1500,6 +1524,7 @@ describe('ArticlePublishContainer', () => {
     await act(async () => {
       await userEvent.keyboard('{Escape}')
     })
+    await waitForButtonFocus('変更')
 
     expectState(
       {
@@ -2824,6 +2849,7 @@ describe('ArticlePublishContainer', () => {
     renderPublish({}, { destinations: [previewDestination] })
     await waitForButton('PR #14 を更新')
     await waitForButton('◐ preview を作成中')
+    await waitForPreviewPolling()
     await act(async () => {
       await vi.advanceTimersByTimeAsync(15_000)
     })
@@ -3314,6 +3340,7 @@ describe('ArticlePublishContainer', () => {
     previewResponses.push(response({ preview: { status: 'building' } }))
     renderPublish({}, { destinations: [previewDestination] })
     await waitForButton('◐ preview を作成中')
+    await waitForPreviewPolling()
     act(() => root?.unmount())
     root = undefined
     await act(async () => {
@@ -3389,9 +3416,7 @@ describe('ArticlePublishContainer', () => {
     )
     renderPublish({}, { destinations: [previewDestination] })
     await waitForButton('◐ preview を作成中')
-    await act(async () => {
-      await Promise.resolve()
-    })
+    await waitForPreviewPolling()
     await act(async () => {
       await vi.advanceTimersByTimeAsync(15_000)
     })
