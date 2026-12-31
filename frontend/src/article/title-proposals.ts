@@ -73,11 +73,7 @@ export function listPendingTitleProposals(doc: Y.Doc): TitleProposal[] {
   return readPendingProposals(doc).map(({ proposal }) => proposal)
 }
 
-/** Settles every pending suggestion, because the others were made for the title that is being replaced. */
-export function acceptTitleProposal(doc: Y.Doc, id: string): void {
-  settleTitleProposal(doc, id, 'accepted')
-}
-
+/** Accepting one title makes every other pending title suggestion obsolete. */
 export function settleTitleProposal(
   doc: Y.Doc,
   id: string,
@@ -92,8 +88,4 @@ export function settleTitleProposal(
         )
     }
   })
-}
-
-export function rejectTitleProposal(doc: Y.Doc, id: string): void {
-  settleTitleProposal(doc, id, 'rejected')
 }

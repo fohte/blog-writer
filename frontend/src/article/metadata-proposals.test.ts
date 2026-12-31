@@ -230,7 +230,7 @@ describe('article metadata proposals', () => {
     ).toEqual(expected)
   })
 
-  it('lists valid pending slugs newest first', () => {
+  it('lists only well-formed pending slugs newest first', () => {
     const doc = new Y.Doc()
     writeProposal(doc, 'slugProposals', 'older', {
       ...pending,
@@ -242,6 +242,23 @@ describe('article metadata proposals', () => {
       createdAt: '2026-12-02T00:00:00.000Z',
       original: '',
       replacement: 'newer-slug',
+    })
+    writeProposal(doc, 'slugProposals', 'bad-original', {
+      ...pending,
+      original: undefined,
+      replacement: 'bad-original-slug',
+    })
+    writeProposal(doc, 'slugProposals', 'bad-date', {
+      ...pending,
+      createdAt: 'December 3, 2026',
+      original: '',
+      replacement: 'bad-date-slug',
+    })
+    writeProposal(doc, 'slugProposals', 'settled', {
+      ...pending,
+      status: 'accepted',
+      original: '',
+      replacement: 'settled-slug',
     })
 
     expect(listPendingSlugProposals(doc)).toEqual([

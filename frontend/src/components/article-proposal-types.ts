@@ -1,11 +1,11 @@
-export type SuggestionNavigation = {
+type SuggestionNavigation = {
   current: number
   total: number
   onNext: () => void
   onPrevious: () => void
 }
 
-export type ArticleProposalField = {
+type ArticleProposalField = {
   original: string
   replacement: string
 }

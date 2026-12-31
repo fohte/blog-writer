@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
 
 import {
-  acceptTitleProposal,
   listPendingTitleProposals,
-  rejectTitleProposal,
+  settleTitleProposal,
 } from '#article/title-proposals'
 
 const stored = {
@@ -71,18 +70,18 @@ describe('title proposals', () => {
   it.each([
     {
       name: 'accepting one rejects the other pending suggestions',
-      decide: acceptTitleProposal,
+      status: 'accepted' as const,
       expected: { older: 'accepted', newer: 'rejected', settled: 'rejected' },
     },
     {
       name: 'rejecting one leaves the others pending',
-      decide: rejectTitleProposal,
+      status: 'rejected' as const,
       expected: { older: 'rejected', newer: 'pending', settled: 'rejected' },
     },
-  ])('$name', ({ decide, expected }) => {
+  ])('$name', ({ status, expected }) => {
     const doc = writeTitleProposals(threeProposals)
 
-    decide(doc, 'older')
+    settleTitleProposal(doc, 'older', status)
 
     expect(readStatuses(doc)).toEqual(expected)
   })

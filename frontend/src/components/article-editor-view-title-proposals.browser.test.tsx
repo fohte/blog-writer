@@ -95,11 +95,15 @@ function render({
   slug,
   layout = 'desktop',
   saves = true,
+  titleSaves = saves,
+  slugSaves = saves,
 }: {
   title?: string
   slug?: string
   layout?: 'desktop' | 'mobile'
   saves?: boolean
+  titleSaves?: boolean
+  slugSaves?: boolean
 } = {}) {
   currentTitle = title
   currentSlug = slug
@@ -121,18 +125,18 @@ function render({
         onCloseExport={() => {}}
         onOpenExport={() => {}}
         onSlugChange={(nextSlug) => {
-          if (saves) {
+          if (slugSaves) {
             currentSlug = nextSlug
             setSlugState(nextSlug)
           }
-          return saves
+          return slugSaves
         }}
         onTitleChange={(nextTitle) => {
-          if (saves) {
+          if (titleSaves) {
             currentTitle = nextTitle
             setTitleState(nextTitle)
           }
-          return saves
+          return titleSaves
         }}
         slug={slugState}
         title={titleState}
@@ -851,6 +855,116 @@ describe('slug and paired metadata suggestions in the article editor', () => {
     })
   })
 
+  it('opens a slug-only suggestion with Tab from the slug input', async () => {
+    writeSlugProposal('slug', { replacement: 'new-slug' })
+    render({ slug: 'old-slug' })
+    await click('slug を変更')
+    await press('{Tab}')
+
+    const readOutput = () => ({
+      screen: metadataScreen(),
+      statuses: statuses('slugProposals'),
+    })
+    expect(readOutput()).toEqual({
+      screen: {
+        title: 'Old title',
+        titleDiff: undefined,
+        slug: 'old-slug',
+        slugInput: undefined,
+        slugDiff: 'oldnew-slug',
+        markers: [],
+        actions: ['slug を置き換えslug却下 Esc採用 Tab'],
+        acceptDisabled: false,
+        selected: { title: false, slug: false },
+      },
+      statuses: { slug: 'pending' },
+    })
+  })
+
+  it('moves between slug suggestions with Option+]', async () => {
+    writeSlugProposal('older', { replacement: 'older-slug' })
+    writeSlugProposal('newer', {
+      replacement: 'newer-slug',
+      createdAt: '2026-12-02T00:00:00.000Z',
+    })
+    render({ slug: 'old-slug' })
+    await click('slug の提案を開く')
+    const newest = metadataScreen()
+    await press(nextKey)
+
+    const readOutput = () => ({ newest, next: metadataScreen() })
+    expect(readOutput()).toEqual({
+      newest: {
+        title: 'Old title',
+        titleDiff: undefined,
+        slug: 'old-slug',
+        slugInput: undefined,
+        slugDiff: 'oldnewer-slug',
+        markers: [],
+        actions: [
+          `slug を置き換え · 1 / 2newer${altLabel}] 次の提案却下 Esc採用 Tab`,
+        ],
+        acceptDisabled: false,
+        selected: { title: false, slug: false },
+      },
+      next: {
+        title: 'Old title',
+        titleDiff: undefined,
+        slug: 'old-slug',
+        slugInput: undefined,
+        slugDiff: 'older-slug',
+        markers: [],
+        actions: [
+          `slug を置き換え · 2 / 2older${altLabel}] 次の提案却下 Esc採用 Tab`,
+        ],
+        acceptDisabled: false,
+        selected: { title: false, slug: false },
+      },
+    })
+  })
+
+  it('does not accept a stale slug-only suggestion with Tab and shows an empty original', async () => {
+    writeSlugProposal('slug', { original: '', replacement: 'new-slug' })
+    render({ slug: 'rewritten-slug' })
+
+    await click('slug の提案を開く')
+    const opened = metadataScreen()
+    await press('{Tab}')
+    const afterTab = {
+      slug: currentSlug,
+      status: statuses('slugProposals'),
+    }
+    await click('今の値を置き換える')
+
+    const readOutput = () => ({
+      opened,
+      afterTab,
+      slug: currentSlug,
+      status: statuses('slugProposals'),
+    })
+    expect(readOutput()).toEqual({
+      opened: {
+        title: 'Old title',
+        titleDiff: undefined,
+        slug: 'rewritten-slug',
+        slugInput: undefined,
+        slugDiff: 'rewrittennew-slug',
+        markers: [],
+        actions: [
+          '! 提案のあとに書き換えられています。上は今の値との差分です。提案時のslug: (空)slug を置き換えslug却下 Esc今の値を置き換える',
+        ],
+        acceptDisabled: false,
+        selected: { title: false, slug: false },
+      },
+      afterTab: {
+        slug: 'rewritten-slug',
+        status: { slug: 'pending' },
+      },
+      slug: 'new-slug',
+      status: { slug: 'accepted' },
+    })
+  })
+
   it.each([
     {
       name: 'accepts title and slug together',
@@ -1114,6 +1228,60 @@ describe('slug and paired metadata suggestions in the article editor', () => {
       slug: 'old-slug',
       open: true,
       statuses: { slug: 'pending' },
+    })
+  })
+
+  it.each([
+    {
+      name: 'keeps the title pending when its save fails',
+      titleSaves: false,
+      slugSaves: true,
+      title: 'Old title',
+      slug: 'paired-slug',
+      titleStatus: 'pending',
+      slugStatus: 'accepted',
+      markers: ['タイトルの提案を開く'],
+    },
+    {
+      name: 'keeps the slug pending when its save fails',
+      titleSaves: true,
+      slugSaves: false,
+      title: 'paired-title',
+      slug: 'old-slug',
+      titleStatus: 'accepted',
+      slugStatus: 'pending',
+      markers: ['slug の提案を開く'],
+    },
+  ])('$name', async (scenario) => {
+    writeTitleProposal('pair', { replacement: 'paired-title' })
+    writeSlugProposal('pair', { replacement: 'paired-slug' })
+    render({
+      slug: 'old-slug',
+      titleSaves: scenario.titleSaves,
+      slugSaves: scenario.slugSaves,
+    })
+
+    await click('タイトルと slug の提案を開く')
+    await click('両方を採用 Tab')
+
+    const readOutput = () => ({
+      title: currentTitle,
+      slug: currentSlug,
+      titleStatuses: statuses('titleProposals'),
+      slugStatuses: statuses('slugProposals'),
+      markers: Array.from(
+        host.querySelectorAll<HTMLButtonElement>(
+          'button[aria-label*="提案を開く"]',
+        ),
+        (button) => button.getAttribute('aria-label'),
+      ),
+    })
+    expect(readOutput()).toEqual({
+      title: scenario.title,
+      slug: scenario.slug,
+      titleStatuses: { pair: scenario.titleStatus },
+      slugStatuses: { pair: scenario.slugStatus },
+      markers: scenario.markers,
     })
   })
 
