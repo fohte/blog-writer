@@ -159,6 +159,7 @@ export const OpenPullRequest: Story = {
       number: 14,
       state: 'open',
       url: 'https://github.com/example/site/pull/14',
+      published: false,
     },
   },
 }

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
@@ -22,6 +22,8 @@ pub struct ArticlePull {
     pub number: u64,
     pub state: ArticlePullState,
     pub url: String,
+    /// Whether a merged pull request for the article appears among the 100 newest pull requests in the repository.
+    pub published: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -64,12 +66,20 @@ impl ExportService {
             .await
             .map_err(|_| ExportError::InvalidResponse)?;
 
-        let mut seen = HashSet::new();
-        Ok(pulls
+        let mut seen = HashMap::<String, usize>::new();
+        let mut article_pulls = Vec::<ArticlePull>::new();
+        for pull in pulls
             .into_iter()
             .filter_map(|pull| to_article_pull(owner, pull))
-            .filter(|pull| seen.insert(pull.article_id.clone()))
-            .collect())
+        {
+            if let Some(index) = seen.get(&pull.article_id) {
+                article_pulls[*index].published |= pull.published;
+            } else {
+                seen.insert(pull.article_id.clone(), article_pulls.len());
+                article_pulls.push(pull);
+            }
+        }
+        Ok(article_pulls)
     }
 }
 
@@ -92,5 +102,6 @@ fn to_article_pull(owner: &str, pull: PullListItem) -> Option<ArticlePull> {
         number: pull.number,
         state,
         url: pull.html_url,
+        published: state == ArticlePullState::Merged,
     })
 }

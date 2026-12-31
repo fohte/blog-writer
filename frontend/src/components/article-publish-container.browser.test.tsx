@@ -300,7 +300,12 @@ async function exerciseConflictRefresh() {
   renderPublish()
   getResponses.push({
     status: 200,
-    payload: { content: 'Old body', sha: 'base-sha' },
+    payload: {
+      path: 'posts/sample-post.md',
+      content: 'Old body',
+      sha: 'base-sha',
+      published: null,
+    },
   })
   postResponses.push({ status: 409, payload: { error: 'The file changed.' } })
   await clickAndWait('差分を見る', waitForDiff)
@@ -324,7 +329,12 @@ async function exerciseConflictRefresh() {
   const refreshingState = readConflictState(hasButton('PR を作成'))
   await act(async () => {
     resolvePendingGet?.(
-      Response.json({ content: 'Latest body', sha: 'latest-sha' }),
+      Response.json({
+        path: 'posts/sample-post.md',
+        content: 'Latest body',
+        sha: 'latest-sha',
+        published: null,
+      }),
     )
     await pendingRefresh
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
@@ -505,7 +515,12 @@ beforeEach(() => {
         method === 'GET'
           ? (getResponses.shift() ?? {
               status: 200,
-              payload: { content: 'Old body', sha: 'base-sha' },
+              payload: {
+                path: 'posts/sample-post.md',
+                content: 'Old body',
+                sha: 'base-sha',
+                published: null,
+              },
             })
           : (postResponses.shift() ?? {
               status: 200,
@@ -1372,7 +1387,10 @@ describe('ArticlePublishContainer', () => {
       },
       { destinations: [datedDestination] },
     )
-    getResponses.push({ status: 200, payload: { content: null, sha: null } })
+    getResponses.push({
+      status: 200,
+      payload: { path: null, content: null, sha: null, published: null },
+    })
 
     expect(readPublishSummary()).toEqual({
       facts: [
@@ -1489,9 +1507,11 @@ describe('ArticlePublishContainer', () => {
     getResponses.push({
       status: 200,
       payload: {
+        path: 'posts/sample-post.md',
         content:
           "---\ntitle: 'Sample article'\ndate: '2026-01-15'\n---\n\nOld line",
         sha: 'base-sha',
+        published: null,
       },
     })
 
@@ -1514,6 +1534,7 @@ describe('ArticlePublishContainer', () => {
           number: 14,
           state: 'open',
           url: 'https://github.com/example/site/pull/14',
+          published: false,
         },
       },
     )
@@ -1548,6 +1569,7 @@ describe('ArticlePublishContainer', () => {
           number: 11,
           state: 'merged',
           url: 'https://github.com/example/site/pull/11',
+          published: true,
         },
       },
     )
@@ -1673,7 +1695,7 @@ describe('ArticlePublishContainer', () => {
     renderPublish()
     getResponses.push({
       status: 200,
-      payload: { content: null, sha: null },
+      payload: { path: null, content: null, sha: null, published: null },
     })
     await clickAndWait('差分を見る', waitForDiff)
     const diffContents = readDiffContents()

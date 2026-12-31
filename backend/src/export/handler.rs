@@ -11,7 +11,9 @@ use crate::{
     app::AppState,
     config::{ExportDestination, ExportFormat},
     error::{ApiJson, AppError, ErrorResponse},
-    export::github::{ArticleContent, ArticlePull, ExportError, validate_article_target},
+    export::github::{
+        ArticleContent, ArticlePull, ExportError, PublishedArticle, validate_article_target,
+    },
     images,
 };
 
@@ -49,10 +51,25 @@ pub struct SlugQuery {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ArticleFileResponse {
+    /// Current article file path, or null when no file exists.
+    #[schema(required = true)]
+    pub path: Option<String>,
     #[schema(required = true)]
     pub content: Option<String>,
     #[schema(required = true)]
     pub sha: Option<String>,
+    /// Published path and frontmatter date, or null when the article has not been published.
+    #[schema(required = true)]
+    pub published: Option<PublishedArticleResponse>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PublishedArticleResponse {
+    /// Path of the article file on the base branch.
+    pub path: String,
+    /// Frontmatter date with surrounding quotes removed, or null when it is absent.
+    #[schema(required = true)]
+    pub date: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -100,7 +117,7 @@ pub async fn list_destinations(
         ("destination_id" = String, Path, description = "Configured export destination ID")
     ),
     responses(
-        (status = 200, description = "Newest pull request of each article, among the 100 newest pull requests of the destination", body = ArticlePullListResponse),
+        (status = 200, description = "Newest pull request of each article among the 100 newest pull requests of the destination, with whether any pull request for the article among those 100 newest repository pull requests has been merged", body = ArticlePullListResponse),
         (status = 404, description = "Destination not found", body = ErrorResponse),
         (status = 503, description = "Export publishing is not configured", body = ErrorResponse)
     )
@@ -128,7 +145,7 @@ pub async fn list_article_pulls(
         SlugQuery
     ),
     responses(
-        (status = 200, description = "Current article file contents, or null when the file does not exist", body = ArticleFileResponse),
+        (status = 200, description = "Current article file path and contents, with the published path and frontmatter date when the article has been published", body = ArticleFileResponse),
         (status = 400, description = "Invalid article ID, slug, or date", body = ErrorResponse),
         (status = 404, description = "Destination not found", body = ErrorResponse),
         (status = 503, description = "Export publishing is not configured", body = ErrorResponse)
@@ -141,20 +158,23 @@ pub async fn get_article_file(
 ) -> Result<Json<ArticleFileResponse>, AppError> {
     let export = state.export.as_ref().ok_or(AppError::ExportUnavailable)?;
     let destination = find_destination(export.destinations(), &destination_id)?;
-    let file = export
+    let article = export
         .get_article_file(destination, &article_id, query.date.as_deref(), &query.slug)
         .await
         .map_err(map_export_error)?;
+    let (content, sha) = match article.file {
+        Some(file) => (
+            Some(images::restore_draft_links(&state, file.content).await?),
+            Some(file.sha),
+        ),
+        None => (None, None),
+    };
 
-    Ok(Json(match file {
-        Some(file) => ArticleFileResponse {
-            content: Some(images::restore_draft_links(&state, file.content).await?),
-            sha: Some(file.sha),
-        },
-        None => ArticleFileResponse {
-            content: None,
-            sha: None,
-        },
+    Ok(Json(ArticleFileResponse {
+        path: article.path,
+        content,
+        sha,
+        published: article.published.map(to_published_article_response),
     }))
 }
 
@@ -168,7 +188,7 @@ pub async fn get_article_file(
     request_body = PublishArticleRequest,
     responses(
         (status = 200, description = "Pull request URL", body = PublishArticleResponse),
-        (status = 400, description = "Invalid article ID, slug, or date; an occupied article path; no changes to publish; or more than 50 unregistered HTTP(S) CardLink hrefs", body = ErrorResponse),
+        (status = 400, description = "Invalid article ID, slug, or date; an occupied article path; a change to a published article path or to its date when frontmatter has one; no changes to publish; or more than 50 unregistered HTTP(S) CardLink hrefs", body = ErrorResponse),
         (status = 404, description = "Destination not found", body = ErrorResponse),
         (status = 409, description = "Remote file changed; fetch its current version before retrying", body = ErrorResponse),
         (status = 422, description = "The article links to an image that is not stored", body = ErrorResponse),
@@ -241,6 +261,18 @@ fn map_export_error(error: ExportError) -> AppError {
             status: axum::http::StatusCode::BAD_REQUEST,
             message: "The requested article path already contains another file".to_owned(),
         },
+        ExportError::PublishedArticleConflict { path, date } => {
+            let message = match date {
+                Some(date) => format!(
+                    "Published article is at `{path}` with date `{date}`. Use that path and date to update it"
+                ),
+                None => format!("Published article is at `{path}`. Use that path to update it"),
+            };
+            AppError::Client {
+                status: axum::http::StatusCode::BAD_REQUEST,
+                message,
+            }
+        }
         ExportError::NoChanges => AppError::Client {
             status: axum::http::StatusCode::BAD_REQUEST,
             message: "There are no changes to publish".to_owned(),
@@ -255,5 +287,12 @@ fn map_export_error(error: ExportError) -> AppError {
                 .to_owned(),
         },
         other => AppError::Internal(other.to_string()),
+    }
+}
+
+fn to_published_article_response(published: PublishedArticle) -> PublishedArticleResponse {
+    PublishedArticleResponse {
+        path: published.path,
+        date: published.date,
     }
 }

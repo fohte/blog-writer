@@ -148,6 +148,7 @@ export const WithPullRequests: Story = {
             number: 14,
             state: 'open',
             url: 'https://github.com/example/site/pull/14',
+            published: false,
           }
         : articleId === 'article-c'
           ? {
@@ -155,6 +156,7 @@ export const WithPullRequests: Story = {
               number: 11,
               state: 'merged',
               url: 'https://github.com/example/site/pull/11',
+              published: true,
             }
           : undefined,
   },

@@ -202,6 +202,7 @@ describe('ArticleExportContainer', () => {
         number: 11,
         state: 'merged',
         url: 'https://github.com/example/site/pull/11',
+        published: true,
       },
     })
     const readOutput = () => ({
