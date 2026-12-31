@@ -2,6 +2,10 @@ import { err, ok, okAsync, Result, ResultAsync } from 'neverthrow'
 import { v7 } from 'uuid'
 import * as Y from 'yjs'
 
+import {
+  type ArticlePublication,
+  parseArticlePublication,
+} from '#article/article-publication'
 import { readBody } from '#article/body'
 import { DEFAULT_ARTICLE_TITLE, TRASH_RETENTION_MS } from '#article/constants'
 import { listMemos } from '#article/memos'
@@ -51,6 +55,7 @@ export type Article = {
   exportDestinationId?: string
   exportSlug?: string
   exportFrontmatter?: string
+  publication?: ArticlePublication
 }
 
 export type TrashedArticle = Article & { trashedAt: number }
@@ -274,6 +279,7 @@ class SyncClient implements SyncClientApi {
         const exportDestinationId = entry.get('exportDestinationId')
         const exportSlug = entry.get('exportSlug')
         const exportFrontmatter = entry.get('exportFrontmatter')
+        const publication = parseArticlePublication(entry.get('publication'))
         return {
           id,
           createdAt: typeof createdAt === 'number' ? createdAt : 0,
@@ -292,6 +298,7 @@ class SyncClient implements SyncClientApi {
           ...(typeof exportFrontmatter === 'string'
             ? { exportFrontmatter }
             : {}),
+          ...(publication === undefined ? {} : { publication }),
         }
       })
       .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))

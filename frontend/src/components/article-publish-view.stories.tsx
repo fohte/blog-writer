@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
+import type { ArticlePublication } from '#article/article-publication'
 import sampleOgpImageUrl from '#components/article-publish-ogp-image-fixture.svg?url'
 import { ArticlePublishView } from '#components/article-publish-view'
 import type { ExportDestination } from '#lib/article-export-api'
@@ -74,6 +75,27 @@ type Story = StoryObj<typeof meta>
 export const Different: Story = {
   name: 'the article differs from the open pull request',
   args: { frontmatter: 'title: "Sample entry"\ndate: 2032-04-09' },
+}
+
+const runningPublication: ArticlePublication = {
+  destination_id: 'sample-site',
+  pull_number: 14,
+  pull_url: 'https://github.com/example/blog/pull/14',
+  slug: 'sample-entry',
+  date_to_apply: '2032-04-09T05:16:00+09:00',
+  path: 'posts/2032-04-09-sample-entry.md',
+  article_paths: ['posts/2032-04-09-sample-entry.md'],
+  is_update: false,
+  source_sha: 'fictional-source-sha',
+  desired_content_sha256: 'fictional-content-sha256',
+  started_at: 1_965_000_000_000,
+  confirmed_commit: null,
+  status: 'running',
+  stage: 'ci_wait',
+  checks_done: 2,
+  checks_total: 4,
+  waiting_for_generated_commits: false,
+  failure: null,
 }
 
 export const PublishedDifferent: Story = {
@@ -169,6 +191,7 @@ export const MergedPull: Story = {
     hasChanges: false,
     response: {
       ...openFile,
+      published: { path: 'posts/sample-entry.md', date: '2032-04-09' },
       pull_request: { ...openFile.pull_request, state: 'merged' },
     },
   },
@@ -182,8 +205,33 @@ export const MergedPullContents: Story = {
     hasChanges: false,
     response: {
       ...openFile,
+      published: { path: 'posts/sample-entry.md', date: '2032-04-09' },
       pull_request: { ...openFile.pull_request, state: 'merged' },
     },
+  },
+}
+
+export const PublicationRunning: Story = {
+  name: 'the pull request stays locked while production publication runs',
+  args: {
+    publication: runningPublication,
+    response: undefined,
+    hasChanges: undefined,
+    remoteStatus: 'failed',
+    preview: {
+      status: 'ready',
+      url: 'https://preview.example.test/sample-entry',
+    },
+    previewOgpState: { status: 'ready', imageUrl: sampleOgpImageUrl },
+  },
+}
+
+export const PublicationRunningDuringInitialCheck: Story = {
+  name: 'publication progress stays visible during the initial destination check',
+  args: {
+    ...PublicationRunning.args,
+    initialCheck: true,
+    remoteStatus: 'checking',
   },
 }
 

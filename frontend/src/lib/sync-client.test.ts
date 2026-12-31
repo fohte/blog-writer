@@ -268,6 +268,49 @@ afterEach(() => {
 })
 
 describe('createSyncClient', () => {
+  it('lists valid publication progress from the article index', async () => {
+    const entry = new Y.Map<unknown>()
+    const publication = {
+      destination_id: 'sample-site',
+      pull_number: 14,
+      pull_url: 'https://github.com/example/blog/pull/14',
+      slug: 'sample-entry',
+      date_to_apply: '2032-04-09T05:16:00+09:00',
+      path: 'posts/2032-04-09-sample-entry.md',
+      article_paths: ['posts/2032-04-09-sample-entry.md'],
+      is_update: false,
+      source_sha: 'fictional-source-sha',
+      desired_content_sha256: 'fictional-content-sha256',
+      started_at: 1_965_000_000_000,
+      confirmed_commit: null,
+      status: 'running',
+      stage: 'ci_wait',
+      checks_done: 2,
+      checks_total: 4,
+      waiting_for_generated_commits: false,
+      failure: null,
+    }
+    entry.set('createdAt', 1_800_000_000_000)
+    entry.set('title', 'Sample article')
+    entry.set('publication', publication)
+    const index = new Y.Doc()
+    index.getMap<Y.Map<unknown>>('articles').set('sample-article', entry)
+    const storage = new Map([['article-index', Y.encodeStateAsUpdate(index)]])
+    index.destroy()
+    const { client } = createFixture(storage)
+    await client.start()
+
+    expect(client.listArticles()).toEqual([
+      {
+        id: 'sample-article',
+        createdAt: 1_800_000_000_000,
+        title: 'Sample article',
+        publication,
+      },
+    ])
+    client.destroy()
+  })
+
   it('restores indexed articles and opens a websocket for each document at startup', async () => {
     const storage = new Map<string, Uint8Array>()
     const savedIndex = new Y.Doc()

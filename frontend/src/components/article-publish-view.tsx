@@ -13,53 +13,17 @@ import {
   formatPublishedArticleDate,
 } from '#article/article-publish-content'
 import { getArticleExportTargetState } from '#article/export'
+import { ArticlePublishCheckFailure } from '#components/article-publish-check-failure'
 import { ArticlePublishDiffView } from '#components/article-publish-diff-view'
 import { ArticlePublishFrontmatter } from '#components/article-publish-frontmatter'
 import { ArticlePublishOgpImage } from '#components/article-publish-ogp-image'
+import { ArticlePublishPrStatus } from '#components/article-publish-pr-status'
 import { ArticlePublishPreviewAction } from '#components/article-publish-preview-action'
+import { ArticlePublishPublication } from '#components/article-publish-publication'
 import { ArticlePublishSlug } from '#components/article-publish-slug'
-import type { ArticlePreviewOgpState } from '#hooks/use-article-preview-ogp'
-import type {
-  ArticleFileResponse,
-  ArticlePreview,
-  ExportDestination,
-} from '#lib/article-export-api'
-import type { ArticleFileSyncChangedLine } from '#lib/article-file-sync-diff-lines'
+import type { ArticlePublishViewProps } from '#components/article-publish-view.types'
 
-export type ArticlePublishViewProps = {
-  destinations: ExportDestination[]
-  selectedDestinationId?: string | undefined
-  destinationSelectionOpen?: boolean | undefined
-  destinationUnavailable?: boolean | undefined
-  slug: string
-  publishedSlug?: boolean | undefined
-  lockedDateLine?: string | undefined
-  frontmatter: string
-  templateFrontmatter?: string | undefined
-  targetFrontmatter: string
-  response?: ArticleFileResponse | undefined
-  changeLines: ArticleFileSyncChangedLine[]
-  hasChanges?: boolean | undefined
-  remoteStatus: 'idle' | 'checking' | 'ready' | 'failed'
-  initialCheck?: boolean | undefined
-  checkError?: string | undefined
-  actionBusy?: boolean | undefined
-  actionError?: string | undefined
-  bodyError?: string | undefined
-  canPublish?: boolean | undefined
-  contentOpen?: boolean | undefined
-  preview?: ArticlePreview | undefined
-  previewOgpState?: ArticlePreviewOgpState | undefined
-  onPreviewOgpRetry: () => void
-  onPreviewOgpImageLoad: (imageUrl: string) => void
-  onPreviewOgpImageError: (imageUrl: string) => void
-  onDestinationChange: (destinationId: string) => void
-  onSlugChange: (slug: string | undefined) => boolean
-  onFrontmatterChange: (frontmatter: string) => void
-  onRetry: () => void
-  onContentOpenChange: (open: boolean) => void
-  onPublish: () => void
-}
+export type { ArticlePublishViewProps }
 
 export function ArticlePublishView({
   destinations,
@@ -73,6 +37,11 @@ export function ArticlePublishView({
   templateFrontmatter,
   targetFrontmatter,
   response,
+  publication,
+  publicationRequestPending = false,
+  publicationRefreshPending = false,
+  publicationRequestDate,
+  publicationRequestFailure,
   changeLines,
   hasChanges,
   remoteStatus,
@@ -94,6 +63,7 @@ export function ArticlePublishView({
   onRetry,
   onContentOpenChange,
   onPublish,
+  onStartPublication = () => undefined,
 }: ArticlePublishViewProps) {
   const [slugEditing, setSlugEditing] = useState(slug === '')
   const isSlugEditing = slugEditing && !publishedSlug
@@ -113,6 +83,18 @@ export function ArticlePublishView({
   const dateUnavailable = exportTargetState.dateIssue === 'missing'
   const slugUnavailable = exportTargetState.slugIssue !== undefined
   const pull = response?.pull_request ?? undefined
+  const publicationAwaitingRefresh =
+    publication?.status === 'published' &&
+    (publicationRefreshPending ||
+      remoteStatus !== 'ready' ||
+      response?.published?.path !== publication.path ||
+      (pull !== undefined &&
+        pull.number === publication.pull_number &&
+        pull.state !== 'merged'))
+  const publicationRunning =
+    publication?.status === 'running' ||
+    publicationRequestPending ||
+    publicationAwaitingRefresh
   const publishedMessage =
     remoteStatus !== 'ready' || response === undefined
       ? undefined
@@ -127,29 +109,44 @@ export function ArticlePublishView({
     pull?.state === 'open' ? `PR #${String(pull.number)}` : undefined
   const updatedAt = formatArticleFileUpdatedAt(response?.updated_at ?? null)
   const sameOpenPull =
-    remoteStatus === 'ready' && hasChanges === false && pull?.state === 'open'
+    !publicationRunning &&
+    remoteStatus === 'ready' &&
+    hasChanges === false &&
+    pull?.state === 'open'
       ? pull
       : undefined
   const sameMergedPull =
     remoteStatus === 'ready' && hasChanges === false && pull?.state === 'merged'
       ? pull
       : undefined
+  const prStepComplete =
+    publicationRunning ||
+    sameOpenPull !== undefined ||
+    sameMergedPull !== undefined ||
+    (remoteStatus === 'ready' &&
+      hasChanges === false &&
+      articleIsPublished &&
+      pull?.state !== 'open')
   const noPullAndNoChanges =
     remoteStatus === 'ready' && hasChanges === false && pull === undefined
-  const isDifferent = remoteStatus === 'ready' && hasChanges === true
+  const isDifferent =
+    !publicationRunning && remoteStatus === 'ready' && hasChanges === true
   const showPrIntroduction =
-    sameOpenPull === undefined && sameMergedPull === undefined
+    !publicationRunning &&
+    sameOpenPull === undefined &&
+    sameMergedPull === undefined
   const showInvalidPublishAction =
     remoteStatus !== 'checking' && (slugUnavailable || dateUnavailable)
   const showDetails =
-    isDifferent ||
-    (contentOpen &&
-      (sameOpenPull !== undefined || sameMergedPull !== undefined)) ||
-    noPullAndNoChanges ||
-    (remoteStatus === 'ready' && hasChanges === undefined) ||
-    ((remoteStatus === 'checking' || remoteStatus === 'failed') &&
-      !initialCheck) ||
-    remoteStatus === 'idle'
+    !publicationRunning &&
+    (isDifferent ||
+      (contentOpen &&
+        (sameOpenPull !== undefined || sameMergedPull !== undefined)) ||
+      noPullAndNoChanges ||
+      (remoteStatus === 'ready' && hasChanges === undefined) ||
+      ((remoteStatus === 'checking' || remoteStatus === 'failed') &&
+        !initialCheck) ||
+      remoteStatus === 'idle')
 
   useEffect(() => {
     if (publishedSlug) setSlugEditing(false)
@@ -166,6 +163,7 @@ export function ArticlePublishView({
 
   if (
     initialCheck &&
+    !publicationRunning &&
     selectedDestinationId !== undefined &&
     bodyError === undefined &&
     (remoteStatus === 'idle' ||
@@ -173,22 +171,39 @@ export function ArticlePublishView({
       remoteStatus === 'ready')
   ) {
     return (
-      <section aria-label="PR" className="flex flex-col gap-5">
-        <p
-          className="text-sm leading-relaxed text-muted-foreground-strong"
-          role="status"
-        >
-          公開先と本文を比べています…
-        </p>
-      </section>
+      <ArticlePublishPrStatus
+        initialCheck={initialCheck}
+        selectedDestinationId={selectedDestinationId}
+        bodyError={bodyError}
+        checkError={checkError}
+        remoteStatus={remoteStatus}
+        publicationRunning={publicationRunning}
+        publication={publication}
+        hasChanges={hasChanges}
+        updatedAt={updatedAt}
+        contentOpen={contentOpen}
+        onContentOpenChange={onContentOpenChange}
+        onRetry={onRetry}
+      />
     )
   }
 
-  if (initialCheck && remoteStatus === 'failed') {
+  if (initialCheck && !publicationRunning && remoteStatus === 'failed') {
     return (
-      <section aria-label="PR" className="flex flex-col items-start gap-3">
-        <CheckFailure message={checkError} onRetry={onRetry} />
-      </section>
+      <ArticlePublishPrStatus
+        initialCheck={initialCheck}
+        selectedDestinationId={selectedDestinationId}
+        bodyError={bodyError}
+        checkError={checkError}
+        remoteStatus={remoteStatus}
+        publicationRunning={publicationRunning}
+        publication={publication}
+        hasChanges={hasChanges}
+        updatedAt={updatedAt}
+        contentOpen={contentOpen}
+        onContentOpenChange={onContentOpenChange}
+        onRetry={onRetry}
+      />
     )
   }
 
@@ -199,269 +214,253 @@ export function ArticlePublishView({
           {publishedMessage}
         </p>
       )}
-      <section aria-label="PR" className="flex flex-col gap-5">
-        <div className="flex gap-3 md:gap-4">
-          <span
-            aria-hidden="true"
-            className={`flex size-6 shrink-0 items-center justify-center border font-mono text-xs font-bold ${sameOpenPull !== undefined || sameMergedPull !== undefined ? 'border-muted-foreground-strong text-foreground' : 'border-foreground bg-foreground text-background'}`}
-          >
-            {sameOpenPull !== undefined || sameMergedPull !== undefined
-              ? '✓'
-              : '1'}
-          </span>
-          <div className="flex min-w-0 flex-1 flex-col gap-3.5">
-            <div className="flex flex-col gap-1">
-              <h2 className="text-base font-bold leading-6">PR</h2>
-              {showPrIntroduction ? (
-                <p className="text-sm leading-relaxed text-muted-foreground-strong">
-                  記事の PR を GitHub
-                  に作り、更新します。読者にはまだ見えません。
+      <div className="relative flex flex-col gap-8 before:pointer-events-none before:absolute before:bottom-3 before:left-3 before:top-3 before:w-px before:bg-border">
+        <section aria-label="PR" className="relative flex flex-col gap-5">
+          <div className="flex gap-3 md:gap-4">
+            <span
+              aria-hidden="true"
+              className={`relative z-10 flex size-6 shrink-0 items-center justify-center border font-mono text-xs font-bold ${prStepComplete ? 'border-muted-foreground-strong bg-background text-foreground' : 'border-foreground bg-foreground text-background'}`}
+            >
+              {prStepComplete ? '✓' : '1'}
+            </span>
+            <div className="flex min-w-0 flex-1 flex-col gap-3.5">
+              <div className="flex flex-col gap-1">
+                <h2 className="text-base font-bold leading-6">PR</h2>
+                {showPrIntroduction ? (
+                  <p className="text-sm leading-relaxed text-muted-foreground-strong">
+                    記事の PR を GitHub
+                    に作り、更新します。読者にはまだ見えません。
+                  </p>
+                ) : null}
+              </div>
+
+              <ArticlePublishPrStatus
+                initialCheck={false}
+                selectedDestinationId={selectedDestinationId}
+                bodyError={bodyError}
+                checkError={checkError}
+                remoteStatus={remoteStatus}
+                publicationRunning={publicationRunning}
+                publication={publication}
+                hasChanges={hasChanges}
+                updatedAt={updatedAt}
+                sameOpenPull={sameOpenPull}
+                sameMergedPull={sameMergedPull}
+                contentOpen={contentOpen}
+                onContentOpenChange={onContentOpenChange}
+                onRetry={onRetry}
+              />
+
+              {showDetails ? (
+                <dl
+                  className="grid min-w-0 gap-x-4 gap-y-2 text-xs leading-relaxed text-muted-foreground-strong md:gap-x-4"
+                  style={{ gridTemplateColumns: 'max-content minmax(0, 1fr)' }}
+                >
+                  <dt className="pt-1">公開先</dt>
+                  <dd className="min-w-0 font-mono text-foreground">
+                    {selectedDestination !== undefined &&
+                    !destinationSelectorOpen ? (
+                      <div className="flex min-h-7 min-w-0 items-center gap-3">
+                        <span className="min-w-0 wrap-anywhere">
+                          {selectedDestination.repository} ·{' '}
+                          {selectedDestination.base_branch}
+                        </span>
+                        {articleIsPublished ? null : (
+                          <button
+                            className="shrink-0 cursor-pointer whitespace-nowrap text-xs text-muted-foreground-strong underline underline-offset-4 disabled:cursor-not-allowed"
+                            disabled={actionBusy}
+                            onClick={() => {
+                              setDestinationSelectorOpen(true)
+                            }}
+                            ref={destinationChangeButtonRef}
+                            type="button"
+                          >
+                            変更
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-1">
+                        <Select
+                          disabled={actionBusy || destinations.length === 0}
+                          onOpenChange={(open) => {
+                            if (!open && selectedDestinationId !== undefined) {
+                              restoreDestinationFocus.current = true
+                            }
+                            setDestinationSelectorOpen(open)
+                          }}
+                          onValueChange={(value) => {
+                            if (value === null) return
+                            restoreDestinationFocus.current = true
+                            setDestinationSelectorOpen(false)
+                            onDestinationChange(value)
+                          }}
+                          open={destinationSelectorOpen}
+                          value={selectedDestinationId ?? null}
+                        >
+                          <SelectTrigger
+                            aria-label="公開先"
+                            className="h-8 w-fit min-w-48"
+                          >
+                            <SelectValue placeholder="公開先を選択" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {destinations.map(({ id }) => (
+                              <SelectItem key={id} value={id}>
+                                {id}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        {destinationUnavailable ? (
+                          <p className="text-xs text-foreground" role="status">
+                            保存済みの公開先は利用できません。公開先を選び直してください。
+                          </p>
+                        ) : null}
+                      </div>
+                    )}
+                  </dd>
+
+                  <ArticlePublishSlug
+                    disabled={actionBusy}
+                    editing={isSlugEditing}
+                    frontmatter={targetFrontmatter}
+                    published={publishedSlug}
+                    onEditingChange={setSlugEditing}
+                    onSlugChange={onSlugChange}
+                    pathTemplate={selectedDestination?.path_template ?? ''}
+                    slug={slug}
+                  />
+
+                  <ArticlePublishFrontmatter
+                    dateUnavailable={dateUnavailable}
+                    disabled={actionBusy}
+                    frontmatter={frontmatter}
+                    lockedDateLine={lockedDateLine}
+                    onChange={onFrontmatterChange}
+                    templateFrontmatter={templateFrontmatter}
+                  />
+                </dl>
+              ) : null}
+
+              {remoteStatus === 'checking' && !initialCheck ? (
+                <p
+                  className="text-sm leading-relaxed text-muted-foreground-strong"
+                  role="status"
+                >
+                  公開先と本文を比べています…
                 </p>
               ) : null}
-            </div>
 
-            {sameOpenPull !== undefined ? (
-              <p className="text-sm leading-relaxed text-muted-foreground-strong">
-                <PullLink number={sameOpenPull.number} url={sameOpenPull.url} />
-                {' は本文と同じ内容です'}
-                {updatedAt === undefined ? '' : ` (${updatedAt} に更新)`}。{' '}
-                <button
-                  className="whitespace-nowrap text-muted-foreground-strong underline underline-offset-4"
-                  onClick={() => {
-                    onContentOpenChange(!contentOpen)
-                  }}
-                  type="button"
+              {remoteStatus === 'failed' && !initialCheck ? (
+                <ArticlePublishCheckFailure
+                  message={checkError}
+                  onRetry={onRetry}
+                />
+              ) : null}
+
+              {bodyError !== undefined || actionError !== undefined ? (
+                <p
+                  aria-live="assertive"
+                  className="text-sm text-destructive"
+                  role="alert"
                 >
-                  {contentOpen ? '内容を閉じる' : '内容を見る'}
-                </button>
-              </p>
-            ) : null}
+                  {bodyError ?? actionError}
+                </p>
+              ) : null}
 
-            {sameMergedPull !== undefined ? (
-              <p className="text-sm leading-relaxed text-muted-foreground-strong">
-                <PullLink
-                  number={sameMergedPull.number}
-                  url={sameMergedPull.url}
-                />{' '}
-                をマージしました。
-              </p>
-            ) : null}
+              {isDifferent && changeLines.length > 0 ? (
+                <ArticlePublishDiffView lines={changeLines} />
+              ) : null}
 
-            {showDetails ? (
-              <dl
-                className="grid min-w-0 gap-x-4 gap-y-2 text-xs leading-relaxed text-muted-foreground-strong md:gap-x-4"
-                style={{ gridTemplateColumns: 'max-content minmax(0, 1fr)' }}
-              >
-                <dt className="pt-1">公開先</dt>
-                <dd className="min-w-0 font-mono text-foreground">
-                  {selectedDestination !== undefined &&
-                  !destinationSelectorOpen ? (
-                    <div className="flex min-h-7 min-w-0 items-center gap-3">
-                      <span className="min-w-0 wrap-anywhere">
-                        {selectedDestination.repository} ·{' '}
-                        {selectedDestination.base_branch}
-                      </span>
-                      {articleIsPublished ? null : (
-                        <button
-                          className="shrink-0 cursor-pointer whitespace-nowrap text-xs text-muted-foreground-strong underline underline-offset-4 disabled:cursor-not-allowed"
-                          disabled={actionBusy}
-                          onClick={() => {
-                            setDestinationSelectorOpen(true)
-                          }}
-                          ref={destinationChangeButtonRef}
-                          type="button"
-                        >
-                          変更
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="flex flex-col gap-1">
-                      <Select
-                        disabled={actionBusy || destinations.length === 0}
-                        onOpenChange={(open) => {
-                          if (!open && selectedDestinationId !== undefined) {
-                            restoreDestinationFocus.current = true
-                          }
-                          setDestinationSelectorOpen(open)
-                        }}
-                        onValueChange={(value) => {
-                          if (value === null) return
-                          restoreDestinationFocus.current = true
-                          setDestinationSelectorOpen(false)
-                          onDestinationChange(value)
-                        }}
-                        open={destinationSelectorOpen}
-                        value={selectedDestinationId ?? null}
-                      >
-                        <SelectTrigger
-                          aria-label="公開先"
-                          className="h-8 w-fit min-w-48"
-                        >
-                          <SelectValue placeholder="公開先を選択" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {destinations.map(({ id }) => (
-                            <SelectItem key={id} value={id}>
-                              {id}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {destinationUnavailable ? (
-                        <p className="text-xs text-foreground" role="status">
-                          保存済みの公開先は利用できません。公開先を選び直してください。
-                        </p>
-                      ) : null}
-                    </div>
-                  )}
-                </dd>
+              {actionBusy ? (
+                <p
+                  className="text-sm text-muted-foreground-strong"
+                  role="status"
+                >
+                  {pullLabel === undefined
+                    ? 'PR を作成しています…'
+                    : `${pullLabel} を更新しています…`}
+                </p>
+              ) : null}
 
-                <ArticlePublishSlug
-                  disabled={actionBusy}
-                  editing={isSlugEditing}
-                  frontmatter={targetFrontmatter}
-                  published={publishedSlug}
-                  onEditingChange={setSlugEditing}
-                  onSlugChange={onSlugChange}
-                  pathTemplate={selectedDestination?.path_template ?? ''}
-                  slug={slug}
-                />
+              {!publicationRunning &&
+              contentOpen &&
+              sameOpenPull !== undefined ? (
+                <p className="text-sm leading-relaxed text-muted-foreground-strong">
+                  ここを変えると、もう一度 PR の更新が必要になります。
+                </p>
+              ) : null}
 
-                <ArticlePublishFrontmatter
-                  dateUnavailable={dateUnavailable}
-                  disabled={actionBusy}
-                  frontmatter={frontmatter}
-                  lockedDateLine={lockedDateLine}
-                  onChange={onFrontmatterChange}
-                  templateFrontmatter={templateFrontmatter}
-                />
-              </dl>
-            ) : null}
+              {publicationRunning ||
+              isDifferent ||
+              showInvalidPublishAction ||
+              sameOpenPull !== undefined ? (
+                <div className="flex w-full flex-col items-stretch gap-3 md:w-auto md:flex-row md:flex-wrap md:items-start">
+                  {!publicationRunning &&
+                  (isDifferent || showInvalidPublishAction) ? (
+                    <Button
+                      disabled={
+                        actionBusy ||
+                        isSlugEditing ||
+                        slugUnavailable ||
+                        dateUnavailable ||
+                        !canPublish
+                      }
+                      className="article-publish-action-text h-12 w-full md:article-publish-action-text-desktop md:h-9 md:w-auto"
+                      onClick={onPublish}
+                      type="button"
+                      variant="solid"
+                    >
+                      {pullLabel === undefined
+                        ? 'PR を作成'
+                        : `${pullLabel} を更新`}
+                    </Button>
+                  ) : null}
+                  <ArticlePublishPreviewAction preview={preview} />
+                </div>
+              ) : null}
 
-            {remoteStatus === 'checking' && !initialCheck ? (
-              <p
-                className="text-sm leading-relaxed text-muted-foreground-strong"
-                role="status"
-              >
-                公開先と本文を比べています…
-              </p>
-            ) : null}
-
-            {remoteStatus === 'failed' && !initialCheck ? (
-              <CheckFailure message={checkError} onRetry={onRetry} />
-            ) : null}
-
-            {bodyError !== undefined || actionError !== undefined ? (
-              <p
-                aria-live="assertive"
-                className="text-sm text-destructive"
-                role="alert"
-              >
-                {bodyError ?? actionError}
-              </p>
-            ) : null}
-
-            {isDifferent && changeLines.length > 0 ? (
-              <ArticlePublishDiffView lines={changeLines} />
-            ) : null}
-
-            {actionBusy ? (
-              <p className="text-sm text-muted-foreground-strong" role="status">
-                {pullLabel === undefined
-                  ? 'PR を作成しています…'
-                  : `${pullLabel} を更新しています…`}
-              </p>
-            ) : null}
-
-            {contentOpen && sameOpenPull !== undefined ? (
-              <p className="text-sm leading-relaxed text-muted-foreground-strong">
-                ここを変えると、もう一度 PR の更新が必要になります。
-              </p>
-            ) : null}
-
-            {isDifferent ||
-            showInvalidPublishAction ||
-            sameOpenPull !== undefined ? (
-              <div className="flex w-full flex-col items-stretch gap-3 md:w-auto md:flex-row md:flex-wrap md:items-start">
-                {isDifferent || showInvalidPublishAction ? (
-                  <Button
-                    disabled={
-                      actionBusy ||
-                      isSlugEditing ||
-                      slugUnavailable ||
-                      dateUnavailable ||
-                      !canPublish
-                    }
-                    className="article-publish-action-text h-12 w-full md:article-publish-action-text-desktop md:h-9 md:w-auto"
-                    onClick={onPublish}
-                    type="button"
-                    variant="solid"
-                  >
-                    {pullLabel === undefined
-                      ? 'PR を作成'
-                      : `${pullLabel} を更新`}
-                  </Button>
-                ) : null}
-                <ArticlePublishPreviewAction preview={preview} />
-              </div>
-            ) : null}
-
-            {isDifferent && preview?.status === 'ready' ? (
-              <p className="text-sm leading-relaxed text-muted-foreground-strong">
-                preview と OG 画像は、いま PR に入っている内容です。
-              </p>
-            ) : null}
-            <ArticlePublishOgpImage
-              onRetry={onPreviewOgpRetry}
-              preview={preview}
-              state={previewOgpState}
-              onImageLoad={onPreviewOgpImageLoad}
-              onImageError={onPreviewOgpImageError}
-            />
+              {isDifferent && preview?.status === 'ready' ? (
+                <p className="text-sm leading-relaxed text-muted-foreground-strong">
+                  preview と OG 画像は、いま PR に入っている内容です。
+                </p>
+              ) : null}
+              <ArticlePublishOgpImage
+                onRetry={onPreviewOgpRetry}
+                preview={preview}
+                state={previewOgpState}
+                onImageLoad={onPreviewOgpImageLoad}
+                onImageError={onPreviewOgpImageError}
+              />
+            </div>
           </div>
-        </div>
-      </section>
-    </>
-  )
-}
-
-function PullLink({ number, url }: { number: number; url: string }) {
-  return (
-    <a
-      className="font-mono text-destructive underline-offset-4 hover:underline"
-      href={url}
-      rel="noreferrer"
-      target="_blank"
-    >
-      PR #{String(number)}
-    </a>
-  )
-}
-
-function CheckFailure({
-  message,
-  onRetry,
-}: {
-  message: string | undefined
-  onRetry: () => void
-}) {
-  return (
-    <>
-      <div className="border border-foreground px-3.5 py-3 text-sm leading-relaxed">
-        <p role="alert">
-          <span className="font-mono text-destructive">!</span>{' '}
-          {message ?? '公開先を確認できませんでした。'}
-        </p>
+        </section>
+        <ArticlePublishPublication
+          articleUrlTemplate={selectedDestination?.article_url_template}
+          canPublish={
+            remoteStatus === 'ready' &&
+            hasChanges === false &&
+            pull?.state === 'open' &&
+            response?.sha !== null &&
+            response?.sha !== undefined &&
+            !actionBusy
+          }
+          destinationId={selectedDestinationId}
+          hasChanges={hasChanges}
+          initialCheck={initialCheck}
+          onPublish={onStartPublication}
+          pathTemplate={selectedDestination?.path_template}
+          publication={publication}
+          refreshPending={publicationRefreshPending}
+          requestDate={publicationRequestDate}
+          requestFailure={publicationRequestFailure}
+          requestPending={publicationRequestPending}
+          response={response}
+          remoteStatus={remoteStatus}
+          slug={slug}
+        />
       </div>
-      <Button
-        className="self-start"
-        onClick={onRetry}
-        type="button"
-        variant="outline"
-      >
-        もう一度確認する
-      </Button>
     </>
   )
 }

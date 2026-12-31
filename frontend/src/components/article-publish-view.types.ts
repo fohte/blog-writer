@@ -1,0 +1,52 @@
+import type {
+  ArticlePublication,
+  PublicationFailure,
+} from '#article/article-publication'
+import type { ArticlePreviewOgpState } from '#hooks/use-article-preview-ogp'
+import type {
+  ArticleFileResponse,
+  ArticlePreview,
+  ExportDestination,
+} from '#lib/article-export-api'
+import type { ArticleFileSyncChangedLine } from '#lib/article-file-sync-diff-lines'
+
+export type ArticlePublishViewProps = {
+  destinations: ExportDestination[]
+  selectedDestinationId?: string | undefined
+  destinationSelectionOpen?: boolean | undefined
+  destinationUnavailable?: boolean | undefined
+  slug: string
+  publishedSlug?: boolean | undefined
+  lockedDateLine?: string | undefined
+  frontmatter: string
+  templateFrontmatter?: string | undefined
+  targetFrontmatter: string
+  response?: ArticleFileResponse | undefined
+  publication?: ArticlePublication | undefined
+  publicationRequestPending?: boolean | undefined
+  publicationRefreshPending?: boolean | undefined
+  publicationRequestDate?: string | undefined
+  publicationRequestFailure?: PublicationFailure | undefined
+  changeLines: ArticleFileSyncChangedLine[]
+  hasChanges?: boolean | undefined
+  remoteStatus: 'idle' | 'checking' | 'ready' | 'failed'
+  initialCheck?: boolean | undefined
+  checkError?: string | undefined
+  actionBusy?: boolean | undefined
+  actionError?: string | undefined
+  bodyError?: string | undefined
+  canPublish?: boolean | undefined
+  contentOpen?: boolean | undefined
+  preview?: ArticlePreview | undefined
+  previewOgpState?: ArticlePreviewOgpState | undefined
+  onPreviewOgpRetry: () => void
+  onPreviewOgpImageLoad: (imageUrl: string) => void
+  onPreviewOgpImageError: (imageUrl: string) => void
+  onDestinationChange: (destinationId: string) => void
+  onSlugChange: (slug: string | undefined) => boolean
+  onFrontmatterChange: (frontmatter: string) => void
+  onRetry: () => void
+  onContentOpenChange: (open: boolean) => void
+  onPublish: () => void
+  onStartPublication?: (() => void) | undefined
+}
