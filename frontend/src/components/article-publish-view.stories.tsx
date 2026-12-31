@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
+import sampleOgpImageUrl from '#components/article-publish-ogp-image-fixture.svg?url'
 import { ArticlePublishView } from '#components/article-publish-view'
 import type { ExportDestination } from '#lib/article-export-api'
 
@@ -38,9 +39,6 @@ const openFile = {
   },
   published: null,
 } as const
-
-const sampleOgpImageUrl =
-  'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221200%22 height=%22630%22 viewBox=%220 0 1200 630%22%3E%3Crect width=%221200%22 height=%22630%22 fill=%22%23141414%22/%3E%3Ctext x=%2260%22 y=%22320%22 fill=%22%23fafafa%22 font-size=%2252%22%3EExample OG image%3C/text%3E%3C/svg%3E'
 
 const meta = {
   component: ArticlePublishView,
