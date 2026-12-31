@@ -1,5 +1,6 @@
 import '#index.css'
 
+import { EditorView } from '@codemirror/view'
 import {
   createBrowserHistory,
   createMemoryHistory,
@@ -564,28 +565,28 @@ describe('article sources and editing actions', () => {
     })
   })
 
-  it('moves a body block from the article editor menu', async () => {
+  it('moves a body block with the keyboard shortcut', async () => {
     installFetch(() => new Response('', { status: 404 }))
     await page.viewport(1280, 800)
     setBody(doc, '# First section\n\none\n\n# Second section\n\ntwo\n')
     await renderApp()
     await openArticle()
-    const moveHandle = page.getByRole('button', { name: 'Move block' }).first()
+    const content = host?.querySelector<HTMLElement>('.cm-content')
+    const view = content ? EditorView.findFromDOM(content) : null
+    if (!view) throw new Error('The article editor did not mount')
     await act(async () => {
-      await userEvent.click(moveHandle)
-    })
-    const menuOpened = document.body.querySelector('[role="menu"]') !== null
-    await act(async () => {
-      await userEvent.click(page.getByRole('menuitem', { name: 'Move down' }))
+      view.dispatch({ selection: { anchor: 2 } })
+      view.focus()
+      await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}')
     })
 
     const readResult = () => ({
       body: getBody(doc).toJSON(),
-      menuOpened,
+      editor: view.state.doc.toString(),
     })
     expect(readResult()).toEqual({
       body: '# Second section\n\ntwo\n\n# First section\n\none\n',
-      menuOpened: true,
+      editor: '# Second section\n\ntwo\n\n# First section\n\none\n',
     })
   })
 })

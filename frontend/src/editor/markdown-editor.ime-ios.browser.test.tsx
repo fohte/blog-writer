@@ -131,7 +131,7 @@ function createEditor() {
     undefined,
     {
       initialSelection: { anchor: insertionPoint },
-      showMoveHandles: true,
+      enableBlockMovement: true,
     },
   )
   if (content === null) throw new Error('Markdown editor content is missing')
@@ -151,7 +151,7 @@ function readOutput(
   const selection = view.state.selection.main
   return {
     body: body.toJSON(),
-    visible: line.textContent.replace('⠿', ''),
+    visible: line.textContent,
     previewCount: content.querySelectorAll('figure').length,
     selection: {
       anchor: selection.anchor - insertionPoint,

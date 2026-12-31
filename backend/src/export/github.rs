@@ -3,9 +3,12 @@ mod commit;
 mod compare;
 mod contents;
 mod ogp_json;
+mod preview;
 mod publication;
 mod published_article;
 mod pulls;
+
+pub(crate) use preview::ArticlePreview;
 
 use std::{fs, sync::Arc, time::Duration};
 
@@ -190,10 +193,12 @@ impl ExportService {
             },
         )
         .await?;
-        let file = location.current_file;
         Ok(ArticleFileSnapshot {
-            path: file.as_ref().map(|_| location.current_path),
-            file,
+            path: location
+                .current_file
+                .as_ref()
+                .map(|_| location.current_path.clone()),
+            file: location.current_file,
             published: location.published,
         })
     }
@@ -578,6 +583,7 @@ mod tests {
             repository: "writer/notes".to_owned(),
             base_branch: "main".to_owned(),
             path_template: "posts/{slug}.mdx".to_owned(),
+            article_url_template: None,
             format: ExportFormat::Mdx,
             frontmatter_template: "title: {{ title }}".to_owned(),
             ogp_json_path: None,

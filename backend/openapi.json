@@ -885,6 +885,103 @@
         }
       }
     },
+    "/api/export/{destination_id}/articles/{article_id}/preview": {
+      "get": {
+        "operationId": "get_article_preview",
+        "parameters": [
+          {
+            "name": "destination_id",
+            "in": "path",
+            "description": "Configured export destination ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "article_id",
+            "in": "path",
+            "description": "Article ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "query",
+            "description": "Slug that starts with an ASCII letter or digit and contains only ASCII letters, digits, dots, underscores, or hyphens.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "description": "Publication date in YYYY-MM-DD format, required when the path template contains `{date}`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Preview status and article URL derived from the current article file path; null when the destination has no article URL template, no open article pull request, or no article file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArticlePreviewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid article ID, slug, or date",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Destination not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "GitHub preview status lookup failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Export publishing is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/export/{destination_id}/pulls": {
       "get": {
         "operationId": "list_article_pulls",
@@ -1198,6 +1295,65 @@
         "type": "string",
         "enum": ["unset", "synced", "external_changed"]
       },
+      "ArticlePreview": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The preview deployment has not succeeded yet, or no deployment exists.",
+            "required": ["status"],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": ["building"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The newest status failed and includes its log URL when available.",
+            "required": ["log_url", "status"],
+            "properties": {
+              "log_url": {
+                "type": ["string", "null"]
+              },
+              "status": {
+                "type": "string",
+                "enum": ["failed"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A successful deployment status includes an environment URL.",
+            "required": ["url", "status"],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": ["ready"]
+              },
+              "url": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "ArticlePreviewResponse": {
+        "type": "object",
+        "required": ["preview"],
+        "properties": {
+          "preview": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ArticlePreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "ArticlePull": {
         "type": "object",
         "required": ["article_id", "number", "state", "url", "published"],
@@ -1257,10 +1413,15 @@
           "repository",
           "base_branch",
           "path_template",
+          "article_url_template",
           "format",
           "frontmatter_template"
         ],
         "properties": {
+          "article_url_template": {
+            "type": ["string", "null"],
+            "description": "Full HTTP(S) article URL template with one `{slug}` in its path and an optional `{date}` in its path. `{date}` is allowed only when `path_template` contains it."
+          },
           "base_branch": {
             "type": "string"
           },

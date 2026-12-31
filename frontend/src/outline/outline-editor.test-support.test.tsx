@@ -7,7 +7,7 @@ import { getBody, setBody } from '#article/index'
 import { MarkdownEditor } from '#components/markdown-editor'
 import { createMoveHistory, createOutlineEditorExtension } from '#outline/index'
 
-export function createBodyMenuEditor(markdownText: string) {
+export function createOutlineEditor(markdownText: string) {
   const doc = new Y.Doc()
   setBody(doc, markdownText)
   const body = getBody(doc)

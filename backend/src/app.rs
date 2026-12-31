@@ -419,6 +419,13 @@ mod tests {
     }
 
     fn state_with_export_path(path_template: &str) -> AppState {
+        state_with_export_path_and_url(path_template, None)
+    }
+
+    fn state_with_export_path_and_url(
+        path_template: &str,
+        article_url_template: Option<&str>,
+    ) -> AppState {
         AppState::new(
             Some(ExportConfig {
                 destinations: vec![ExportDestination {
@@ -426,6 +433,7 @@ mod tests {
                     repository: "writer/notes".to_owned(),
                     base_branch: "main".to_owned(),
                     path_template: path_template.to_owned(),
+                    article_url_template: article_url_template.map(str::to_owned),
                     format: ExportFormat::Mdx,
                     frontmatter_template: "title: {{ title }}".to_owned(),
                     ogp_json_path: None,
@@ -537,19 +545,31 @@ mod tests {
         );
     }
 
+    #[rstest]
+    #[case::without_article_url_template(None, Value::Null)]
+    #[case::with_article_url_template(
+        Some("https://writer.example/posts/{slug}"),
+        json!("https://writer.example/posts/{slug}")
+    )]
     #[tokio::test]
-    async fn lists_configured_export_destinations() {
-        let response = router(state_with_export(), policy())
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri("/api/export/destinations")
-                    .header("host", "localhost:3000")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+    async fn lists_configured_export_destinations(
+        #[case] article_url_template: Option<&str>,
+        #[case] expected_article_url_template: Value,
+    ) {
+        let response = router(
+            state_with_export_path_and_url("posts/{slug}.mdx", article_url_template),
+            policy(),
+        )
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/export/destinations")
+                .header("host", "localhost:3000")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
         let actual_status = response.status().as_u16();
         let actual_body: Value =
             serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
@@ -565,6 +585,7 @@ mod tests {
                         "repository": "writer/notes",
                         "base_branch": "main",
                         "path_template": "posts/{slug}.mdx",
+                        "article_url_template": expected_article_url_template,
                         "format": "mdx",
                         "frontmatter_template": "title: {{ title }}"
                     }]
