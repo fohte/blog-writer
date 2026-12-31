@@ -86,6 +86,7 @@ export const ClosedEmpty: Story = {
 export const ClosedPhone: Story = {
   name: 'the phone layout puts the suggestion marker above the title.',
   args: {
+    mobile: true,
     belowTitle: phoneSlug,
     proposal: { ...proposal, presentation: 'sheet' },
   },
@@ -110,6 +111,7 @@ export const ClosedPair: Story = {
 export const ClosedPairPhone: Story = {
   name: 'the phone title and slug fields both mark the paired suggestion.',
   args: {
+    mobile: true,
     belowTitle: (
       <ArticleSlug
         mobile
@@ -159,6 +161,7 @@ export const OpenRewritten: Story = {
 export const OpenPhone: Story = {
   name: 'the phone layout puts the title suggestion actions in a bottom sheet.',
   args: {
+    mobile: true,
     belowTitle: phoneSlug,
     proposal: {
       ...proposal,
@@ -173,6 +176,7 @@ export const OpenPhone: Story = {
 export const OpenRewrittenPhone: Story = {
   name: 'the bottom sheet warns that the title was rewritten after the suggestion.',
   args: {
+    mobile: true,
     belowTitle: phoneSlug,
     title: 'Sync memos',
     proposal: {
@@ -203,6 +207,7 @@ export const OpenPair: Story = {
 export const OpenPairPhone: Story = {
   name: 'the phone sheet lets the writer choose which metadata to accept.',
   args: {
+    mobile: true,
     belowTitle: (
       <ArticleSlug
         mobile
@@ -260,6 +265,7 @@ export const OpenPairTitleOnly: Story = {
 export const OpenPairStalePhone: Story = {
   name: 'the phone sheet warns when selected title and slug values changed after the suggestion.',
   args: {
+    mobile: true,
     title: 'Sync memos',
     belowTitle: (
       <ArticleSlug

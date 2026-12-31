@@ -74,6 +74,22 @@ const nonMobileBodyTheme = EditorView.theme({
     padding: '0 2px',
   },
 })
+const mobileBodyTheme = EditorView.theme({
+  '.cm-scroller': { lineHeight: '1.75' },
+  '.cm-content.cm-content': { padding: '1rem 9px 4rem' },
+  '.cm-line': { fontSize: '15px', lineHeight: '1.75' },
+  '.cm-line.cm-md-heading-1': { fontSize: '20px', lineHeight: '1.45' },
+  '.cm-line.cm-md-heading-2': { fontSize: '18px', lineHeight: '1.45' },
+  '.cm-line.cm-md-heading-3': { fontSize: '16px', lineHeight: '1.45' },
+  '.cm-suggestion-block': { fontSize: '15px', lineHeight: '1.75' },
+  '.cm-suggestion-marker': {
+    position: 'static',
+    right: 'auto',
+    top: 'auto',
+    transform: 'none',
+  },
+  '.cm-suggestion-marker-block': { marginBottom: '8px' },
+})
 
 export function ArticleEditorView({
   articleId,
@@ -156,7 +172,7 @@ export function ArticleEditorView({
   const editorViewExtensions = useMemo(
     () => [
       ...extensions,
-      ...(!isMobile ? [nonMobileBodyTheme] : []),
+      ...(isMobile ? [mobileBodyTheme] : [nonMobileBodyTheme]),
       metadataProposals.editorExtension,
     ],
     [extensions, isMobile, metadataProposals.editorExtension],
@@ -267,11 +283,15 @@ export function ArticleEditorView({
         title={title}
       >
         {doc && body && history ? (
-          <div className="relative">
+          <div
+            className={
+              isMobile ? 'article-body-phone-editor-bleed relative' : 'relative'
+            }
+          >
+            {/* The phone scroller extends beyond the text so its suggestion outline stays inside the page. */}
             <MarkdownEditor
               ariaLabel="本文"
-              // The negative margin offsets the editor's wide start padding, which holds the suggestion markers in the page margin.
-              className={isMobile ? 'min-h-96 -ms-7' : 'min-h-96 -ms-12'}
+              className={isMobile ? 'min-h-96' : 'min-h-96 -ms-12'}
               extensions={editorViewExtensions}
               fetchOgp={fetchOgp}
               history={history}
@@ -426,9 +446,7 @@ export function ArticleEditorView({
             >
               <TabsPanel {...desktopPanelProps} keepMounted value="body">
                 <div
-                  className={
-                    isMobile ? 'px-4.5 py-5' : 'px-8 py-6 lg:pt-10 lg:pb-24'
-                  }
+                  className={isMobile ? 'py-5' : 'px-8 py-6 lg:pt-10 lg:pb-24'}
                 >
                   {renderPanel('body')}
                 </div>

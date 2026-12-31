@@ -67,6 +67,8 @@ export function createSuggestionDecorations(
   const decorations: Range<Decoration>[] = []
   const linesWithMarker = new Set<number>()
   const leading = editorState.facet(leadingSuggestions)
+  const blockMarkers =
+    editorState.facet(suggestionActionsPresentation) === 'sheet'
 
   for (const suggestion of state.suggestions) {
     const { from, to } = suggestion
@@ -89,8 +91,13 @@ export function createSuggestionDecorations(
         decorations.push(
           markerLine.range(lineStart),
           Decoration.widget({
+            block: blockMarkers,
             side: -1,
-            widget: new SuggestionOpenerWidget(suggestion.id, controller),
+            widget: new SuggestionOpenerWidget(
+              suggestion.id,
+              controller,
+              blockMarkers,
+            ),
           }).range(lineStart),
         )
       }
@@ -300,16 +307,22 @@ class SuggestionOpenerWidget extends WidgetType {
   constructor(
     readonly id: string,
     private readonly controller: SuggestionControllerActions,
+    readonly block: boolean,
   ) {
     super()
   }
 
   override eq(other: WidgetType): boolean {
-    return other instanceof SuggestionOpenerWidget && other.id === this.id
+    return (
+      other instanceof SuggestionOpenerWidget &&
+      other.id === this.id &&
+      other.block === this.block
+    )
   }
 
   override toDOM(): HTMLElement {
-    const container = document.createElement('span')
+    const container = document.createElement(this.block ? 'div' : 'span')
+    if (this.block) container.className = 'cm-suggestion-marker-block'
     const button = document.createElement('button')
     button.type = 'button'
     button.className = 'cm-suggestion-marker'

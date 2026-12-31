@@ -43,7 +43,9 @@ export function ArticleBody({
   onWriteMemo,
 }: ArticleBodyProps) {
   return (
-    <article className="mx-auto flex w-full max-w-175 flex-col gap-4">
+    <article
+      className={`mx-auto flex w-full max-w-175 flex-col gap-4 ${mobile ? 'px-4' : ''}`}
+    >
       <ArticleTitle
         belowTitle={
           <ArticleSlug
@@ -55,6 +57,7 @@ export function ArticleBody({
             slug={slug}
           />
         }
+        mobile={mobile}
         onTitleChange={onTitleChange}
         onNextSuggestion={onNextSuggestion}
         proposal={titleProposal}
