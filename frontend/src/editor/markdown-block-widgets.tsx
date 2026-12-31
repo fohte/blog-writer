@@ -45,7 +45,7 @@ import {
 } from '#editor/markdown-image-caption-state'
 import {
   createMarkdownImageCaptionWidget,
-  rememberMarkdownImageCaptionBodyClick,
+  rememberMarkdownImageCaptionBodyMouseDown,
   syncMarkdownImageCaptionInput,
 } from '#editor/markdown-image-caption-widget'
 import {
@@ -463,8 +463,8 @@ export const markdownBlockWidgets: Extension = [
   cardLinkEditorStateField,
   markdownImageCaptionStateField,
   EditorView.domEventHandlers({
-    mousedown(event, view) {
-      rememberMarkdownImageCaptionBodyClick(view, event)
+    mousedown(_event, view) {
+      rememberMarkdownImageCaptionBodyMouseDown(view)
       return false
     },
   }),

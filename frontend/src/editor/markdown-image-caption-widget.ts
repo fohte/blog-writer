@@ -24,16 +24,11 @@ import {
 } from '#markdown/image-caption'
 import { type MarkdownImageData, markdownImageData } from '#markdown/image-data'
 
-type BodyClick = {
+type BodyMouseDown = {
   cleanup: () => void
-  dragged: boolean
-  position: number
-  shiftKey: boolean
-  x: number
-  y: number
 }
 
-const bodyClickByView = new WeakMap<EditorView, BodyClick>()
+const bodyMouseDownByView = new WeakMap<EditorView, BodyMouseDown>()
 type CaptionDraft = {
   direction: 'forward' | 'backward' | 'none'
   end: number
@@ -70,33 +65,29 @@ function updateCaptionDraftFocus(
   if (draft) drafts?.set(id, { ...draft, focused })
 }
 
-export function rememberMarkdownImageCaptionBodyClick(
-  view: EditorView,
-  event: MouseEvent,
-) {
-  if (!view.state.field(markdownImageCaptionStateField)) return
-  const position = view.posAtCoords({ x: event.clientX, y: event.clientY })
-  if (position === null) return
-  bodyClickByView.get(view)?.cleanup()
-  const click: BodyClick = {
-    cleanup: () => {},
-    dragged: false,
-    position,
-    shiftKey: event.shiftKey,
-    x: event.clientX,
-    y: event.clientY,
+export function rememberMarkdownImageCaptionBodyMouseDown(view: EditorView) {
+  const active = view.state.field(markdownImageCaptionStateField)
+  if (!active) return
+  bodyMouseDownByView.get(view)?.cleanup()
+
+  const mouseDown: BodyMouseDown = { cleanup: () => {} }
+  const ownerDocument = view.dom.ownerDocument
+  let completionFrame: number | undefined
+  const onMouseUp = () => {
+    completionFrame = requestAnimationFrame(() => {
+      if (bodyMouseDownByView.get(view) !== mouseDown) return
+      bodyMouseDownByView.delete(view)
+      mouseDown.cleanup()
+      if (view.state.field(markdownImageCaptionStateField)?.id === active.id)
+        finishCaption(view, active.id, false, false, true)
+    })
   }
-  const onMove = (move: MouseEvent) => {
-    if (Math.hypot(move.clientX - click.x, move.clientY - click.y) > 4)
-      click.dragged = true
+  mouseDown.cleanup = () => {
+    ownerDocument.removeEventListener('mouseup', onMouseUp)
+    if (completionFrame !== undefined) cancelAnimationFrame(completionFrame)
   }
-  click.cleanup = () => {
-    window.removeEventListener('mousemove', onMove)
-    window.removeEventListener('mouseup', click.cleanup)
-  }
-  bodyClickByView.set(view, click)
-  window.addEventListener('mousemove', onMove)
-  window.addEventListener('mouseup', click.cleanup, { once: true })
+  bodyMouseDownByView.set(view, mouseDown)
+  ownerDocument.addEventListener('mouseup', onMouseUp, { once: true })
 }
 
 function currentImage(
@@ -234,9 +225,8 @@ function finishCaption(
           to: active.altRange.to,
         }
       : undefined
-  const bodyClick = bodyClickByView.get(view)
-  bodyClick?.cleanup()
-  bodyClickByView.delete(view)
+  bodyMouseDownByView.get(view)?.cleanup()
+  bodyMouseDownByView.delete(view)
   const input =
     document.activeElement instanceof HTMLTextAreaElement
       ? document.activeElement
@@ -250,11 +240,7 @@ function finishCaption(
   view.dispatch({
     ...(changes ? { changes } : {}),
     effects: markdownImageCaptionEffect.of({ action: 'close', id }),
-    ...(!preserveSelection
-      ? { selection: { anchor: nextLine } }
-      : bodyClick && !bodyClick.shiftKey && !bodyClick.dragged
-        ? { selection: { anchor: bodyClick.position } }
-        : {}),
+    ...(!preserveSelection ? { selection: { anchor: nextLine } } : {}),
     scrollIntoView: cancel,
   })
   if (cancel && input)
@@ -351,6 +337,7 @@ function captionProps(
     },
     onBlur: (input: HTMLTextAreaElement) => {
       rememberCaptionDraft(view, id, input, true)
+      return bodyMouseDownByView.has(view)
     },
     onDetached: () => {
       const active = view.state.field(markdownImageCaptionStateField)

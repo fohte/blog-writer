@@ -3,7 +3,7 @@ export interface MarkdownImageCaptionProps {
   editing: boolean
   onCancel: () => void
   onChange: (value: string) => void
-  onBlur: (input: HTMLTextAreaElement) => void
+  onBlur: (input: HTMLTextAreaElement) => boolean
   onDetached: () => void
   onFinish: (returnFocus?: boolean, preserveSelection?: boolean) => void
   onFocus: () => void
@@ -39,11 +39,12 @@ function updateInputValue(
   selection?: Readonly<{ start: number; end: number }>,
 ) {
   const focused = document.activeElement === input
-  if (input.value !== value) {
+  const valueChanged = input.value !== value
+  if (valueChanged || selection) {
     const start = selection?.start ?? input.selectionStart
     const end = selection?.end ?? input.selectionEnd
     const direction = input.selectionDirection
-    input.value = value
+    if (valueChanged) input.value = value
     if (focused)
       input.setSelectionRange(
         Math.min(start, value.length),
@@ -88,7 +89,8 @@ export function createMarkdownImageCaption(
     states.get(element)?.props.onChange(input.value),
   )
   input.addEventListener('blur', () => {
-    states.get(element)?.props.onBlur(input)
+    const deferFinish = states.get(element)?.props.onBlur(input) === true
+    if (deferFinish) return
     // CodeMirror can replace the widget during an edit; wait for the next frame
     // to distinguish a temporary blur from leaving the editor.
     requestAnimationFrame(() => {

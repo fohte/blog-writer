@@ -369,6 +369,54 @@ describe('Markdown image captions', () => {
     })
   })
 
+  it('activates a caption when editing starts outside its image', async () => {
+    const source = 'intro\n\n![a](https://image.example.test/a.png)\n\nafter'
+    const { body, content } = mountMarkdownEditor(source, [], undefined, {
+      initialSelection: { anchor: 2 },
+    })
+    const view = content ? EditorView.findFromDOM(content) : null
+    const initialInput = content?.querySelector<HTMLTextAreaElement>(
+      'figcaption textarea',
+    )
+    if (!view || !content || !initialInput)
+      throw new Error('The image editor did not mount')
+
+    await userEvent.click(initialInput)
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 100)
+    })
+    const activeInput = content.querySelector<HTMLTextAreaElement>(
+      'figcaption textarea',
+    )
+    if (!activeInput) throw new Error('The active caption input did not mount')
+    const duringEdit = {
+      body: body.toJSON(),
+      editing:
+        view.state.field(markdownImageCaptionStateField)?.id !== undefined,
+      focused: document.activeElement === activeInput,
+      guideHidden: content.querySelector<HTMLElement>('[data-caption-guide]')
+        ?.hidden,
+      placeholder: activeInput.placeholder,
+    }
+    const readOutput = () => ({
+      body: body.toJSON(),
+      editing:
+        view.state.field(markdownImageCaptionStateField)?.id !== undefined,
+      duringEdit,
+    })
+    expect(readOutput()).toEqual({
+      body: source,
+      editing: true,
+      duringEdit: {
+        body: source,
+        editing: true,
+        focused: true,
+        guideHidden: false,
+        placeholder: '',
+      },
+    })
+  })
+
   it('restores the edited caption when undoing and redoing image insertion', async () => {
     const source = '![before](https://image.example.test/photo.png)'
     const { body, content } = mountMarkdownEditor('')
@@ -459,8 +507,12 @@ describe('Markdown image captions', () => {
   })
 
   it('restores the original caption and moves the cursor to the next line on Escape', async () => {
-    const source =
-      '![snake\\_case &amp; *emphasis*](https://image.example.test/photo.png)\nAfter'
+    const imageUrl = URL.createObjectURL(
+      new Blob(['<svg xmlns="http://www.w3.org/2000/svg"/>'], {
+        type: 'image/svg+xml',
+      }),
+    )
+    const source = `![snake\\_case &amp; *emphasis*](${imageUrl})\nAfter`
     const { body, content } = mountMarkdownEditor(source)
     const view = content ? EditorView.findFromDOM(content) : null
     const input = content?.querySelector<HTMLTextAreaElement>(
@@ -468,21 +520,31 @@ describe('Markdown image captions', () => {
     )
     if (!input || !view) throw new Error('The image editor did not mount')
 
-    await userEvent.fill(input, 'edited')
-    await userEvent.keyboard('{Escape}')
+    try {
+      await userEvent.fill(input, 'edited')
+      await userEvent.keyboard('{Escape}')
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 100)
+      })
 
-    const readOutput = () => ({
-      body: body.toJSON(),
-      focused: document.activeElement === view.contentDOM,
-      inputValue: input.value,
-      selection: view.state.selection.main.head,
-    })
-    expect(readOutput()).toEqual({
-      body: source,
-      focused: true,
-      inputValue: 'snake_case &amp; *emphasis*',
-      selection: source.indexOf('After'),
-    })
+      const readOutput = () => ({
+        body: body.toJSON(),
+        focused: document.activeElement === view.contentDOM,
+        inputValue: input.value,
+        imageAlt:
+          content?.querySelector('figure img')?.getAttribute('alt') ?? null,
+        selection: view.state.selection.main.head,
+      })
+      expect(readOutput()).toEqual({
+        body: source,
+        focused: true,
+        inputValue: 'snake_case &amp; *emphasis*',
+        imageAlt: 'snake_case &amp; *emphasis*',
+        selection: source.indexOf('After'),
+      })
+    } finally {
+      URL.revokeObjectURL(imageUrl)
+    }
   })
 
   it('commits the caption and moves the editor cursor on Enter', async () => {
@@ -536,22 +598,18 @@ describe('Markdown image captions', () => {
         cancelable: true,
         clientX: point.x,
         clientY: point.y,
+        detail: 1,
       }),
     )
-    window.dispatchEvent(
-      new MouseEvent('mousemove', {
-        bubbles: true,
-        buttons: 1,
-        clientX: point.x + 2,
-        clientY: point.y + 2,
-      }),
-    )
-    window.dispatchEvent(
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 80)
+    })
+    document.dispatchEvent(
       new MouseEvent('mouseup', {
         bubbles: true,
         button: 0,
-        clientX: point.x + 2,
-        clientY: point.y + 2,
+        clientX: point.x,
+        clientY: point.y,
       }),
     )
     await new Promise<void>((resolve) => {
@@ -620,10 +678,14 @@ describe('Markdown image captions', () => {
           clientX: downPoint.x,
           clientY: downPoint.y,
           shiftKey,
+          detail: 1,
         }),
       )
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 80)
+      })
       if (drag)
-        window.dispatchEvent(
+        document.dispatchEvent(
           new MouseEvent('mousemove', {
             bubbles: true,
             buttons: 1,
@@ -631,7 +693,7 @@ describe('Markdown image captions', () => {
             clientY: upPoint.y,
           }),
         )
-      window.dispatchEvent(
+      document.dispatchEvent(
         new MouseEvent('mouseup', {
           bubbles: true,
           button: 0,
@@ -669,6 +731,104 @@ describe('Markdown image captions', () => {
       })
     },
   )
+
+  it('keeps a collapsed body cursor when a held mouse moves one pixel', async () => {
+    const lines = Array.from(
+      { length: 8 },
+      (_, index) => `Line ${String(index + 1)} body text`,
+    )
+    const source = `![before](https://image.example.test/photo.png)\n\n${lines.join('\n')}`
+    const { body, content } = mountMarkdownEditor(source)
+    const view = content ? EditorView.findFromDOM(content) : null
+    const input = content?.querySelector<HTMLTextAreaElement>(
+      'figcaption textarea',
+    )
+    if (!view || !content || !input)
+      throw new Error('The image editor did not mount')
+
+    await userEvent.fill(input, 'edited')
+    const clickedPosition = body.toJSON().indexOf('Line 4') + 4
+    const coords = view.coordsAtPos(clickedPosition)
+    if (!coords) throw new Error('The body position did not have coordinates')
+    const point = {
+      x: coords.left + 1,
+      y: (coords.top + coords.bottom) / 2,
+    }
+    const expectedPosition = view.posAtCoords(point)
+    const movedPosition = view.posAtCoords({ x: point.x + 1, y: point.y })
+    const target = document.elementFromPoint(point.x, point.y)
+    if (!target || expectedPosition === null || movedPosition === null)
+      throw new Error('The clicked body position did not resolve')
+    if (expectedPosition !== movedPosition)
+      throw new Error('The one-pixel movement changed the body position')
+
+    target.dispatchEvent(
+      new MouseEvent('mousedown', {
+        bubbles: true,
+        button: 0,
+        buttons: 1,
+        cancelable: true,
+        clientX: point.x,
+        clientY: point.y,
+        detail: 1,
+      }),
+    )
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 80)
+    })
+    const heldState = {
+      body: body.toJSON(),
+      editing:
+        view.state.field(markdownImageCaptionStateField)?.id !== undefined,
+      inputConnected: input.isConnected,
+    }
+    document.dispatchEvent(
+      new MouseEvent('mousemove', {
+        bubbles: true,
+        buttons: 1,
+        clientX: point.x + 1,
+        clientY: point.y,
+      }),
+    )
+    document.dispatchEvent(
+      new MouseEvent('mouseup', {
+        bubbles: true,
+        button: 0,
+        clientX: point.x + 1,
+        clientY: point.y,
+      }),
+    )
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        resolve()
+      })
+    })
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      editing: view.state.field(markdownImageCaptionStateField),
+      heldState,
+      selection: {
+        anchor: view.state.selection.main.anchor,
+        empty: view.state.selection.main.empty,
+        head: view.state.selection.main.head,
+      },
+    })
+    expect(readOutput()).toEqual({
+      body: `![edited](https://image.example.test/photo.png)\n\n${lines.join('\n')}`,
+      editing: null,
+      heldState: {
+        body: `![edited](https://image.example.test/photo.png)\n\n${lines.join('\n')}`,
+        editing: true,
+        inputConnected: true,
+      },
+      selection: {
+        anchor: expectedPosition,
+        empty: true,
+        head: expectedPosition,
+      },
+    })
+  })
 
   it('finishes caption editing when focus leaves the editor', async () => {
     const source = '![before](https://image.example.test/photo.png)\nAfter'

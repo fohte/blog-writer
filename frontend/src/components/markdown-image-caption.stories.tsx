@@ -40,7 +40,7 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-const noop = () => {}
+const noop = () => false
 
 export const Empty: Story = {
   name: 'the empty caption invites the writer to add one.',

@@ -117,14 +117,15 @@ export function carryUnparsedBlockWidgets(
     changes,
     transaction.startState.doc.length,
   )
-  const isPreservedRange = (range: BlockSourceRange) =>
+  const isUnparsedPreservedRange = (range: BlockSourceRange) =>
     preservedRange !== undefined &&
+    range.to > parsedTo &&
     range.from <= preservedRange.from &&
     preservedRange.from <= range.to
 
   const candidates = mappedPrevious.replacements.filter(
     ({ range }) =>
-      (isPreservedRange(range) ||
+      (isUnparsedPreservedRange(range) ||
         (range.to > parsedTo &&
           !selectionTouches(state, range.from, range.to))) &&
       !isBlockWidgetExcluded(range, exclusions),
@@ -134,14 +135,14 @@ export function carryUnparsedBlockWidgets(
       (builtRange) =>
         !rangesOverlap(range, builtRange) ||
         strictlyContains(range, builtRange) ||
-        (isPreservedRange(range) && sameRange(range, builtRange)),
+        (isUnparsedPreservedRange(range) && sameRange(range, builtRange)),
     ),
   )
   const superseded = built.ranges.filter((range) =>
     retained.some(
       (candidate) =>
         strictlyContains(candidate.range, range) ||
-        (isPreservedRange(candidate.range) &&
+        (isUnparsedPreservedRange(candidate.range) &&
           sameRange(candidate.range, range)),
     ),
   )
@@ -160,7 +161,7 @@ export function carryUnparsedBlockWidgets(
 
   const retainedSourceWidgets = mappedPrevious.sourceWidgets.filter(
     ({ range }) =>
-      (isPreservedRange(range) ||
+      (isUnparsedPreservedRange(range) ||
         (range.to > parsedTo &&
           selectionTouches(state, range.from, range.to))) &&
       !isBlockWidgetExcluded(range, exclusions) &&
