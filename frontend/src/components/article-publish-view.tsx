@@ -9,7 +9,10 @@ import {
 import { Textarea } from '@fohte/ui/textarea'
 import { useId, useState } from 'react'
 
-import { getArticleExportTargetState } from '#article/export'
+import {
+  getArticleExportTargetState,
+  hasArticleFrontmatterTemplateValue,
+} from '#article/export'
 import { formatLocalTime } from '#article/format-local-date'
 import { ArticlePublishSlug } from '#components/article-publish-slug'
 import { TextDiffView } from '#components/text-diff-view'
@@ -21,6 +24,7 @@ export type ArticlePublishViewProps = {
   destinationUnavailable?: boolean | undefined
   slug: string
   frontmatter: string
+  resolvedFrontmatter: string
   diff?:
     | {
         original: string
@@ -53,6 +57,7 @@ export function ArticlePublishView({
   destinationUnavailable = false,
   slug,
   frontmatter,
+  resolvedFrontmatter,
   diff,
   busyAction,
   canPublish = false,
@@ -69,6 +74,7 @@ export function ArticlePublishView({
   const [slugEditing, setSlugEditing] = useState(slug === '')
   const frontmatterInputId = useId()
   const frontmatterDateErrorId = `${frontmatterInputId}-date-error`
+  const frontmatterTemplateNoteId = `${frontmatterInputId}-template-note`
   const selectedDestination = destinations.find(
     ({ id }) => id === selectedDestinationId,
   )
@@ -85,13 +91,28 @@ export function ArticlePublishView({
   const exportTargetState = getArticleExportTargetState(
     pathTemplate,
     slug,
-    frontmatter,
+    resolvedFrontmatter,
   )
   const resolvedPath =
     selectedDestination === undefined
       ? undefined
       : exportTargetState.target?.path
   const dateUnavailable = exportTargetState.dateIssue === 'missing'
+  const hasTitleTemplate = hasArticleFrontmatterTemplateValue(
+    frontmatter,
+    'title',
+  )
+  const hasDateTemplate = hasArticleFrontmatterTemplateValue(
+    frontmatter,
+    'date',
+  )
+  const hasTemplateNote = hasTitleTemplate || hasDateTemplate
+  const frontmatterDescription = [
+    hasTemplateNote ? frontmatterTemplateNoteId : undefined,
+    dateUnavailable ? frontmatterDateErrorId : undefined,
+  ]
+    .filter((id) => id !== undefined)
+    .join(' ')
   const openPullLabel =
     openPull === undefined ? undefined : `PR #${String(openPull.number)}`
 
@@ -163,9 +184,7 @@ export function ArticlePublishView({
           </label>
           <Textarea
             aria-invalid={dateUnavailable}
-            aria-describedby={
-              dateUnavailable ? frontmatterDateErrorId : undefined
-            }
+            aria-describedby={frontmatterDescription || undefined}
             className="font-mono text-xs leading-relaxed font-normal text-foreground not-focus-visible:aria-invalid:ring-0"
             disabled={busy}
             id={frontmatterInputId}
@@ -176,6 +195,24 @@ export function ArticlePublishView({
             style={dateUnavailable ? { borderColor: '#ef4444' } : undefined}
             value={frontmatter}
           />
+          {hasDateTemplate ? (
+            <p
+              className="text-xs leading-relaxed font-normal text-muted-foreground-strong"
+              id={frontmatterTemplateNoteId}
+            >
+              <span className="font-mono">{'{{ title }}'}</span> と{' '}
+              <span className="font-mono">{'{{ date }}'}</span>{' '}
+              は、書き出すときに記事のタイトルと日付に変わります。
+            </p>
+          ) : hasTitleTemplate ? (
+            <p
+              className="text-xs leading-relaxed font-normal text-muted-foreground-strong"
+              id={frontmatterTemplateNoteId}
+            >
+              <span className="font-mono">{'{{ title }}'}</span>{' '}
+              は、書き出すときに記事のタイトルに変わります。
+            </p>
+          ) : null}
           {dateUnavailable ? (
             <p
               className="text-xs leading-relaxed font-normal text-foreground"

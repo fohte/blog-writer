@@ -4,6 +4,7 @@ import type * as Y from 'yjs'
 import { readBody } from '#article/body'
 import {
   createArticleFrontmatter,
+  createArticleFrontmatterForPublish,
   exportArticleBody,
   prependArticleFrontmatter,
   resolveArticleExportTarget,
@@ -32,6 +33,7 @@ type PreparedPublish = {
   slug: string
   target: { date?: string; slug: string }
   frontmatter: string
+  publishedAt: number
   body: string
   content: string
   sha: string | null
@@ -48,14 +50,6 @@ function publishFingerprint(
   body: string,
 ) {
   return JSON.stringify([destinationId, slug, frontmatter, body])
-}
-
-function defaultFrontmatter(destination: ExportDestination, article: Article) {
-  return createArticleFrontmatter(
-    destination.frontmatter_template,
-    article.title,
-    Date.now(),
-  )
 }
 
 export function ArticlePublishContainer({
@@ -77,15 +71,12 @@ export function ArticlePublishContainer({
     autoSelectDestination
   const initialDestinationId = initialDestination?.id
   const initialFrontmatter =
-    article.exportFrontmatter ??
-    (initialDestination === undefined
-      ? ''
-      : defaultFrontmatter(initialDestination, article))
+    article.exportFrontmatter ?? initialDestination?.frontmatter_template ?? ''
   const [destinationId, setDestinationId] = useState<string | undefined>(
     initialDestinationId,
   )
   const slug = article.exportSlug ?? ''
-  const [frontmatter, setFrontmatter] = useState(initialFrontmatter)
+  const [exportFrontmatter, setExportFrontmatter] = useState(initialFrontmatter)
   const frontmatterPersisted = useRef(article.exportFrontmatter !== undefined)
   const initialSettingsToPersist = useRef(
     autoSelectDestination === undefined
@@ -99,6 +90,11 @@ export function ArticlePublishContainer({
   const [publishedUrl, setPublishedUrl] = useState<string>()
   const mounted = useRef(false)
   const requestId = useRef(0)
+  const resolvedFrontmatter = createArticleFrontmatter(
+    exportFrontmatter,
+    article.title,
+    prepared?.publishedAt ?? Date.now(),
+  )
 
   const selectedDestination = destinations.find(
     ({ id }) => id === destinationId,
@@ -135,13 +131,13 @@ export function ArticlePublishContainer({
   useEffect(() => {
     if (article.exportFrontmatter !== undefined) {
       frontmatterPersisted.current = true
-      setFrontmatter(article.exportFrontmatter)
+      setExportFrontmatter(article.exportFrontmatter)
       return
     }
     if (frontmatterPersisted.current || selectedDestination === undefined)
       return
-    setFrontmatter(defaultFrontmatter(selectedDestination, article))
-  }, [article.exportFrontmatter, article.title, selectedDestination])
+    setExportFrontmatter(selectedDestination.frontmatter_template)
+  }, [article.exportFrontmatter, selectedDestination])
 
   useEffect(() => {
     const settings = initialSettingsToPersist.current
@@ -158,7 +154,7 @@ export function ArticlePublishContainer({
   const currentFingerprint = publishFingerprint(
     selectedDestinationId ?? '',
     slug,
-    frontmatter,
+    resolvedFrontmatter,
     body,
   )
   const preparedFingerprint = prepared
@@ -202,16 +198,25 @@ export function ArticlePublishContainer({
     updateSettings({ destinationId: nextId })
   }
 
-  async function loadDiff(preserveError: boolean): Promise<number | undefined> {
+  async function loadDiff(
+    preserveError: boolean,
+    sourceFrontmatter = exportFrontmatter,
+  ): Promise<number | undefined> {
     const destination = selectedDestination
     const destinationId = selectedDestinationId
+    const publishedAt = Date.now()
+    const preparedFrontmatter = createArticleFrontmatter(
+      sourceFrontmatter,
+      article.title,
+      publishedAt,
+    )
     const target =
       destination === undefined
         ? undefined
         : resolveArticleExportTarget(
             destination.path_template,
             slug,
-            frontmatter,
+            preparedFrontmatter,
           )
     if (
       destination === undefined ||
@@ -238,7 +243,10 @@ export function ArticlePublishContainer({
       setBusyAction(undefined)
       return undefined
     }
-    const content = prependArticleFrontmatter(frontmatter, exportResult.content)
+    const content = prependArticleFrontmatter(
+      preparedFrontmatter,
+      exportResult.content,
+    )
     const fileResult = await getExportArticleFile(
       fetch,
       destinationId,
@@ -260,7 +268,8 @@ export function ArticlePublishContainer({
       destinationId,
       slug,
       target,
-      frontmatter,
+      frontmatter: preparedFrontmatter,
+      publishedAt,
       body,
       content,
       sha: fileResult.file.sha,
@@ -282,14 +291,19 @@ export function ArticlePublishContainer({
     requestId.current = currentRequestId
     setBusyAction('publish')
     setError(undefined)
+    const storedFrontmatter = createArticleFrontmatterForPublish(
+      exportFrontmatter,
+      prepared.publishedAt,
+    )
     const frontmatterResult = client.updateArticleExportSettings(article.id, {
-      exportFrontmatter: prepared.frontmatter,
+      exportFrontmatter: storedFrontmatter,
     })
     if (frontmatterResult.isErr()) {
       setError(frontmatterResult.error.message)
       setBusyAction(undefined)
       return
     }
+    setExportFrontmatter(storedFrontmatter)
     frontmatterPersisted.current = true
     const result = await publishArticle(
       fetch,
@@ -313,7 +327,7 @@ export function ArticlePublishContainer({
       if (result.error instanceof ExportConflictError) {
         const conflictMessage = result.error.message
         setPrepared(undefined)
-        const refreshRequestId = await loadDiff(true)
+        const refreshRequestId = await loadDiff(true, storedFrontmatter)
         if (
           refreshRequestId !== undefined &&
           isCurrentRequest(refreshRequestId)
@@ -349,10 +363,11 @@ export function ArticlePublishContainer({
             }
       }
       error={error}
-      frontmatter={frontmatter}
+      frontmatter={exportFrontmatter}
+      resolvedFrontmatter={resolvedFrontmatter}
       onDestinationChange={handleDestinationChange}
       onFrontmatterChange={(value) => {
-        setFrontmatter(value)
+        setExportFrontmatter(value)
         frontmatterPersisted.current = true
         updateSettings({ frontmatter: value })
       }}

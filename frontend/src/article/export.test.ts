@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   createArticleFrontmatter,
+  createArticleFrontmatterForPublish,
   exportArticleBody,
   getArticleExportFilename,
   getArticleExportTargetState,
@@ -187,6 +188,71 @@ describe('article frontmatter', () => {
 
     expect(prependArticleFrontmatter(frontmatter, 'Article body')).toEqual(
       "---\ntitle: 'A title: with punctuation'\ndate: '2026-01-15'\n---\n\nArticle body",
+    )
+  })
+
+  it('replaces only unquoted whole values on top-level keys', () => {
+    const frontmatter = createArticleFrontmatter(
+      [
+        'title: {{ title }}',
+        '  nested: {{ title }} # current title',
+        '- {{ title }}',
+        'quoted: "literal {{ title }}"',
+        'partial: before {{ title }} after',
+        'date: {{ date }} # publish date',
+        'quotedDate: "{{ date }}"',
+        '- title: {{ title }}',
+        '- "note: {{ title }} # x"',
+        'topics:',
+        '- foo',
+        'afterListTitle: {{ title }}',
+        'afterListDate: {{ date }}',
+      ].join('\n'),
+      'A title with $&',
+      Date.UTC(2026, 0, 15, 12),
+    )
+
+    expect(frontmatter).toEqual(
+      [
+        'title: "A title with $&"',
+        '  nested: {{ title }} # current title',
+        '- {{ title }}',
+        'quoted: "literal {{ title }}"',
+        'partial: before {{ title }} after',
+        'date: {{ date }} # publish date',
+        'quotedDate: "{{ date }}"',
+        '- title: {{ title }}',
+        '- "note: {{ title }} # x"',
+        'topics:',
+        '- foo',
+        'afterListTitle: "A title with $&"',
+        'afterListDate: "2026-01-15"',
+      ].join('\n'),
+    )
+  })
+
+  it('retains the title template while saving the formatted date', () => {
+    const frontmatter = createArticleFrontmatterForPublish(
+      [
+        'title: {{ title }}',
+        'date: {{ date }}',
+        'metadata:',
+        '  date: {{ date }}',
+        'quotedDate: "{{ date }}"',
+        'commentedDate: {{ date }} # note',
+      ].join('\n'),
+      Date.UTC(2026, 0, 15, 12),
+    )
+
+    expect(frontmatter).toEqual(
+      [
+        'title: {{ title }}',
+        'date: "2026-01-15"',
+        'metadata:',
+        '  date: {{ date }}',
+        'quotedDate: "{{ date }}"',
+        'commentedDate: {{ date }} # note',
+      ].join('\n'),
     )
   })
 

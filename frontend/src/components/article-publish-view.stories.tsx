@@ -34,7 +34,8 @@ const meta = {
     destinations: [...destinations],
     selectedDestinationId: 'sample-site',
     slug: 'sample-post',
-    frontmatter: 'title: "Sample article"\ndate: "2026-01-15"',
+    frontmatter: 'title: {{ title }}\ndate: {{ date }}',
+    resolvedFrontmatter: 'title: "Sample article"\ndate: "2026-01-15"',
     onDestinationChange: () => {},
     onSlugChange: () => true,
     onFrontmatterChange: () => {},
@@ -53,6 +54,19 @@ export const Incomplete: Story = {
     selectedDestinationId: undefined,
     slug: '',
     frontmatter: '',
+    resolvedFrontmatter: '',
+  },
+}
+
+export const TemplateFrontmatter: Story = {
+  name: 'the frontmatter keeps its title and date markers',
+}
+
+export const StaticFrontmatter: Story = {
+  name: 'the frontmatter has no template markers',
+  args: {
+    frontmatter: 'title: "Release notes"\ndate: "2026-01-15"',
+    resolvedFrontmatter: 'title: "Release notes"\ndate: "2026-01-15"',
   },
 }
 
@@ -102,7 +116,8 @@ export const DateBasedPath: Story = {
       },
     ],
     slug: 'sample-post',
-    frontmatter: 'title: "Sample article"\ndate: 2031-04-07',
+    frontmatter: 'title: {{ title }}\ndate: {{ date }}',
+    resolvedFrontmatter: 'title: "Sample article"\ndate: 2031-04-07',
   },
 }
 
@@ -129,7 +144,8 @@ export const MissingDate: Story = {
         path_template: 'posts/{date}-{slug}.md',
       },
     ],
-    frontmatter: 'title: "Sample article"',
+    frontmatter: 'title: {{ title }}',
+    resolvedFrontmatter: 'title: "Sample article"',
   },
 }
 
@@ -142,7 +158,8 @@ export const SlugDateWithoutFrontmatterDate: Story = {
         path_template: 'posts/{date}-{slug}.md',
       },
     ],
-    frontmatter: 'title: "Sample article"',
+    frontmatter: 'title: {{ title }}',
+    resolvedFrontmatter: 'title: "Sample article"',
     slug: '2031-04-07-sample-post',
   },
 }
@@ -181,6 +198,16 @@ export const Publishing: Story = {
 export const Published: Story = {
   name: 'the published pull request link is available',
   args: {
+    canPublish: false,
+    publishedUrl: 'https://github.com/example/site/pull/12',
+  },
+}
+
+export const PublishedTitleTemplate: Story = {
+  name: 'the saved title marker explains its exported value',
+  args: {
+    frontmatter: 'title: {{ title }}\ndate: "2026-01-15"',
+    resolvedFrontmatter: 'title: "Sample article"\ndate: "2026-01-15"',
     canPublish: false,
     publishedUrl: 'https://github.com/example/site/pull/12',
   },
