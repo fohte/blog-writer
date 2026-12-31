@@ -59,6 +59,10 @@ The article GET response includes the current file path (or `null` when missing)
 
 The destination's preview build must report a GitHub deployment for the article branch head. Its successful status must include an `environment_url`; the `url` returned by the API uses that environment's origin with the `article_url_template` path. The template's scheme, host, query, and fragment are not used. The date and slug in the returned path come from the current article file. GitHub exposes deployment and status reads for public repositories, so this lookup does not require adding a GitHub App permission for public destinations. For private destinations, the exchanged token must already have read access to deployments and deployment statuses.
 
+### Frontmatter field images
+
+`GET /api/export/{destination_id}/frontmatter-fields/{key}/images` resolves the image field's configured `directory` and reads it on the destination's `base_branch`. It returns top-level files with `.avif`, `.gif`, `.jpg`, `.jpeg`, `.png`, `.svg`, or `.webp` extensions (case-insensitive), using GitHub's `download_url` and response order. Callers provide only the destination ID and field key. GitHub's Contents API returns up to 1,000 entries per directory, so larger directories may yield an incomplete list.
+
 ## Run the container image
 
 The image `ghcr.io/fohte/blog-writer:latest` is published from pushes to `main`. It listens on port `3000` and requires `DATABASE_URL`. For SQLite, use a named volume mounted at `/data`:

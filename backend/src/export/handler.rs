@@ -14,8 +14,8 @@ use crate::{
     error::{ApiJson, AppError, ErrorResponse},
     export::PublicationStartError,
     export::github::{
-        ArticleContent, ArticlePreview, ArticlePull, ExportError, PublishedArticle,
-        validate_article_target,
+        ArticleContent, ArticlePreview, ArticlePull, ExportError, FrontmatterFieldImage,
+        PublishedArticle, validate_article_target,
     },
     images,
 };
@@ -51,6 +51,11 @@ pub struct DestinationFrontmatterFieldResponse {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ArticlePullListResponse {
     pub pulls: Vec<ArticlePull>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct FrontmatterFieldImageListResponse {
+    pub images: Vec<FrontmatterFieldImage>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -167,6 +172,46 @@ pub async fn list_article_pulls(
         .map_err(map_export_error)?;
 
     Ok(Json(ArticlePullListResponse { pulls }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/export/{destination_id}/frontmatter-fields/{key}/images",
+    params(
+        ("destination_id" = String, Path, description = "Configured export destination ID"),
+        ("key" = String, Path, description = "Configured image frontmatter field key")
+    ),
+    responses(
+        (status = 200, description = "Image files in the configured field directory on the destination base branch; limited to 1,000 directory entries", body = FrontmatterFieldImageListResponse),
+        (status = 404, description = "Destination or image frontmatter field not found", body = ErrorResponse),
+        (status = 500, description = "GitHub image list request failed", body = ErrorResponse),
+        (status = 503, description = "Export publishing is not configured", body = ErrorResponse)
+    )
+)]
+pub async fn list_frontmatter_field_images(
+    State(state): State<AppState>,
+    Path((destination_id, key)): Path<(String, String)>,
+) -> Result<Json<FrontmatterFieldImageListResponse>, AppError> {
+    let export = state.export.as_ref().ok_or(AppError::ExportUnavailable)?;
+    let destination = find_destination(export.destinations(), &destination_id)?;
+    let field = destination
+        .frontmatter_fields
+        .iter()
+        .find(|field| field.key == key)
+        .ok_or(AppError::NotFound)?;
+    if field.field_type != FrontmatterFieldType::Image {
+        return Err(AppError::NotFound);
+    }
+    let directory = field
+        .directory
+        .as_deref()
+        .ok_or_else(|| map_export_error(ExportError::InvalidConfiguration))?;
+    let images = export
+        .list_frontmatter_field_images(destination, directory)
+        .await
+        .map_err(map_export_error)?;
+
+    Ok(Json(FrontmatterFieldImageListResponse { images }))
 }
 
 #[utoipa::path(

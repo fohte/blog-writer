@@ -164,6 +164,22 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/export/{destination_id}/frontmatter-fields/{key}/images': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: operations['list_frontmatter_field_images']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/export/{destination_id}/pulls': {
     parameters: {
       query?: never
@@ -372,6 +388,13 @@ export interface components {
     FileUploadRequest: {
       /** Format: binary */
       file: string
+    }
+    FrontmatterFieldImage: {
+      name: string
+      url: string
+    }
+    FrontmatterFieldImageListResponse: {
+      images: components['schemas']['FrontmatterFieldImage'][]
     }
     /** @enum {string} */
     FrontmatterFieldType: 'text' | 'list' | 'image'
@@ -1282,6 +1305,58 @@ export interface operations {
         }
       }
       /** @description Publication could not be started */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Export publishing is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_frontmatter_field_images: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description Configured export destination ID */
+        destination_id: string
+        /** @description Configured image frontmatter field key */
+        key: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Image files in the configured field directory on the destination base branch; limited to 1,000 directory entries */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FrontmatterFieldImageListResponse']
+        }
+      }
+      /** @description Destination or image frontmatter field not found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description GitHub image list request failed */
       500: {
         headers: {
           [name: string]: unknown
