@@ -175,7 +175,7 @@ function buildBlockWidgetDecorations(
         const widget = createBlockWidget(
           () => createMarkdownTablePreview(table),
           'table:' + source,
-          { sourceFrom: range.from, sourceRange: range, state },
+          { sourceRange: range },
         )
         decorations.push(
           Decoration.replace({
@@ -207,13 +207,7 @@ function buildBlockWidgetDecorations(
               src: image.src,
             }),
           'image:' + image.source + (sourceVisible ? ':source' : ':rendered'),
-          {
-            attachDecorators: !sourceVisible,
-            sourceFrom: image.nodeFrom,
-            sourceFromOffset: image.nodeFrom - image.from,
-            sourceRange: range,
-            state,
-          },
+          { sourceRange: range },
         )
         if (sourceVisible) {
           const position = image.lineTo
@@ -272,12 +266,7 @@ function buildBlockWidgetDecorations(
             )
           },
           'mermaid:' + source + (sourceVisible ? ':source' : ':rendered'),
-          {
-            attachDecorators: !sourceVisible,
-            sourceFrom: range.from,
-            sourceRange: range,
-            state,
-          },
+          { sourceRange: range },
         )
         if (sourceVisible) {
           const position = cursor.to
@@ -449,6 +438,11 @@ const compositionEndPlugin = ViewPlugin.define(
 )
 
 export const markdownBlockWidgets: Extension = [
+  EditorView.baseTheme({
+    '.cm-markdown-block-widget': {
+      display: 'flow-root',
+    },
+  }),
   cardLinkEditorStateField,
   blockWidgetStateField,
   blockWidgetExclusionProviders.of(mdxImageGridImageExclusions),
@@ -467,10 +461,3 @@ export const markdownBlockWidgets: Extension = [
   ),
   compositionEndPlugin,
 ]
-
-export function getBlockWidgetReplaceEnds(
-  state: EditorState,
-): ReadonlyMap<number, number> {
-  const ranges = state.field(blockWidgetStateField, false)?.ranges ?? []
-  return new Map(ranges.map(({ from, to }) => [from, to]))
-}

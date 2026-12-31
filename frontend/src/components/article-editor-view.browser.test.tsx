@@ -1904,7 +1904,9 @@ First paragraph.
     }
     const articleDoc = new Y.Doc()
     doc = articleDoc
-    setBody(articleDoc, 'First paragraph.\n\nSecond paragraph.\n')
+    const tableSource = '| Column | Value |\n| --- | --- |\n| Sample | one |\n'
+    const initialBody = `First paragraph.\n\n${tableSource}\nLast paragraph.\n`
+    setBody(articleDoc, initialBody)
     let currentView: EditorView | null = null
     renderWorkspace(article, articleDoc, {
       onViewChange: (view) => {
@@ -1921,9 +1923,13 @@ First paragraph.
     })
     const view = currentView as EditorView | null
     if (!view) throw new Error('The article editor did not mount')
-    view.dispatch({
-      selection: EditorSelection.cursor('First paragraph.\n\nSec'.length),
+    await vi.waitUntil(() => host?.querySelector('table') !== null)
+    const table = host?.querySelector('table')
+    if (!table) throw new Error('The rendered table did not mount')
+    await act(async () => {
+      await userEvent.click(table)
     })
+    const selectedTablePosition = view.state.selection.main.head
     await act(async () => {
       await userEvent.click(toolbarButton('移動'))
     })
@@ -1940,14 +1946,170 @@ First paragraph.
     })
 
     const readToolbarOutput = () => ({
+      selectedTablePosition,
       movedBody,
       undoneBody,
       redoneBody: getBody(articleDoc).toJSON(),
     })
     expect(readToolbarOutput()).toEqual({
-      movedBody: 'Second paragraph.\n\nFirst paragraph.\n',
-      undoneBody: 'First paragraph.\n\nSecond paragraph.\n',
-      redoneBody: 'Second paragraph.\n\nFirst paragraph.\n',
+      selectedTablePosition: initialBody.indexOf(tableSource),
+      movedBody: `${tableSource}\nFirst paragraph.\n\nLast paragraph.\n`,
+      undoneBody: initialBody,
+      redoneBody: `${tableSource}\nFirst paragraph.\n\nLast paragraph.\n`,
+    })
+  })
+
+  it('recomputes the mobile move destination after a remote body edit while the menu is open', async () => {
+    await page.viewport(375, 812)
+    const article = createArticle('article-mobile-move-remote-edit')
+    const initialBody = 'A\n\nBBBBBB\n\nC\n'
+    const articleDoc = new Y.Doc()
+    doc = articleDoc
+    setBody(articleDoc, initialBody)
+    let currentView: EditorView | null = null
+    renderWorkspace(article, articleDoc, {
+      onViewChange: (view) => {
+        if (view) currentView = view
+      },
+    })
+    const toolbarButton = (name: string) =>
+      page
+        .getByRole('toolbar', { name: '入力補助' })
+        .getByRole('button', { name })
+
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: article.title }))
+    })
+    const view = currentView as EditorView | null
+    if (!view) throw new Error('The article editor did not mount')
+    view.dispatch({ selection: EditorSelection.cursor(1) })
+    await act(async () => {
+      await userEvent.click(toolbarButton('移動'))
+    })
+    const menuItemsBeforeEdit = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ].map((item) => ({ label: item.textContent, disabled: item.disabled }))
+
+    const peer = new Y.Doc()
+    additionalDocs.push(peer)
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(articleDoc))
+    const peerBody = getBody(peer)
+    const replacedFrom = initialBody.indexOf('BBBBBB')
+    peerBody.delete(replacedFrom, 'BBBBBB'.length)
+    peerBody.insert(
+      replacedFrom,
+      'Replacement block one is longer\n\nReplacement block two is longer',
+    )
+    await act(async () => {
+      Y.applyUpdate(
+        articleDoc,
+        Y.encodeStateAsUpdate(peer, Y.encodeStateVector(articleDoc)),
+        'remote',
+      )
+      await Promise.resolve()
+    })
+    const menuWasOpenAfterEdit =
+      document.querySelector('[role="menu"]') !== null
+
+    await act(async () => {
+      await userEvent.click(page.getByRole('menuitem', { name: 'Move down' }))
+    })
+
+    const readOutput = () => ({
+      menuItemsBeforeEdit,
+      body: getBody(articleDoc).toJSON(),
+      editor: view.state.doc.toString(),
+      menuWasOpenAfterEdit,
+    })
+    expect(readOutput()).toEqual({
+      menuItemsBeforeEdit: [
+        { label: 'Move up', disabled: true },
+        { label: 'Move down', disabled: false },
+      ],
+      body: 'Replacement block one is longer\n\nA\n\nReplacement block two is longer\n\nC\n',
+      editor:
+        'Replacement block one is longer\n\nA\n\nReplacement block two is longer\n\nC\n',
+      menuWasOpenAfterEdit: true,
+    })
+  })
+
+  it('shows Make child only for headings and disables it on the first heading in the mobile toolbar', async () => {
+    await page.viewport(375, 812)
+    const article = createArticle('article-mobile-make-child')
+    const markdownText =
+      '# Alpha\n\nAlpha section.\n\n# Beta\n\nBeta section.\n'
+    const articleDoc = new Y.Doc()
+    doc = articleDoc
+    setBody(articleDoc, markdownText)
+    let currentView: EditorView | null = null
+    renderWorkspace(article, articleDoc, {
+      onViewChange: (view) => {
+        if (view) currentView = view
+      },
+    })
+    const toolbarButton = () =>
+      page
+        .getByRole('toolbar', { name: '入力補助' })
+        .getByRole('button', { name: '移動' })
+    const readMenuItems = () =>
+      [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      ].map((item) => ({ label: item.textContent, disabled: item.disabled }))
+
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: article.title }))
+    })
+    const view = currentView as EditorView | null
+    if (!view) throw new Error('The article editor did not mount')
+
+    view.dispatch({ selection: EditorSelection.cursor(1) })
+    await act(async () => {
+      await userEvent.click(toolbarButton())
+    })
+    const firstHeadingMenuItems = readMenuItems()
+    await act(async () => {
+      await userEvent.click(toolbarButton())
+    })
+
+    view.dispatch({
+      selection: EditorSelection.cursor(markdownText.indexOf('Alpha section')),
+    })
+    await act(async () => {
+      await userEvent.click(toolbarButton())
+    })
+    const paragraphMenuItems = readMenuItems()
+    await act(async () => {
+      await userEvent.click(toolbarButton())
+    })
+
+    view.dispatch({
+      selection: EditorSelection.cursor(markdownText.indexOf('# Beta') + 1),
+    })
+    await act(async () => {
+      await userEvent.click(toolbarButton())
+    })
+    const betaHeadingMenuItems = readMenuItems()
+
+    const readMenuOutput = () => ({
+      firstHeadingMenuItems,
+      paragraphMenuItems,
+      betaHeadingMenuItems,
+    })
+    expect(readMenuOutput()).toEqual({
+      firstHeadingMenuItems: [
+        { label: 'Move up', disabled: true },
+        { label: 'Move down', disabled: false },
+        { label: 'Make child', disabled: true },
+      ],
+      paragraphMenuItems: [
+        { label: 'Move up', disabled: false },
+        { label: 'Move down', disabled: false },
+      ],
+      betaHeadingMenuItems: [
+        { label: 'Move up', disabled: false },
+        { label: 'Move down', disabled: true },
+        { label: 'Make child', disabled: false },
+      ],
     })
   })
 

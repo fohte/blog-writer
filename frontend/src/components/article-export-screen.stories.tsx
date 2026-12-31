@@ -58,6 +58,7 @@ export const PublishSelected: Story = {
             repository: 'example/site',
             base_branch: 'main',
             path_template: 'posts/{slug}.mdx',
+            article_url_template: null,
             format: 'mdx',
             frontmatter_template: 'title: {{ title }}',
           },

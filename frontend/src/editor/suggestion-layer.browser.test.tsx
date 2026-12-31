@@ -32,7 +32,7 @@ type SuggestionLayerConfiguration = NonNullable<
 interface CreateEditorOptions {
   layerOptions?: SuggestionLayerConfiguration
   selection?: number
-  showMoveHandles?: boolean
+  enableBlockMovement?: boolean
 }
 
 function createEditor(
@@ -70,7 +70,7 @@ function createEditor(
           yCollab(body, null, { undoManager: false }),
           layer.extension,
           ...additionalExtensions,
-          ...(options.showMoveHandles === true
+          ...(options.enableBlockMovement === true
             ? [createOutlineEditorExtension(history)]
             : []),
         ],
@@ -1200,7 +1200,7 @@ describe('suggestion layer', () => {
   it('prioritizes list indentation before moving to the next suggestion', () => {
     const content = '- list item\n\nlast line'
     const { body, layer, view } = createEditor(content, undefined, [], {
-      showMoveHandles: true,
+      enableBlockMovement: true,
     })
     const suggestions = layer.setSuggestions([
       {
@@ -1222,7 +1222,7 @@ describe('suggestion layer', () => {
   it('accepts a focused suggestion in a list before indenting on Tab', () => {
     const content = '- selected sentence\nnext line'
     const { body, layer, view } = createEditor(content, undefined, [], {
-      showMoveHandles: true,
+      enableBlockMovement: true,
     })
     const from = content.indexOf('selected')
     const result = layer.setSuggestions([

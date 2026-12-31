@@ -1,5 +1,5 @@
 import type { Extension } from '@codemirror/state'
-import type { EditorView } from '@codemirror/view'
+import { EditorView } from '@codemirror/view'
 import { Tabs, TabsPanel } from '@fohte/ui/tabs'
 import { err, ok } from 'neverthrow'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -66,6 +66,14 @@ function isSidePanel(value: ArticleEditorPanel) {
 }
 
 const emptyExtensions: Extension[] = []
+const nonMobileBodyTheme = EditorView.theme({
+  '.cm-suggestion-marker': {
+    right: 'calc(100% + 0.125rem)',
+    fontSize: '12px',
+    lineHeight: '16px',
+    padding: '0 2px',
+  },
+})
 
 export function ArticleEditorView({
   articleId,
@@ -146,8 +154,12 @@ export function ArticleEditorView({
   })
   // Kept apart from the memo above, which would recreate its extensions and drop their state.
   const editorViewExtensions = useMemo(
-    () => [...extensions, metadataProposals.editorExtension],
-    [extensions, metadataProposals.editorExtension],
+    () => [
+      ...extensions,
+      ...(!isMobile ? [nonMobileBodyTheme] : []),
+      metadataProposals.editorExtension,
+    ],
+    [extensions, isMobile, metadataProposals.editorExtension],
   )
 
   useEffect(() => {
@@ -259,7 +271,7 @@ export function ArticleEditorView({
             <MarkdownEditor
               ariaLabel="本文"
               // The negative margin offsets the editor's wide start padding, which holds the suggestion markers in the page margin.
-              className="min-h-96 -ms-7"
+              className={isMobile ? 'min-h-96 -ms-7' : 'min-h-96 -ms-12'}
               extensions={editorViewExtensions}
               fetchOgp={fetchOgp}
               history={history}

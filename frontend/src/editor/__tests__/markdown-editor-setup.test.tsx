@@ -31,7 +31,7 @@ type MarkdownEditorMountOptions = {
   initialSelection?: { anchor: number; head?: number }
   uploadArticleImage?: ArticleImageUploader
   fetchOgp?: OgpFetcher
-  showMoveHandles?: boolean
+  enableBlockMovement?: boolean
   forceParseOnMount?: boolean
   prepareDoc?: (doc: Y.Doc) => void
   parent?: HTMLElement
@@ -69,7 +69,7 @@ export function mountMarkdownEditor(
   const mountedExtensions = [
     ...extensions,
     ...(extensionFactory?.(doc) ?? []),
-    ...(options.showMoveHandles === true
+    ...(options.enableBlockMovement === true
       ? [createOutlineEditorExtension(history)]
       : []),
   ]

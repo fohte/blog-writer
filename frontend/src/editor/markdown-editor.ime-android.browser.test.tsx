@@ -44,7 +44,7 @@ it.each(compositionCases)(
   async ({ committedText, expectedText, markedText }) => {
     const { body, content } = mountMarkdownEditor(initial, [], undefined, {
       initialSelection: { anchor: insertionPoint },
-      showMoveHandles: true,
+      enableBlockMovement: true,
     })
     if (content === null) throw new Error('Markdown editor content is missing')
     const view = EditorView.findFromDOM(content)
@@ -71,8 +71,7 @@ it.each(compositionCases)(
       previewCount: content.querySelectorAll('figure').length,
       visibleText: content
         .querySelector<HTMLElement>('.cm-line')
-        ?.innerText.replace('⠿', '')
-        .trim(),
+        ?.innerText.trim(),
     })
     expect(readOutput()).toEqual({
       body: `${expectedText}\n\nz\n\n${image}`,

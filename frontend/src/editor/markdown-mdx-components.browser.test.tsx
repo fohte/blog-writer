@@ -30,12 +30,12 @@ function editorLines(content: HTMLElement | null): string[] {
 async function openCardLinkEditor(
   source: string,
   fetchOgp?: OgpFetcher,
-  showMoveHandles = false,
+  enableBlockMovement = false,
 ) {
   const editorFetcher = fetchOgp ?? (() => errAsync(new Error('offline')))
   const mounted = mountMarkdownEditor(source, [], undefined, {
     fetchOgp: editorFetcher,
-    ...(showMoveHandles ? { showMoveHandles: true } : {}),
+    ...(enableBlockMovement ? { enableBlockMovement: true } : {}),
   })
   const view = mounted.content ? EditorView.findFromDOM(mounted.content) : null
   if (!view || !mounted.content)
@@ -110,6 +110,54 @@ describe('Markdown MDX component previews', () => {
       focused: true,
       title: 'oQld',
       titleSelection: 2,
+    })
+  })
+
+  it('keeps the CardLink editor trigger current after an href edit', async () => {
+    const source = '<CardLink href="https://docs.example.test/guide" />'
+    const { body, content } = mountMarkdownEditor(source, [], undefined, {
+      fetchOgp: () => errAsync(new Error('offline')),
+      initialSelection: { anchor: source.indexOf('guide') },
+      enableBlockMovement: true,
+    })
+    if (!content) throw new Error('The Markdown editor did not mount')
+    const view = EditorView.findFromDOM(content)
+    if (!view) throw new Error('The Markdown editor view did not mount')
+    const insertion = '-updated'
+    const insertionPosition = source.indexOf('" />')
+    const edited =
+      source.slice(0, insertionPosition) +
+      insertion +
+      source.slice(insertionPosition)
+    act(() => {
+      view.dispatch({
+        changes: { from: insertionPosition, insert: insertion },
+      })
+    })
+    await vi.waitUntil(() => (body.toJSON() === edited ? true : undefined))
+
+    const trigger = await vi.waitUntil(() =>
+      [...content.querySelectorAll<HTMLButtonElement>('button')].find(
+        (button) => button.textContent === 'タイトル・説明文・画像を指定',
+      ),
+    )
+    await userEvent.click(trigger)
+    await vi.waitUntil(() =>
+      content.querySelector('#card-link-title') ? true : undefined,
+    )
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      editorRange: {
+        from: view.state.selection.main.from,
+        to: view.state.selection.main.to,
+      },
+      openEditorCount: content.querySelectorAll('#card-link-title').length,
+    })
+    expect(readOutput()).toEqual({
+      body: edited,
+      editorRange: { from: 0, to: edited.length },
+      openEditorCount: 1,
     })
   })
 
@@ -906,7 +954,7 @@ describe('Markdown MDX component previews', () => {
     })
   })
 
-  it('opens the clicked CardLink when move handles precede failure notices', async () => {
+  it('opens the clicked CardLink after an earlier source insertion', async () => {
     const href = 'https://docs.example.test/shared'
     const first = `<CardLink href="${href}" data-note="first" />`
     const second = `<CardLink href="${href}" data-note="second" />`
@@ -915,7 +963,7 @@ describe('Markdown MDX component previews', () => {
     const { body, content } = mountMarkdownEditor(source, [], undefined, {
       fetchOgp: () => errAsync(new Error('offline')),
       initialSelection: { anchor: 1 },
-      showMoveHandles: true,
+      enableBlockMovement: true,
     })
     await vi.waitUntil(() => {
       const buttons = [
