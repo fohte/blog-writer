@@ -945,7 +945,7 @@ export interface operations {
     }
     requestBody?: never
     responses: {
-      /** @description Current file contents, or null when the file does not exist */
+      /** @description Current article file contents, or null when the file does not exist */
       200: {
         headers: {
           [name: string]: unknown
@@ -1010,7 +1010,7 @@ export interface operations {
           'application/json': components['schemas']['PublishArticleResponse']
         }
       }
-      /** @description Invalid article ID, slug, or date, or more than 50 unregistered HTTP(S) CardLink hrefs */
+      /** @description Invalid article ID, slug, or date; an occupied article path; no changes to publish; or more than 50 unregistered HTTP(S) CardLink hrefs */
       400: {
         headers: {
           [name: string]: unknown
@@ -1046,7 +1046,7 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
-      /** @description Export failed, including an image upload failure or a conflict while updating OGP metadata after the article commit */
+      /** @description Export failed, including a GitHub API or image upload failure */
       500: {
         headers: {
           [name: string]: unknown

@@ -738,7 +738,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Current file contents, or null when the file does not exist",
+            "description": "Current article file contents, or null when the file does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -823,7 +823,7 @@
             }
           },
           "400": {
-            "description": "Invalid article ID, slug, or date, or more than 50 unregistered HTTP(S) CardLink hrefs",
+            "description": "Invalid article ID, slug, or date; an occupied article path; no changes to publish; or more than 50 unregistered HTTP(S) CardLink hrefs",
             "content": {
               "application/json": {
                 "schema": {
@@ -863,7 +863,7 @@
             }
           },
           "500": {
-            "description": "Export failed, including an image upload failure or a conflict while updating OGP metadata after the article commit",
+            "description": "Export failed, including a GitHub API or image upload failure",
             "content": {
               "application/json": {
                 "schema": {
