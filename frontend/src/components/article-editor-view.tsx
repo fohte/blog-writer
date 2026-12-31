@@ -287,7 +287,7 @@ export function ArticleEditorView({
       >
         {doc && body && history ? (
           <>
-            {/* iPhone では本文の外側に提案枠の余白を確保し、枠をページ内に収める。 */}
+            {/* スマートフォン幅では本文の外側に提案枠の余白を確保し、枠をページ内に収める。 */}
             <div
               className={
                 isMobile
