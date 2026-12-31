@@ -1226,6 +1226,11 @@ describe('suggestion layer', () => {
   it.each([
     { name: 'unordered', content: '  - list item', expected: '- list item' },
     { name: 'ordered', content: '  1. list item', expected: '1. list item' },
+    {
+      name: 'deeply indented',
+      content: '    - list item',
+      expected: '  - list item',
+    },
   ])(
     'dedents an $name list item and keeps editor focus on Shift-Tab',
     async ({ content, expected }) => {
