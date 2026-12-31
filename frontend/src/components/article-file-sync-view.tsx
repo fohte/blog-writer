@@ -28,7 +28,7 @@ const statusLabels: Record<ArticleFileSyncStatus, string> = {
   external_changed: '外部で変更あり',
 }
 const secondaryButtonClassName =
-  'article-file-sync-control h-11 rounded-none !border-muted-foreground-strong !bg-transparent px-4 !font-normal sm:h-9'
+  'article-file-sync-control h-11 rounded-none !border-muted-foreground-strong !bg-transparent px-4 !font-normal hover:!bg-muted sm:h-9'
 
 export function ArticleFileSyncView({
   status,

@@ -74,7 +74,7 @@ export function ArticlePublishPage({
               公開先を読み込めませんでした。
             </p>
             <Button
-              className="article-publish-retry-button justify-start rounded-none border-muted-foreground-strong font-normal"
+              className="article-publish-retry-button h-auto justify-start rounded-none border-muted-foreground-strong font-normal"
               onClick={onRetryDestinations}
               type="button"
               variant="outline"

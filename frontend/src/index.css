@@ -41,10 +41,6 @@
   line-height: 1.7;
 }
 
-@utility article-actions-menu-sync-path {
-  max-width: clamp(7rem, 22vw, 20rem);
-}
-
 @utility article-actions-menu-publish-desktop {
   font-size: 13px;
 }
@@ -112,9 +108,10 @@
 }
 
 @utility article-publish-retry-button {
-  font-size: 13px;
-  font-weight: 400;
-  padding: 8px 15px;
+  font-size: 13px !important;
+  font-weight: 400 !important;
+  padding: 8px 15px !important;
+  height: auto !important;
 }
 
 @utility editor-slug-edit-grid {

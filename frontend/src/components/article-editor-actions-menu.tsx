@@ -133,8 +133,8 @@ export function ArticleEditorActionsMenu({
       fileSyncAvailable &&
       (syncFileStatus !== 'unset' ||
         fileSyncConfigurationError !== undefined) ? (
-        <span className="inline-flex min-w-0 items-center whitespace-nowrap text-xs text-muted-foreground-strong">
-          <span className="shrink-0">ファイル</span>{' '}
+        <span className="inline-flex min-w-0 items-center gap-2 whitespace-nowrap text-xs text-muted-foreground-strong">
+          <span className="shrink-0">ファイル</span>
           {fileSyncConfigurationError !== undefined ||
           syncFileStatus === 'external_changed' ? (
             <span className="min-w-0 truncate text-foreground">
@@ -142,7 +142,7 @@ export function ArticleEditorActionsMenu({
               {headerFileSyncDetail}
             </span>
           ) : (
-            <span className="article-actions-menu-sync-path min-w-0 truncate font-mono text-muted-foreground-strong">
+            <span className="min-w-0 max-w-80 truncate font-mono text-muted-foreground-strong">
               {headerFileSyncDetail}
             </span>
           )}
