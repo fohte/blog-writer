@@ -4,7 +4,8 @@ use crate::{config::ExportDestination, safe_fetch::SafeFetchService};
 
 use super::{
     ArticleContent, CreatePullRequest, CreatedPullResponse, ExportError, ExportService,
-    article_branch, ogp_json, pull_files, successful_response, validate_article_target,
+    article_branch, article_location, ogp_json, pull_files, successful_response,
+    validate_article_target,
 };
 
 pub(super) async fn publish_article(
@@ -26,36 +27,32 @@ pub(super) async fn publish_article(
     let token = service.exchange_token(owner, repo).await?;
     let branch = article_branch(article_id);
     let pull = service.find_open_pull(owner, repo, &branch, &token).await?;
-    let (expected_head_oid, candidate_paths) = match &pull {
-        Some(pull) => {
-            let head = service
-                .get_reference_sha(owner, repo, &branch, &token)
-                .await?
-                .ok_or(ExportError::GitHubRequest)?;
-            let paths =
-                pull_files::article_paths(service, owner, repo, destination, pull, &token).await?;
-            (head, paths)
-        }
-        None => {
-            let head = service
-                .get_reference_sha(owner, repo, &destination.base_branch, &token)
-                .await?
-                .ok_or(ExportError::GitHubRequest)?;
-            (head, Vec::new())
-        }
-    };
-
     let target_path = destination.file_path(request.date.as_deref(), &request.slug);
-    let current_path = pull_files::current_article_path(&target_path, &candidate_paths);
+    let location = article_location::resolve_article_location(
+        service,
+        destination,
+        owner,
+        repo,
+        &branch,
+        pull.as_ref(),
+        &target_path,
+        &token,
+    )
+    .await?;
     let current_file = service
-        .get_contents_file(destination, &current_path, &expected_head_oid, &token)
+        .get_contents_file(
+            destination,
+            &location.current_path,
+            &location.head_oid,
+            &token,
+        )
         .await?;
     if current_file.as_ref().map(|file| file.sha.as_str()) != request.sha.as_deref() {
         return Err(ExportError::RemoteConflict);
     }
-    if pull.is_some() && current_path != target_path {
+    if pull.is_some() && location.current_path != target_path {
         let target_file = service
-            .get_contents_file(destination, &target_path, &expected_head_oid, &token)
+            .get_contents_file(destination, &target_path, &location.head_oid, &token)
             .await?;
         if target_file.is_some() {
             return Err(ExportError::ArticlePathOccupied);
@@ -63,7 +60,7 @@ pub(super) async fn publish_article(
     }
 
     let mut additions = Vec::new();
-    if current_path != target_path
+    if location.current_path != target_path
         || current_file
             .as_ref()
             .is_none_or(|file| file.content != request.content)
@@ -77,13 +74,13 @@ pub(super) async fn publish_article(
             let base_reference = if pull.is_some() {
                 destination.base_branch.as_str()
             } else {
-                expected_head_oid.as_str()
+                location.head_oid.as_str()
             };
             if let Some(prepared) = service
                 .prepare_ogp_json(
                     destination,
                     json_path,
-                    &expected_head_oid,
+                    &location.head_oid,
                     base_reference,
                     card_links,
                     &token,
@@ -98,7 +95,7 @@ pub(super) async fn publish_article(
         }
     }
 
-    let deletions = pull_files::candidate_deletions(&target_path, &candidate_paths);
+    let deletions = pull_files::candidate_deletions(&target_path, &location.candidate_paths);
     if additions.is_empty() && deletions.is_empty() {
         return match pull {
             Some(pull) => Ok(pull.html_url),
@@ -108,14 +105,15 @@ pub(super) async fn publish_article(
 
     if pull.is_none() {
         service
-            .reset_branch(owner, repo, &branch, &expected_head_oid, &token)
+            .reset_branch(owner, repo, &branch, &location.head_oid, &token)
             .await?;
     }
     service
         .create_commit_on_branch(
-            &destination.repository,
+            owner,
+            repo,
             &branch,
-            &expected_head_oid,
+            &location.head_oid,
             additions,
             deletions,
             &format!("Publish {target_path}"),

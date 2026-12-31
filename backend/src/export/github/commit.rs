@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{ExportError, ExportService, successful_response};
 
-pub(super) const CREATE_COMMIT_MUTATION: &str = "mutation CreateCommitOnBranch($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }";
+const CREATE_COMMIT_MUTATION: &str = "mutation CreateCommitOnBranch($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }";
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -82,7 +82,8 @@ struct CreatedCommit {
 impl ExportService {
     pub(super) async fn create_commit_on_branch(
         &self,
-        repository: &str,
+        owner: &str,
+        repo: &str,
         branch: &str,
         expected_head_oid: &str,
         additions: Vec<(String, String)>,
@@ -92,7 +93,7 @@ impl ExportService {
     ) -> Result<(), ExportError> {
         let input = CreateCommitInput {
             branch: CommittableBranch {
-                repository_name_with_owner: repository.to_owned(),
+                repository_name_with_owner: format!("{owner}/{repo}"),
                 branch_name: branch.to_owned(),
             },
             expected_head_oid: expected_head_oid.to_owned(),
@@ -131,13 +132,17 @@ impl ExportService {
             .map_err(|_| ExportError::InvalidResponse)?;
 
         if let Some(errors) = result.errors.filter(|errors| !errors.is_empty()) {
-            let current_head = self
-                .get_reference_sha_from_branch(repository, branch, token)
-                .await?;
+            tracing::warn!(
+                errors = ?errors,
+                owner,
+                repo,
+                branch,
+                "createCommitOnBranch failed"
+            );
+            let current_head = self.get_reference_sha(owner, repo, branch, token).await?;
             if current_head.as_deref() != Some(expected_head_oid) {
                 return Err(ExportError::RemoteConflict);
             }
-            let _ = errors;
             return Err(ExportError::GitHubRequest);
         }
 
@@ -162,17 +167,5 @@ impl ExportService {
         segments.push("graphql");
         drop(segments);
         Ok(url)
-    }
-
-    async fn get_reference_sha_from_branch(
-        &self,
-        repository: &str,
-        branch: &str,
-        token: &str,
-    ) -> Result<Option<String>, ExportError> {
-        let (owner, repo) = repository
-            .split_once('/')
-            .ok_or(ExportError::InvalidConfiguration)?;
-        self.get_reference_sha(owner, repo, branch, token).await
     }
 }

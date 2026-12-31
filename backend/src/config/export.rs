@@ -145,90 +145,60 @@ impl ExportDestination {
         self.repository.split_once('/')
     }
 
-    pub(crate) fn file_path_parameters(&self, file_path: &str) -> Option<ExportPathParameters> {
-        let mut parameters = ExportPathParameters::default();
-        if match_path_template(
-            self.path_template.as_bytes(),
-            file_path.as_bytes(),
-            &mut parameters,
-        ) {
-            Some(parameters)
-        } else {
-            None
-        }
+    pub(crate) fn matches_file_path(&self, file_path: &str) -> bool {
+        match_path_template(self.path_template.as_bytes(), file_path.as_bytes())
     }
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct ExportPathParameters {
-    pub date: Option<String>,
-    pub slug: Option<String>,
-}
-
-fn match_path_template(
-    template: &[u8],
-    path: &[u8],
-    parameters: &mut ExportPathParameters,
-) -> bool {
+fn match_path_template(template: &[u8], path: &[u8]) -> bool {
     if template.is_empty() {
         return path.is_empty();
     }
 
     if let Some(remaining_template) = template.strip_prefix(b"{date}") {
-        if path.len() < 10 {
+        if path.len() < 10 || !std::str::from_utf8(&path[..10]).is_ok_and(valid_export_date) {
             return false;
         }
-        let candidate = &path[..10];
-        if !valid_date_path_segment(candidate) {
-            return false;
-        }
-        let previous = parameters
-            .date
-            .replace(String::from_utf8_lossy(candidate).into_owned());
-        if match_path_template(remaining_template, &path[10..], parameters) {
-            return true;
-        }
-        parameters.date = previous;
-        return false;
+        return match_path_template(remaining_template, &path[10..]);
     }
 
     if let Some(remaining_template) = template.strip_prefix(b"{slug}") {
         for length in (1..=path.len()).rev() {
             let candidate = &path[..length];
-            if !valid_slug_path_segment(candidate) {
+            if !std::str::from_utf8(candidate).is_ok_and(valid_export_slug) {
                 continue;
             }
-            let previous = parameters
-                .slug
-                .replace(String::from_utf8_lossy(candidate).into_owned());
-            if match_path_template(remaining_template, &path[length..], parameters) {
+            if match_path_template(remaining_template, &path[length..]) {
                 return true;
             }
-            parameters.slug = previous;
         }
         return false;
     }
 
     if template[0] == path.first().copied().unwrap_or_default() && !path.is_empty() {
-        match_path_template(&template[1..], &path[1..], parameters)
+        match_path_template(&template[1..], &path[1..])
     } else {
         false
     }
 }
 
-fn valid_date_path_segment(value: &[u8]) -> bool {
-    value.len() == 10
-        && value[..4].iter().all(u8::is_ascii_digit)
-        && value[4] == b'-'
-        && value[5..7].iter().all(u8::is_ascii_digit)
-        && value[7] == b'-'
-        && value[8..].iter().all(u8::is_ascii_digit)
+pub(crate) fn valid_export_date(date: &str) -> bool {
+    let bytes = date.as_bytes();
+    bytes.len() == 10
+        && bytes[..4].iter().all(u8::is_ascii_digit)
+        && bytes[4] == b'-'
+        && bytes[5..7].iter().all(u8::is_ascii_digit)
+        && bytes[7] == b'-'
+        && bytes[8..].iter().all(u8::is_ascii_digit)
 }
 
-fn valid_slug_path_segment(value: &[u8]) -> bool {
-    value.first().is_some_and(u8::is_ascii_alphanumeric)
-        && value
-            .iter()
+pub(crate) fn valid_export_slug(slug: &str) -> bool {
+    let Some(first) = slug.bytes().next() else {
+        return false;
+    };
+    first.is_ascii_alphanumeric()
+        && slug
+            .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
@@ -388,5 +358,32 @@ mod tests {
             destination.file_path(Some("2031-04-07"), "article"),
             "posts/2031-04-07-article.mdx"
         );
+    }
+
+    #[rstest]
+    #[case::date_and_slug("posts/{date}-{slug}.mdx", "posts/2031-04-07-sample-entry.mdx", true)]
+    #[case::invalid_date("posts/{date}-{slug}.mdx", "posts/2031-4-07-sample-entry.mdx", false)]
+    #[case::fixed_suffix_after_slug(
+        "content/{slug}/index.md",
+        "content/sample-entry/index.md",
+        true
+    )]
+    #[case::wrong_literal_suffix("content/{slug}/index.md", "content/sample-entry/page.md", false)]
+    fn matches_article_paths(
+        #[case] path_template: &str,
+        #[case] file_path: &str,
+        #[case] expected: bool,
+    ) {
+        let destination = super::ExportDestination {
+            id: "site-one".to_owned(),
+            repository: "writer/notes".to_owned(),
+            base_branch: "main".to_owned(),
+            path_template: path_template.to_owned(),
+            format: ExportFormat::Mdx,
+            frontmatter_template: String::new(),
+            ogp_json_path: None,
+        };
+
+        assert_eq!(destination.matches_file_path(file_path), expected);
     }
 }

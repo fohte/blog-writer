@@ -5,6 +5,7 @@ use thiserror::Error;
 mod export;
 mod export_image;
 pub use export::{ExportConfig, ExportDestination, ExportFormat};
+pub(crate) use export::{valid_export_date, valid_export_slug};
 pub use export_image::ExportImageConfig;
 
 const DEFAULT_BIND_ADDR: &str = "127.0.0.1:3000";
