@@ -1,9 +1,5 @@
 import { isolateHistory } from '@codemirror/commands'
-import {
-  forceParsing,
-  syntaxTree,
-  syntaxTreeAvailable,
-} from '@codemirror/language'
+import { forceParsing, syntaxTree } from '@codemirror/language'
 import { Transaction } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { act } from 'react'
@@ -543,7 +539,7 @@ describe('Markdown image captions', () => {
       }),
     )
     const tail = Array.from(
-      { length: 1_000 },
+      { length: 12_000 },
       (_, index) => `tail ${String(index)}`,
     ).join('\n\n')
     const source = `intro\n\n![snake\\_case &amp; *emphasis*](${imageUrl})\nAfter\n\n${tail}`
@@ -573,7 +569,7 @@ describe('Markdown image captions', () => {
       }
       const parsedToAtEscape = syntaxTree(view.state).length
       const partialParseAtEscape = {
-        documentIncomplete: parsedToAtEscape < source.length,
+        documentIncomplete: parsedToAtEscape < view.state.doc.length,
         imageParsed: parsedToAtEscape >= imageLineEnd,
       }
       await userEvent.keyboard('{Escape}')
@@ -581,9 +577,7 @@ describe('Markdown image captions', () => {
         imageAlt:
           content.querySelector('figure img')?.getAttribute('alt') ?? null,
       }
-      await vi.waitUntil(() => syntaxTreeAvailable(view.state), {
-        timeout: 5_000,
-      })
+      forceParsing(view, view.state.doc.length, 5_000)
 
       const readOutput = () => ({
         afterCancel,
@@ -647,6 +641,11 @@ describe('Markdown image captions', () => {
     )
     input.blur()
     await userEvent.click(input)
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        resolve()
+      })
+    })
     await userEvent.keyboard('X')
 
     const readOutput = () => ({
