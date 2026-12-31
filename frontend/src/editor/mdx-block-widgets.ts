@@ -171,7 +171,7 @@ export function buildMdxBlockWidgetDecorations(
           }),
         }),
       `mdx:image-grid:${source}`,
-      { sourceFrom: range.from, sourceRange: range, state },
+      { sourceRange: range },
     )
     decorations.push(
       Decoration.replace({ widget, block: true }).range(range.from, range.to),
@@ -213,7 +213,7 @@ export function buildMdxBlockWidgetDecorations(
         })
       } else if (selectionTouches(state, range.from, range.to)) {
         if (fetchOgp) {
-          const trigger = createMdxCardLinkEditorTrigger(state, range)
+          const trigger = createMdxCardLinkEditorTrigger(range)
           decorations.push(
             Decoration.widget({ block: true, side: 1, widget: trigger }).range(
               range.to,
@@ -237,7 +237,7 @@ export function buildMdxBlockWidgetDecorations(
       widget = createBlockWidget(
         () => createMdxSpeakerDeckPreview({ id }),
         `mdx:speaker-deck:${source}`,
-        { sourceFrom: range.from, sourceRange: range, state },
+        { sourceRange: range },
       )
     }
 

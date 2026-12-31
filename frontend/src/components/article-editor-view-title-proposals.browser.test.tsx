@@ -1,5 +1,6 @@
 import '#index.css'
 
+import { EditorView } from '@codemirror/view'
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -387,6 +388,134 @@ describe('title suggestions in the article editor', () => {
     render({ slug: 'field-notes' })
 
     expect(slugRowAlignsWithTitle()).toBe(true)
+  })
+
+  it('aligns body text with the title and keeps its suggestion marker visible at desktop width', async () => {
+    writeBodyProposal('body', 'First paragraph.')
+    writeTitleProposal('title')
+    render()
+    const bodyContent = host.querySelector<HTMLElement>('.cm-content')
+    const bodyView = bodyContent ? EditorView.findFromDOM(bodyContent) : null
+    if (!bodyView) throw new Error('The article body editor did not mount')
+    act(() => {
+      bodyView.dispatch({
+        selection: { anchor: body.indexOf('Second paragraph.') + 1 },
+      })
+    })
+    await vi.waitFor(() => {
+      expect(host.querySelector('.cm-suggestion-marker')).not.toBeNull()
+      expect(
+        host.querySelector('button[aria-label="タイトルの提案を開く"]'),
+      ).not.toBeNull()
+    })
+
+    const title = titleInput()
+    const titleMarker = host.querySelector<HTMLElement>(
+      'button[aria-label="タイトルの提案を開く"]',
+    )
+    const bodyLine = host.querySelector<HTMLElement>('.cm-line')
+    const marker = host.querySelector<HTMLElement>('.cm-suggestion-marker')
+    const scroller = host.querySelector<HTMLElement>('.cm-scroller')
+    if (!title || !titleMarker || !bodyLine || !marker || !scroller)
+      throw new Error('The title or body suggestion marker did not mount')
+
+    const walker = document.createTreeWalker(bodyLine, NodeFilter.SHOW_TEXT)
+    let textNode = walker.nextNode()
+    while (
+      textNode &&
+      textNode.parentElement?.closest('.cm-suggestion-marker') !== null
+    ) {
+      textNode = walker.nextNode()
+    }
+    if (!(textNode instanceof Text))
+      throw new Error('The body text did not mount')
+    const textRange = document.createRange()
+    textRange.setStart(textNode, 0)
+    textRange.setEnd(textNode, 1)
+
+    const readOutput = () => {
+      const titleTextLeft =
+        title.getBoundingClientRect().left +
+        Number.parseFloat(getComputedStyle(title).paddingLeft)
+      const bodyTextLeft = textRange.getBoundingClientRect().left
+      const titleMarkerRect = titleMarker.getBoundingClientRect()
+      const markerRect = marker.getBoundingClientRect()
+      const scrollerRect = scroller.getBoundingClientRect()
+      const titleMarkerGap = Math.round(titleTextLeft - titleMarkerRect.right)
+      const bodyMarkerGap = Math.round(bodyTextLeft - markerRect.right)
+      return {
+        bodyTextOffset: Math.round(bodyTextLeft - titleTextLeft),
+        bodyTextAlignedWithTitle:
+          Math.round(bodyTextLeft - titleTextLeft) === 0,
+        titleMarkerGap,
+        bodyMarkerGap,
+        markersHaveSameSize:
+          Math.round(titleMarkerRect.width) === Math.round(markerRect.width),
+        bodyMarkerWithinScroller:
+          markerRect.left >= scrollerRect.left + scroller.clientLeft,
+      }
+    }
+    expect(readOutput()).toEqual({
+      bodyTextOffset: 0,
+      bodyTextAlignedWithTitle: true,
+      titleMarkerGap: 2,
+      bodyMarkerGap: 2,
+      markersHaveSameSize: true,
+      bodyMarkerWithinScroller: true,
+    })
+  })
+
+  it('keeps phone body text 38 pixels from the viewport edge', async () => {
+    await page.viewport(375, 667)
+    writeBodyProposal('body', 'First paragraph.')
+    render({ layout: 'mobile' })
+    const bodyContent = host.querySelector<HTMLElement>('.cm-content')
+    const bodyView = bodyContent ? EditorView.findFromDOM(bodyContent) : null
+    if (!bodyView) throw new Error('The article body editor did not mount')
+    act(() => {
+      bodyView.dispatch({
+        selection: { anchor: body.indexOf('Second paragraph.') + 1 },
+      })
+    })
+    await vi.waitFor(() => {
+      expect(host.querySelector('.cm-suggestion-marker')).not.toBeNull()
+    })
+
+    const bodyLine = host.querySelector<HTMLElement>('.cm-line')
+    const marker = host.querySelector<HTMLElement>('.cm-suggestion-marker')
+    const scroller = host.querySelector<HTMLElement>('.cm-scroller')
+    const walker = bodyLine
+      ? document.createTreeWalker(bodyLine, NodeFilter.SHOW_TEXT)
+      : null
+    let textNode = walker?.nextNode()
+    while (
+      textNode &&
+      textNode.parentElement?.closest('.cm-suggestion-marker') !== null
+    ) {
+      textNode = walker?.nextNode() ?? null
+    }
+    if (!(textNode instanceof Text) || !marker || !scroller)
+      throw new Error('The article body text did not mount')
+    const textRange = document.createRange()
+    textRange.setStart(textNode, 0)
+    textRange.setEnd(textNode, 1)
+
+    const textLeft = textRange.getBoundingClientRect().left
+    const markerRect = marker.getBoundingClientRect()
+    const scrollerRect = scroller.getBoundingClientRect()
+    const readOutput = () => ({
+      bodyTextLeft: Math.round(textLeft),
+      bodyMarkerGap: Math.round(textLeft - markerRect.right),
+      markerWithinViewport: markerRect.left >= 0,
+      markerWithinScroller:
+        markerRect.left >= scrollerRect.left + scroller.clientLeft,
+    })
+    expect(readOutput()).toEqual({
+      bodyTextLeft: 38,
+      bodyMarkerGap: 4,
+      markerWithinViewport: true,
+      markerWithinScroller: true,
+    })
   })
 
   it('keeps the slug row below the title while a title suggestion is open', async () => {

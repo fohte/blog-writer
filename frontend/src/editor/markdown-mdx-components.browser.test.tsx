@@ -30,12 +30,12 @@ function editorLines(content: HTMLElement | null): string[] {
 async function openCardLinkEditor(
   source: string,
   fetchOgp?: OgpFetcher,
-  showMoveHandles = false,
+  enableBlockMovement = false,
 ) {
   const editorFetcher = fetchOgp ?? (() => errAsync(new Error('offline')))
   const mounted = mountMarkdownEditor(source, [], undefined, {
     fetchOgp: editorFetcher,
-    ...(showMoveHandles ? { showMoveHandles: true } : {}),
+    ...(enableBlockMovement ? { enableBlockMovement: true } : {}),
   })
   const view = mounted.content ? EditorView.findFromDOM(mounted.content) : null
   if (!view || !mounted.content)
@@ -915,7 +915,7 @@ describe('Markdown MDX component previews', () => {
     const { body, content } = mountMarkdownEditor(source, [], undefined, {
       fetchOgp: () => errAsync(new Error('offline')),
       initialSelection: { anchor: 1 },
-      showMoveHandles: true,
+      enableBlockMovement: true,
     })
     await vi.waitUntil(() => {
       const buttons = [

@@ -36,7 +36,6 @@ const widgetDropCases = [
     expectedBody: `${tableSource}\n\n${uploadedImageMarkdown}\n\nAfter paragraph.`,
     selector: 'table td',
     previewSelector: 'table',
-    showMoveHandles: false,
     previewTimeoutMs: 1_000,
   },
   {
@@ -45,7 +44,6 @@ const widgetDropCases = [
     expectedBody: `${localImageSource}\n\n${uploadedImageMarkdown}\n\nAfter paragraph.`,
     selector: 'figure img',
     previewSelector: 'figure img',
-    showMoveHandles: false,
     previewTimeoutMs: 1_000,
   },
   {
@@ -54,7 +52,6 @@ const widgetDropCases = [
     expectedBody: `${mermaidSource}\n\n${uploadedImageMarkdown}\n\nAfter paragraph.`,
     selector: 'svg',
     previewSelector: 'svg',
-    showMoveHandles: false,
     previewTimeoutMs: 10_000,
   },
   {
@@ -63,16 +60,14 @@ const widgetDropCases = [
     expectedBody: `${tableSource}\n\n${uploadedImageMarkdown}\n\nAfter paragraph.`,
     selector: 'table a',
     previewSelector: 'table a',
-    showMoveHandles: false,
     previewTimeoutMs: 1_000,
   },
   {
-    name: 'a widget move handle',
+    name: 'a table preview',
     source: `${plainTableSource}\n\nAfter paragraph.`,
     expectedBody: `${plainTableSource}\n\n${uploadedImageMarkdown}\n\nAfter paragraph.`,
-    selector: '.cm-markdown-block-widget-handle .cm-block-drag-handle',
+    selector: 'table',
     previewSelector: 'table',
-    showMoveHandles: true,
     previewTimeoutMs: 1_000,
   },
 ]
@@ -156,7 +151,6 @@ describe('Markdown block widget file drops through Chromium CDP', () => {
       expectedBody,
       selector,
       previewSelector,
-      showMoveHandles,
       previewTimeoutMs,
     }) => {
       const { image: imageFixturePath } =
@@ -169,7 +163,6 @@ describe('Markdown block widget file drops through Chromium CDP', () => {
       const { body, host } = mountMarkdownEditor(source, [], undefined, {
         uploadArticleImage: uploader,
         initialSelection: { anchor: source.length },
-        showMoveHandles,
       })
       await act(async () => {
         await vi.waitUntil(() => host.querySelector(previewSelector) !== null, {
@@ -274,7 +267,7 @@ describe('Markdown block widget file drops through Chromium CDP', () => {
     }
   })
 
-  it('cancels a real non-image file drop on a widget control', async () => {
+  it('cancels a real non-image file drop on a widget preview', async () => {
     const { text: textFixturePath } = await commands.getWidgetDropFixturePaths()
     const source = `${plainTableSource}\n\nAfter paragraph.`
     const uploadedFiles: string[] = []
@@ -285,20 +278,12 @@ describe('Markdown block widget file drops through Chromium CDP', () => {
     const { body, host } = mountMarkdownEditor(source, [], undefined, {
       uploadArticleImage: uploader,
       initialSelection: { anchor: source.length },
-      showMoveHandles: true,
     })
     await act(async () => {
-      await vi.waitUntil(
-        () =>
-          host.querySelector(
-            '.cm-markdown-block-widget-handle .cm-block-drag-handle',
-          ) !== null,
-      )
+      await vi.waitUntil(() => host.querySelector('table') !== null)
     })
-    const target = host.querySelector<HTMLElement>(
-      '.cm-markdown-block-widget-handle .cm-block-drag-handle',
-    )
-    if (!target) throw new Error('The widget move handle did not mount')
+    const target = host.querySelector<HTMLElement>('table')
+    if (!target) throw new Error('The table preview did not mount')
     target.scrollIntoView({ block: 'center', inline: 'center' })
     const recorded = listenForFileDragEvents(host)
 

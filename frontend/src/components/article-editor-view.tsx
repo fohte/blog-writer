@@ -1,5 +1,5 @@
 import type { Extension } from '@codemirror/state'
-import type { EditorView } from '@codemirror/view'
+import { EditorView } from '@codemirror/view'
 import { Tabs, TabsPanel } from '@fohte/ui/tabs'
 import { err, ok } from 'neverthrow'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -131,9 +131,22 @@ export function ArticleEditorView({
             createOutlineEditorExtension(history),
             ...(isMobile ? [suggestionActionsPresentation.of('sheet')] : []),
             ...suppliedExtensions,
+            ...(viewportIsDesktop && !isMobile
+              ? [
+                  EditorView.theme({
+                    '.cm-content': { paddingInlineStart: '2.5rem' },
+                    '.cm-suggestion-marker': {
+                      right: 'calc(100% + 0.125rem)',
+                      fontSize: '12px',
+                      lineHeight: '16px',
+                      padding: '0 2px',
+                    },
+                  }),
+                ]
+              : []),
           ]
         : [],
-    [doc, history, isMobile, suppliedExtensions],
+    [doc, history, isMobile, suppliedExtensions, viewportIsDesktop],
   )
   const metadataProposals = useArticleMetadataProposals({
     doc,
@@ -259,7 +272,11 @@ export function ArticleEditorView({
             <MarkdownEditor
               ariaLabel="本文"
               // The negative margin offsets the editor's wide start padding, which holds the suggestion markers in the page margin.
-              className="min-h-96 -ms-7"
+              className={
+                viewportIsDesktop && !isMobile
+                  ? 'min-h-96 -ms-12'
+                  : 'min-h-96 -ms-7'
+              }
               extensions={editorViewExtensions}
               fetchOgp={fetchOgp}
               history={history}
