@@ -9,10 +9,11 @@ import {
 
 export type SuggestionDirection = 'next' | 'previous'
 
-// Matches the keys bound in the editor, since `code` names another physical key on a JIS keyboard.
-// shortcut: no fallback to the physical key as CodeMirror has for non-Latin layouts on Windows and Linux; add it if such a layout is used.
+// macOS reports the character Option+] types, and CodeMirror does not fall back to the key's base name there.
 export const nextSuggestionKeys = [']', '‘']
 
+// Matches the keys bound in the editor, since `code` names another physical key on a JIS keyboard.
+// shortcut: no fallback to the physical key as CodeMirror has for non-Latin layouts on Windows and Linux; add it if such a layout is used.
 export function isNextSuggestionKey(
   event: Pick<
     KeyboardEvent,

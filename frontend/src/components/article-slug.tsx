@@ -359,6 +359,7 @@ export function ArticleSlug({
           提案
         </button>
       ) : null}
+      <span>slug</span>
       {value}
     </div>
   )

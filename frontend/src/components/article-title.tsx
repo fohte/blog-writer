@@ -117,7 +117,9 @@ export function ArticleTitle({
           note={note}
           onAccept={proposal.onAccept}
           onReject={proposal.onReject}
-          onSelectionPointerDown={() => diffRef.current?.focus()}
+          onSelectionPointerDown={() =>
+            diffRef.current?.focus({ preventScroll: true })
+          }
           presentation={presentation}
           selection={proposal.selection}
           staleOriginal={proposal.staleOriginal}

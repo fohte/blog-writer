@@ -45,6 +45,10 @@ function readState() {
   }
 }
 
+function readClosedRowText() {
+  return host.querySelector('.editor-slug-text')?.textContent
+}
+
 function readInvalidSlugOutput(
   initialState: ReturnType<typeof readState>,
   afterBlur: ReturnType<typeof readState>,
@@ -199,6 +203,38 @@ afterEach(() => {
 })
 
 describe('article slug field', () => {
+  it.each([
+    {
+      name: 'configured desktop slug',
+      slug: 'field-notes',
+      mobile: false,
+      rowText: 'slugfield-notes',
+    },
+    {
+      name: 'unset desktop slug',
+      slug: undefined,
+      mobile: false,
+      rowText: 'slug未設定',
+    },
+    {
+      name: 'configured phone slug',
+      slug: 'field-notes',
+      mobile: true,
+      rowText: 'slugfield-notes',
+    },
+    {
+      name: 'unset phone slug',
+      slug: undefined,
+      mobile: true,
+      rowText: 'slug未設定',
+    },
+  ])('labels the $name in its closed row', ({ slug, mobile, rowText }) => {
+    renderSlug(slug, mobile)
+
+    const readOutput = () => ({ rowText: readClosedRowText() })
+    expect(readOutput()).toEqual({ rowText })
+  })
+
   it('shows an empty saved slug as unset', () => {
     renderSlug('')
 

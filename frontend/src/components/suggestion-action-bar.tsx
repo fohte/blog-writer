@@ -246,6 +246,7 @@ export function SuggestionActionBar({
       {showsMarkupAsText ? (
         <span>文中の HTML やリンクは採用まで文字のまま</span>
       ) : null}
+      {selection ? <span aria-hidden className="basis-full h-0" /> : null}
       {selectionControls}
       <span className="flex-1" />
       {navigation === undefined ? null : (
