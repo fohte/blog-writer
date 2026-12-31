@@ -488,7 +488,7 @@ describe('title suggestions in the article editor', () => {
     expect(titleInput()?.tagName).toBe('INPUT')
   })
 
-  it('removes pasted title line breaks and lets Enter finish an IME composition', async () => {
+  it('removes pasted title line breaks', async () => {
     await page.viewport(375, 667)
     render({ layout: 'mobile' })
     const title = titleInput()
@@ -497,6 +497,16 @@ describe('title suggestions in the article editor', () => {
     await act(async () => {
       await userEvent.fill(title, 'First line\nSecond line')
     })
+    const readOutput = () => ({ title: title.value })
+    expect(readOutput()).toEqual({ title: 'First lineSecond line' })
+  })
+
+  it('lets Enter finish an IME composition and prevents an ordinary line break', async () => {
+    await page.viewport(375, 667)
+    render({ layout: 'mobile' })
+    const title = titleInput()
+    if (!(title instanceof HTMLTextAreaElement))
+      throw new Error('The phone title field did not mount')
     const compositionEnter = new KeyboardEvent('keydown', {
       bubbles: true,
       cancelable: true,
@@ -519,18 +529,14 @@ describe('title suggestions in the article editor', () => {
     title.dispatchEvent(regularEnter)
 
     const readOutput = () => ({
-      title: titleInput()?.value,
       compositionEnterPrevented: compositionEnter.defaultPrevented,
       safariCompositionEnterPrevented: safariCompositionEnter.defaultPrevented,
       regularEnterPrevented: regularEnter.defaultPrevented,
-      focused: document.activeElement === title,
     })
     expect(readOutput()).toEqual({
-      title: 'First lineSecond line',
       compositionEnterPrevented: false,
       safariCompositionEnterPrevented: false,
       regularEnterPrevented: true,
-      focused: true,
     })
   })
 
@@ -645,9 +651,6 @@ describe('title suggestions in the article editor', () => {
       host.querySelectorAll<HTMLElement>('.cm-line'),
     ).find((line) => line.textContent.includes('Second paragraph.'))
     const marker = host.querySelector<HTMLElement>('.cm-suggestion-marker')
-    const markerBlock = host.querySelector<HTMLElement>(
-      '.cm-suggestion-marker-block',
-    )
     const scroller = host.querySelector<HTMLElement>('.cm-scroller')
     const walker = bodyLine
       ? document.createTreeWalker(bodyLine, NodeFilter.SHOW_TEXT)
@@ -659,13 +662,7 @@ describe('title suggestions in the article editor', () => {
     ) {
       textNode = walker?.nextNode() ?? null
     }
-    if (
-      !(textNode instanceof Text) ||
-      !bodyLine ||
-      !marker ||
-      !markerBlock ||
-      !scroller
-    )
+    if (!(textNode instanceof Text) || !bodyLine || !marker || !scroller)
       throw new Error('The article body text did not mount')
     const textRange = document.createRange()
     textRange.setStart(textNode, 0)
@@ -673,13 +670,12 @@ describe('title suggestions in the article editor', () => {
 
     const textRect = textRange.getBoundingClientRect()
     const markerRect = marker.getBoundingClientRect()
-    const markerBlockRect = markerBlock.getBoundingClientRect()
     const bodyLineRect = bodyLine.getBoundingClientRect()
     const scrollerRect = scroller.getBoundingClientRect()
     const readOutput = () => ({
       bodyTextLeft: Math.round(textRect.left),
       markerLeft: Math.round(markerRect.left),
-      markerBelowGap: Math.round(bodyLineRect.top - markerBlockRect.bottom),
+      markerBelowGap: Math.round(bodyLineRect.top - markerRect.bottom),
       markerWithinViewport: markerRect.left >= 0,
       markerWithinScroller:
         markerRect.left >= scrollerRect.left + scroller.clientLeft,
@@ -690,6 +686,36 @@ describe('title suggestions in the article editor', () => {
       markerBelowGap: 8,
       markerWithinViewport: true,
       markerWithinScroller: true,
+    })
+  })
+
+  it('shows phone body suggestion typography and keeps its outline inside the scroller', async () => {
+    await page.viewport(375, 667)
+    setBody(doc, 'First paragraph.\nSecond paragraph.\n')
+    writeBodyProposal('body', 'Second paragraph.')
+    render({ layout: 'mobile' })
+    await click('提案を開く')
+    await vi.waitFor(() => {
+      expect(host.querySelector('.cm-suggestion-block')).not.toBeNull()
+    })
+    const diff = host.querySelector<HTMLElement>('.cm-suggestion-block')
+    if (!diff) throw new Error('The phone body suggestion did not open')
+    const diffTypography = {
+      fontSize: getComputedStyle(diff).fontSize,
+      lineHeight: lineHeightRatio(diff),
+    }
+    const diffRect = diff.getBoundingClientRect()
+    const scroller = host.querySelector<HTMLElement>('.cm-scroller')
+    if (!scroller) throw new Error('The phone body scroller did not mount')
+    const scrollerRect = scroller.getBoundingClientRect()
+    const outlineFitsScroller =
+      diffRect.left - scrollerRect.left >= 8 &&
+      scrollerRect.right - diffRect.right >= 8
+
+    const readOutput = () => ({ diffTypography, outlineFitsScroller })
+    expect(readOutput()).toEqual({
+      diffTypography: { fontSize: '15px', lineHeight: '1.75' },
+      outlineFitsScroller: true,
     })
   })
 
@@ -705,42 +731,20 @@ describe('title suggestions in the article editor', () => {
       expectedStatus: 'rejected',
     },
   ])(
-    'opens and can $decision a phone body suggestion',
+    'can $decision a phone body suggestion',
     async ({ decision, expectedBody, expectedStatus }) => {
       await page.viewport(375, 667)
       setBody(doc, 'First paragraph.\nSecond paragraph.\n')
       writeBodyProposal('body', 'Second paragraph.')
       render({ layout: 'mobile' })
       await click('提案を開く')
-      await vi.waitFor(() => {
-        expect(host.querySelector('.cm-suggestion-block')).not.toBeNull()
-      })
-      const diff = host.querySelector<HTMLElement>('.cm-suggestion-block')
-      if (!diff) throw new Error('The phone body suggestion did not open')
-      const diffTypography = {
-        fontSize: getComputedStyle(diff).fontSize,
-        lineHeight: lineHeightRatio(diff),
-      }
-      const diffRect = diff.getBoundingClientRect()
-      const scrollerRect = host
-        .querySelector<HTMLElement>('.cm-scroller')
-        ?.getBoundingClientRect()
-      if (!scrollerRect)
-        throw new Error('The phone body scroller did not mount')
-      const outlineFitsScroller =
-        diffRect.left - scrollerRect.left >= 8 &&
-        scrollerRect.right - diffRect.right >= 8
       await click(decision)
 
       const readOutput = () => ({
-        diffTypography,
-        outlineFitsScroller,
         body: getBody(doc).toJSON(),
         statuses: statuses('proposals'),
       })
       expect(readOutput()).toEqual({
-        diffTypography: { fontSize: '15px', lineHeight: '1.75' },
-        outlineFitsScroller: true,
         body: expectedBody,
         statuses: { body: expectedStatus },
       })

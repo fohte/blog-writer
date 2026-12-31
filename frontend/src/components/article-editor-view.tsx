@@ -88,7 +88,10 @@ const mobileBodyTheme = EditorView.theme({
     top: 'auto',
     transform: 'none',
   },
-  '.cm-suggestion-marker-block': { marginBottom: '8px' },
+  '.cm-suggestion-marker-block': { paddingBottom: '8px' },
+  '.cm-suggestion-marker-block .cm-suggestion-marker': {
+    display: 'block',
+  },
 })
 
 export function ArticleEditorView({

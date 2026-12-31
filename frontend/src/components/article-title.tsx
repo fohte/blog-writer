@@ -42,7 +42,6 @@ export function ArticleTitle({
   const handleTitleKeyDown = (
     event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => {
-    // Safari can report a composition-ending key with isComposing false; keyCode 229 still identifies it.
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- Safari reports keyCode 229 for some composition-ending keys.
     if (event.nativeEvent.isComposing || (mobile && event.keyCode === 229))
       return
@@ -134,11 +133,7 @@ export function ArticleTitle({
         {belowTitle !== undefined && belowTitle !== null ? (
           <div
             className={
-              presentation === 'sheet'
-                ? mobile
-                  ? 'article-title-phone-gap'
-                  : 'mt-7'
-                : undefined
+              presentation === 'sheet' ? 'article-title-phone-gap' : undefined
             }
           >
             {belowTitle}
