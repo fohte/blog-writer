@@ -21,6 +21,14 @@ const destination: ExportDestination = {
 
 const placeholderImage =
   'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="240" height="126"%3E%3Crect width="240" height="126" fill="%23252525"/%3E%3Cpath d="M32 92 90 40l38 34 28-22 52 40" fill="none" stroke="%23fafafa" stroke-width="3"/%3E%3C/svg%3E'
+const sampleImages = [
+  'sample-file.svg',
+  'another-file.svg',
+  'third-file.svg',
+  'fourth-file.svg',
+  'fifth-file.svg',
+  'sixth-file.svg',
+].map((name) => ({ name, url: placeholderImage }))
 
 type StoryArgs = {
   state: ArticleInfoImageListState
@@ -73,6 +81,30 @@ export const Empty: Story = {
   },
 }
 
+export const EmptyWithSavedImage: Story = {
+  name: 'フォルダーが空でも保存済み画像を削除できます',
+  args: {
+    state: {
+      kind: 'loaded',
+      result: { directory: 'sample/assets', images: [] },
+    },
+    selectedFilename: 'sample-file.svg',
+  },
+}
+
+export const ImagesAvailableWithoutSelection: Story = {
+  name: '一覧から初めて画像を選べます',
+  args: {
+    state: {
+      kind: 'loaded',
+      result: {
+        directory: 'sample/assets',
+        images: sampleImages,
+      },
+    },
+  },
+}
+
 export const ImagesAvailable: Story = {
   name: '画像を選べます',
   args: {
@@ -80,10 +112,7 @@ export const ImagesAvailable: Story = {
       kind: 'loaded',
       result: {
         directory: 'sample/assets',
-        images: [
-          { name: 'sample-file.svg', url: placeholderImage },
-          { name: 'another-file.svg', url: placeholderImage },
-        ],
+        images: sampleImages,
       },
     },
     selectedFilename: 'sample-file.svg',

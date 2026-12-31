@@ -1,5 +1,12 @@
 import { Button } from '@fohte/ui/button'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 
 import {
   type FrontmatterFieldType,
@@ -98,9 +105,15 @@ export function ArticleInfoFields({
   const inputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const [activeImageField, setActiveImageField] = useState<FrontmatterField>()
+  const [activeImageDestinationId, setActiveImageDestinationId] =
+    useState<string>()
   const [imageState, setImageState] = useState<ArticleInfoImageListState>()
   const dialogImageRequest = useRef(0)
+  const destinationIdRef = useRef(destination?.id)
+  const previousDestinationId = useRef(destination?.id)
   const inputId = useId()
+
+  destinationIdRef.current = destination?.id
 
   useEffect(() => {
     const field = fields.find(({ key }) => key === editingKey)
@@ -108,14 +121,27 @@ export function ArticleInfoFields({
     else if (field?.type === 'list') inputRef.current?.focus()
   }, [editingKey, fields])
 
+  useLayoutEffect(() => {
+    if (editingKey === undefined) return
+    const field = fields.find(({ key }) => key === editingKey)
+    if (field?.type !== 'text' || textareaRef.current === null) return
+    textareaRef.current.style.height = 'auto'
+    textareaRef.current.style.height = `${textareaRef.current.scrollHeight.toString()}px`
+  }, [draft, editingKey, fields])
+
   const updateDraft = (value: string) => {
     draftRef.current = value
     setDraft(value)
   }
 
-  const saveValue = (field: FrontmatterField, value: FrontmatterFieldValue) => {
-    return destination ? onSaveField(destination.id, field, value) : false
-  }
+  const saveValue = (
+    field: FrontmatterField,
+    value: FrontmatterFieldValue,
+    destinationId = destination?.id,
+  ) =>
+    destination && destination.id === destinationId
+      ? onSaveField(destinationId, field, value)
+      : false
 
   const saveList = (field: FrontmatterField, values: string[]) => {
     const normalized = [
@@ -146,16 +172,17 @@ export function ArticleInfoFields({
     const field = fields.find(({ key }) => key === editingKey)
     if (!field) {
       setEditingKey(undefined)
-      return
+      return true
     }
     const nextValue = draftRef.current
     const valueChanged = nextValue.trim() !== initialDraft.current.trim()
     if (save && valueChanged && !saveValue(field, nextValue)) {
       if (field.type === 'text') textareaRef.current?.focus()
       else inputRef.current?.focus()
-      return
+      return false
     }
     setEditingKey(undefined)
+    return true
   }
 
   const currentListItems = (field: FrontmatterField) => {
@@ -176,8 +203,20 @@ export function ArticleInfoFields({
     return true
   }
 
+  const finishCurrentEdit = (save: boolean) => {
+    const field = fields.find(({ key }) => key === editingKey)
+    if (field?.type === 'text') return finishTextEdit(save)
+    if (field?.type === 'list') {
+      if (save && !commitDraftListItem(field)) return false
+      if (!save) updateDraft('')
+      setEditingKey(undefined)
+    }
+    return true
+  }
+
   const loadImageList = (field: FrontmatterField) => {
     if (!destination) return
+    const destinationId = destination.id
     const selectedValue = parsed.isOk() ? parsed.value[field.key] : undefined
     const filename =
       typeof selectedValue === 'string' ? selectedValue : undefined
@@ -185,13 +224,21 @@ export function ArticleInfoFields({
     dialogImageRequest.current = request
     setImageState({ kind: 'loading' })
     imagePreviews.setLoading(field.key, filename)
-    void getFrontmatterFieldImages(fetch, destination.id, field.key).match(
+    void getFrontmatterFieldImages(fetch, destinationId, field.key).match(
       (result) => {
-        if (dialogImageRequest.current !== request) return
+        if (
+          dialogImageRequest.current !== request ||
+          destinationIdRef.current !== destinationId
+        )
+          return
         setImageState({ kind: 'loaded', result })
       },
       (error) => {
-        if (dialogImageRequest.current !== request) return
+        if (
+          dialogImageRequest.current !== request ||
+          destinationIdRef.current !== destinationId
+        )
+          return
         console.warn('Frontmatter field image chooser request failed', error)
         imagePreviews.setError(field.key, filename)
         setImageState({ kind: 'error' })
@@ -203,6 +250,18 @@ export function ArticleInfoFields({
     listValues.current = {}
   }, [destination?.id, source])
 
+  useEffect(() => {
+    if (previousDestinationId.current === destination?.id) return
+    previousDestinationId.current = destination?.id
+    dialogImageRequest.current += 1
+    setActiveImageField(undefined)
+    setActiveImageDestinationId(undefined)
+    setImageState(undefined)
+    setEditingKey(undefined)
+    draftRef.current = ''
+    setDraft('')
+  }, [destination?.id])
+
   if (destinationState === 'disabled') return null
 
   if (destinationState === 'loading') {
@@ -210,29 +269,30 @@ export function ArticleInfoFields({
       <div
         aria-label="記事の情報を読み込んでいます"
         aria-busy="true"
-        className="flex flex-col gap-3.5"
+        className="mt-1.5 flex flex-col gap-3.5 md:mt-3.5"
         role="status"
       >
         {article.exportFrontmatter === undefined ? (
           <>
-            <span className="article-info-skeleton-empty-label block bg-muted" />
+            <span className="article-info-skeleton-empty-label block bg-article-info-skeleton" />
             <span className="flex gap-1.5">
-              <span className="article-info-skeleton-empty-chip block bg-muted" />
+              <span className="article-info-skeleton-empty-chip block bg-article-info-skeleton" />
             </span>
-            <span className="block h-24 w-full bg-muted" />
+            <span className="article-info-skeleton-empty-image block w-full bg-article-info-skeleton" />
           </>
         ) : (
           <>
             <span className="article-info-skeleton-rich-text">
-              <span className="article-info-skeleton-rich-text-line block w-full bg-muted" />
-              <span className="article-info-skeleton-rich-text-line-short block bg-muted" />
+              <span className="article-info-skeleton-rich-text-line block w-full bg-article-info-skeleton" />
+              <span className="article-info-skeleton-rich-text-line block w-full bg-article-info-skeleton" />
+              <span className="article-info-skeleton-rich-text-line-short block bg-article-info-skeleton" />
             </span>
             <span className="flex gap-1.5">
-              <span className="article-info-skeleton-rich-chip-first block bg-muted" />
-              <span className="article-info-skeleton-rich-chip-second block bg-muted" />
-              <span className="article-info-skeleton-rich-chip-third block bg-muted" />
+              <span className="article-info-skeleton-rich-chip-first block bg-article-info-skeleton" />
+              <span className="article-info-skeleton-rich-chip-second block bg-article-info-skeleton" />
+              <span className="article-info-skeleton-rich-chip-third block bg-article-info-skeleton" />
             </span>
-            <span className="block h-47 w-full bg-muted md:h-58" />
+            <span className="article-info-skeleton-rich-image block w-full bg-article-info-skeleton" />
           </>
         )}
       </div>
@@ -240,7 +300,7 @@ export function ArticleInfoFields({
   }
   if (destinationState === 'error') {
     return (
-      <section className="article-info-error-text flex flex-wrap items-center gap-x-4 gap-y-2 border border-border bg-card px-4 py-3.5">
+      <section className="article-info-error-text mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-2 border border-border bg-card px-4 py-3.5 md:mt-3.5">
         <p className="article-info-error-copy">
           <span className="font-mono text-destructive">!</span>{' '}
           公開先を読み込めないので、記事の情報を出せません。
@@ -258,7 +318,7 @@ export function ArticleInfoFields({
   }
   if (article.exportDestinationId !== undefined && !destination) {
     return (
-      <section className="article-info-text-small border border-border bg-card px-3.5 py-3 leading-relaxed">
+      <section className="article-info-error-text mt-1.5 border border-border bg-card px-4 py-3.5 md:mt-3.5">
         <p>
           <span className="font-mono text-destructive">!</span>{' '}
           この記事の公開先が設定にないので、記事の情報を出せません。
@@ -276,7 +336,7 @@ export function ArticleInfoFields({
   if (!destination || destination.frontmatter_fields.length === 0) return null
   if (parsed.isErr()) {
     return (
-      <section className="article-info-text-small border border-border bg-card px-3.5 py-3 leading-relaxed">
+      <section className="article-info-error-text mt-1.5 border border-border bg-card px-4 py-3.5 md:mt-3.5">
         <p>
           <span className="font-mono text-destructive">!</span> 保存されている
           YAML を読めないので、ここでは直せません。
@@ -295,15 +355,23 @@ export function ArticleInfoFields({
   const countByType = new Map<FrontmatterFieldType, number>()
   for (const field of fields)
     countByType.set(field.type, (countByType.get(field.type) ?? 0) + 1)
+  const showMetadataLabels =
+    (countByType.get('text') ?? 0) > 1 || (countByType.get('list') ?? 0) > 1
 
   const openImageDialog = (field: FrontmatterField) => {
     setActiveImageField(field)
+    setActiveImageDestinationId(destination.id)
     loadImageList(field)
   }
   const closeImageDialog = () => {
-    if (activeImageField) imagePreviews.refresh(activeImageField.key)
+    if (
+      activeImageField !== undefined &&
+      activeImageDestinationId === destination.id
+    )
+      imagePreviews.refresh(activeImageField.key)
     dialogImageRequest.current += 1
     setActiveImageField(undefined)
+    setActiveImageDestinationId(undefined)
     setImageState(undefined)
   }
   const currentImageValue = activeImageField
@@ -314,7 +382,7 @@ export function ArticleInfoFields({
 
   return (
     <>
-      <div className="flex flex-col gap-3.5">
+      <div className="mt-1.5 flex flex-col gap-3.5 md:mt-3.5">
         {fields.map((field) => (
           <ArticleInfoFieldView
             draft={draft}
@@ -339,6 +407,7 @@ export function ArticleInfoFields({
               }
             }}
             onOpenImage={() => {
+              if (editingKey !== undefined && !finishCurrentEdit(true)) return
               openImageDialog(field)
             }}
             onRemoveListItem={(item) => {
@@ -350,6 +419,7 @@ export function ArticleInfoFields({
               if (saved) inputRef.current?.focus()
             }}
             onStartEdit={() => {
+              if (editingKey !== undefined && !finishCurrentEdit(true)) return
               const value = parsed.value[field.key]
               if (field.type === 'text') {
                 startTextEdit(
@@ -377,13 +447,20 @@ export function ArticleInfoFields({
               }
             }}
             preview={imagePreviews.previewByKey[field.key]}
-            repeated={(countByType.get(field.type) ?? 0) > 1}
+            repeated={
+              field.type === 'image'
+                ? (countByType.get('image') ?? 0) > 1
+                : showMetadataLabels
+            }
             value={parsed.value[field.key]}
           />
         ))}
       </div>
       <ArticleInfoImageDialog
-        open={activeImageField !== undefined}
+        open={
+          activeImageField !== undefined &&
+          activeImageDestinationId === destination.id
+        }
         state={imageState}
         destination={destination}
         selectedFilename={currentFilename}
@@ -393,12 +470,19 @@ export function ArticleInfoFields({
         }}
         onSelect={(image) => {
           if (!activeImageField) return
-          if (saveValue(activeImageField, image.name)) {
+          if (
+            activeImageDestinationId !== undefined &&
+            saveValue(activeImageField, image.name, activeImageDestinationId)
+          ) {
             closeImageDialog()
           }
         }}
         onClear={() => {
-          if (activeImageField && saveValue(activeImageField, undefined))
+          if (
+            activeImageField &&
+            activeImageDestinationId !== undefined &&
+            saveValue(activeImageField, undefined, activeImageDestinationId)
+          )
             closeImageDialog()
         }}
       />

@@ -71,7 +71,8 @@ export const Text: Story = {
   name: '入力済みのテキスト項目を表示しています',
   args: {
     field: { key: 'sample-summary', label: 'Summary', type: 'text' },
-    value: 'A short introduction',
+    value:
+      'この記事の背景と手順を整理し、設計で迷った点や確認した結果をまとめます。あわせて、実装の進め方と次に見直す点も記録します。',
   },
 }
 
@@ -88,7 +89,8 @@ export const EditingText: Story = {
   args: {
     field: { key: 'sample-summary', label: 'Summary', type: 'text' },
     editing: true,
-    draft: 'A changed introduction',
+    draft:
+      'この記事の背景と手順を整理し、設計で迷った点や確認した結果をまとめます。あわせて、実装の進め方と次に見直す点も記録します。',
   },
 }
 
@@ -106,6 +108,7 @@ export const EditingList: Story = {
     field: { key: 'sample-labels', label: 'Labels', type: 'list' },
     value: ['sample-one'],
     editing: true,
+    draft: 'sample-new',
   },
 }
 

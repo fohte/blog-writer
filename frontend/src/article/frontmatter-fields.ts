@@ -14,7 +14,7 @@ import {
 export type FrontmatterFieldType = 'text' | 'list' | 'image'
 export type FrontmatterFieldValue = string | string[] | undefined
 
-export type FrontmatterField = {
+type FrontmatterField = {
   key: string
   type: FrontmatterFieldType
 }
@@ -30,6 +30,13 @@ function parseMap(source: string) {
   const document = parseDocument(source)
   if (document.errors.length > 0)
     return err(new Error('保存されている YAML を読めません。'))
+  if (
+    document.contents == null ||
+    (isScalar(document.contents) &&
+      document.contents.value === null &&
+      document.contents.source === '')
+  )
+    return ok(undefined)
   if (!isMap(document.contents) || document.contents.flow === true)
     return err(new Error('YAML の最上位が block 形式の map ではありません。'))
   return ok({ map: document.contents })
@@ -105,6 +112,11 @@ export function readFrontmatterFields(
   for (const field of fields) {
     const pair = findPair(parsed.value.map, field.key)
     if (pair.isErr()) return err(pair.error)
+    if (
+      pair.value !== undefined &&
+      protectsAnchoredValue(parsed.value.map, pair.value)
+    )
+      return err(new Error('別の YAML キーがこの値を参照しています。'))
     const value = readValue(pair.value, field.type)
     if (value.isErr()) return err(value.error)
     values[field.key] = value.value
@@ -212,6 +224,89 @@ function valuesEqual(
   return typeof left === 'string' && typeof right === 'string' && left === right
 }
 
+function nodeKind(node: unknown) {
+  if (isAlias(node)) return 'alias'
+  if (isScalar(node)) return 'scalar'
+  if (isSeq(node)) return 'sequence'
+  if (isMap(node)) return 'map'
+  return 'unknown'
+}
+
+function nodeSource(node: unknown, source: string) {
+  const range = nodeRange(node)
+  return range === undefined
+    ? undefined
+    : `${nodeKind(node)}\0${source.slice(range[0], range[1])}`
+}
+
+function unchangedPairsMatch(
+  previousSource: string,
+  previousMap: YAMLMap | undefined,
+  nextSource: string,
+  nextMap: YAMLMap | undefined,
+  editedKey: string,
+) {
+  const previousPairs =
+    previousMap?.items.filter(
+      (pair) => !isScalar(pair.key) || pair.key.value !== editedKey,
+    ) ?? []
+  const nextPairs =
+    nextMap?.items.filter(
+      (pair) => !isScalar(pair.key) || pair.key.value !== editedKey,
+    ) ?? []
+  if (previousPairs.length !== nextPairs.length) return false
+  return previousPairs.every((pair, index) => {
+    const nextPair = nextPairs[index]
+    if (nextPair === undefined) return false
+    const previousKey = nodeSource(pair.key, previousSource)
+    const nextKey = nodeSource(nextPair.key, nextSource)
+    const previousValue =
+      pair.value == null ? 'empty' : nodeSource(pair.value, previousSource)
+    const nextValue =
+      nextPair.value == null ? 'empty' : nodeSource(nextPair.value, nextSource)
+    return (
+      previousKey !== undefined &&
+      previousKey === nextKey &&
+      previousValue !== undefined &&
+      previousValue === nextValue
+    )
+  })
+}
+
+function validateUpdatedSource(
+  source: string,
+  field: FrontmatterField,
+  expected: string | string[] | undefined,
+  previousSource: string,
+  previousMap: YAMLMap | undefined,
+): Result<string, Error> {
+  const parsed = parseMap(source)
+  if (parsed.isErr()) return err(new Error('YAML の更新結果を確認できません。'))
+  let pair: Pair | undefined
+  if (parsed.value !== undefined) {
+    const found = findPair(parsed.value.map, field.key)
+    if (found.isErr())
+      return err(new Error('YAML の更新結果を確認できません。'))
+    pair = found.value
+  }
+  if (expected !== undefined && pair === undefined)
+    return err(new Error('YAML の更新結果を確認できません。'))
+  const actual = readValue(pair, field.type)
+  if (actual.isErr()) return err(new Error('YAML の更新結果を確認できません。'))
+  if (
+    !valuesEqual(normalizeValue(actual.value, field.type), expected) ||
+    !unchangedPairsMatch(
+      previousSource,
+      previousMap,
+      source,
+      parsed.value?.map,
+      field.key,
+    )
+  )
+    return err(new Error('YAML の更新結果を確認できません。'))
+  return ok(source)
+}
+
 export function updateFrontmatterField(
   source: string,
   field: FrontmatterField,
@@ -223,8 +318,12 @@ export function updateFrontmatterField(
   if (parsed.value === undefined) {
     return value === undefined
       ? ok(source)
-      : ok(
+      : validateUpdatedSource(
           `${source}${source.endsWith('\n') || source === '' ? '' : '\n'}${field.key}${field.type === 'list' ? ':' : ': '}${renderValue(value, field.type)}\n`,
+          field,
+          value,
+          source,
+          undefined,
         )
   }
 
@@ -242,8 +341,12 @@ export function updateFrontmatterField(
 
   if (pair === undefined) {
     if (value === undefined) return ok(source)
-    return ok(
+    return validateUpdatedSource(
       `${source}${source.endsWith('\n') ? '' : '\n'}${field.key}${field.type === 'list' ? ':' : ': '}${renderValue(value, field.type)}\n`,
+      field,
+      value,
+      source,
+      parsed.value.map,
     )
   }
 
@@ -261,7 +364,13 @@ export function updateFrontmatterField(
       : lineEnd === -1
         ? source.length
         : lineEnd + 1
-    return ok(`${source.slice(0, keyStart)}${source.slice(deleteEnd)}`)
+    return validateUpdatedSource(
+      `${source.slice(0, keyStart)}${source.slice(deleteEnd)}`,
+      field,
+      undefined,
+      source,
+      parsed.value.map,
+    )
   }
 
   const node = pair.value
@@ -281,8 +390,12 @@ export function updateFrontmatterField(
       field.type === 'list' && hasComment && Array.isArray(value)
         ? renderFlowList(value)
         : renderValue(value, field.type)
-    return ok(
+    return validateUpdatedSource(
       `${source.slice(0, colon + 1)}${field.type === 'list' && !hasComment ? '' : ' '}${renderedValue}${hasComment ? ' ' : ''}${source.slice(insertAt)}`,
+      field,
+      value,
+      source,
+      parsed.value.map,
     )
   }
 
@@ -303,7 +416,11 @@ export function updateFrontmatterField(
         ? `${renderBlockListItems(value, beforeValueOnLine)}${valueSource.endsWith('\n') ? '\n' : ''}`
         : renderFlowList(value)
       : renderedScalar
-  return ok(
+  return validateUpdatedSource(
     `${source.slice(0, valueStart)}${rendered}${source.slice(valueEnd)}`,
+    field,
+    value,
+    source,
+    parsed.value.map,
   )
 }

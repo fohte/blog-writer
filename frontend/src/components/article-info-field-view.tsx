@@ -50,9 +50,7 @@ export function ArticleInfoFieldView({
     return (
       <section>
         {repeated ? (
-          <p className="mb-1 text-xs text-muted-foreground-strong">
-            {field.label}
-          </p>
+          <p className="article-info-field-label">{field.label}</p>
         ) : null}
         {editing ? (
           <div>
@@ -61,36 +59,45 @@ export function ArticleInfoFieldView({
             </label>
             <textarea
               aria-label={field.label}
-              className="block min-h-11 w-full resize-y border border-foreground bg-card px-2.5 py-2 text-base leading-relaxed text-foreground outline-none focus-visible:ring-0"
+              className="article-info-textarea block w-full border border-foreground bg-card text-base text-foreground outline-none focus-visible:ring-0"
               id={inputId}
               onBlur={onTextBlur}
               onChange={(event) => {
                 onDraftChange(event.currentTarget.value)
               }}
               onKeyDown={onTextKeyDown}
-              rows={Math.max(2, draft.split('\n').length)}
+              rows={2}
               value={draft}
             />
-            <p className="article-info-text-micro mt-1 flex items-center gap-1.5 text-muted-foreground-strong">
-              <kbd className="rounded border px-1">⏎</kbd> 決定
-              <kbd className="rounded border px-1">Esc</kbd> 取り消し
+            <p className="article-info-text-micro mt-1 text-muted-foreground-strong">
+              <span className="hidden md:inline">
+                <kbd className="rounded border px-1">⏎</kbd> 決定
+                <kbd className="ml-1.5 rounded border px-1">Esc</kbd> 取り消し
+              </span>
+              <span className="md:hidden">改行で決定</span>
             </p>
           </div>
         ) : text !== undefined && text !== '' ? (
           <button
-            className="block w-full text-left text-base leading-relaxed text-muted-foreground"
+            className="article-info-field-description block w-full text-left text-muted-foreground-strong"
+            onMouseDown={(event) => {
+              event.preventDefault()
+            }}
             onClick={onStartEdit}
             type="button"
           >
             {text}{' '}
             <Pencil
               aria-hidden
-              className="inline size-3 text-muted-foreground-strong"
+              className="inline size-3 text-muted-foreground"
             />
           </button>
         ) : (
           <button
             className="article-info-text-small text-left text-muted-foreground-strong"
+            onMouseDown={(event) => {
+              event.preventDefault()
+            }}
             onClick={onStartEdit}
             type="button"
           >
@@ -106,17 +113,15 @@ export function ArticleInfoFieldView({
     return (
       <section>
         {repeated ? (
-          <p className="mb-1 text-xs text-muted-foreground-strong">
-            {field.label}
-          </p>
+          <p className="article-info-field-label">{field.label}</p>
         ) : null}
         <div
-          className={`flex flex-wrap items-center gap-1.5 ${editing ? 'border border-foreground bg-card p-2' : ''}`}
+          className={`flex flex-wrap items-center gap-1.5 ${editing ? 'article-info-list-editing' : ''}`}
         >
           {items.map((item) =>
             editing ? (
               <span
-                className="article-info-field-list-value inline-flex items-center gap-1.5 bg-muted px-2.5 py-1.5 font-mono leading-none text-foreground"
+                className="article-info-field-list-value inline-flex items-center gap-1.5 bg-article-info-tag font-mono leading-none text-foreground"
                 key={item}
               >
                 {item}
@@ -137,8 +142,11 @@ export function ArticleInfoFieldView({
             ) : (
               <button
                 aria-label={`${item} を編集`}
-                className="article-info-field-list-value inline-flex items-center gap-1.5 bg-muted px-2.5 py-1.5 font-mono leading-none text-foreground"
+                className="article-info-field-list-value inline-flex items-center gap-1.5 bg-article-info-tag font-mono leading-none text-foreground"
                 key={item}
+                onMouseDown={(event) => {
+                  event.preventDefault()
+                }}
                 onClick={onStartEdit}
                 type="button"
               >
@@ -150,7 +158,7 @@ export function ArticleInfoFieldView({
             <Input
               aria-label={field.label}
               autoComplete="off"
-              className="h-8 min-w-20 border-0 bg-transparent px-1 text-base shadow-none focus-visible:ring-0"
+              className="article-info-tag-input border-0 bg-transparent text-base shadow-none focus-visible:ring-0"
               onBlur={(event) => {
                 if (
                   event.relatedTarget instanceof Node &&
@@ -165,12 +173,15 @@ export function ArticleInfoFieldView({
                 onDraftChange(event.currentTarget.value)
               }}
               onKeyDown={onListKeyDown}
-              placeholder={field.label}
+              size={Math.max(4, draft.length)}
               value={draft}
             />
           ) : (
             <button
-              className="article-info-text-small inline-flex min-h-7 items-center border border-dashed border-muted-foreground-strong px-2 text-muted-foreground-strong"
+              className={`article-info-list-add ${items.length === 0 ? 'article-info-list-add-empty' : ''}`}
+              onMouseDown={(event) => {
+                event.preventDefault()
+              }}
               onClick={onStartEdit}
               type="button"
             >
@@ -180,13 +191,11 @@ export function ArticleInfoFieldView({
         </div>
         {editing ? (
           <p className="article-info-text-micro mt-1 text-muted-foreground-strong">
-            改行で足す
-            <span className="ml-2">
+            <span className="hidden md:inline">
               <kbd className="rounded border px-1">⏎</kbd> 足す
+              <kbd className="ml-1.5 rounded border px-1">Esc</kbd> 終わる
             </span>
-            <span className="ml-2">
-              <kbd className="rounded border px-1">Esc</kbd> 終わる
-            </span>
+            <span className="md:hidden">改行で足す</span>
           </p>
         ) : null}
       </section>
@@ -203,9 +212,7 @@ export function ArticleInfoFieldView({
   return (
     <section>
       {repeated ? (
-        <p className="mb-1 text-xs text-muted-foreground-strong">
-          {field.label}
-        </p>
+        <p className="article-info-field-label">{field.label}</p>
       ) : null}
       <button
         aria-label={
@@ -215,7 +222,10 @@ export function ArticleInfoFieldView({
               ? '画像を変える'
               : '画像を選ぶ'
         }
-        className={`relative flex w-full items-center justify-center border ${hasFilename ? 'border-border bg-card' : 'h-24 border-dashed border-muted-foreground-strong text-muted-foreground-strong'}`}
+        className={`relative flex w-full items-center justify-center border ${hasFilename ? 'border-border bg-card' : 'h-24 border-dashed border-muted-foreground-faint text-muted-foreground-strong'}`}
+        onMouseDown={(event) => {
+          event.preventDefault()
+        }}
         onClick={onOpenImage}
         type="button"
       >
@@ -223,22 +233,24 @@ export function ArticleInfoFieldView({
           <>
             <img
               alt={filename}
-              className="block h-47 w-full object-cover md:h-58"
+              className="article-info-image-preview block w-full object-contain"
               src={currentPreview.url}
             />
-            <span className="absolute right-2 bottom-2 flex size-7 items-center justify-center border border-border bg-background text-foreground">
-              <Pencil aria-hidden className="size-3.5" />
+            <span className="article-info-image-pencil absolute right-2 bottom-2 flex items-center justify-center border bg-background text-foreground">
+              <Pencil aria-hidden className="size-3" />
             </span>
           </>
         ) : hasFilename && currentPreview?.kind === 'loading' ? (
-          <span className="block h-47 w-full bg-muted md:h-58" />
+          <span className="article-info-image-preview block w-full bg-article-info-skeleton" />
         ) : hasFilename ? (
-          <span className="flex h-24 w-full flex-col justify-center gap-1.5 border-border bg-card px-3 text-left text-xs leading-relaxed">
+          <span className="flex h-24 w-full flex-col justify-center gap-1.5 border-border bg-card px-3 text-left text-xs leading-relaxed text-muted-foreground-strong">
             <span className="font-mono text-foreground">{filename}</span>
             {currentPreview?.kind === 'missing' ? (
               <span>
                 <span className="font-mono text-destructive">!</span>{' '}
-                ブログに見つかりません。押して選び直してください。
+                ブログに見つかりません。
+                <br />
+                押して選び直してください。
               </span>
             ) : (
               <span>画像を読み込めませんでした。</span>

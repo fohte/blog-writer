@@ -8,6 +8,11 @@
 @import '@fontsource/ibm-plex-mono/500.css';
 @import '@fontsource/ibm-plex-mono/600.css';
 
+@theme inline {
+  --color-article-info-skeleton: #1f1f1f;
+  --color-article-info-tag: #262626;
+}
+
 @utility memo-phone-deleted-toggle {
   font-size: 13px;
 }
@@ -59,6 +64,16 @@
   font-size: 11px;
 }
 
+@utility article-info-dialog-copy {
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+@utility article-info-dialog-detail {
+  font-size: 12px;
+  line-height: 1.7;
+}
+
 @utility article-info-field-list-value {
   font-size: 13px;
 }
@@ -69,14 +84,14 @@
 }
 
 @utility article-info-skeleton-empty-chip {
-  height: 25px;
+  height: 29px;
   width: 58px;
 }
 
 @utility article-info-skeleton-rich-text {
   display: flex;
   flex-direction: column;
-  height: 58px;
+  height: 81px;
   justify-content: space-around;
 }
 
@@ -90,18 +105,36 @@
 }
 
 @utility article-info-skeleton-rich-chip-first {
-  height: 25px;
+  height: 29px;
   width: 65px;
 }
 
 @utility article-info-skeleton-rich-chip-second {
-  height: 25px;
+  height: 29px;
   width: 53px;
 }
 
 @utility article-info-skeleton-rich-chip-third {
-  height: 25px;
+  height: 29px;
   width: 43px;
+}
+
+@utility article-info-skeleton-empty-image {
+  height: 96px;
+}
+
+@utility article-info-skeleton-rich-image {
+  height: 188px;
+}
+
+@utility article-info-image-preview {
+  height: 186px;
+}
+
+@utility article-info-image-pencil {
+  width: 26px;
+  height: 26px;
+  border-color: #3f3f46;
 }
 
 @utility article-info-error-copy {
@@ -115,21 +148,30 @@
 }
 
 @utility article-info-error-retry-mobile {
-  font-size: 15px;
-  height: 44px;
-  padding-left: 16px;
-  padding-right: 16px;
+  border-color: #a1a1aa !important;
+  font-size: 15px !important;
+  font-weight: 400 !important;
+  height: 44px !important;
+  padding-left: 16px !important;
+  padding-right: 16px !important;
 }
 
 @utility article-info-error-retry-desktop {
-  font-size: 13px;
-  height: 34px;
-  padding-left: 14px;
-  padding-right: 14px;
+  border-color: #a1a1aa !important;
+  font-size: 13px !important;
+  font-weight: 400 !important;
+  height: 34px !important;
+  padding-left: 14px !important;
+  padding-right: 14px !important;
 }
 
 @utility article-info-image-dialog-mobile-content {
   max-height: 85dvh;
+}
+
+@utility article-info-image-dialog-content {
+  max-height: 85dvh;
+  overflow-y: auto;
 }
 
 @utility article-info-image-dialog-thumbnail {
@@ -137,17 +179,25 @@
 }
 
 @utility article-info-image-dialog-retry-button {
-  font-size: 15px;
-  height: 44px;
-  padding-left: 16px;
-  padding-right: 16px;
+  border-color: #a1a1aa !important;
+  font-size: 15px !important;
+  font-weight: 400 !important;
+  height: 44px !important;
+  padding-left: 16px !important;
+  padding-right: 16px !important;
 }
 
 @utility article-info-image-dialog-retry-button-desktop {
-  font-size: 13px;
-  height: 34px;
-  padding-left: 14px;
-  padding-right: 14px;
+  border-color: #a1a1aa !important;
+  font-size: 13px !important;
+  font-weight: 400 !important;
+  height: 34px !important;
+  padding-left: 14px !important;
+  padding-right: 14px !important;
+}
+
+@utility article-info-image-dialog-title {
+  font-weight: 700;
 }
 
 @utility article-file-sync-dialog-title {
@@ -187,6 +237,92 @@
 
 @utility article-file-sync-path-input-desktop {
   font-size: 13px !important;
+}
+
+.article-info-field-label {
+  margin-bottom: 6px;
+  color: var(--muted-foreground-strong);
+  font-size: 11px;
+}
+
+.article-info-field-description {
+  font-size: 15px;
+  line-height: 1.8;
+}
+
+.article-info-textarea {
+  box-sizing: border-box;
+  min-height: 72px;
+  overflow: hidden;
+  padding: 9px 11px;
+  line-height: 1.75;
+  resize: none;
+}
+
+.article-info-list-editing {
+  border: 1px solid var(--foreground);
+  background: var(--card);
+  padding: 7px 8px;
+}
+
+.article-info-field-list-value {
+  padding: 6px 9px;
+}
+
+.article-info-tag-input {
+  box-sizing: content-box;
+  flex: 0 1 auto;
+  width: auto !important;
+  min-width: 52px;
+  max-width: 100%;
+  height: 29px;
+  padding: 0 1px !important;
+  font-size: 16px !important;
+  line-height: 1.5 !important;
+}
+
+.article-info-list-add {
+  display: inline-flex;
+  min-height: 25px;
+  align-items: center;
+  border: 1px dashed #52525b;
+  padding: 5px 9px;
+  color: var(--muted-foreground-strong);
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+@media (min-width: 48rem) {
+  .article-info-skeleton-empty-chip,
+  .article-info-skeleton-rich-chip-first,
+  .article-info-skeleton-rich-chip-second,
+  .article-info-skeleton-rich-chip-third {
+    height: 25px;
+  }
+
+  .article-info-skeleton-rich-text {
+    height: 58px;
+  }
+
+  .article-info-field-description {
+    font-size: 16px;
+  }
+
+  .article-info-image-preview,
+  .article-info-skeleton-rich-image {
+    height: 228px;
+  }
+}
+
+@media (max-width: 47.999rem) {
+  .article-info-field-list-value {
+    padding: 8px 10px;
+  }
+
+  .article-info-list-add-empty {
+    padding: 8px 10px;
+  }
 }
 
 @utility article-publish-page-heading {

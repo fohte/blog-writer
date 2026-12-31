@@ -40,7 +40,6 @@ const repeatedDestination: ExportDestination = {
   frontmatter_fields: [
     ...destination.frontmatter_fields,
     { key: 'sample-secondary', label: 'Secondary summary', type: 'text' },
-    { key: 'sample-more-labels', label: 'More labels', type: 'list' },
   ],
 }
 
@@ -58,7 +57,7 @@ function makeArticle(state: StoryArgs['state']): Article {
     ...(state === 'populated'
       ? {
           exportFrontmatter:
-            "sample-summary: 'A short introduction'\nsample-labels:\n  - 'sample-one'\n  - 'sample-two'\nsample-image: 'sample-file.svg'\n",
+            "sample-summary: 'この記事の背景と手順を整理し、設計で迷った点や確認した結果をまとめます。あわせて、実装の進め方と次に見直す点も記録します。'\nsample-labels:\n  - 'sample-one'\n  - 'sample-two'\nsample-image: 'sample-file.svg'\n",
         }
       : state === 'invalid-yaml'
         ? { exportFrontmatter: 'sample-summary: [\n' }
@@ -71,7 +70,7 @@ function makeArticle(state: StoryArgs['state']): Article {
 function InfoFieldsPreview({ state, repeatedFields }: StoryArgs) {
   const currentDestination = repeatedFields ? repeatedDestination : destination
   return (
-    <div className="mx-auto w-full max-w-175 p-4">
+    <div className="mx-auto w-full max-w-160 p-4">
       <ArticleInfoFields
         article={makeArticle(state)}
         destinations={
@@ -165,7 +164,7 @@ export const DestinationRequestFailed: Story = {
 
 export const RepeatedTypes: Story = {
   name: '同じ種類の項目が複数あります',
-  args: { state: 'empty', repeatedFields: true },
+  args: { state: 'populated', repeatedFields: true },
 }
 
 export const DestinationHasNoFields: Story = {

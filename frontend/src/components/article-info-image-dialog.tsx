@@ -11,6 +11,11 @@ export type ArticleInfoImageListState =
   | { kind: 'error' }
   | { kind: 'loaded'; result: FrontmatterFieldImageListResponse }
 
+function withoutFileExtension(filename: string) {
+  const extensionStart = filename.lastIndexOf('.')
+  return extensionStart > 0 ? filename.slice(0, extensionStart) : filename
+}
+
 type Props = {
   open: boolean
   state: ArticleInfoImageListState | undefined
@@ -32,11 +37,6 @@ export function ArticleInfoImageDialog({
   onSelect,
   onClear,
 }: Props) {
-  const selectedImageIsMissing =
-    state?.kind === 'loaded' &&
-    selectedFilename !== undefined &&
-    !state.result.images.some(({ name }) => name === selectedFilename)
-
   return (
     <Dialog
       onOpenChange={(nextOpen) => {
@@ -46,11 +46,13 @@ export function ArticleInfoImageDialog({
     >
       {open ? (
         <DialogContent
-          className="rounded-none border border-muted-foreground-strong bg-popover p-5 sm:max-w-140 max-md:fixed max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:article-info-image-dialog-mobile-content max-md:w-full max-md:translate-x-0 max-md:translate-y-0 max-md:overflow-y-auto max-md:border-x-0 max-md:border-b-0"
+          className="article-info-image-dialog-content gap-3.5 rounded-none border border-muted-foreground-strong bg-popover p-5 sm:max-w-140 max-md:fixed max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:article-info-image-dialog-mobile-content max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:overflow-y-auto max-md:border-x-0 max-md:border-b-0"
           showCloseButton={false}
         >
           <div className="flex items-baseline gap-3">
-            <DialogTitle className="flex-1 text-base">画像を選ぶ</DialogTitle>
+            <DialogTitle className="article-info-image-dialog-title flex-1 text-base">
+              画像を選ぶ
+            </DialogTitle>
             <Button
               className="h-11 px-3 article-info-text-small text-muted-foreground-strong md:h-8 md:px-2"
               onClick={onClose}
@@ -62,13 +64,13 @@ export function ArticleInfoImageDialog({
           </div>
           {state?.kind === 'loading' ? (
             <>
-              <p className="text-xs leading-relaxed text-muted-foreground-strong">
+              <p className="article-info-dialog-detail text-muted-foreground-strong">
                 画像を読み込んでいます…
               </p>
               <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
                 {[0, 1, 2].map((item) => (
                   <span
-                    className="article-info-image-dialog-thumbnail block bg-muted"
+                    className={`article-info-image-dialog-thumbnail block bg-article-info-skeleton ${item === 2 ? 'max-md:hidden' : ''}`}
                     key={item}
                   />
                 ))}
@@ -76,12 +78,12 @@ export function ArticleInfoImageDialog({
             </>
           ) : state?.kind === 'error' ? (
             <>
-              <p className="article-info-text-small leading-relaxed">
+              <p className="article-info-dialog-copy">
                 <span className="font-mono text-destructive">!</span>{' '}
                 画像を読み込めませんでした。
               </p>
               {selectedFilename !== undefined ? (
-                <p className="text-xs leading-relaxed text-muted-foreground-strong">
+                <p className="article-info-dialog-detail text-muted-foreground-strong">
                   選んである画像:{' '}
                   <span className="font-mono text-foreground">
                     {selectedFilename}
@@ -90,7 +92,7 @@ export function ArticleInfoImageDialog({
                 </p>
               ) : null}
               <Button
-                className="article-info-image-dialog-retry-button h-11 self-start px-4 md:article-info-image-dialog-retry-button-desktop"
+                className="article-info-image-dialog-retry-button self-start justify-self-start md:article-info-image-dialog-retry-button-desktop"
                 onClick={onRetry}
                 type="button"
                 variant="outline"
@@ -100,19 +102,8 @@ export function ArticleInfoImageDialog({
             </>
           ) : state?.kind === 'loaded' && state.result.images.length === 0 ? (
             <>
-              <p className="article-info-text-small leading-relaxed">
-                画像がまだありません。
-              </p>
-              {selectedFilename !== undefined ? (
-                <p className="text-xs leading-relaxed text-muted-foreground-strong">
-                  選んである画像:{' '}
-                  <span className="font-mono text-foreground">
-                    {selectedFilename}
-                  </span>{' '}
-                  (このまま使えます)
-                </p>
-              ) : null}
-              <p className="text-xs leading-relaxed text-muted-foreground-strong">
+              <p className="article-info-dialog-copy">画像がまだありません。</p>
+              <p className="article-info-dialog-detail text-muted-foreground-strong">
                 <span className="font-mono text-foreground">
                   {destination.repository}
                 </span>{' '}
@@ -125,15 +116,6 @@ export function ArticleInfoImageDialog({
             </>
           ) : state?.kind === 'loaded' ? (
             <>
-              {selectedImageIsMissing ? (
-                <p className="text-xs leading-relaxed text-muted-foreground-strong">
-                  選んである画像:{' '}
-                  <span className="font-mono text-foreground">
-                    {selectedFilename}
-                  </span>{' '}
-                  (このまま使えます)
-                </p>
-              ) : null}
               <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
                 {state.result.images.map((image) => (
                   <button
@@ -150,20 +132,20 @@ export function ArticleInfoImageDialog({
                       className={`article-info-image-dialog-thumbnail w-full border object-cover ${image.name === selectedFilename ? 'border-2 border-foreground' : 'border-border'}`}
                       src={image.url}
                     />
-                    <span className="article-info-text-micro truncate">
+                    <span className="article-info-text-micro truncate text-muted-foreground-strong">
                       {image.name === selectedFilename ? (
                         <span className="font-mono">✓ </span>
                       ) : null}
-                      {image.name}
+                      {withoutFileExtension(image.name)}
                     </span>
                   </button>
                 ))}
               </div>
             </>
           ) : null}
-          {selectedFilename !== undefined ? (
+          {state?.kind === 'loaded' && selectedFilename !== undefined ? (
             <button
-              className="article-info-text-small self-start text-muted-foreground-strong underline underline-offset-3"
+              className="article-info-text-small self-start justify-self-start text-muted-foreground-strong underline underline-offset-3"
               onClick={onClear}
               type="button"
             >

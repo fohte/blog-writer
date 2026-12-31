@@ -29,9 +29,16 @@ const destination: ExportDestination = {
   ],
 }
 
+const otherDestination: ExportDestination = {
+  ...destination,
+  id: 'sample-other-site',
+  repository: 'example/other-site',
+}
+
 let host: HTMLDivElement | undefined
 let root: Root | undefined
 let articleState: Article
+let replaceHarnessArticle: ((article: Article) => void) | undefined
 let updates: Array<{
   destinationId: string
   field: Field
@@ -43,6 +50,7 @@ let requests: string[] = []
 function renderInfo(
   frontmatter: string | undefined,
   includeDestination = true,
+  availableDestinations: ExportDestination[] = [destination],
 ) {
   const article: Article = {
     id: 'sample-article',
@@ -61,14 +69,22 @@ function renderInfo(
     const [currentArticle, setCurrentArticle] = useState(article)
     const articleRef = useRef(currentArticle)
     articleRef.current = currentArticle
+    replaceHarnessArticle = (nextArticle) => {
+      articleState = nextArticle
+      setCurrentArticle(nextArticle)
+    }
     return (
       <ArticleInfoFields
         article={currentArticle}
-        destinations={[destination]}
+        destinations={availableDestinations}
         destinationState="loaded"
         onOpenPublish={() => {}}
         onRetryDestinations={() => {}}
         onSaveField={(destinationId, field, value) => {
+          const selectedDestination = availableDestinations.find(
+            ({ id }) => id === destinationId,
+          )
+          if (!selectedDestination) return false
           const client: Pick<
             SyncClientApi,
             'listArticles' | 'updateArticleExportSettings'
@@ -99,7 +115,7 @@ function renderInfo(
           const result = saveFrontmatterField(
             client,
             article.id,
-            destination,
+            selectedDestination,
             field,
             value,
           )
@@ -124,6 +140,12 @@ function readState() {
   }
 }
 
+function updateHarnessArticle(article: Article): Promise<void> {
+  if (!replaceHarnessArticle) throw new Error('Article harness is not mounted')
+  replaceHarnessArticle(article)
+  return Promise.resolve()
+}
+
 function readArticleSaveState() {
   return { article: articleState, updates }
 }
@@ -133,6 +155,21 @@ function readSummaryInputState() {
     inputOpen:
       host !== undefined &&
       host.querySelector('textarea[aria-label="Summary"]') !== null,
+    updates,
+  }
+}
+
+function readEditingState() {
+  const textInput = host?.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="Summary"]',
+  )
+  const listInput = host?.querySelector<HTMLInputElement>(
+    'input[aria-label="Labels"]',
+  )
+  return {
+    frontmatter: articleState.exportFrontmatter,
+    textInput: textInput?.value,
+    listInput: listInput?.value,
     updates,
   }
 }
@@ -185,6 +222,7 @@ beforeEach(() => {
   updates = []
   saveSucceeds = true
   requests = []
+  replaceHarnessArticle = undefined
 })
 
 afterEach(() => {
@@ -192,6 +230,7 @@ afterEach(() => {
   host?.remove()
   root = undefined
   host = undefined
+  replaceHarnessArticle = undefined
   vi.unstubAllGlobals()
 })
 
@@ -326,6 +365,84 @@ describe('ArticleInfoFields', () => {
     await perform(() => userEvent.keyboard('{Enter}'))
 
     expect(readSummaryInputState()).toEqual({ inputOpen: true, updates: [] })
+  })
+
+  it('keeps a failed text draft when another field is clicked', async () => {
+    renderInfo('sample-summary: old\n')
+    saveSucceeds = false
+    await perform(() =>
+      userEvent.click(page.getByRole('button', { name: 'old' })),
+    )
+    await perform(() =>
+      userEvent.fill(page.getByRole('textbox', { name: 'Summary' }), 'draft'),
+    )
+    await perform(() =>
+      userEvent.click(page.getByRole('button', { name: '+ Labels' })),
+    )
+
+    expect(readEditingState()).toEqual({
+      frontmatter: 'sample-summary: old\n',
+      textInput: 'draft',
+      listInput: undefined,
+      updates: [],
+    })
+  })
+
+  it('keeps a failed list draft when another field is clicked', async () => {
+    renderInfo('sample-summary: old\n')
+    await perform(() =>
+      userEvent.click(page.getByRole('button', { name: '+ Labels' })),
+    )
+    await perform(() =>
+      userEvent.fill(page.getByRole('textbox', { name: 'Labels' }), 'draft'),
+    )
+    saveSucceeds = false
+    await perform(() =>
+      userEvent.click(page.getByRole('button', { name: 'old' })),
+    )
+
+    expect(readEditingState()).toEqual({
+      frontmatter: 'sample-summary: old\n',
+      textInput: undefined,
+      listInput: 'draft',
+      updates: [],
+    })
+  })
+
+  it('moves to another field after one browser click at its original coordinates', async () => {
+    renderInfo('sample-summary: old\n')
+    await perform(() =>
+      userEvent.click(page.getByRole('button', { name: 'old' })),
+    )
+    await perform(() =>
+      userEvent.fill(
+        page.getByRole('textbox', { name: 'Summary' }),
+        'one\ntwo\nthree\nfour',
+      ),
+    )
+    const button = host?.querySelector<HTMLButtonElement>(
+      'button.article-info-list-add',
+    )
+    if (!button) throw new Error('Labels button not found')
+    const rect = button.getBoundingClientRect()
+    await perform(() =>
+      userEvent.click(button, {
+        position: { x: rect.width / 2, y: rect.height / 2 },
+      }),
+    )
+
+    expect(readEditingState()).toEqual({
+      frontmatter: 'sample-summary: "one\\ntwo\\nthree\\nfour"\n',
+      textInput: undefined,
+      listInput: '',
+      updates: [
+        {
+          destinationId: 'sample-site',
+          field: { key: 'sample-summary', label: 'Summary', type: 'text' },
+          value: 'one\ntwo\nthree\nfour',
+        },
+      ],
+    })
   })
 
   it('does not finish text editing when Enter confirms an IME composition', async () => {
@@ -486,6 +603,60 @@ describe('ArticleInfoFields', () => {
     })
   })
 
+  it('closes the image chooser when the article destination changes', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() =>
+        Promise.resolve(
+          Response.json({
+            directory: 'sample/assets',
+            images: [
+              {
+                name: 'sample-file.svg',
+                url: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E',
+              },
+            ],
+          }),
+        ),
+      ),
+    )
+    const original = "sample-image: 'sample-file.svg'\n"
+    renderInfo(original, true, [destination, otherDestination])
+    await perform(() =>
+      userEvent.click(
+        page.getByRole('button', {
+          name: /^画像を(?:変える|読み込んでいます)$/,
+        }),
+      ),
+    )
+    await perform(() =>
+      vi.waitFor(() => {
+        expect(
+          document.querySelector(
+            '[role="dialog"] button[aria-label="sample-file.svg、選択中"]',
+          ) !== null,
+        ).toEqual(true)
+      }),
+    )
+    await perform(() =>
+      updateHarnessArticle({
+        ...articleState,
+        exportDestinationId: otherDestination.id,
+      }),
+    )
+    await perform(() =>
+      vi.waitFor(() => {
+        expect(document.querySelector('[role="dialog"]') === null).toEqual(true)
+      }),
+    )
+
+    expect(readSavedImageState()).toEqual({
+      frontmatter: original,
+      updates: [],
+      dialogText: undefined,
+    })
+  })
+
   it('keeps the refreshed preview when a closed chooser request later fails', async () => {
     let resolveChooserRequest: (response: Response) => void = () => {}
     const chooserResponse = new Promise<Response>((resolve) => {
@@ -620,12 +791,12 @@ describe('ArticleInfoFields', () => {
     [
       'the list request fails',
       'failed',
-      '画像を選ぶ閉じる! 画像を読み込めませんでした。選んである画像: stored-file.svg (このまま使えます)もう一度読み込む画像を使わない',
+      '画像を選ぶ閉じる! 画像を読み込めませんでした。選んである画像: stored-file.svg (このまま使えます)もう一度読み込む',
     ],
     [
       'the saved image is missing from the list',
       'missing',
-      '画像を選ぶ閉じる選んである画像: stored-file.svg (このまま使えます)other-file.svg画像を使わない',
+      '画像を選ぶ閉じるother-file画像を使わない',
     ],
   ] as const)(
     'keeps the saved filename when %s',

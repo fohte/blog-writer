@@ -3,10 +3,11 @@ import { isScalar, isSeq, parseDocument } from 'yaml'
 
 import { prependArticleFrontmatter } from '#article/export'
 import {
-  type FrontmatterField,
   readFrontmatterFields,
   updateFrontmatterField,
 } from '#article/frontmatter-fields'
+
+type FrontmatterField = { key: string; type: 'text' | 'list' | 'image' }
 
 const textField: FrontmatterField = { key: 'sample-text', type: 'text' }
 const listField: FrontmatterField = { key: 'sample-list', type: 'list' }
@@ -91,6 +92,18 @@ describe('readFrontmatterFields', () => {
   })
 
   it.each([
+    { name: 'a comment only', source: '# memo\n' },
+    { name: 'a document start marker only', source: '---\n' },
+  ])('treats $name as an empty map', ({ source }) => {
+    expect(
+      readFrontmatterFields(source, [textField]).match(
+        (values) => values,
+        (error) => ({ error: error.message }),
+      ),
+    ).toEqual({ 'sample-text': undefined })
+  })
+
+  it.each([
     {
       name: 'syntax error',
       source: 'sample-text: [\n',
@@ -120,6 +133,12 @@ describe('readFrontmatterFields', () => {
       source: 'sample-list:\n  - [value]\n',
       field: listField,
       error: 'YAML の値の形が項目の種類と合いません。',
+    },
+    {
+      name: 'referenced anchor',
+      source: 'sample-text: &shared value\nother: *shared\n',
+      field: textField,
+      error: '別の YAML キーがこの値を参照しています。',
     },
   ])('rejects $name', ({ source, field, error }) => {
     expect(
@@ -344,6 +363,81 @@ describe('updateFrontmatterField', () => {
       source: "other: same\nsample-list: ['first', 'second']\n",
       parsed: ['first', 'second'],
     })
+  })
+
+  it.each([
+    {
+      name: 'an anchored empty value',
+      source: 'sample-text: &shared\n',
+      field: textField,
+      value: 'new',
+    },
+    {
+      name: 'a tagged empty value',
+      source: 'sample-text: !!str\n',
+      field: textField,
+      value: 'new',
+    },
+    {
+      name: 'a key after the document end marker',
+      source: 'other: same\n...\n',
+      field: textField,
+      value: 'new',
+    },
+    {
+      name: 'a key after an indented root map',
+      source: '  other: same\n',
+      field: textField,
+      value: 'new',
+    },
+  ])('rejects an update that would make YAML invalid after $name', (test) => {
+    expect(
+      updateFrontmatterField(test.source, test.field, test.value).match(
+        (source) => ({ source }),
+        (error) => ({ error: error.message }),
+      ),
+    ).toEqual({ error: 'YAML の更新結果を確認できません。' })
+  })
+
+  it.each([
+    { name: 'a comment only', source: '# memo\n' },
+    { name: 'a document start marker only', source: '---\n' },
+  ])('adds a field to $name without rewriting it', ({ source }) => {
+    const next = updateFrontmatterField(source, textField, 'new')
+
+    expect(
+      next.match(
+        (updated) => ({
+          source: updated,
+          value: readFrontmatterFields(updated, [textField]).match(
+            (values) => values['sample-text'],
+            () => undefined,
+          ),
+        }),
+        (error) => ({ error: error.message }),
+      ),
+    ).toEqual({
+      source: `${source}${source.endsWith('\n') ? '' : '\n'}sample-text: 'new'\n`,
+      value: 'new',
+    })
+  })
+
+  it('allows adding a field after deleting the last key and keeping its comment', () => {
+    const deleted = updateFrontmatterField(
+      'sample-text: old\n# memo\n',
+      textField,
+      undefined,
+    )
+    const added = deleted.andThen((source) =>
+      updateFrontmatterField(source, imageField, 'sample-file.svg'),
+    )
+
+    expect(
+      added.match(
+        (source) => source,
+        (error) => error.message,
+      ),
+    ).toEqual("# memo\nsample-image: 'sample-file.svg'\n")
   })
 
   it('replaces a block list without joining the following key', () => {
