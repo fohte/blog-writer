@@ -335,19 +335,53 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn skips_invalid_progress_during_reads_and_recovery() -> TestResult {
+    async fn get_skips_invalid_progress() -> TestResult {
         let pool = db::initialize(Some("sqlite::memory:")).await?;
         let sync = SyncService::new(pool)?;
+        seed_articles(&sync, &["article-example"], Some("article-example")).await?;
+
+        assert_eq!(get(&sync, "article-example").await?, None);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn all_running_skips_invalid_progress_and_keeps_valid_progress() -> TestResult {
+        let pool = db::initialize(Some("sqlite::memory:")).await?;
+        let sync = SyncService::new(pool)?;
+        seed_articles(
+            &sync,
+            &["article-invalid", "article-running"],
+            Some("article-invalid"),
+        )
+        .await?;
+        let progress = running_progress();
+        put(&sync, "article-running", &progress).await?;
+
+        assert_eq!(
+            all_running(&sync).await?,
+            vec![("article-running".to_owned(), progress)]
+        );
+        Ok(())
+    }
+
+    async fn seed_articles(
+        sync: &SyncService,
+        article_ids: &[&str],
+        invalid_article_id: Option<&str>,
+    ) -> TestResult {
         let doc = Doc::new();
         let articles = doc.get_or_insert_map("articles");
-        let article = articles.insert(
-            &mut doc.transact_mut(),
-            "article-example",
-            MapPrelim::default(),
-        );
-        let publication =
-            article.insert(&mut doc.transact_mut(), "publication", MapPrelim::default());
-        publication.insert(&mut doc.transact_mut(), "status", "unknown");
+        let mut transaction = doc.transact_mut();
+        for article_id in article_ids {
+            let article = articles.insert(&mut transaction, *article_id, MapPrelim::default());
+            article.insert(&mut transaction, "createdAt", 1_i64);
+            if invalid_article_id == Some(*article_id) {
+                let publication =
+                    article.insert(&mut transaction, "publication", MapPrelim::default());
+                publication.insert(&mut transaction, "status", "unknown");
+            }
+        }
+        drop(transaction);
         let update = doc
             .transact()
             .encode_state_as_update_v1(&StateVector::default());
@@ -355,9 +389,29 @@ mod tests {
             .await?
             .apply_update(&update)
             .await?;
-
-        assert_eq!(get(&sync, "article-example").await?, None);
-        assert_eq!(all_running(&sync).await?, Vec::new());
         Ok(())
+    }
+
+    fn running_progress() -> PublicationProgress {
+        PublicationProgress {
+            destination_id: "site-example".to_owned(),
+            pull_number: 7,
+            pull_url: "https://example.test/pull/7".to_owned(),
+            slug: "example-article".to_owned(),
+            date_to_apply: Some("2030-07-11T09:30:00+09:00".to_owned()),
+            path: "posts/example-article.mdx".to_owned(),
+            article_paths: vec!["posts/example-article.mdx".to_owned()],
+            is_update: false,
+            source_sha: "source-sha".to_owned(),
+            desired_content_sha256: "content-hash".to_owned(),
+            started_at: 1_900_000_000,
+            confirmed_commit: None,
+            status: PublicationStatus::Running,
+            stage: PublicationStage::Reflection,
+            checks_done: 0,
+            checks_total: 0,
+            waiting_for_generated_commits: false,
+            failure: None,
+        }
     }
 }

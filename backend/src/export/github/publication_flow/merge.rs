@@ -91,7 +91,7 @@ impl ExportService {
                 .ok_or(ExportError::InvalidResponse);
         }
         if response.status() == StatusCode::TOO_MANY_REQUESTS {
-            return Err(ExportError::GitHubRequest);
+            return Err(ExportError::HttpStatus(response.status().as_u16()));
         }
         if !response.status().is_success() {
             let status = response.status();
@@ -128,7 +128,7 @@ impl ExportService {
             .send_github(self.github_request(Method::GET, url, &token))
             .await?;
         if !response.status().is_success() {
-            return Err(ExportError::GitHubRequest);
+            return Err(ExportError::HttpStatus(response.status().as_u16()));
         }
         let response = response
             .json::<MergeResponse>()

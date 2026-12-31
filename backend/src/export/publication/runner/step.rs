@@ -19,23 +19,21 @@ pub(super) enum Tick {
     Failed(PublicationFailure),
 }
 
-pub(super) enum StepError {
-    Connection {
-        details: String,
-        reset_stable_snapshot: bool,
-    },
+pub(super) struct StepError {
+    pub(super) details: String,
+    pub(super) reset_stable_snapshot: bool,
 }
 
 impl StepError {
     fn connection(error: impl ToString) -> Self {
-        Self::Connection {
+        Self {
             details: error.to_string(),
             reset_stable_snapshot: true,
         }
     }
 
     fn merge_connection(error: impl ToString) -> Self {
-        Self::Connection {
+        Self {
             details: error.to_string(),
             reset_stable_snapshot: false,
         }
@@ -189,6 +187,21 @@ pub(super) async fn tick(
     progress.checks_total = snapshot.total;
     persist(service, article_id, progress).await;
     if !snapshot.failures.is_empty() {
+        let latest_pull = service
+            .inner
+            .export
+            .pull_for_publication(&destination, progress.pull_number)
+            .await
+            .map_err(StepError::connection)?;
+        if let Some(terminal) = pull_terminal_result(&latest_pull) {
+            return Ok(terminal);
+        }
+        if latest_pull.head_oid != pull.head_oid {
+            progress.waiting_for_generated_commits = true;
+            *stable_snapshot = None;
+            persist(service, article_id, progress).await;
+            return Ok(Tick::Continue);
+        }
         return Ok(Tick::Failed(failure(
             PublicationFailureKind::CheckFailure,
             "One or more check runs or commit statuses did not succeed".to_owned(),

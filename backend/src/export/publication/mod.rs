@@ -4,6 +4,7 @@ pub(super) mod state;
 
 use std::{
     collections::{HashMap, HashSet},
+    future::Future,
     sync::{Arc, Mutex as StdMutex, Weak},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -174,24 +175,8 @@ impl PublicationService {
     }
 
     fn spawn(&self, article_id: String, progress: PublicationProgress) {
-        let inserted = self
-            .inner
-            .active_articles
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(article_id.clone());
-        if !inserted {
-            return;
-        }
-        let service = self.clone();
-        tokio::spawn(async move {
-            runner::run(service.clone(), article_id.clone(), progress).await;
-            service
-                .inner
-                .active_articles
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .remove(&article_id);
+        let _ = self.spawn_tracked(article_id, move |service, article_id| async move {
+            runner::run(service, article_id, progress).await;
         });
     }
 
@@ -202,18 +187,7 @@ impl PublicationService {
         guard: OwnedMutexGuard<()>,
         saved_sender: tokio::sync::oneshot::Sender<bool>,
     ) {
-        let inserted = self
-            .inner
-            .active_articles
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(article_id.clone());
-        if !inserted {
-            let _ = saved_sender.send(false);
-            return;
-        }
-        let service = self.clone();
-        tokio::spawn(async move {
+        let _ = self.spawn_tracked(article_id, move |service, article_id| async move {
             let saved = match state::put(&service.inner.sync, &article_id, &progress).await {
                 Ok(()) => true,
                 Err(error) => {
@@ -224,8 +198,28 @@ impl PublicationService {
             let _ = saved_sender.send(saved);
             drop(guard);
             if saved {
-                runner::run(service.clone(), article_id.clone(), progress).await;
+                runner::run(service, article_id, progress).await;
             }
+        });
+    }
+
+    fn spawn_tracked<F, Fut>(&self, article_id: String, task: F) -> bool
+    where
+        F: FnOnce(PublicationService, String) -> Fut + Send + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        let inserted = self
+            .inner
+            .active_articles
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(article_id.clone());
+        if !inserted {
+            return false;
+        }
+        let service = self.clone();
+        tokio::spawn(async move {
+            task(service.clone(), article_id.clone()).await;
             service
                 .inner
                 .active_articles
@@ -233,6 +227,7 @@ impl PublicationService {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .remove(&article_id);
         });
+        true
     }
 }
 
@@ -314,70 +309,288 @@ mod tests {
 
     type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    enum RunnerCase {
-        ChecksComplete,
-        RateLimitRecovery,
-        MergeRejectedAfterMerged,
-        ConnectionFailures,
-        StartupFailure,
+    #[derive(Clone, Copy)]
+    struct RunnerCase {
+        rate_limit_after_connection_failure: bool,
+        merge_rejected_after_the_pr_is_merged: bool,
+        connection_failures_persist: bool,
+        startup_failure: bool,
+        pull_closed: bool,
+        pull_conflict: bool,
+        pull_already_merged: bool,
+        article_changed: bool,
+        unexpected_changes: bool,
+        generated_only_changes: bool,
+        restarting: bool,
+        has_confirmed_commit: bool,
+        merge_request_connection_failures: bool,
+        published_article_update: bool,
+        published_article_without_date: bool,
+        cancel_start_after_scheduling: bool,
+        head_advances_after_failed_check: bool,
+        late_workflow_check: bool,
+        expected_status: PublicationStatus,
+        expected_stage: PublicationStage,
+        expected_failure: Option<RunnerFailure>,
+        expected_checks_done: usize,
+        expected_checks_total: usize,
+        expected_commit_requests: usize,
+        expected_merge_requests: RequestCount,
+        expected_check_run_requests: RequestCount,
+        expected_waiting_for_generated_commits: bool,
+    }
+
+    #[derive(Clone, Copy)]
+    enum RunnerFailure {
+        Connection,
+        CheckFailure,
         PullClosed,
-        PullConflict,
-        PullAlreadyMerged,
+        Conflict,
         ArticleChanged,
         UnexpectedChanges,
-        GeneratedOnlyChanges,
-        RestartWithoutConfirmedCommit,
-        RestartWithConfirmedCommit,
-        MergeRequestConnectionFailures,
-        PublishedArticleUpdate,
-        PublishedArticleWithoutDate,
+        Timeout,
+    }
+
+    #[derive(Clone, Copy)]
+    enum RequestCount {
+        Exact(usize),
+        AtLeast(usize),
+    }
+
+    impl Default for RunnerCase {
+        fn default() -> Self {
+            Self {
+                rate_limit_after_connection_failure: false,
+                merge_rejected_after_the_pr_is_merged: false,
+                connection_failures_persist: false,
+                startup_failure: false,
+                pull_closed: false,
+                pull_conflict: false,
+                pull_already_merged: false,
+                article_changed: false,
+                unexpected_changes: false,
+                generated_only_changes: false,
+                restarting: false,
+                has_confirmed_commit: false,
+                merge_request_connection_failures: false,
+                published_article_update: false,
+                published_article_without_date: false,
+                cancel_start_after_scheduling: false,
+                head_advances_after_failed_check: false,
+                late_workflow_check: false,
+                expected_status: PublicationStatus::Published,
+                expected_stage: PublicationStage::Merge,
+                expected_failure: None,
+                expected_checks_done: 1,
+                expected_checks_total: 1,
+                expected_commit_requests: 1,
+                expected_merge_requests: RequestCount::Exact(1),
+                expected_check_run_requests: RequestCount::Exact(2),
+                expected_waiting_for_generated_commits: false,
+            }
+        }
+    }
+
+    fn assert_request_count(actual: usize, expected: RequestCount) {
+        match expected {
+            RequestCount::Exact(expected) => assert_eq!(actual, expected),
+            RequestCount::AtLeast(minimum) => assert!(actual >= minimum),
+        }
     }
 
     #[rstest]
-    #[case::checks_complete(RunnerCase::ChecksComplete)]
-    #[case::rate_limit_after_connection_failure(RunnerCase::RateLimitRecovery)]
-    #[case::merge_rejected_after_the_pr_is_merged(RunnerCase::MergeRejectedAfterMerged)]
-    #[case::github_connection_failures_exceed_the_grace_period(RunnerCase::ConnectionFailures)]
-    #[case::failed_github_actions_suite_without_runs(RunnerCase::StartupFailure)]
-    #[case::closed_pull_fails(RunnerCase::PullClosed)]
-    #[case::conflicted_pull_fails(RunnerCase::PullConflict)]
-    #[case::already_merged_pull_is_published(RunnerCase::PullAlreadyMerged)]
-    #[case::article_change_after_confirmation_fails(RunnerCase::ArticleChanged)]
-    #[case::other_change_after_confirmation_fails(RunnerCase::UnexpectedChanges)]
-    #[case::generated_path_change_waits_and_merges(RunnerCase::GeneratedOnlyChanges)]
-    #[case::restart_without_confirmed_commit_reflects_first(
-        RunnerCase::RestartWithoutConfirmedCommit
-    )]
-    #[case::restart_with_confirmed_commit_skips_reflection(RunnerCase::RestartWithConfirmedCommit)]
-    #[case::merge_request_connection_failures_exceed_the_grace_period(
-        RunnerCase::MergeRequestConnectionFailures
-    )]
-    #[case::published_article_keeps_its_path_and_date(RunnerCase::PublishedArticleUpdate)]
-    #[case::published_article_without_date_keeps_no_date(RunnerCase::PublishedArticleWithoutDate)]
+    #[case::checks_complete(RunnerCase::default())]
+    #[case::rate_limit_after_connection_failure(RunnerCase {
+        rate_limit_after_connection_failure: true,
+        expected_check_run_requests: RequestCount::Exact(2),
+        ..RunnerCase::default()
+    })]
+    #[case::merge_rejected_after_the_pr_is_merged(RunnerCase {
+        merge_rejected_after_the_pr_is_merged: true,
+        ..RunnerCase::default()
+    })]
+    #[case::github_connection_failures_exceed_the_grace_period(RunnerCase {
+        connection_failures_persist: true,
+        expected_status: PublicationStatus::Failed,
+        expected_stage: PublicationStage::CiWait,
+        expected_failure: Some(RunnerFailure::Connection),
+        expected_checks_done: 0,
+        expected_checks_total: 0,
+        expected_commit_requests: 1,
+        expected_merge_requests: RequestCount::Exact(0),
+        expected_check_run_requests: RequestCount::Exact(0),
+        ..RunnerCase::default()
+    })]
+    #[case::failed_github_actions_suite_without_runs(RunnerCase {
+        startup_failure: true,
+        expected_status: PublicationStatus::Failed,
+        expected_stage: PublicationStage::CiWait,
+        expected_failure: Some(RunnerFailure::CheckFailure),
+        expected_checks_done: 0,
+        expected_checks_total: 0,
+        expected_commit_requests: 1,
+        expected_merge_requests: RequestCount::Exact(0),
+        expected_check_run_requests: RequestCount::Exact(1),
+        ..RunnerCase::default()
+    })]
+    #[case::closed_pull_fails(RunnerCase {
+        pull_closed: true,
+        expected_status: PublicationStatus::Failed,
+        expected_stage: PublicationStage::Reflection,
+        expected_failure: Some(RunnerFailure::PullClosed),
+        expected_checks_done: 0,
+        expected_checks_total: 0,
+        expected_commit_requests: 0,
+        expected_merge_requests: RequestCount::Exact(0),
+        expected_check_run_requests: RequestCount::Exact(0),
+        ..RunnerCase::default()
+    })]
+    #[case::conflicted_pull_fails(RunnerCase {
+        pull_conflict: true,
+        expected_status: PublicationStatus::Failed,
+        expected_stage: PublicationStage::Reflection,
+        expected_failure: Some(RunnerFailure::Conflict),
+        expected_checks_done: 0,
+        expected_checks_total: 0,
+        expected_commit_requests: 0,
+        expected_merge_requests: RequestCount::Exact(0),
+        expected_check_run_requests: RequestCount::Exact(0),
+        ..RunnerCase::default()
+    })]
+    #[case::already_merged_pull_is_published(RunnerCase {
+        pull_already_merged: true,
+        expected_stage: PublicationStage::Reflection,
+        expected_checks_done: 0,
+        expected_checks_total: 0,
+        expected_commit_requests: 0,
+        expected_merge_requests: RequestCount::Exact(0),
+        expected_check_run_requests: RequestCount::Exact(0),
+        ..RunnerCase::default()
+    })]
+    #[case::article_change_after_confirmation_fails(RunnerCase {
+        article_changed: true,
+        expected_status: PublicationStatus::Failed,
+        expected_stage: PublicationStage::CiWait,
+        expected_failure: Some(RunnerFailure::ArticleChanged),
+        expected_checks_done: 0,
+        expected_checks_total: 0,
+        expected_merge_requests: RequestCount::Exact(0),
+        expected_check_run_requests: RequestCount::Exact(0),
+        ..RunnerCase::default()
+    })]
+    #[case::other_change_after_confirmation_fails(RunnerCase {
+        unexpected_changes: true,
+        expected_status: PublicationStatus::Failed,
+        expected_stage: PublicationStage::CiWait,
+        expected_failure: Some(RunnerFailure::UnexpectedChanges),
+        expected_checks_done: 0,
+        expected_checks_total: 0,
+        expected_merge_requests: RequestCount::Exact(0),
+        expected_check_run_requests: RequestCount::Exact(0),
+        ..RunnerCase::default()
+    })]
+    #[case::generated_path_change_waits_and_merges(RunnerCase {
+        generated_only_changes: true,
+        expected_waiting_for_generated_commits: true,
+        ..RunnerCase::default()
+    })]
+    #[case::restart_without_confirmed_commit_reflects_first(RunnerCase {
+        restarting: true,
+        expected_commit_requests: 1,
+        ..RunnerCase::default()
+    })]
+    #[case::restart_with_confirmed_commit_skips_reflection(RunnerCase {
+        restarting: true,
+        has_confirmed_commit: true,
+        expected_commit_requests: 0,
+        ..RunnerCase::default()
+    })]
+    #[case::published_article_keeps_its_path_and_date(RunnerCase {
+        published_article_update: true,
+        expected_commit_requests: 0,
+        ..RunnerCase::default()
+    })]
+    #[case::published_article_without_date_keeps_no_date(RunnerCase {
+        published_article_update: true,
+        published_article_without_date: true,
+        expected_commit_requests: 0,
+        ..RunnerCase::default()
+    })]
+    #[case::request_drop_does_not_stop_scheduled_publication(RunnerCase {
+        cancel_start_after_scheduling: true,
+        ..RunnerCase::default()
+    })]
+    #[case::check_head_advance_after_failure_restarts_waiting(RunnerCase {
+        head_advances_after_failed_check: true,
+        generated_only_changes: true,
+        expected_check_run_requests: RequestCount::Exact(3),
+        expected_waiting_for_generated_commits: true,
+        ..RunnerCase::default()
+    })]
+    #[case::new_workflow_blocks_merge_until_timeout(RunnerCase {
+        late_workflow_check: true,
+        expected_status: PublicationStatus::Failed,
+        expected_stage: PublicationStage::CiWait,
+        expected_failure: Some(RunnerFailure::Timeout),
+        expected_checks_done: 1,
+        expected_checks_total: 2,
+        expected_commit_requests: 1,
+        expected_merge_requests: RequestCount::Exact(0),
+        expected_check_run_requests: RequestCount::AtLeast(2),
+        ..RunnerCase::default()
+    })]
     #[tokio::test]
     async fn runs_publication_with_short_polling(#[case] case: RunnerCase) -> TestResult {
-        let rate_limit_after_connection_failure = case == RunnerCase::RateLimitRecovery;
-        let merge_rejected_after_the_pr_is_merged = case == RunnerCase::MergeRejectedAfterMerged;
-        let connection_failures_persist = case == RunnerCase::ConnectionFailures;
-        let startup_failure = case == RunnerCase::StartupFailure;
-        let pull_closed = case == RunnerCase::PullClosed;
-        let pull_conflict = case == RunnerCase::PullConflict;
-        let pull_already_merged = case == RunnerCase::PullAlreadyMerged;
-        let article_changed = case == RunnerCase::ArticleChanged;
-        let unexpected_changes = case == RunnerCase::UnexpectedChanges;
-        let generated_only_changes = case == RunnerCase::GeneratedOnlyChanges;
-        let restarting = matches!(
-            case,
-            RunnerCase::RestartWithoutConfirmedCommit | RunnerCase::RestartWithConfirmedCommit
-        );
-        let has_confirmed_commit = case == RunnerCase::RestartWithConfirmedCommit;
-        let merge_request_connection_failures = case == RunnerCase::MergeRequestConnectionFailures;
-        let published_article_update = matches!(
-            case,
-            RunnerCase::PublishedArticleUpdate | RunnerCase::PublishedArticleWithoutDate
-        );
-        let published_article_without_date = case == RunnerCase::PublishedArticleWithoutDate;
+        run_publication_case(case).await
+    }
+
+    #[tokio::test]
+    async fn merge_request_connection_failures_are_retried_until_grace_expires() -> TestResult {
+        run_publication_case(RunnerCase {
+            merge_request_connection_failures: true,
+            expected_status: PublicationStatus::Failed,
+            expected_stage: PublicationStage::Merge,
+            expected_failure: Some(RunnerFailure::Connection),
+            expected_checks_done: 1,
+            expected_checks_total: 1,
+            expected_commit_requests: 1,
+            expected_merge_requests: RequestCount::AtLeast(2),
+            expected_check_run_requests: RequestCount::AtLeast(2),
+            ..RunnerCase::default()
+        })
+        .await
+    }
+
+    async fn run_publication_case(case: RunnerCase) -> TestResult {
+        let RunnerCase {
+            rate_limit_after_connection_failure,
+            merge_rejected_after_the_pr_is_merged,
+            connection_failures_persist,
+            startup_failure,
+            pull_closed,
+            pull_conflict,
+            pull_already_merged,
+            article_changed,
+            unexpected_changes,
+            generated_only_changes,
+            restarting,
+            has_confirmed_commit,
+            merge_request_connection_failures,
+            published_article_update,
+            published_article_without_date,
+            cancel_start_after_scheduling,
+            head_advances_after_failed_check,
+            late_workflow_check,
+            expected_status,
+            expected_stage,
+            expected_failure: expected_failure_case,
+            expected_checks_done,
+            expected_checks_total,
+            expected_commit_requests,
+            expected_merge_requests,
+            expected_check_run_requests,
+            expected_waiting_for_generated_commits,
+        } = case;
         let published_article_content = if published_article_without_date {
             PUBLISHED_ARTICLE_WITHOUT_DATE
         } else {
@@ -386,6 +599,8 @@ mod tests {
         let terminal_on_first_poll = pull_closed || pull_conflict || pull_already_merged;
         let post_commit_head = if published_article_update {
             "head-sha"
+        } else if head_advances_after_failed_check {
+            "old-head-sha"
         } else if article_changed || unexpected_changes || generated_only_changes {
             if generated_only_changes {
                 "generated-sha"
@@ -532,6 +747,77 @@ mod tests {
             })))
             .mount(&github)
             .await;
+        let check_run_request_count = Arc::new(AtomicUsize::new(0));
+        if head_advances_after_failed_check {
+            for head in ["old-head-sha", "new-head-sha"] {
+                Mock::given(method("GET"))
+                    .and(path(format!(
+                        "/repos/writer/notes/compare/confirmed-sha...{head}"
+                    )))
+                    .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                        "status":"ahead",
+                        "merge_base_commit":{"sha":"confirmed-sha"},
+                        "files":[{"filename":"generated/embeddings.json","status":"added"}]
+                    })))
+                    .mount(&github)
+                    .await;
+                Mock::given(method("GET"))
+                    .and(path(format!("/repos/writer/notes/compare/main...{head}")))
+                    .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                        "status":"ahead",
+                        "merge_base_commit":{"sha":"base-sha"},
+                        "files":[
+                            {"filename":ARTICLE_PATH,"status":"added"},
+                            {"filename":"generated/embeddings.json","status":"added"}
+                        ]
+                    })))
+                    .mount(&github)
+                    .await;
+            }
+            Mock::given(method("GET"))
+                .and(path(
+                    "/repos/writer/notes/commits/new-head-sha/check-suites",
+                ))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "total_count":1,
+                    "check_suites":[{
+                        "id":12,
+                        "latest_check_runs_count":1,
+                        "status":"completed",
+                        "conclusion":"success",
+                        "app":{"slug":"github-actions"},
+                        "url":"https://example.test/suite/12"
+                    }]
+                })))
+                .mount(&github)
+                .await;
+            let check_run_counter = Arc::clone(&check_run_request_count);
+            Mock::given(method("GET"))
+                .and(path("/repos/writer/notes/commits/new-head-sha/check-runs"))
+                .respond_with(move |_request: &wiremock::Request| {
+                    check_run_counter.fetch_add(1, Ordering::SeqCst);
+                    ResponseTemplate::new(200).set_body_json(json!({
+                        "total_count":1,
+                        "check_runs":[{
+                            "name":"verify",
+                            "html_url":"https://example.test/check/12",
+                            "status":"completed",
+                            "conclusion":"success"
+                        }]
+                    }))
+                })
+                .mount(&github)
+                .await;
+            Mock::given(method("GET"))
+                .and(path("/repos/writer/notes/commits/new-head-sha/status"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "state":"success",
+                    "total_count":0,
+                    "statuses":[]
+                })))
+                .mount(&github)
+                .await;
+        }
         Mock::given(method("GET"))
             .and(path(format!("/repos/writer/notes/contents/{ARTICLE_PATH}")))
             .and(query_param("ref", "head-sha"))
@@ -547,13 +833,20 @@ mod tests {
         let commit_request_count = Arc::new(AtomicUsize::new(0));
         let merge_request_count = Arc::new(AtomicUsize::new(0));
         let merge_rejected_state = Arc::new(AtomicBool::new(false));
+        let head_advanced = Arc::new(AtomicBool::new(false));
         let pull_merge_state = Arc::clone(&merge_rejected_state);
         let commit_state = Arc::clone(&commit_created);
+        let pull_head_advanced = Arc::clone(&head_advanced);
         Mock::given(method("GET"))
             .and(path("/repos/writer/notes/pulls/7"))
             .respond_with(move |_request: &wiremock::Request| {
                 let head_sha = if commit_state.load(Ordering::SeqCst) {
-                    post_commit_head
+                    if head_advances_after_failed_check && pull_head_advanced.load(Ordering::SeqCst)
+                    {
+                        "new-head-sha"
+                    } else {
+                        post_commit_head
+                    }
                 } else {
                     "head-sha"
                 };
@@ -604,9 +897,21 @@ mod tests {
                     "total_count":1,
                     "check_suites":[{
                         "id":11,
-                        "latest_check_runs_count":if startup_failure {0} else {1},
+                        "latest_check_runs_count":if startup_failure {
+                            0
+                        } else if late_workflow_check && request_index > 0 {
+                            2
+                        } else {
+                            1
+                        },
                         "status":"completed",
-                        "conclusion":if startup_failure {"startup_failure"} else {"success"},
+                        "conclusion":if startup_failure {
+                            "startup_failure"
+                        } else if head_advances_after_failed_check {
+                            "failure"
+                        } else {
+                            "success"
+                        },
                         "app":{"slug":"github-actions"},
                         "url":"https://example.test/suite/11"
                     }]
@@ -614,16 +919,51 @@ mod tests {
             })
             .mount(&github)
             .await;
+        let check_run_request_counter = Arc::clone(&check_run_request_count);
+        let check_run_head_advanced = Arc::clone(&head_advanced);
         Mock::given(method("GET"))
             .and(path(format!(
                 "/repos/writer/notes/commits/{post_commit_head}/check-runs"
             )))
-            .respond_with(if startup_failure {
-                ResponseTemplate::new(200).set_body_json(json!({
-                    "total_count":0,
-                    "check_runs":[]
-                }))
-            } else {
+            .respond_with(move |_request: &wiremock::Request| {
+                let request_index = check_run_request_counter.fetch_add(1, Ordering::SeqCst);
+                if head_advances_after_failed_check {
+                    check_run_head_advanced.store(true, Ordering::SeqCst);
+                    return ResponseTemplate::new(200).set_body_json(json!({
+                        "total_count":1,
+                        "check_runs":[{
+                            "name":"verify",
+                            "html_url":"https://example.test/check/11",
+                            "status":"completed",
+                            "conclusion":"cancelled"
+                        }]
+                    }));
+                }
+                if startup_failure {
+                    return ResponseTemplate::new(200).set_body_json(json!({
+                        "total_count":0,
+                        "check_runs":[]
+                    }));
+                }
+                if late_workflow_check && request_index > 0 {
+                    return ResponseTemplate::new(200).set_body_json(json!({
+                        "total_count":2,
+                        "check_runs":[
+                            {
+                                "name":"verify",
+                                "html_url":"https://example.test/check/11",
+                                "status":"completed",
+                                "conclusion":"success"
+                            },
+                            {
+                                "name":"deploy",
+                                "html_url":"https://example.test/check/12",
+                                "status":"queued",
+                                "conclusion":null
+                            }
+                        ]
+                    }));
+                }
                 ResponseTemplate::new(200).set_body_json(json!({
                     "total_count":1,
                     "check_runs":[{
@@ -680,6 +1020,7 @@ mod tests {
                     || connection_failures_persist
                     || startup_failure
                     || merge_request_connection_failures
+                    || late_workflow_check
                     || terminal_on_first_poll
                     || article_changed
                     || unexpected_changes
@@ -727,10 +1068,16 @@ mod tests {
             PublicationTiming {
                 poll_interval: if rate_limit_after_connection_failure {
                     Duration::from_millis(250)
+                } else if late_workflow_check {
+                    Duration::from_millis(10)
                 } else {
                     Duration::from_millis(1)
                 },
-                timeout: Duration::from_secs(5),
+                timeout: if late_workflow_check {
+                    Duration::from_secs(1)
+                } else {
+                    Duration::from_secs(5)
+                },
                 connection_grace: if connection_failures_persist {
                     Duration::from_millis(10)
                 } else {
@@ -786,6 +1133,37 @@ mod tests {
             )
             .await?;
             service.start().await?;
+        } else if cancel_start_after_scheduling {
+            let start_service = service.clone();
+            let start_destination = destination.clone();
+            let start_task = tokio::spawn(async move {
+                start_service
+                    .start_publication(
+                        &start_destination,
+                        ARTICLE_ID,
+                        "example-article",
+                        "2030-07-11T09:30:00+09:00",
+                        "article-sha",
+                    )
+                    .await
+            });
+            timeout(Duration::from_secs(2), async {
+                loop {
+                    if service
+                        .inner
+                        .active_articles
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .contains(ARTICLE_ID)
+                    {
+                        break;
+                    }
+                    sleep(Duration::from_millis(1)).await;
+                }
+            })
+            .await?;
+            start_task.abort();
+            let _ = start_task.await;
         } else {
             service
                 .start_publication(
@@ -805,18 +1183,6 @@ mod tests {
                 )
                 .await?;
         }
-        let expected_status = if connection_failures_persist
-            || merge_request_connection_failures
-            || startup_failure
-            || pull_closed
-            || pull_conflict
-            || article_changed
-            || unexpected_changes
-        {
-            PublicationStatus::Failed
-        } else {
-            PublicationStatus::Published
-        };
         let completed = timeout(Duration::from_secs(4), async {
             loop {
                 if let Some(progress) = state::get(&sync, ARTICLE_ID).await?
@@ -829,41 +1195,16 @@ mod tests {
         })
         .await??;
 
-        let expected_slug = if published_article_update {
-            "original-article"
-        } else {
-            "example-article"
-        };
-        let expected_path = if published_article_update {
-            "posts/original-article.mdx"
-        } else {
-            ARTICLE_PATH
-        };
         let mut actual = completed;
         actual.started_at = 0;
-        let expected_failure = if connection_failures_persist || merge_request_connection_failures {
-            Some(super::state::PublicationFailure {
+        let expected_failure = expected_failure_case.map(|failure| match failure {
+            RunnerFailure::Connection => super::state::PublicationFailure {
                 kind: super::state::PublicationFailureKind::GitHubConnection,
                 details: "remote API returned HTTP status 500".to_owned(),
                 paths: Vec::new(),
                 checks: Vec::new(),
-            })
-        } else if pull_closed {
-            Some(super::state::PublicationFailure {
-                kind: super::state::PublicationFailureKind::PullClosed,
-                details: "The pull request was closed before it was merged".to_owned(),
-                paths: Vec::new(),
-                checks: Vec::new(),
-            })
-        } else if pull_conflict {
-            Some(super::state::PublicationFailure {
-                kind: super::state::PublicationFailureKind::Conflict,
-                details: "The pull request has merge conflicts".to_owned(),
-                paths: Vec::new(),
-                checks: Vec::new(),
-            })
-        } else if startup_failure {
-            Some(super::state::PublicationFailure {
+            },
+            RunnerFailure::CheckFailure => super::state::PublicationFailure {
                 kind: super::state::PublicationFailureKind::CheckFailure,
                 details: "One or more check runs or commit statuses did not succeed".to_owned(),
                 paths: Vec::new(),
@@ -871,96 +1212,94 @@ mod tests {
                     name: "github-actions".to_owned(),
                     url: "https://example.test/suite/11".to_owned(),
                 }],
-            })
-        } else if article_changed {
-            Some(super::state::PublicationFailure {
+            },
+            RunnerFailure::PullClosed => super::state::PublicationFailure {
+                kind: super::state::PublicationFailureKind::PullClosed,
+                details: "The pull request was closed before it was merged".to_owned(),
+                paths: Vec::new(),
+                checks: Vec::new(),
+            },
+            RunnerFailure::Conflict => super::state::PublicationFailure {
+                kind: super::state::PublicationFailureKind::Conflict,
+                details: "The pull request has merge conflicts".to_owned(),
+                paths: Vec::new(),
+                checks: Vec::new(),
+            },
+            RunnerFailure::ArticleChanged => super::state::PublicationFailure {
                 kind: super::state::PublicationFailureKind::ArticleChanged,
                 details: "The article file changed after the confirmed commit".to_owned(),
                 paths: Vec::new(),
                 checks: Vec::new(),
-            })
-        } else if unexpected_changes {
-            Some(super::state::PublicationFailure {
+            },
+            RunnerFailure::UnexpectedChanges => super::state::PublicationFailure {
                 kind: super::state::PublicationFailureKind::UnexpectedChanges,
                 details: String::new(),
                 paths: vec!["notes/other.md".to_owned()],
                 checks: Vec::new(),
-            })
-        } else {
-            None
-        };
+            },
+            RunnerFailure::Timeout => super::state::PublicationFailure {
+                kind: super::state::PublicationFailureKind::Timeout,
+                details: "Publication exceeded its 60 minute limit".to_owned(),
+                paths: Vec::new(),
+                checks: Vec::new(),
+            },
+        });
 
-        let expected_commit_requests =
-            if !terminal_on_first_poll && !has_confirmed_commit && !published_article_update {
-                1
+        let expected = super::state::PublicationProgress {
+            destination_id: "site-example".to_owned(),
+            pull_number: 7,
+            pull_url: "https://example.test/pull/7".to_owned(),
+            slug: if published_article_update {
+                "original-article"
             } else {
-                0
-            };
-        let merge_request_retried = merge_request_count.load(Ordering::SeqCst) > 1;
+                "example-article"
+            }
+            .to_owned(),
+            date_to_apply: expected_date.map(str::to_owned),
+            path: if published_article_update {
+                "posts/original-article.mdx"
+            } else {
+                ARTICLE_PATH
+            }
+            .to_owned(),
+            article_paths: vec![
+                if published_article_update {
+                    "posts/original-article.mdx"
+                } else {
+                    ARTICLE_PATH
+                }
+                .to_owned(),
+            ],
+            is_update: published_article_update,
+            source_sha: "article-sha".to_owned(),
+            desired_content_sha256: content_sha256(&expected_content),
+            started_at: 0,
+            confirmed_commit: (!terminal_on_first_poll).then(|| {
+                if published_article_update {
+                    "head-sha".to_owned()
+                } else {
+                    "confirmed-sha".to_owned()
+                }
+            }),
+            status: expected_status,
+            stage: expected_stage,
+            checks_done: expected_checks_done,
+            checks_total: expected_checks_total,
+            waiting_for_generated_commits: expected_waiting_for_generated_commits,
+            failure: expected_failure,
+        };
+        assert_eq!(actual, expected);
         assert_eq!(
-            (
-                actual,
-                commit_request_count.load(Ordering::SeqCst),
-                merge_request_retried
-            ),
-            (
-                super::state::PublicationProgress {
-                    destination_id: "site-example".to_owned(),
-                    pull_number: 7,
-                    pull_url: "https://example.test/pull/7".to_owned(),
-                    slug: expected_slug.to_owned(),
-                    date_to_apply: expected_date.map(str::to_owned),
-                    path: expected_path.to_owned(),
-                    article_paths: vec![expected_path.to_owned()],
-                    is_update: published_article_update,
-                    source_sha: "article-sha".to_owned(),
-                    desired_content_sha256: content_sha256(&expected_content),
-                    started_at: 0,
-                    confirmed_commit: (!terminal_on_first_poll).then(|| {
-                        if published_article_update {
-                            "head-sha".to_owned()
-                        } else {
-                            "confirmed-sha".to_owned()
-                        }
-                    }),
-                    status: expected_status,
-                    stage: if terminal_on_first_poll {
-                        PublicationStage::Reflection
-                    } else if connection_failures_persist
-                        || startup_failure
-                        || article_changed
-                        || unexpected_changes
-                    {
-                        PublicationStage::CiWait
-                    } else {
-                        PublicationStage::Merge
-                    },
-                    checks_done: if connection_failures_persist
-                        || startup_failure
-                        || terminal_on_first_poll
-                        || article_changed
-                        || unexpected_changes
-                    {
-                        0
-                    } else {
-                        1
-                    },
-                    checks_total: if connection_failures_persist
-                        || startup_failure
-                        || terminal_on_first_poll
-                        || article_changed
-                        || unexpected_changes
-                    {
-                        0
-                    } else {
-                        1
-                    },
-                    waiting_for_generated_commits: generated_only_changes,
-                    failure: expected_failure,
-                },
-                expected_commit_requests,
-                merge_request_connection_failures,
-            )
+            commit_request_count.load(Ordering::SeqCst),
+            expected_commit_requests
+        );
+        assert_request_count(
+            merge_request_count.load(Ordering::SeqCst),
+            expected_merge_requests,
+        );
+        assert_request_count(
+            check_run_request_count.load(Ordering::SeqCst),
+            expected_check_run_requests,
         );
         github.verify().await;
         Ok(())
@@ -1076,10 +1415,10 @@ mod tests {
             },
         );
 
-        assert_eq!(
-            (completed.status, completed.failure),
-            (expected_status, expected_failure)
-        );
+        let mut expected = progress;
+        expected.status = expected_status;
+        expected.failure = expected_failure;
+        assert_eq!(completed, expected);
         github.verify().await;
         octo_sts.verify().await;
         Ok(())

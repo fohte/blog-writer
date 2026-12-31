@@ -723,7 +723,13 @@ mod tests {
                 changed_files = json!([]);
             }
             InvalidPublicationRequest::MissingFrontmatter => {
-                article = Some((ARTICLE_PATH, "article-sha", "Body without frontmatter\n"));
+                article = Some((
+                    ARTICLE_PATH,
+                    "article-sha",
+                    indoc! {"
+                        Body without frontmatter
+                    "},
+                ));
             }
             InvalidPublicationRequest::OccupiedPath => {
                 destination.path_template = "posts/{date}-{slug}.mdx".to_owned();
@@ -758,7 +764,9 @@ mod tests {
                 )))
                 .and(query_param("ref", head_oid))
                 .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                    "content":STANDARD.encode("Other file\n"),
+                    "content":STANDARD.encode(indoc! {"
+                        Other file
+                    "}),
                     "sha":"occupied-sha",
                     "encoding":"base64"
                 })))
@@ -1487,7 +1495,7 @@ mod tests {
     #[case::merge_result_rejected(MergeEndpoint::Result, 422)]
     #[case::merge_result_rate_limit(MergeEndpoint::Result, 429)]
     #[tokio::test]
-    async fn treats_merge_endpoint_non_success_as_a_github_request_error(
+    async fn preserves_http_status_for_merge_endpoint_errors(
         #[case] endpoint: MergeEndpoint,
         #[case] status: u16,
     ) -> TestResult {
@@ -1528,7 +1536,7 @@ mod tests {
                 .map(|_| ()),
         };
 
-        assert_eq!(result, Err(ExportError::GitHubRequest));
+        assert_eq!(result, Err(ExportError::HttpStatus(status)));
         Ok(())
     }
 
@@ -1685,15 +1693,18 @@ mod tests {
         Ok(())
     }
 
+    #[rstest]
+    #[case::unrelated_file("notes/unexpected.json")]
+    #[case::other_article_with_matching_path_template("posts/other-article.mdx")]
     #[tokio::test]
-    async fn rejects_an_unexpected_file_in_base_changes() -> TestResult {
+    async fn rejects_unexpected_files_in_base_changes(#[case] path: &str) -> TestResult {
         let fixture = fixture("article-sha").await?;
         mock_compare(
             &fixture,
             "main...confirmed-sha",
             "ahead",
             "main-sha",
-            json!([{"filename":"notes/unexpected.json","previous_filename":null}]),
+            json!([{"filename":path,"previous_filename":null}]),
         )
         .await;
         let destination = fixture
@@ -1715,7 +1726,7 @@ mod tests {
         assert_eq!(
             result,
             ChangeValidation::Unexpected {
-                paths: vec!["notes/unexpected.json".to_owned()],
+                paths: vec![path.to_owned()],
                 details: String::new()
             }
         );

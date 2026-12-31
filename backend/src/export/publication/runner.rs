@@ -91,7 +91,7 @@ pub(super) async fn run(
                 .await;
                 return;
             }
-            Err(StepError::Connection {
+            Err(StepError {
                 details,
                 reset_stable_snapshot,
             }) => {
