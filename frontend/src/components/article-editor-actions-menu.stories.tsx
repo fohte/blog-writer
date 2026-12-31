@@ -187,8 +187,8 @@ export const FileSyncDisabled: Story = {
   args: {
     defaultOpen: true,
     fileSyncEnabled: false,
-    syncFilePath: undefined,
-    syncFileStatus: 'unset',
+    syncFilePath: 'notes/example.md',
+    syncFileStatus: 'synced',
   },
   tags: ['desktop-only'],
 }

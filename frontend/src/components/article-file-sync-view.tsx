@@ -2,7 +2,7 @@ import { Button } from '@fohte/ui/button'
 import { Input } from '@fohte/ui/input'
 import { useId } from 'react'
 
-import { TextDiffView } from '#components/text-diff-view'
+import { ArticleFileSyncDiffView } from '#components/article-file-sync-diff-view'
 import type { ArticleFileSyncStatus } from '#lib/file-sync-api'
 import { normalizeLineEndings } from '#lib/normalize-line-endings'
 
@@ -87,7 +87,7 @@ export function ArticleFileSyncView({
       </dl>
       <div className="flex flex-col gap-1.5">
         <label
-          className="text-xs font-bold text-muted-foreground-strong"
+          className="text-xs font-normal text-muted-foreground-strong"
           htmlFor={pathId}
         >
           同期フォルダー配下のパス
@@ -95,7 +95,7 @@ export function ArticleFileSyncView({
         <div className="flex gap-2">
           <Input
             autoComplete="off"
-            className="article-file-sync-path-input h-11 font-mono text-base sm:article-file-sync-path-input-desktop sm:h-9"
+            className="article-file-sync-path-input h-11 bg-background font-mono text-base md:article-file-sync-path-input-desktop sm:h-9"
             disabled={busy}
             id={pathId}
             onChange={(event) => {
@@ -105,7 +105,7 @@ export function ArticleFileSyncView({
             value={path}
           />
           <Button
-            className="article-file-sync-control h-11 rounded-none px-4 sm:h-9"
+            className="article-file-sync-control h-11 rounded-none border-border-strong px-4 sm:h-9"
             disabled={busy || path.trim().length === 0}
             onClick={onSetPath}
             type="button"
@@ -117,17 +117,10 @@ export function ArticleFileSyncView({
       </div>
       {showDiff ? (
         <>
-          <section className="flex flex-col gap-2">
-            <h2 className="text-xs font-medium text-muted-foreground-strong">
-              ファイルとの差分
-            </h2>
-            <TextDiffView
-              modified={body}
-              modifiedLabel="アプリの本文"
-              original={normalizeLineEndings(content)}
-              originalLabel="ファイルの内容"
-            />
-          </section>
+          <ArticleFileSyncDiffView
+            modified={normalizeLineEndings(body)}
+            original={normalizeLineEndings(content)}
+          />
           <p className="article-file-sync-copy text-muted-foreground-strong">
             ファイルへの書き込みだけ止めています。取り込んだ内容は 1
             回の取り消しで戻せます。

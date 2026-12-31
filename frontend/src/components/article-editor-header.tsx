@@ -41,6 +41,7 @@ export function ArticleEditorHeader({
     <AppHeader
       actions={actions}
       articleTitle={title}
+      compact
       onHome={onBack}
       status={status}
     />

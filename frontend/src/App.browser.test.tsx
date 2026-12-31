@@ -486,6 +486,140 @@ describe('browser history navigation', () => {
     })
   })
 
+  it('opens the file sync dialog from the banner path change action', async () => {
+    const missingFile = {
+      content: null,
+      content_hash: null,
+      path: 'notes/sample.md',
+      status: 'external_changed' as const,
+    }
+    installFetch(
+      (url) =>
+        url.endsWith('/file-sync')
+          ? Response.json(missingFile)
+          : new Response('{}'),
+      true,
+    )
+    const syncArticle: Article = {
+      ...article,
+      syncFilePath: missingFile.path,
+      syncFileStatus: missingFile.status,
+    }
+    await renderApp(doc, '/articles/article-a', true, {
+      articles: [syncArticle],
+    })
+    await waitFor(() => {
+      if (
+        host?.querySelector('[aria-label="ファイル同期"]') === null ||
+        ![...document.querySelectorAll('button')].some(
+          ({ textContent }) => textContent === 'パスを指定し直す',
+        )
+      )
+        throw new Error('The path change action did not render')
+    })
+    await act(async () => {
+      await userEvent.click(
+        page.getByRole('button', { name: 'パスを指定し直す' }),
+      )
+    })
+    await waitFor(() => {
+      if (
+        document.querySelector('[role="dialog"] [data-slot="dialog-title"]')
+          ?.textContent !== '本文ファイルへの自動同期'
+      )
+        throw new Error('The file sync dialog did not open')
+    })
+
+    const readPathChangeOutput = () => ({
+      dialogOpen: document.querySelector('[role="dialog"]') !== null,
+      pathInput: document.querySelector<HTMLInputElement>(
+        '[role="dialog"] input',
+      )?.value,
+      route: router?.state.location.pathname,
+    })
+    expect(readPathChangeOutput()).toEqual({
+      dialogOpen: true,
+      pathInput: 'notes/sample.md',
+      route: '/articles/article-a',
+    })
+  })
+
+  it('hides file sync status when the server disables file sync', async () => {
+    installFetch(() => new Response('{}'), false)
+    const syncArticle: Article = {
+      ...article,
+      syncFilePath: 'notes/sample.md',
+      syncFileStatus: 'synced',
+    }
+    await renderApp(doc, '/articles/article-a', true, {
+      articles: [syncArticle],
+    })
+    await waitFor(() => {
+      if (host?.querySelector('[aria-label="記事の操作"]') === null)
+        throw new Error('The editor action menu did not render')
+    })
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: '記事の操作' }))
+    })
+
+    const readDisabledSyncOutput = () => ({
+      fileStatus:
+        [...(host?.querySelectorAll('header span') ?? [])].find(
+          ({ textContent }) => textContent.startsWith('ファイル '),
+        )?.textContent ?? null,
+      syncMenuItem:
+        [
+          ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+        ].find(({ textContent }) =>
+          textContent.startsWith('本文ファイルへの自動同期'),
+        )?.textContent ?? null,
+    })
+    expect(readDisabledSyncOutput()).toEqual({
+      fileStatus: null,
+      syncMenuItem: null,
+    })
+  })
+
+  it.each([
+    { name: 'not configured', directory: undefined },
+    { name: 'empty', directory: '' },
+  ] as const)(
+    'omits the sync folder row when its directory is $name',
+    async ({ directory }) => {
+      const configuration = {
+        enabled: true,
+        ...(directory === undefined ? {} : { directory }),
+      }
+      installFetch(
+        () => Response.json({ status: 'unset', path: null }),
+        false,
+        { payload: configuration },
+      )
+      await renderApp(doc, '/articles/article-a', true)
+      await waitFor(() => {
+        if (host?.querySelector('[aria-label="記事の操作"]') === null)
+          throw new Error('The editor action menu did not render')
+      })
+      await act(async () => {
+        await userEvent.click(page.getByRole('button', { name: '記事の操作' }))
+        await userEvent.click(
+          page.getByRole('menuitem', { name: /^本文ファイルへの自動同期…/ }),
+        )
+      })
+      await waitFor(() => {
+        if (document.querySelector('[role="dialog"]') === null)
+          throw new Error('The file sync dialog did not open')
+      })
+
+      const readDirectoryOutput = () => ({
+        directoryRows: [...document.querySelectorAll('dt')].filter(
+          (item) => item.textContent === '同期フォルダー',
+        ).length,
+      })
+      expect(readDirectoryOutput()).toEqual({ directoryRows: 0 })
+    },
+  )
+
   it('shows the configured sync folder in the file sync dialog', async () => {
     const directory = `/vault/${'unbreakabledirectoryname'.repeat(10)}`
     await page.viewport(320, 812)

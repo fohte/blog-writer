@@ -51,7 +51,7 @@ export const ExternalChanges: Story = {
     children: (
       <ArticleFileSyncView
         {...commonViewProps}
-        content="# A short article\n\nText from the file.\n"
+        content={'# A short article\n\nText from the file.\n'}
         contentHash="sample-hash"
         path="notes/example.md"
         status="external_changed"
@@ -96,7 +96,7 @@ export const Busy: Story = {
         {...commonViewProps}
         body="# A short article\n\nText in the app.\n"
         busy
-        content="# A short article\n\nText from the file.\n"
+        content={'# A short article\n\nText from the file.\n'}
         contentHash="sample-hash"
         path="notes/example.md"
         status="external_changed"

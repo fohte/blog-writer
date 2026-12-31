@@ -265,6 +265,39 @@ describe('ArticleEditorActionsMenu', () => {
     })
   })
 
+  it('clears the conversion error after closing and reopening the menu', async () => {
+    exportFailure.active = true
+    mount()
+    await openMenu()
+    await clickMenuItem('MDX で保存')
+    await vi.waitFor(() => {
+      if (
+        document.querySelector('[role="alert"]')?.textContent !==
+        '! MDX 形式に変換できませんでした。'
+      )
+        throw new Error('The conversion error did not appear')
+    })
+
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: '記事の操作' }))
+    })
+    await openMenu()
+
+    expect(readMenuOutput()).toEqual({
+      menuOpen: true,
+      error: null,
+      menuItems: [
+        { disabled: false, text: 'Markdown で保存' },
+        { disabled: false, text: 'MDX で保存' },
+      ],
+      fileStatus: null,
+      publishVisible: false,
+      openedDialogCount: 0,
+      openedPublishCount: 0,
+      filename: null,
+    })
+  })
+
   it('ignores an MDX conversion that completes after the menu closes', async () => {
     exportFailure.pending = true
     mount()
@@ -330,6 +363,28 @@ describe('ArticleEditorActionsMenu', () => {
       })
     },
   )
+
+  it('saves the latest body after the editor action menu is open', async () => {
+    mount()
+    await openMenu()
+    const mountedDoc = doc
+    if (mountedDoc === undefined) throw new Error('The editor did not mount')
+    setBody(mountedDoc, 'Latest body after opening the menu.')
+    await clickMenuItem('Markdown で保存')
+    await vi.waitFor(async () => {
+      const download = await readDownload()
+      if (
+        download[0] !== 'Sample article.md' ||
+        download[1] !== 'Latest body after opening the menu.'
+      )
+        throw new Error('The latest article body was not saved')
+    })
+
+    expect(await readDownload()).toEqual([
+      'Sample article.md',
+      'Latest body after opening the menu.',
+    ])
+  })
 
   it('closes the menu when the file sync dialog opens', async () => {
     mount({

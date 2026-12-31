@@ -41,7 +41,7 @@ export function ArticlePublishPage({
           {syncStatus ? <SyncStatus state={syncStatus} /> : null}
         </header>
       ) : (
-        <header className="flex min-h-12 shrink-0 items-center gap-5 border-b border-border px-4 py-2 text-sm text-muted-foreground-strong">
+        <header className="article-publish-page-header flex min-h-12 shrink-0 items-center gap-5 border-b border-border px-4 py-2 text-muted-foreground-strong">
           <button
             className="shrink-0 hover:text-foreground"
             onClick={onBack}
@@ -67,14 +67,14 @@ export function ArticlePublishPage({
           <div className="flex flex-col items-start gap-4">
             <p
               aria-live="assertive"
-              className="text-sm text-muted-foreground-strong"
+              className="article-publish-error"
               role="alert"
             >
               <span className="font-mono text-destructive">!</span>{' '}
               公開先を読み込めませんでした。
             </p>
             <Button
-              className="rounded-none"
+              className="article-publish-retry-button rounded-none border-muted-foreground-strong"
               onClick={onRetryDestinations}
               type="button"
               variant="outline"

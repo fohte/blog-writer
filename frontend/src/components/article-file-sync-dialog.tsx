@@ -16,7 +16,7 @@ export function ArticleFileSyncDialog({
     <Dialog onOpenChange={onOpenChange} open={open}>
       {open ? (
         <DialogContent
-          className="article-file-sync-dialog-content rounded-none border border-muted-foreground-strong bg-surface-strong p-5 sm:max-w-140"
+          className="article-file-sync-dialog-content rounded-none border border-muted-foreground-strong bg-popover p-5 sm:max-w-140"
           showCloseButton={false}
         >
           <DialogTitle className="article-file-sync-dialog-title">

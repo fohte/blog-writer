@@ -116,7 +116,7 @@ export function ArticleEditorActionsMenu({
       className={
         mobile
           ? 'h-11 shrink-0 rounded-none px-1.5 font-sans text-sm font-bold'
-          : 'shrink-0 rounded-none font-sans font-bold'
+          : 'article-actions-menu-publish-desktop shrink-0 rounded-none border-foreground px-3.5 py-1.5 font-sans font-bold'
       }
       onClick={onOpenPublish}
       size={mobile ? 'default' : 'sm'}
@@ -133,19 +133,18 @@ export function ArticleEditorActionsMenu({
       fileSyncAvailable &&
       (syncFileStatus !== 'unset' ||
         fileSyncConfigurationError !== undefined) ? (
-        <span className="hidden whitespace-nowrap text-xs text-muted-foreground-strong lg:inline">
+        <span className="whitespace-nowrap text-xs text-muted-foreground-strong">
           ファイル{' '}
-          <span className="font-mono">
-            {fileSyncConfigurationError !== undefined ||
-            syncFileStatus === 'external_changed' ? (
-              <>
-                <span className="text-destructive">!</span>{' '}
-                {headerFileSyncDetail}
-              </>
-            ) : (
-              headerFileSyncDetail
-            )}
-          </span>
+          {fileSyncConfigurationError !== undefined ||
+          syncFileStatus === 'external_changed' ? (
+            <span className="text-foreground">
+              <span className="text-destructive">!</span> {headerFileSyncDetail}
+            </span>
+          ) : (
+            <span className="font-mono text-foreground">
+              {headerFileSyncDetail}
+            </span>
+          )}
         </span>
       ) : null}
       <div className={`flex items-center ${mobile ? 'gap-1' : 'gap-2'}`}>
@@ -156,7 +155,7 @@ export function ArticleEditorActionsMenu({
             className={
               mobile
                 ? 'flex h-11 w-10 items-center justify-center text-base'
-                : 'article-actions-menu-desktop-label flex size-8 items-center justify-center border border-border'
+                : 'article-actions-menu-desktop-label flex size-8 items-center justify-center border border-muted-foreground-strong'
             }
             type="button"
           >
@@ -164,11 +163,11 @@ export function ArticleEditorActionsMenu({
           </PopoverTrigger>
           <PopoverContent
             align="end"
-            className="flex w-72 flex-col gap-1 p-1"
+            className="flex w-72 flex-col gap-1 border border-muted-foreground-strong bg-popover p-1"
             role="menu"
           >
             <Button
-              className={`w-full justify-start rounded-none font-sans ${mobile ? 'min-h-11 article-actions-menu-mobile-label' : 'article-actions-menu-desktop-label'}`}
+              className={`w-full justify-start rounded-none font-normal font-sans ${mobile ? 'min-h-11 article-actions-menu-mobile-label' : 'article-actions-menu-desktop-label'}`}
               onClick={() => {
                 void save('markdown')
               }}
@@ -179,7 +178,7 @@ export function ArticleEditorActionsMenu({
               Markdown で保存
             </Button>
             <Button
-              className={`w-full justify-start rounded-none font-sans ${mobile ? 'min-h-11 article-actions-menu-mobile-label' : 'article-actions-menu-desktop-label'}`}
+              className={`w-full justify-start rounded-none font-normal font-sans ${mobile ? 'min-h-11 article-actions-menu-mobile-label' : 'article-actions-menu-desktop-label'}`}
               onClick={() => {
                 void save('mdx')
               }}
@@ -192,17 +191,17 @@ export function ArticleEditorActionsMenu({
             {error !== undefined && error.length > 0 ? (
               <p
                 aria-live="assertive"
-                className="px-2.5 pb-1 text-xs leading-relaxed text-destructive"
+                className="px-2.5 pb-1 text-xs leading-relaxed text-foreground"
                 role="alert"
               >
-                <span className="font-mono">!</span> {error}
+                <span className="font-mono text-destructive">!</span> {error}
               </p>
             ) : null}
             {fileSyncAvailable ? (
               <>
                 <div className="my-1 border-t border-border" />
                 <Button
-                  className={`h-auto w-full justify-start rounded-none font-sans ${mobile ? 'min-h-11 article-actions-menu-mobile-label' : 'article-actions-menu-desktop-label'}`}
+                  className={`h-auto w-full justify-start rounded-none font-normal font-sans disabled:opacity-100 ${mobile ? 'min-h-11 article-actions-menu-mobile-label' : 'article-actions-menu-desktop-label'}`}
                   disabled={fileSyncConfigurationError !== undefined}
                   onClick={() => {
                     handleOpenChange(false)
@@ -213,11 +212,27 @@ export function ArticleEditorActionsMenu({
                   variant="ghost"
                 >
                   <span className="flex min-w-0 flex-col items-start gap-0.5">
-                    <span>本文ファイルへの自動同期…</span>
                     <span
-                      className={`article-actions-menu-detail break-all font-normal ${fileSyncConfigurationError !== undefined || syncFileStatus === 'external_changed' ? 'text-destructive' : 'text-muted-foreground-strong'}`}
+                      className={
+                        fileSyncConfigurationError !== undefined
+                          ? 'text-muted-foreground'
+                          : undefined
+                      }
                     >
-                      {fileSyncDetail}
+                      本文ファイルへの自動同期…
+                    </span>
+                    <span className="article-actions-menu-detail break-all font-mono font-normal text-muted-foreground-strong">
+                      {fileSyncConfigurationError !== undefined ||
+                      syncFileStatus === 'external_changed' ? (
+                        <>
+                          <span className="text-destructive">!</span>{' '}
+                          {fileSyncConfigurationError !== undefined
+                            ? '同期設定を読み込めませんでした'
+                            : `外部で変更あり · ${syncFilePath ?? ''}`}
+                        </>
+                      ) : (
+                        fileSyncDetail
+                      )}
                     </span>
                   </span>
                 </Button>
