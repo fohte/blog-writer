@@ -1,6 +1,19 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
+import type { ArticleMetadataProposalView } from '#components/article-proposal-types'
 import { ArticleSlug } from '#components/article-slug'
+
+const slugProposal: ArticleMetadataProposalView = {
+  id: 'slug-proposal',
+  slug: { original: 'sync-notes', replacement: 'small-sync-server' },
+  note: 'The slug can be shorter and clearer.',
+  open: false,
+  presentation: 'inline',
+  target: 'slug を置き換え',
+  onOpen: () => {},
+  onAccept: () => {},
+  onReject: () => {},
+}
 
 const meta = {
   title: 'Editor/ArticleSlug',
@@ -60,4 +73,78 @@ export const PhoneInvalid: Story = {
   name: 'the phone edit field keeps the validation reason below the input.',
   args: { defaultEditing: true, mobile: true, slug: 'field notes' },
   tags: ['mobile-only'],
+}
+
+export const Suggested: Story = {
+  name: 'the desktop slug row keeps a marker beside the saved value.',
+  args: { markerProposal: slugProposal, proposal: slugProposal },
+  tags: ['desktop-only'],
+}
+
+export const SuggestedUnset: Story = {
+  name: 'the unset slug keeps its normal underline beside a suggestion marker.',
+  args: {
+    markerProposal: {
+      ...slugProposal,
+      slug: { original: '', replacement: 'small-sync-server' },
+    },
+    proposal: {
+      ...slugProposal,
+      slug: { original: '', replacement: 'small-sync-server' },
+    },
+    slug: undefined,
+  },
+  tags: ['desktop-only'],
+}
+
+export const SuggestedPhone: Story = {
+  name: 'the phone slug row gives its suggestion marker a touch sized target.',
+  args: {
+    markerProposal: { ...slugProposal, presentation: 'sheet' },
+    mobile: true,
+    proposal: { ...slugProposal, presentation: 'sheet' },
+  },
+  tags: ['mobile-only'],
+}
+
+export const OpenSuggestion: Story = {
+  name: 'the desktop slug proposal replaces the value with its difference.',
+  args: {
+    proposal: { ...slugProposal, open: true },
+    slug: 'earlier-slug',
+  },
+  tags: ['desktop-only'],
+}
+
+export const OpenSuggestionPhone: Story = {
+  name: 'the phone slug proposal keeps its actions in the bottom sheet.',
+  args: {
+    mobile: true,
+    proposal: {
+      ...slugProposal,
+      open: true,
+      presentation: 'sheet',
+      navigation: {
+        current: 2,
+        total: 3,
+        onNext: () => {},
+        onPrevious: () => {},
+      },
+    },
+    slug: 'earlier-slug',
+  },
+  tags: ['mobile-only'],
+}
+
+export const OpenPair: Story = {
+  name: 'the paired proposal shows the slug difference without a second action bar.',
+  args: {
+    proposal: {
+      ...slugProposal,
+      title: { original: 'Sync notes', replacement: 'A small sync server' },
+      open: true,
+    },
+    slug: 'earlier-slug',
+  },
+  tags: ['desktop-only'],
 }

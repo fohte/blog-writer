@@ -15,6 +15,8 @@ let host: HTMLDivElement
 let root: Root
 let doc: Y.Doc
 let setTitle: (title: string) => void
+let currentTitle = 'Old title'
+let currentSlug: string | undefined
 
 const body = 'First paragraph.\n\nSecond paragraph.\n'
 
@@ -64,20 +66,54 @@ function writeTitleProposal(
   })
 }
 
+function writeSlugProposal(
+  id: string,
+  {
+    original = 'old-slug',
+    replacement = `${id}-slug`,
+    createdAt = '2026-12-01T00:00:00.000Z',
+  } = {},
+) {
+  act(() => {
+    doc.getMap('slugProposals').set(
+      id,
+      new Y.Map(
+        Object.entries({
+          original,
+          replacement,
+          note: id,
+          status: 'pending',
+          createdAt,
+        }),
+      ),
+    )
+  })
+}
+
 function render({
   title = 'Old title',
   slug,
   layout = 'desktop',
   saves = true,
+  titleSaves = saves,
+  slugSaves = saves,
 }: {
   title?: string
   slug?: string
   layout?: 'desktop' | 'mobile'
   saves?: boolean
+  titleSaves?: boolean
+  slugSaves?: boolean
 } = {}) {
+  currentTitle = title
+  currentSlug = slug
   function Harness() {
-    const [currentTitle, setCurrentTitle] = useState(title)
-    setTitle = setCurrentTitle
+    const [titleState, setTitleState] = useState(title)
+    const [slugState, setSlugState] = useState(slug)
+    setTitle = (nextTitle) => {
+      currentTitle = nextTitle
+      setTitleState(nextTitle)
+    }
     return (
       <ArticleEditorView
         articleId="article-title-proposals"
@@ -88,13 +124,22 @@ function render({
         onBack={() => {}}
         onCloseExport={() => {}}
         onOpenExport={() => {}}
-        onSlugChange={() => true}
-        onTitleChange={(nextTitle) => {
-          if (saves) setCurrentTitle(nextTitle)
-          return saves
+        onSlugChange={(nextSlug) => {
+          if (slugSaves) {
+            currentSlug = nextSlug
+            setSlugState(nextSlug)
+          }
+          return slugSaves
         }}
-        slug={slug}
-        title={currentTitle}
+        onTitleChange={(nextTitle) => {
+          if (titleSaves) {
+            currentTitle = nextTitle
+            setTitleState(nextTitle)
+          }
+          return titleSaves
+        }}
+        slug={slugState}
+        title={titleState}
       />
     )
   }
@@ -152,7 +197,9 @@ function slugRowAlignsWithTitle() {
 }
 
 function readMobileProposalSlugGap() {
-  const slugRow = host.querySelector('button[aria-label="slug を変更"]')
+  const slugRow =
+    host.querySelector<HTMLElement>('button[aria-label="slug を変更"]') ??
+    host.querySelector<HTMLElement>('[aria-label="slug の提案"]')
   const titleDiff = host.querySelector<HTMLElement>(
     '[aria-label="タイトルの提案"]',
   )
@@ -175,13 +222,53 @@ function screen() {
   }
 }
 
-function statuses(map: 'titleProposals' | 'proposals') {
+function statuses(map: 'titleProposals' | 'slugProposals' | 'proposals') {
   return Object.fromEntries(
     [...doc.getMap<Y.Map<unknown>>(map)].map(([id, data]) => [
       id,
       data.get('status'),
     ]),
   )
+}
+
+function metadataScreen() {
+  const actionButtons = host.querySelectorAll<HTMLButtonElement>(
+    '[aria-label="提案の操作"] button',
+  )
+  const acceptButton = Array.from(actionButtons).at(-1)
+  return {
+    title: currentTitle,
+    titleDiff: host.querySelector('[aria-label="タイトルの提案"]')?.textContent,
+    slug: currentSlug,
+    slugInput: host.querySelector<HTMLInputElement>('input[aria-label="slug"]')
+      ?.value,
+    slugDiff: host.querySelector('[aria-label="slug の提案"]')?.textContent,
+    markers: Array.from(
+      host.querySelectorAll<HTMLButtonElement>(
+        'button[aria-label*="提案を開く"]',
+      ),
+      (button) => button.getAttribute('aria-label'),
+    ),
+    actions: Array.from(
+      host.querySelectorAll('[aria-label="提案の操作"]'),
+      (bar) => bar.textContent,
+    ),
+    acceptDisabled: acceptButton?.disabled === true,
+    selected: {
+      title:
+        host
+          .querySelector('[aria-label="タイトルを採用"]')
+          ?.hasAttribute('data-checked') === true,
+      slug:
+        host
+          .querySelector('[aria-label="slug を採用"]')
+          ?.hasAttribute('data-checked') === true,
+    },
+  }
+}
+
+function focusedLabel() {
+  return document.activeElement?.getAttribute('aria-label') ?? null
 }
 
 async function expectScreen(expected: ReturnType<typeof screen>) {
@@ -199,6 +286,14 @@ async function press(keys: string) {
 async function click(name: string) {
   await act(async () => {
     await userEvent.click(page.getByRole('button', { name, exact: true }))
+  })
+}
+
+async function clickCheckbox(name: string) {
+  await act(async () => {
+    const checkbox = host.querySelector<HTMLElement>(`[aria-label="${name}"]`)
+    if (checkbox === null) throw new Error(`Missing checkbox: ${name}`)
+    await userEvent.click(checkbox)
   })
 }
 
@@ -349,6 +444,15 @@ describe('title suggestions in the article editor', () => {
     writeTitleProposal('suggestion')
     render({ layout: 'mobile', slug: 'field-notes' })
     await openFromInput()
+
+    expect(readMobileProposalSlugGap()).toBe(28)
+  })
+
+  it('leaves 28 pixels between paired phone title and slug differences', async () => {
+    writeTitleProposal('pair', { replacement: 'paired-title' })
+    writeSlugProposal('pair', { replacement: 'paired-slug' })
+    render({ layout: 'mobile', slug: 'old-slug' })
+    await click('タイトルと slug の提案を開く')
 
     expect(readMobileProposalSlugGap()).toBe(28)
   })
@@ -698,5 +802,743 @@ describe('title suggestions in the article editor', () => {
     })
 
     await expectScreen(shown)
+  })
+})
+
+describe('slug and paired metadata suggestions in the article editor', () => {
+  it('leaves the focus in the body when it closes an open slug suggestion', async () => {
+    writeSlugProposal('slug')
+    render({ slug: 'old-slug' })
+    await click('slug の提案を開く')
+
+    await act(async () => {
+      await userEvent.click(page.getByRole('textbox', { name: '本文' }))
+    })
+
+    const readOutput = () => ({
+      focused: focusedLabel(),
+      open: host.querySelector('[aria-label="slug の提案"]') !== null,
+    })
+    expect(readOutput()).toEqual({ focused: '本文', open: false })
+  })
+
+  it('keeps the saved slug unchanged until a slug-only suggestion is accepted with Tab', async () => {
+    writeSlugProposal('slug', { replacement: 'new-slug' })
+    render({ slug: 'old-slug' })
+    const before = metadataScreen()
+
+    await click('slug の提案を開く')
+    const opened = metadataScreen()
+    await press('{Tab}')
+    const focusReturned =
+      document.activeElement ===
+      host.querySelector('button[aria-label="slug を変更"]')
+
+    const readOutput = () => ({
+      before,
+      opened,
+      after: metadataScreen(),
+      focusReturned,
+      statuses: statuses('slugProposals'),
+    })
+    expect(readOutput()).toEqual({
+      before: {
+        title: 'Old title',
+        titleDiff: undefined,
+        slug: 'old-slug',
+        slugInput: undefined,
+        slugDiff: undefined,
+        markers: ['slug の提案を開く'],
+        actions: [],
+        acceptDisabled: false,
+        selected: { title: false, slug: false },
+      },
+      opened: {
+        title: 'Old title',
+        titleDiff: undefined,
+        slug: 'old-slug',
+        slugInput: undefined,
+        slugDiff: 'old-slug new-slug',
+        markers: [],
+        actions: ['slug を置き換えslug却下 Esc採用 Tab'],
+        acceptDisabled: false,
+        selected: { title: false, slug: false },
+      },
+      after: {
+        title: 'Old title',
+        titleDiff: undefined,
+        slug: 'new-slug',
+        slugInput: undefined,
+        slugDiff: undefined,
+        markers: [],
+        actions: [],
+        acceptDisabled: false,
+        selected: { title: false, slug: false },
+      },
+      focusReturned: true,
+      statuses: { slug: 'accepted' },
+    })
+  })
+
+  it('opens a slug-only suggestion with Tab from the slug input', async () => {
+    writeSlugProposal('slug', { replacement: 'new-slug' })
+    render({ slug: 'old-slug' })
+    await click('slug を変更')
+    await press('{Tab}')
+
+    const readOutput = () => ({
+      screen: metadataScreen(),
+      statuses: statuses('slugProposals'),
+    })
+    expect(readOutput()).toEqual({
+      screen: {
+        title: 'Old title',
+        titleDiff: undefined,
+        slug: 'old-slug',
+        slugInput: undefined,
+        slugDiff: 'old-slug new-slug',
+        markers: [],
+        actions: ['slug を置き換えslug却下 Esc採用 Tab'],
+        acceptDisabled: false,
+        selected: { title: false, slug: false },
+      },
+      statuses: { slug: 'pending' },
+    })
+  })
+
+  it('moves between slug suggestions with Option+]', async () => {
+    writeSlugProposal('older', { replacement: 'older-slug' })
+    writeSlugProposal('newer', {
+      replacement: 'newer-slug',
+      createdAt: '2026-12-02T00:00:00.000Z',
+    })
+    render({ slug: 'old-slug' })
+    await click('slug の提案を開く')
+    const newest = metadataScreen()
+    await press(nextKey)
+
+    const readOutput = () => ({ newest, next: metadataScreen() })
+    expect(readOutput()).toEqual({
+      newest: {
+        title: 'Old title',
+        titleDiff: undefined,
+        slug: 'old-slug',
+        slugInput: undefined,
+        slugDiff: 'old-slug newer-slug',
+        markers: [],
+        actions: [
+          `slug を置き換え · 1 / 2newer${altLabel}] 次の提案却下 Esc採用 Tab`,
+        ],
+        acceptDisabled: false,
+        selected: { title: false, slug: false },
+      },
+      next: {
+        title: 'Old title',
+        titleDiff: undefined,
+        slug: 'old-slug',
+        slugInput: undefined,
+        slugDiff: 'old-slug older-slug',
+        markers: [],
+        actions: [
+          `slug を置き換え · 2 / 2older${altLabel}] 次の提案却下 Esc採用 Tab`,
+        ],
+        acceptDisabled: false,
+        selected: { title: false, slug: false },
+      },
+    })
+  })
+
+  it('focuses a new slug difference after moving from the action bar', async () => {
+    writeSlugProposal('older', { replacement: 'older-slug' })
+    writeSlugProposal('newer', {
+      replacement: 'newer-slug',
+      createdAt: '2026-12-02T00:00:00.000Z',
+    })
+    render({ slug: 'old-slug' })
+
+    await click('slug の提案を開く')
+    focusButton('却下 Esc')
+    await press(nextKey)
+
+    const readFocus = () => ({
+      focused: focusedLabel(),
+      slugDiff: host.querySelector('[aria-label="slug の提案"]')?.textContent,
+    })
+    expect(readFocus()).toEqual({
+      focused: 'slug の提案',
+      slugDiff: 'old-slug older-slug',
+    })
+  })
+
+  it('moves to other suggestions with Option+] from a slug row without a slug proposal', async () => {
+    writeTitleProposal('title')
+    render({ slug: 'old-slug' })
+
+    focusButton('slug を変更')
+    await press(nextKey)
+
+    const readFocus = () => ({
+      focused: focusedLabel(),
+      titleOpen: host.querySelector('[aria-label="タイトルの提案"]') !== null,
+      slugOpen: host.querySelector('[aria-label="slug の提案"]') !== null,
+      statuses: statuses('titleProposals'),
+    })
+    expect(readFocus()).toEqual({
+      focused: 'タイトルの提案',
+      titleOpen: true,
+      slugOpen: false,
+      statuses: { title: 'pending' },
+    })
+  })
+
+  it('opens a slug-only suggestion before a newer title suggestion from the slug row', async () => {
+    writeTitleProposal('title', { createdAt: '2026-12-02T00:00:00.000Z' })
+    writeSlugProposal('slug')
+    render({ slug: 'old-slug' })
+
+    focusButton('slug を変更')
+    await press(nextKey)
+
+    const readFocus = () => ({
+      focused: focusedLabel(),
+      titleOpen: host.querySelector('[aria-label="タイトルの提案"]') !== null,
+      slugDiff: host.querySelector('[aria-label="slug の提案"]')?.textContent,
+      statuses: {
+        title: statuses('titleProposals'),
+        slug: statuses('slugProposals'),
+      },
+    })
+    expect(readFocus()).toEqual({
+      focused: 'slug の提案',
+      titleOpen: false,
+      slugDiff: 'old-slug slug-slug',
+      statuses: { title: { title: 'pending' }, slug: { slug: 'pending' } },
+    })
+  })
+
+  it('keeps an invalid slug draft unfocused when a paired suggestion arrives', async () => {
+    render({ slug: 'old-slug' })
+    await click('slug を変更')
+    await fillSlug('invalid slug')
+    await focusInput()
+    writeTitleProposal('pair', { replacement: 'paired-title' })
+    writeSlugProposal('pair', { replacement: 'paired-slug' })
+
+    const readDraftFocus = () => ({
+      focused: focusedLabel(),
+      slugDraft: host.querySelector<HTMLInputElement>(
+        'input[aria-label="slug"]',
+      )?.value,
+      slugError: host.querySelector('[role="alert"]')?.textContent,
+      titleProposalOpen:
+        host.querySelector('[aria-label="タイトルの提案"]') !== null,
+    })
+    expect(readDraftFocus()).toEqual({
+      focused: 'タイトル',
+      slugDraft: 'invalid slug',
+      slugError:
+        '! 英数字と . _ - だけを使えます。先頭は英数字にしてください。',
+      titleProposalOpen: false,
+    })
+  })
+
+  it('does not accept a stale slug-only suggestion with Tab and shows an empty original', async () => {
+    writeSlugProposal('slug', { original: '', replacement: 'new-slug' })
+    render({ slug: 'rewritten-slug' })
+
+    await click('slug の提案を開く')
+    const opened = metadataScreen()
+    await press('{Tab}')
+    const afterTab = {
+      slug: currentSlug,
+      status: statuses('slugProposals'),
+    }
+    await click('今の値を置き換える')
+
+    const readOutput = () => ({
+      opened,
+      afterTab,
+      slug: currentSlug,
+      status: statuses('slugProposals'),
+    })
+    expect(readOutput()).toEqual({
+      opened: {
+        title: 'Old title',
+        titleDiff: undefined,
+        slug: 'rewritten-slug',
+        slugInput: undefined,
+        slugDiff: 'rewritten-slug new-slug',
+        markers: [],
+        actions: [
+          '! 提案のあとに書き換えられています。上は今の値との差分です。提案時: (空)slug を置き換えslug却下 Esc今の値を置き換える',
+        ],
+        acceptDisabled: false,
+        selected: { title: false, slug: false },
+      },
+      afterTab: {
+        slug: 'rewritten-slug',
+        status: { slug: 'pending' },
+      },
+      slug: 'new-slug',
+      status: { slug: 'accepted' },
+    })
+  })
+
+  it.each([
+    {
+      name: 'accepts title and slug together',
+      titleSelected: true,
+      slugSelected: true,
+      title: 'paired-title',
+      slug: 'paired-slug',
+      titleStatus: 'accepted',
+      slugStatus: 'accepted',
+      button: '両方を採用',
+    },
+    {
+      name: 'accepts only the title and rejects the pair slug',
+      titleSelected: true,
+      slugSelected: false,
+      title: 'paired-title',
+      slug: 'old-slug',
+      titleStatus: 'accepted',
+      slugStatus: 'rejected',
+      button: 'タイトルだけ採用',
+    },
+    {
+      name: 'accepts only the slug and rejects the pair title',
+      titleSelected: false,
+      slugSelected: true,
+      title: 'Old title',
+      slug: 'paired-slug',
+      titleStatus: 'rejected',
+      slugStatus: 'accepted',
+      button: 'slug だけ採用',
+    },
+  ])('$name', async (scenario) => {
+    writeTitleProposal('pair', { replacement: 'paired-title' })
+    writeSlugProposal('pair', { replacement: 'paired-slug' })
+    render({ slug: 'old-slug' })
+
+    await click('タイトルと slug の提案を開く')
+    const opened = metadataScreen()
+    if (!scenario.titleSelected) await clickCheckbox('タイトルを採用')
+    if (!scenario.slugSelected) await clickCheckbox('slug を採用')
+    await click(`${scenario.button} Tab`)
+
+    const readOutput = () => ({
+      opened,
+      title: currentTitle,
+      slug: currentSlug,
+      titleStatuses: statuses('titleProposals'),
+      slugStatuses: statuses('slugProposals'),
+    })
+    expect(readOutput()).toEqual({
+      opened: {
+        title: 'Old title',
+        titleDiff: 'Old paired-title',
+        slug: 'old-slug',
+        slugInput: undefined,
+        slugDiff: 'old-slug paired-slug',
+        markers: [],
+        actions: ['タイトルと slugpairタイトルslug却下 Esc両方を採用 Tab'],
+        acceptDisabled: false,
+        selected: { title: true, slug: true },
+      },
+      title: scenario.title,
+      slug: scenario.slug,
+      titleStatuses: { pair: scenario.titleStatus },
+      slugStatuses: { pair: scenario.slugStatus },
+    })
+  })
+
+  it('does not accept a changed pair with Tab and shows the old selected value', async () => {
+    writeTitleProposal('pair', {
+      original: 'Old title',
+      replacement: 'paired-title',
+    })
+    writeSlugProposal('pair', {
+      original: 'old-slug',
+      replacement: 'paired-slug',
+    })
+    render({ title: 'Rewritten title', slug: 'old-slug' })
+
+    await click('タイトルと slug の提案を開く')
+    const opened = metadataScreen()
+    await press('{Tab}')
+    const afterTab = {
+      title: currentTitle,
+      slug: currentSlug,
+      titleStatuses: statuses('titleProposals'),
+      slugStatuses: statuses('slugProposals'),
+    }
+    await click('今の値を置き換える')
+
+    const readOutput = () => ({
+      opened,
+      afterTab,
+      afterReplace: { title: currentTitle, slug: currentSlug },
+      titleStatuses: statuses('titleProposals'),
+      slugStatuses: statuses('slugProposals'),
+    })
+    expect(readOutput()).toEqual({
+      opened: {
+        title: 'Rewritten title',
+        titleDiff: 'Rewritten paired-title',
+        slug: 'old-slug',
+        slugInput: undefined,
+        slugDiff: 'old-slug paired-slug',
+        markers: [],
+        actions: [
+          '! 提案のあとに書き換えられています。上は今の値との差分です。提案時のタイトル: Old titleタイトルと slugpairタイトルslug却下 Esc今の値を置き換える',
+        ],
+        acceptDisabled: false,
+        selected: { title: true, slug: true },
+      },
+      afterTab: {
+        title: 'Rewritten title',
+        slug: 'old-slug',
+        titleStatuses: { pair: 'pending' },
+        slugStatuses: { pair: 'pending' },
+      },
+      afterReplace: { title: 'paired-title', slug: 'paired-slug' },
+      titleStatuses: { pair: 'accepted' },
+      slugStatuses: { pair: 'accepted' },
+    })
+  })
+
+  it('removes the stale warning after unselecting the rewritten field', async () => {
+    writeTitleProposal('pair', {
+      original: 'Earlier title',
+      replacement: 'paired-title',
+    })
+    writeSlugProposal('pair', {
+      original: 'old-slug',
+      replacement: 'paired-slug',
+    })
+    render({ title: 'Rewritten title', slug: 'old-slug' })
+
+    await click('タイトルと slug の提案を開く')
+    const stale = metadataScreen()
+    await clickCheckbox('タイトルを採用')
+    const unselectedTitle = metadataScreen()
+    await press('{Tab}')
+
+    const readOutput = () => ({
+      stale,
+      unselectedTitle,
+      title: currentTitle,
+      slug: currentSlug,
+      titleStatuses: statuses('titleProposals'),
+      slugStatuses: statuses('slugProposals'),
+    })
+    expect(readOutput()).toEqual({
+      stale: {
+        title: 'Rewritten title',
+        titleDiff: 'Rewritten paired-title',
+        slug: 'old-slug',
+        slugInput: undefined,
+        slugDiff: 'old-slug paired-slug',
+        markers: [],
+        actions: [
+          '! 提案のあとに書き換えられています。上は今の値との差分です。提案時のタイトル: Earlier titleタイトルと slugpairタイトルslug却下 Esc今の値を置き換える',
+        ],
+        acceptDisabled: false,
+        selected: { title: true, slug: true },
+      },
+      unselectedTitle: {
+        title: 'Rewritten title',
+        titleDiff: undefined,
+        slug: 'old-slug',
+        slugInput: undefined,
+        slugDiff: 'old-slug paired-slug',
+        markers: [],
+        actions: ['タイトルと slugpairタイトルslug却下 Escslug だけ採用 Tab'],
+        acceptDisabled: false,
+        selected: { title: false, slug: true },
+      },
+      title: 'Rewritten title',
+      slug: 'paired-slug',
+      titleStatuses: { pair: 'rejected' },
+      slugStatuses: { pair: 'accepted' },
+    })
+  })
+
+  it('keeps both original values in the stale warning while one rewritten field remains selected', async () => {
+    writeTitleProposal('pair', {
+      original: 'Old title',
+      replacement: 'paired-title',
+    })
+    writeSlugProposal('pair', {
+      original: 'old-slug',
+      replacement: 'paired-slug',
+    })
+    render({ title: 'Rewritten title', slug: 'rewritten-slug' })
+
+    await click('タイトルと slug の提案を開く')
+    const bothSelected = metadataScreen()
+    await clickCheckbox('タイトルを採用')
+    const titleUnselected = metadataScreen()
+
+    const readOutput = () => ({ bothSelected, titleUnselected })
+    expect(readOutput()).toEqual({
+      bothSelected: {
+        title: 'Rewritten title',
+        titleDiff: 'Rewritten paired-title',
+        slug: 'rewritten-slug',
+        slugInput: undefined,
+        slugDiff: 'rewritten-slug paired-slug',
+        markers: [],
+        actions: [
+          '! 提案のあとに書き換えられています。上は今の値との差分です。提案時のタイトル: Old title提案時の slug: old-slugタイトルと slugpairタイトルslug却下 Esc今の値を置き換える',
+        ],
+        acceptDisabled: false,
+        selected: { title: true, slug: true },
+      },
+      titleUnselected: {
+        title: 'Rewritten title',
+        titleDiff: undefined,
+        slug: 'rewritten-slug',
+        slugInput: undefined,
+        slugDiff: 'rewritten-slug paired-slug',
+        markers: [],
+        actions: [
+          '! 提案のあとに書き換えられています。上は今の値との差分です。提案時のタイトル: Old title提案時の slug: old-slugタイトルと slugpairタイトルslug却下 Esc今の値を置き換える',
+        ],
+        acceptDisabled: false,
+        selected: { title: false, slug: true },
+      },
+    })
+  })
+
+  it('disables accepting with no selected fields and rejects both pair entries with Escape', async () => {
+    writeTitleProposal('pair', { replacement: 'paired-title' })
+    writeSlugProposal('pair', { replacement: 'paired-slug' })
+    render({ slug: 'old-slug' })
+
+    await click('タイトルと slug の提案を開く')
+    await clickCheckbox('タイトルを採用')
+    await clickCheckbox('slug を採用')
+    const unselected = metadataScreen()
+    await press('{Tab}')
+    await press('{Escape}')
+
+    const readOutput = () => ({
+      unselected,
+      title: currentTitle,
+      slug: currentSlug,
+      titleStatuses: statuses('titleProposals'),
+      slugStatuses: statuses('slugProposals'),
+    })
+    expect(readOutput()).toEqual({
+      unselected: {
+        title: 'Old title',
+        titleDiff: undefined,
+        slug: 'old-slug',
+        slugInput: undefined,
+        slugDiff: undefined,
+        markers: [],
+        actions: ['タイトルと slugpairタイトルslug却下 Esc採用'],
+        acceptDisabled: true,
+        selected: { title: false, slug: false },
+      },
+      title: 'Old title',
+      slug: 'old-slug',
+      titleStatuses: { pair: 'rejected' },
+      slugStatuses: { pair: 'rejected' },
+    })
+  })
+
+  it('leaves slug and its proposal pending when a title-only proposal is accepted', async () => {
+    writeTitleProposal('title', { replacement: 'new-title' })
+    writeSlugProposal('slug', { replacement: 'new-slug' })
+    render({ slug: 'old-slug' })
+
+    await openFromInput()
+    await press('{Tab}')
+
+    const readOutput = () => ({
+      title: currentTitle,
+      slug: currentSlug,
+      titleStatuses: statuses('titleProposals'),
+      slugStatuses: statuses('slugProposals'),
+    })
+    expect(readOutput()).toEqual({
+      title: 'new-title',
+      slug: 'old-slug',
+      titleStatuses: { title: 'accepted' },
+      slugStatuses: { slug: 'pending' },
+    })
+  })
+
+  it('keeps a slug proposal pending when saving its replacement fails', async () => {
+    writeSlugProposal('slug', { replacement: 'new-slug' })
+    render({ saves: false, slug: 'old-slug' })
+
+    await click('slug の提案を開く')
+    await click('採用 Tab')
+
+    const readOutput = () => ({
+      title: currentTitle,
+      slug: currentSlug,
+      open: host.querySelector('[aria-label="slug の提案"]') !== null,
+      statuses: statuses('slugProposals'),
+    })
+    expect(readOutput()).toEqual({
+      title: 'Old title',
+      slug: 'old-slug',
+      open: true,
+      statuses: { slug: 'pending' },
+    })
+  })
+
+  it.each([
+    {
+      name: 'keeps the title pending when its save fails',
+      titleSaves: false,
+      slugSaves: true,
+      title: 'Old title',
+      slug: 'paired-slug',
+      titleStatus: 'pending',
+      slugStatus: 'accepted',
+      markers: ['タイトルの提案を開く'],
+    },
+    {
+      name: 'keeps the slug pending when its save fails',
+      titleSaves: true,
+      slugSaves: false,
+      title: 'paired-title',
+      slug: 'old-slug',
+      titleStatus: 'accepted',
+      slugStatus: 'pending',
+      markers: ['slug の提案を開く'],
+    },
+  ])('$name', async (scenario) => {
+    writeTitleProposal('pair', { replacement: 'paired-title' })
+    writeSlugProposal('pair', { replacement: 'paired-slug' })
+    render({
+      slug: 'old-slug',
+      titleSaves: scenario.titleSaves,
+      slugSaves: scenario.slugSaves,
+    })
+
+    await click('タイトルと slug の提案を開く')
+    await click('両方を採用 Tab')
+
+    const readOutput = () => ({
+      title: currentTitle,
+      slug: currentSlug,
+      titleStatuses: statuses('titleProposals'),
+      slugStatuses: statuses('slugProposals'),
+      markers: Array.from(
+        host.querySelectorAll<HTMLButtonElement>(
+          'button[aria-label*="提案を開く"]',
+        ),
+        (button) => button.getAttribute('aria-label'),
+      ),
+    })
+    expect(readOutput()).toEqual({
+      title: scenario.title,
+      slug: scenario.slug,
+      titleStatuses: { pair: scenario.titleStatus },
+      slugStatuses: { pair: scenario.slugStatus },
+      markers: scenario.markers,
+    })
+  })
+
+  it('shows a mobile slug proposal in the bottom sheet and rejects only that slug', async () => {
+    await page.viewport(375, 667)
+    writeSlugProposal('slug', { replacement: 'new-slug' })
+    render({ layout: 'mobile', slug: 'old-slug' })
+
+    await click('slug の提案を開く')
+    const opened = metadataScreen()
+    await click('却下')
+
+    const readOutput = () => ({
+      opened,
+      title: currentTitle,
+      slug: currentSlug,
+      statuses: statuses('slugProposals'),
+    })
+    expect(readOutput()).toEqual({
+      opened: {
+        title: 'Old title',
+        titleDiff: undefined,
+        slug: 'old-slug',
+        slugInput: undefined,
+        slugDiff: 'old-slug new-slug',
+        markers: [],
+        actions: ['slug を置き換えslug却下採用'],
+        acceptDisabled: false,
+        selected: { title: false, slug: false },
+      },
+      title: 'Old title',
+      slug: 'old-slug',
+      statuses: { slug: 'rejected' },
+    })
+  })
+
+  it.each([
+    {
+      name: 'saves a usable draft before opening',
+      draft: 'draft-slug',
+      expectedSlug: 'draft-slug',
+    },
+    {
+      name: 'discards an unusable draft before opening',
+      draft: 'bad slug',
+      expectedSlug: 'old-slug',
+    },
+  ])('$name', async ({ draft, expectedSlug }) => {
+    writeSlugProposal('slug', { replacement: 'proposed-slug' })
+    render({ slug: 'old-slug' })
+    await click('slug を変更')
+    await fillSlug(draft)
+    await click('slug の提案を開く')
+
+    const readOutput = () => ({
+      slug: currentSlug,
+      input: host.querySelector<HTMLInputElement>('input[aria-label="slug"]')
+        ?.value,
+      diff: host.querySelector('[aria-label="slug の提案"]')?.textContent,
+      status: statuses('slugProposals'),
+    })
+    expect(readOutput()).toEqual({
+      slug: expectedSlug,
+      input: undefined,
+      diff:
+        expectedSlug === 'draft-slug'
+          ? 'draft-slug proposed-slug'
+          : 'old-slug proposed-slug',
+      status: { slug: 'pending' },
+    })
+  })
+
+  it('hides the phone marker until slug editing ends', async () => {
+    await page.viewport(375, 667)
+    writeSlugProposal('slug', { replacement: 'proposed-slug' })
+    render({ layout: 'mobile', slug: 'old-slug' })
+    await click('slug を変更')
+    const editingMarker =
+      host.querySelector('button[aria-label="slug の提案を開く"]') !== null
+    await fillSlug('draft-slug')
+    await press('{Enter}')
+
+    const readOutput = () => ({
+      editingMarker,
+      marker:
+        host.querySelector('button[aria-label="slug の提案を開く"]') !== null,
+      markerHeight: host
+        .querySelector('button[aria-label="slug の提案を開く"]')
+        ?.getBoundingClientRect().height,
+      slug: currentSlug,
+    })
+    expect(readOutput()).toEqual({
+      editingMarker: false,
+      marker: true,
+      markerHeight: 44,
+      slug: 'draft-slug',
+    })
   })
 })

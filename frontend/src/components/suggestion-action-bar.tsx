@@ -1,6 +1,8 @@
 import { Button } from '@fohte/ui/button'
+import { Checkbox } from '@fohte/ui/checkbox'
 import { Kbd } from '@fohte/ui/kbd'
 
+import type { ArticleProposalSelection } from '#components/article-proposal-types'
 import { altLabel } from '#lib/key-labels'
 
 interface SuggestionNavigation {
@@ -26,11 +28,37 @@ export interface SuggestionActionBarProps {
   navigation?: SuggestionNavigation | undefined
   /** The value the suggestion was made for, given only when it has been rewritten since. */
   staleOriginal?: string | undefined
+  staleOriginals?: Partial<Record<'title' | 'slug', string>> | undefined
+  selection?: ArticleProposalSelection | undefined
+  onSelectionPointerDown?: (() => void) | undefined
+  acceptDisabled?: boolean | undefined
+  acceptLabel?: string | undefined
+  tabAcceptEnabled?: boolean | undefined
   onAccept: () => void
   onReject: () => void
 }
 
-function StaleWarning({ original }: { original: string }) {
+function StaleWarning({
+  original,
+  originals,
+}: {
+  original?: string | undefined
+  originals?: Partial<Record<'title' | 'slug', string>> | undefined
+}) {
+  const values = [
+    ...(original !== undefined ? [[undefined, original] as const] : []),
+    ...(['title', 'slug'] as const).flatMap((field) =>
+      originals?.[field] === undefined
+        ? []
+        : [
+            [
+              field === 'title' ? 'タイトル' : 'slug',
+              originals[field],
+            ] as const,
+          ],
+    ),
+  ]
+
   return (
     <span className="basis-full text-xs leading-relaxed text-muted-foreground">
       <span className="text-foreground">
@@ -39,8 +67,16 @@ function StaleWarning({ original }: { original: string }) {
         </span>{' '}
         提案のあとに書き換えられています。上は今の値との差分です。
       </span>
-      <br />
-      提案時: {original.length > 0 ? original : '(空)'}
+      {values.map(([field, value]) => (
+        <span className="block" key={field ?? 'original'}>
+          {field === undefined
+            ? '提案時: '
+            : field === 'slug'
+              ? '提案時の slug: '
+              : '提案時のタイトル: '}
+          {value.length > 0 ? value : '(空)'}
+        </span>
+      ))}
     </span>
   )
 }
@@ -52,9 +88,64 @@ export function SuggestionActionBar({
   showsMarkupAsText = false,
   navigation,
   staleOriginal,
+  staleOriginals,
+  selection,
+  onSelectionPointerDown,
+  acceptDisabled = false,
+  acceptLabel,
+  tabAcceptEnabled,
   onAccept,
   onReject,
 }: SuggestionActionBarProps) {
+  const stale =
+    staleOriginal !== undefined ||
+    (staleOriginals !== undefined && Object.keys(staleOriginals).length > 0)
+  const acceptsOnTab = tabAcceptEnabled ?? (!stale && !acceptDisabled)
+  const label = acceptLabel ?? (stale ? '今の値を置き換える' : '採用')
+  const selectionControls = selection ? (
+    <div
+      aria-label="採用する項目"
+      className={`flex items-center text-foreground ${presentation === 'sheet' ? 'gap-6' : 'gap-3 text-xs'}`}
+      role="group"
+      style={{ fontSize: presentation === 'sheet' ? 15 : undefined }}
+    >
+      <label
+        className={`inline-flex items-center ${presentation === 'sheet' ? 'h-11 gap-2' : 'h-5 gap-1.5'}`}
+        onPointerDown={(event) => {
+          event.preventDefault()
+          onSelectionPointerDown?.()
+        }}
+      >
+        <Checkbox
+          aria-label="タイトルを採用"
+          checked={selection.title}
+          className={`${presentation === 'sheet' ? 'size-4.5' : 'size-3.5'} border-muted-foreground-strong`}
+          onCheckedChange={(checked) => {
+            selection.onTitleChange(checked)
+          }}
+        />
+        タイトル
+      </label>
+      <label
+        className={`inline-flex items-center ${presentation === 'sheet' ? 'h-11 gap-2' : 'h-5 gap-1.5'}`}
+        onPointerDown={(event) => {
+          event.preventDefault()
+          onSelectionPointerDown?.()
+        }}
+      >
+        <Checkbox
+          aria-label="slug を採用"
+          checked={selection.slug}
+          className={`${presentation === 'sheet' ? 'size-4.5' : 'size-3.5'} border-muted-foreground-strong`}
+          onCheckedChange={(checked) => {
+            selection.onSlugChange(checked)
+          }}
+        />
+        slug
+      </label>
+    </div>
+  ) : null
+
   if (presentation === 'sheet') {
     const summary = target ?? ''
     return (
@@ -95,8 +186,8 @@ export function SuggestionActionBar({
             )}
           </div>
         ) : null}
-        {staleOriginal === undefined ? null : (
-          <StaleWarning original={staleOriginal} />
+        {!stale ? null : (
+          <StaleWarning original={staleOriginal} originals={staleOriginals} />
         )}
         {note !== undefined && note.length > 0 ? (
           <span className="suggestion-diff-note truncate text-xs text-muted-foreground">
@@ -108,6 +199,7 @@ export function SuggestionActionBar({
             文中の HTML やリンクは採用まで文字のまま
           </span>
         ) : null}
+        {selectionControls}
         <div className="grid grid-cols-2 gap-2.5">
           <Button
             className="h-12 text-base"
@@ -118,12 +210,13 @@ export function SuggestionActionBar({
             却下
           </Button>
           <Button
-            className="h-12 text-base font-bold"
+            disabled={acceptDisabled}
             onClick={onAccept}
             type="button"
             variant="solid"
+            className="h-12 text-base font-bold disabled:border-border disabled:bg-border disabled:text-muted-foreground-strong disabled:opacity-100"
           >
-            {staleOriginal === undefined ? '採用' : '今の値を置き換える'}
+            {label}
           </Button>
         </div>
       </div>
@@ -140,11 +233,11 @@ export function SuggestionActionBar({
   return (
     <div
       aria-label="提案の操作"
-      className={`mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border bg-card px-2.5 py-2 text-xs text-muted-foreground ${staleOriginal === undefined ? 'border-border' : 'border-muted-foreground'}`}
+      className={`mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border bg-card px-2.5 py-2 text-xs text-muted-foreground ${stale ? 'border-muted-foreground' : 'border-border'}`}
       role="group"
     >
-      {staleOriginal === undefined ? null : (
-        <StaleWarning original={staleOriginal} />
+      {!stale ? null : (
+        <StaleWarning original={staleOriginal} originals={staleOriginals} />
       )}
       {details.length > 0 ? <span>{details}</span> : null}
       {note !== undefined && note.length > 0 ? (
@@ -153,6 +246,8 @@ export function SuggestionActionBar({
       {showsMarkupAsText ? (
         <span>文中の HTML やリンクは採用まで文字のまま</span>
       ) : null}
+      {selection ? <span aria-hidden className="basis-full h-0" /> : null}
+      {selectionControls}
       <span className="flex-1" />
       {navigation === undefined ? null : (
         <span>
@@ -169,18 +264,19 @@ export function SuggestionActionBar({
         却下 <Kbd>Esc</Kbd>
       </Button>
       <Button
-        className="font-sans"
+        disabled={acceptDisabled}
         onClick={onAccept}
         size="sm"
         type="button"
         variant="solid"
+        className="font-sans disabled:border-border disabled:bg-border disabled:text-muted-foreground-strong disabled:opacity-100"
       >
-        {staleOriginal === undefined ? (
+        {acceptsOnTab ? (
           <>
-            採用 <Kbd>Tab</Kbd>
+            {label} <Kbd>Tab</Kbd>
           </>
         ) : (
-          '今の値を置き換える'
+          label
         )}
       </Button>
     </div>

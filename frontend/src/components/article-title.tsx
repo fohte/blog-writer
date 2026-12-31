@@ -1,36 +1,14 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from 'react'
 
+import type { ArticleMetadataProposalView } from '#components/article-proposal-types'
 import { SuggestionActionBar } from '#components/suggestion-action-bar'
 import { SuggestionDiff } from '#components/suggestion-diff'
-import { nextSuggestionKeys } from '#editor/suggestion-layer-navigation'
-
-export type ArticleTitleProposal = {
-  id: string
-  /** The title at the time of the suggestion. */
-  original: string
-  replacement: string
-  note: string
-  open: boolean
-  /** `sheet` is the touch layout for phones. */
-  presentation: 'inline' | 'sheet'
-  /** Left out when this is the only suggestion in the article. */
-  navigation?:
-    | {
-        current: number
-        total: number
-        onNext: () => void
-        onPrevious: () => void
-      }
-    | undefined
-  onOpen: () => void
-  onAccept: () => void
-  onReject: () => void
-}
+import { isNextSuggestionKey } from '#editor/suggestion-layer-navigation'
 
 export type ArticleTitleProps = {
   title: string
   belowTitle?: ReactNode | undefined
-  proposal?: ArticleTitleProposal | undefined
+  proposal?: ArticleMetadataProposalView | undefined
   onTitleChange: (title: string) => void
   /** Moves on from the title field. Returns false when there is no suggestion to move to. */
   onNextSuggestion?: (() => boolean) | undefined
@@ -42,18 +20,6 @@ const markerPosition = {
   sheet: 'bottom-full left-0',
 }
 
-// Matches the keys bound in the editor, since `code` names another physical key on a JIS keyboard.
-// shortcut: no fallback to the physical key as CodeMirror has for non-Latin layouts on Windows and Linux; add it if such a layout is used.
-function isNextSuggestionKey(event: KeyboardEvent) {
-  return (
-    event.altKey &&
-    !event.ctrlKey &&
-    !event.metaKey &&
-    !event.shiftKey &&
-    nextSuggestionKeys.includes(event.key)
-  )
-}
-
 export function ArticleTitle({
   title,
   belowTitle,
@@ -63,7 +29,11 @@ export function ArticleTitle({
 }: ArticleTitleProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const diffRef = useRef<HTMLDivElement>(null)
-  const openId = proposal?.open === true ? proposal.id : undefined
+  const titleProposal = proposal?.title
+  const openId =
+    proposal?.open === true && titleProposal !== undefined
+      ? proposal.id
+      : undefined
   const openPresentation =
     proposal?.open === true ? proposal.presentation : undefined
   const previousPresentation = useRef<typeof openPresentation>(undefined)
@@ -80,9 +50,14 @@ export function ArticleTitle({
     previousPresentation.current = openPresentation
   }, [openId, openPresentation])
 
-  if (proposal?.open === true) {
-    const { original, replacement, note, presentation, navigation } = proposal
-    const stale = title !== original
+  if (proposal?.open === true && titleProposal !== undefined) {
+    const { replacement } = titleProposal
+    const { note, presentation, navigation } = proposal
+    const showTitleDiff = proposal.selection?.title !== false
+    const stale =
+      proposal.staleOriginal !== undefined ||
+      (proposal.staleOriginals !== undefined &&
+        Object.keys(proposal.staleOriginals).length > 0)
     const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
       if (event.key === 'Escape') proposal.onReject()
       else if (isNextSuggestionKey(event) && navigation) navigation.onNext()
@@ -91,8 +66,13 @@ export function ArticleTitle({
       else if (
         event.key === 'Tab' &&
         !event.shiftKey &&
-        !stale &&
-        event.target === diffRef.current
+        proposal.tabAcceptEnabled !== false &&
+        proposal.acceptDisabled !== true &&
+        ((!proposal.selection && !stale && event.target === diffRef.current) ||
+          (proposal.selection !== undefined &&
+            !stale &&
+            event.target instanceof HTMLElement &&
+            event.target.dataset['proposalDiff'] === 'true'))
       )
         proposal.onAccept()
       else return
@@ -111,13 +91,18 @@ export function ArticleTitle({
             </span>
           ) : null}
           <div
-            aria-label="タイトルの提案"
+            aria-label={showTitleDiff ? 'タイトルの提案' : 'タイトル'}
             className="text-3xl leading-snug font-bold break-words outline-1 outline-offset-8 outline-border outline-solid"
+            data-proposal-diff="true"
             ref={diffRef}
             role="group"
             tabIndex={-1}
           >
-            <SuggestionDiff original={title} replacement={replacement} />
+            {showTitleDiff ? (
+              <SuggestionDiff original={title} replacement={replacement} />
+            ) : (
+              title
+            )}
           </div>
         </div>
         {belowTitle !== undefined && belowTitle !== null ? (
@@ -126,17 +111,21 @@ export function ArticleTitle({
           </div>
         ) : null}
         <SuggestionActionBar
+          acceptDisabled={proposal.acceptDisabled}
+          acceptLabel={proposal.acceptLabel}
           navigation={navigation}
           note={note}
           onAccept={proposal.onAccept}
           onReject={proposal.onReject}
-          presentation={presentation}
-          staleOriginal={stale ? original : undefined}
-          target={
-            original === '' && title === ''
-              ? 'タイトルを付ける (新規)'
-              : 'タイトルを置き換え'
+          onSelectionPointerDown={() =>
+            diffRef.current?.focus({ preventScroll: true })
           }
+          presentation={presentation}
+          selection={proposal.selection}
+          staleOriginal={proposal.staleOriginal}
+          staleOriginals={proposal.staleOriginals}
+          tabAcceptEnabled={proposal.tabAcceptEnabled}
+          target={proposal.target}
         />
       </div>
     )
@@ -147,7 +136,11 @@ export function ArticleTitle({
       <div className="relative">
         {proposal ? (
           <button
-            aria-label="タイトルの提案を開く"
+            aria-label={
+              proposal.slug === undefined
+                ? 'タイトルの提案を開く'
+                : 'タイトルと slug の提案を開く'
+            }
             className={`absolute cursor-pointer border border-tint-green-foreground px-0.5 font-mono text-xs leading-4 whitespace-nowrap text-tint-green-foreground ${markerPosition[proposal.presentation]}`}
             onClick={proposal.onOpen}
             type="button"
