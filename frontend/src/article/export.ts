@@ -74,85 +74,21 @@ export function prependArticleFrontmatter(
   frontmatter: string,
   body: string,
 ): string {
-  let blockScalarIndent:
-    | {
-        parent: number
-        content: number | undefined
-      }
-    | undefined
   const normalizedFrontmatter = frontmatter
     .split('\n')
-    .map((line) => {
-      if (blockScalarIndent !== undefined) {
-        if (line.trim() === '') return line
-
-        const indentation = /^[ \t]*/.exec(line)?.[0].length ?? 0
-        if (
-          blockScalarIndent.content === undefined &&
-          indentation > blockScalarIndent.parent
-        ) {
-          blockScalarIndent.content = indentation
-          return line
-        }
-        if (
-          blockScalarIndent.content !== undefined &&
-          indentation >= blockScalarIndent.content
-        ) {
-          return line
-        }
-        blockScalarIndent = undefined
-      }
-
-      const nextBlockScalarIndent = getBlockScalarIndent(line)
-      if (nextBlockScalarIndent !== undefined) {
-        blockScalarIndent = nextBlockScalarIndent
-        return line
-      }
-
-      return normalizeFrontmatterLine(line)
-    })
+    .map(normalizeFrontmatterLine)
     .join('\n')
   return `---\n${normalizedFrontmatter}\n---\n\n${body}`
 }
 
-function getBlockScalarIndent(
-  line: string,
-): { parent: number; content: number | undefined } | undefined {
-  const match =
-    /^([ \t]*)(?:(?:-[ \t]+)?[^#\s][^:]*:[ \t]*|-[ \t]+)(?:[&!][^ \t]+[ \t]+)?[|>](?:([1-9])[+-]?|[+-]([1-9])?)?(?:[ \t]+#.*)?[ \t]*$/.exec(
-      line,
-    )
-  const indentation = match?.[1]
-  const explicitIndent = match?.[2] ?? match?.[3]
-  if (indentation === undefined) return undefined
-
-  const parent = indentation.length
-  return {
-    parent,
-    content:
-      explicitIndent === undefined
-        ? undefined
-        : parent + Number(explicitIndent),
-  }
-}
-
 function normalizeFrontmatterLine(line: string): string {
   const match =
-    /^([ \t]*[^#\s][^:]*:[ \t]*)("(?:\\.|[^"\\])*")([ \t]*(?:#.*)?)(\r?)$/.exec(
-      line,
-    )
+    /^([^#\s][^:]*:[ \t]*)("(?:\\.|[^"\\])*")([ \t]*(?:#.*)?)$/.exec(line)
   const prefix = match?.[1]
   const quotedValue = match?.[2]
   const suffix = match?.[3]
-  const carriageReturn = match?.[4]
-  if (
-    prefix === undefined ||
-    quotedValue === undefined ||
-    suffix === undefined ||
-    carriageReturn === undefined
-  ) {
+  if (prefix === undefined || quotedValue === undefined || suffix === undefined)
     return line
-  }
 
   const value = quotedValue.slice(1, -1)
   let hasEscapedDoubleQuote = false
@@ -164,7 +100,7 @@ function normalizeFrontmatterLine(line: string): string {
   }
   if (!hasEscapedDoubleQuote && value.includes("'")) return line
 
-  return `${prefix}'${value.replaceAll('\\"', '"').replaceAll("'", "''")}'${suffix}${carriageReturn}`
+  return `${prefix}'${value.replaceAll('\\"', '"').replaceAll("'", "''")}'${suffix}`
 }
 
 export function createArticleFrontmatter(

@@ -250,6 +250,21 @@ date: "2026-01-16"`,
         "title: 'Actual title'",
       ].join('\n'),
     },
+    {
+      name: 'multiline single-quoted value',
+      frontmatter: [
+        "summary: 'first",
+        '  note: "x"',
+        "  last'",
+        'title: "Fictional title"',
+      ].join('\n'),
+      expected: [
+        "summary: 'first",
+        '  note: "x"',
+        "  last'",
+        "title: 'Fictional title'",
+      ].join('\n'),
+    },
   ])(
     'matches Prettier output for $name without changing frontmatter values',
     async ({ frontmatter, expected }) => {
