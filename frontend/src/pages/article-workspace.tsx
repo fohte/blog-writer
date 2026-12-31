@@ -59,10 +59,14 @@ export function ArticleWorkspace({
   const article = articles.find(({ id }) => id === selectedArticleId)
 
   if (article && client) {
+    const published =
+      readArticlePull(article.exportDestinationId, article.id)?.published ??
+      false
     return (
       <ArticleEditorPage
         key={article.id}
         article={article}
+        published={published}
         client={client}
         editorExtensions={editorExtensions}
         error={error}
@@ -109,7 +113,9 @@ export function ArticleWorkspace({
         client?.openDocument(id).map(readBody).unwrapOr('') ?? ''
       }
       readArticlePull={readArticlePull}
-      readArticleSummary={(id) => client?.getArticleSummary(id)}
+      readArticleSummary={(id, published) =>
+        client?.getArticleSummary(id, published)
+      }
       requiresAuthentication={requiresAuthentication}
       searchQuery={searchQuery}
       sortOrder={sortOrder}

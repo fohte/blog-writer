@@ -31,6 +31,11 @@ export const Confirmed: Story = {
   name: 'the saved slug can be changed',
 }
 
+export const Published: Story = {
+  name: 'the published slug is shown without a change action',
+  args: { published: true },
+}
+
 export const Editing: Story = {
   name: 'the saved slug is being edited',
   args: { editing: true },

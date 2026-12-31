@@ -9,7 +9,10 @@ import * as Y from 'yjs'
 
 import { setBody } from '#article/index'
 import type { Article, SyncClientApi } from '#lib/sync-client'
-import { ArticleWorkspace } from '#pages/article-workspace'
+import {
+  ArticleWorkspace,
+  type ArticleWorkspaceProps,
+} from '#pages/article-workspace'
 
 const OLDER_TITLE = 'An older article'
 const NEWER_TITLE = 'A newer article'
@@ -35,7 +38,10 @@ let root: Root
 let olderDoc: Y.Doc
 let newerDoc: Y.Doc
 
-function renderWorkspace(listedArticles = articles) {
+function renderWorkspace(
+  listedArticles = articles,
+  readArticlePull: ArticleWorkspaceProps['readArticlePull'] = () => undefined,
+) {
   const handlers = {
     onDuplicateArticle: vi.fn<(id: string) => void>(),
     onTrashArticle: vi.fn<(id: string) => void>(),
@@ -67,7 +73,7 @@ function renderWorkspace(listedArticles = articles) {
     )
     return (
       <ArticleWorkspace
-        readArticlePull={() => undefined}
+        readArticlePull={readArticlePull}
         articles={listedArticles}
         client={client}
         onCreateArticle={() => olderArticle}
@@ -128,6 +134,37 @@ afterEach(() => {
 })
 
 describe('article list', () => {
+  it('locks the slug when the selected article is published', async () => {
+    const publishedArticle: Article = {
+      ...olderArticle,
+      exportDestinationId: 'site-one',
+      exportSlug: 'published-entry',
+    }
+    renderWorkspace([publishedArticle], () => ({
+      article_id: publishedArticle.id,
+      number: 14,
+      state: 'open',
+      url: 'https://github.com/writer/site-one/pull/14',
+      published: true,
+    }))
+
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: OLDER_TITLE }))
+    })
+
+    await vi.waitFor(() => {
+      const readPublishedEditorState = () => ({
+        slug: host.querySelector('.editor-slug-text')?.textContent,
+        editButton:
+          host.querySelector('button[aria-label="slug を変更"]') !== null,
+      })
+      expect(readPublishedEditorState()).toEqual({
+        slug: 'slugpublished-entry公開済み',
+        editButton: false,
+      })
+    })
+  })
+
   it('finds an article by its body text', async () => {
     renderWorkspace()
 

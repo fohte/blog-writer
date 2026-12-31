@@ -97,6 +97,7 @@ const mobileBodyTheme = EditorView.theme({
 export function ArticleEditorView({
   articleId,
   title,
+  published = false,
   doc,
   status,
   layout = 'responsive',
@@ -167,6 +168,7 @@ export function ArticleEditorView({
     doc,
     title,
     slug,
+    published,
     view,
     presentation: isMobile ? 'sheet' : 'inline',
     onTitleChange,
@@ -287,6 +289,7 @@ export function ArticleEditorView({
         loading={status?.kind === 'loading'}
         mobile={isMobile}
         belowSlug={belowSlug}
+        published={published}
         onSlugChange={onSlugChange}
         onTitleChange={onTitleChange}
         slug={slug}

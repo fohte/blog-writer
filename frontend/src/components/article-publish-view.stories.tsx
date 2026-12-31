@@ -76,6 +76,52 @@ export const Different: Story = {
   args: { frontmatter: 'title: "Sample entry"\ndate: 2032-04-09' },
 }
 
+export const PublishedDifferent: Story = {
+  name: 'the published article differs from its open pull request',
+  args: {
+    publishedSlug: true,
+    lockedDateLine: 'date: 2033-05-02T10:20:00Z',
+    slug: 'sample-entry',
+    frontmatter: 'title: {{ title }}\ndate: 2033-05-02T10:20:00Z',
+    targetFrontmatter: 'title: "Sample entry"\ndate: 2033-05-02T10:20:00Z',
+    response: {
+      ...openFile,
+      published: {
+        path: 'posts/sample-entry.md',
+        date: '2033-05-02T10:20:00Z',
+      },
+    },
+  },
+}
+
+export const PublishedSame: Story = {
+  name: 'the published article already matches its open pull request',
+  args: {
+    ...PublishedDifferent.args,
+    changeLines: [],
+    hasChanges: false,
+  },
+}
+
+export const PublishedContents: Story = {
+  name: 'the matching published article contents are open for review',
+  args: {
+    ...PublishedSame.args,
+    contentOpen: true,
+  },
+}
+
+export const PublishedWithoutDate: Story = {
+  name: 'the published article has no initial publication date',
+  args: {
+    publishedSlug: true,
+    response: {
+      ...openFile,
+      published: { path: 'posts/sample-entry.md', date: null },
+    },
+  },
+}
+
 export const TemplateFrontmatter: Story = {
   name: 'the frontmatter keeps its title and date markers',
 }

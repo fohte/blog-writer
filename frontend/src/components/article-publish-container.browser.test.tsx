@@ -311,6 +311,16 @@ function readDiffRows() {
   ].map(({ textContent }) => textContent)
 }
 
+function readPublishedSlugState() {
+  return {
+    button: buttonState('PR #14 を更新'),
+    slugRow: document
+      .querySelector('section[aria-label="PR"] dl')
+      ?.children.item(2)?.textContent,
+    destinationChange: buttonState('変更'),
+  }
+}
+
 function buttonState(label: string) {
   const button = [
     ...document.querySelectorAll<HTMLButtonElement>('button'),
@@ -367,6 +377,54 @@ async function waitForButton(name: string) {
   await waitForReact(() => {
     if (buttonState(name) === null) throw new Error(`Waiting for ${name}`)
   })
+}
+
+async function renderPublishedDatedArticle() {
+  const datedDestination: ExportDestination = {
+    ...destination,
+    path_template: 'posts/{date}-{slug}.md',
+  }
+  const publishedDate = '2031-01-02T14:05:00+09:00'
+  fileResponses.push(
+    response(
+      fileResponse({
+        path: 'posts/2034-08-09-changed-entry.md',
+        content: contentFor(
+          'Old body',
+          'title: "Sample article"\ndate: 2034-08-09',
+        ),
+        published: {
+          path: 'posts/2031-01-02-sample-entry.md',
+          date: publishedDate,
+        },
+      }),
+    ),
+    response(
+      fileResponse({
+        path: 'posts/2031-01-02-sample-entry.md',
+        content: contentFor(
+          '# Sample body',
+          `title: "Edited article"\ndate: ${publishedDate}`,
+        ),
+        published: {
+          path: 'posts/2031-01-02-sample-entry.md',
+          date: publishedDate,
+        },
+      }),
+    ),
+  )
+  renderPublish(
+    {},
+    {
+      article: {
+        ...article,
+        exportFrontmatter: 'title: {{ title }}\ndate: {{ date }}',
+      },
+      destinations: [datedDestination],
+    },
+  )
+  await waitForButton('PR #14 を更新')
+  return { publishedDate }
 }
 
 async function waitForText(selector: string, expected: string) {
@@ -2339,6 +2397,242 @@ describe('ArticlePublishContainer', () => {
         },
       },
     ])
+  })
+
+  it('shows the original publication details while the correction pull request is open', async () => {
+    const { publishedDate } = await renderPublishedDatedArticle()
+    const textarea = document.querySelector<HTMLTextAreaElement>('textarea')
+    expectState(
+      {
+        frontmatter: textarea?.value,
+        publishedMessage: document.querySelector('section[aria-label="PR"]')
+          ?.previousElementSibling?.textContent,
+        slugRow: document
+          .querySelector('section[aria-label="PR"] dl')
+          ?.children.item(2)?.textContent,
+        destinationChange: buttonState('変更'),
+        dateNote: [...document.querySelectorAll('p')].find((item) =>
+          item.textContent.startsWith('date は初回の公開日時'),
+        )?.textContent,
+        templateNote: [...document.querySelectorAll('p')].find((item) =>
+          item.textContent.startsWith('{{ title }}'),
+        )?.textContent,
+      },
+      {
+        frontmatter: `title: {{ title }}\ndate: ${publishedDate}`,
+        publishedMessage: '2031-01-02 14:05 (+09:00) に公開しました。',
+        slugRow: 'slugsample-entry公開済みのため変えられません',
+        destinationChange: null,
+        dateNote: 'date は初回の公開日時のまま変えられません',
+        templateNote:
+          '{{ title }} は、書き出すときに記事のタイトルに変わります。',
+      },
+    )
+  })
+
+  it('hides the destination change control when a published path differs from the target', async () => {
+    fileResponses.push(
+      response(
+        fileResponse({
+          published: {
+            path: 'archive/previous-entry.md',
+            date: '2031-01-02T14:05:00+09:00',
+          },
+        }),
+      ),
+    )
+    renderPublish()
+    await waitForButton('PR #14 を更新')
+
+    expectState(
+      {
+        destinationRow: document
+          .querySelector('section[aria-label="PR"] dl')
+          ?.children.item(1)?.textContent,
+        slugChange:
+          document.querySelector('button[aria-label="slug を変更"]') !== null,
+      },
+      {
+        destinationRow: 'example/blog · main',
+        slugChange: true,
+      },
+    )
+  })
+
+  it('rejects deleting or changing the published date in frontmatter', async () => {
+    const { publishedDate } = await renderPublishedDatedArticle()
+    await fillTextbox('frontmatter', 'title: "Edited article"')
+    const dateAfterDelete =
+      document.querySelector<HTMLTextAreaElement>('textarea')?.value
+    await fillTextbox(
+      'frontmatter',
+      `title: "Edited article"\ndate: 2034-08-09\ndate: 2035-09-10`,
+    )
+    const dateAfterChange =
+      document.querySelector<HTMLTextAreaElement>('textarea')?.value
+    expectState(
+      {
+        afterDelete: dateAfterDelete,
+        afterChange: dateAfterChange,
+        settingsUpdates,
+      },
+      {
+        afterDelete: `title: {{ title }}\ndate: ${publishedDate}`,
+        afterChange: `title: {{ title }}\ndate: ${publishedDate}`,
+        settingsUpdates: [],
+      },
+    )
+  })
+
+  it('ends slug editing after the selected destination reports a published path', async () => {
+    const alternateDestination: ExportDestination = {
+      ...destination,
+      id: 'alternate-site',
+      repository: 'example/notes',
+    }
+    fileResponses.push(response(fileResponse({ published: null })))
+    renderPublish({}, { destinations: [destination, alternateDestination] })
+    await waitForButton('PR #14 を更新')
+    await clickButton('slug を変更')
+
+    let resolvePublishedFileResponse: ((response: Response) => void) | undefined
+    pendingFileResponse = new Promise<Response>((resolve) => {
+      resolvePublishedFileResponse = resolve
+    })
+    await clickButton('変更')
+    await waitForReact(() => {
+      if (
+        document
+          .querySelector('[aria-label="公開先"]')
+          ?.getAttribute('aria-expanded') !== 'true'
+      ) {
+        throw new Error('Waiting for the alternate destination')
+      }
+    })
+    await act(async () => {
+      await userEvent.keyboard('{ArrowDown}')
+    })
+    await act(async () => {
+      await page.getByRole('option', { name: 'alternate-site' }).click()
+    })
+    await waitForReact(() => {
+      if (getFileRequestCount() !== 2)
+        throw new Error('Waiting for the selected destination check')
+    })
+    act(() => {
+      resolvePublishedFileResponse?.(
+        Response.json(
+          fileResponse({
+            content: contentFor('Old body'),
+            published: { path: 'posts/sample-entry.md', date: null },
+          }),
+        ),
+      )
+    })
+
+    await waitForReact(() => {
+      const button = buttonState('PR #14 を更新')
+      if (button === null || button.disabled)
+        throw new Error('Waiting for the published PR action to be enabled')
+    })
+
+    expect(readPublishedSlugState()).toEqual({
+      button: { label: 'PR #14 を更新', disabled: false },
+      slugRow: 'slugsample-entry公開済みのため変えられません',
+      destinationChange: null,
+    })
+  })
+
+  it('uses the published path and date in the correction payload', async () => {
+    const { publishedDate } = await renderPublishedDatedArticle()
+    await fillTextbox(
+      'frontmatter',
+      `title: "Edited article"\ndate: ${publishedDate}`,
+    )
+
+    await clickButton('PR #14 を更新')
+    await waitForReact(() => {
+      if (requests.filter(({ method }) => method === 'POST').length !== 1)
+        throw new Error('Waiting for the published article update')
+    })
+
+    expect(requests.filter(({ method }) => method === 'POST')).toEqual([
+      {
+        method: 'POST',
+        url: '/api/export/sample-site/articles/sample-article',
+        body: {
+          date: '2031-01-02',
+          slug: 'sample-entry',
+          content: contentFor(
+            '# Sample body',
+            `title: "Edited article"\ndate: ${publishedDate}`,
+          ),
+          sha: 'fictional-old-sha',
+        },
+      },
+    ])
+  })
+
+  it('keeps the date editable when the published article has no date', async () => {
+    const datedDestination: ExportDestination = {
+      ...destination,
+      path_template: 'posts/{date}-{slug}.md',
+    }
+    const publishedPath = 'posts/2031-01-02-sample-entry.md'
+    fileResponses.push(
+      response(
+        fileResponse({
+          path: publishedPath,
+          content: contentFor(
+            'Old body',
+            'title: "Sample article"\ndate: 2032-04-09',
+          ),
+          published: { path: publishedPath, date: null },
+        }),
+      ),
+    )
+    renderPublish(
+      {},
+      {
+        article: {
+          ...article,
+          exportFrontmatter: 'title: {{ title }}\ndate: 2032-04-09',
+        },
+        destinations: [datedDestination],
+      },
+    )
+    await waitForButton('PR #14 を更新')
+
+    expectState(
+      {
+        publishedMessage:
+          document.querySelector('section[aria-label="PR"]')
+            ?.previousElementSibling?.textContent ?? null,
+        slugRow: document
+          .querySelector('section[aria-label="PR"] dl')
+          ?.children.item(2)?.textContent,
+        dateNote:
+          [...document.querySelectorAll('p')].find((item) =>
+            item.textContent.startsWith('date は初回の公開日時'),
+          )?.textContent ?? null,
+        frontmatter:
+          document.querySelector<HTMLTextAreaElement>('textarea')?.value,
+      },
+      {
+        publishedMessage: null,
+        slugRow: 'slugsample-entry公開済みのため変えられません',
+        dateNote: null,
+        frontmatter: 'title: {{ title }}\ndate: 2032-04-09',
+      },
+    )
+
+    await fillTextbox(
+      'frontmatter',
+      'title: "Edited article"\ndate: 2034-08-09',
+    )
+    expect(
+      document.querySelector<HTMLTextAreaElement>('textarea')?.value,
+    ).toEqual('title: "Edited article"\ndate: 2034-08-09')
   })
 
   it('keeps the frontmatter editor mounted while retrying a failed initial article read', async () => {

@@ -664,6 +664,11 @@ describe('createSyncClient', () => {
       bodyIsEmpty: false,
       proposalCount: 5,
     })
+    expect(client.getArticleSummary(article.id, true)).toEqual({
+      memoCount: 0,
+      bodyIsEmpty: false,
+      proposalCount: 4,
+    })
     client.destroy()
   })
 

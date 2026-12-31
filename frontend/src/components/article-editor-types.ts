@@ -57,6 +57,7 @@ export class EditorNotReadyError extends Error {
 export interface ArticleEditorViewProps {
   articleId: string
   title: string
+  published?: boolean | undefined
   doc?: Y.Doc | undefined
   status?: { kind: 'loading' } | { kind: 'error'; message: string } | undefined
   layout?: ArticleEditorLayout

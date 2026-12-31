@@ -12,6 +12,7 @@ import type { Article, SyncClientApi, SyncState } from '#lib/sync-client'
 
 type ArticleEditorPageProps = {
   article: Article
+  published?: boolean | undefined
   client: SyncClientApi
   onBack: () => void
   error?: string | undefined
@@ -23,6 +24,7 @@ type ArticleEditorPageProps = {
 
 export function ArticleEditorPage({
   article,
+  published = false,
   client,
   onBack,
   error: syncError,
@@ -59,6 +61,7 @@ export function ArticleEditorPage({
     <ArticleEditorView
       key={article.id}
       articleId={article.id}
+      published={published}
       doc={doc}
       editorExtensions={editorExtensions}
       fetchOgp={getOgp}
