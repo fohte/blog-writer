@@ -22,7 +22,8 @@ let currentSlug: string | undefined
 const body = 'First paragraph.\n\nSecond paragraph.\n'
 
 function writeBodyProposal(id: string, original: string) {
-  const from = body.indexOf(original)
+  const currentBody = getBody(doc).toJSON()
+  const from = currentBody.indexOf(original)
   const position = (index: number, assoc: number): unknown =>
     Y.relativePositionToJSON(
       Y.createRelativePositionFromTypeIndex(getBody(doc), index, assoc),
@@ -147,7 +148,17 @@ function render({
 }
 
 function titleInput() {
-  return host.querySelector<HTMLInputElement>('input[aria-label="タイトル"]')
+  return host.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+    '[aria-label="タイトル"]',
+  )
+}
+
+function lineHeightRatio(element: HTMLElement) {
+  const { fontSize, lineHeight } = getComputedStyle(element)
+  const value = Number.parseFloat(lineHeight)
+  return (
+    lineHeight.endsWith('px') ? value / Number.parseFloat(fontSize) : value
+  ).toFixed(2)
 }
 
 function readTitleProposalSlugState() {
@@ -205,6 +216,15 @@ function readMobileProposalSlugGap() {
     ? slugRow.getBoundingClientRect().top -
         titleDiff.getBoundingClientRect().bottom
     : undefined
+}
+
+function readImageUploadErrorOutput(alert: HTMLElement) {
+  const alertRect = alert.getBoundingClientRect()
+  return {
+    message: alert.textContent,
+    leftInset: Math.round(alertRect.left),
+    rightInset: Math.round(window.innerWidth - alertRect.right),
+  }
 }
 
 /** What the writer can see about the suggestions, so one assertion covers the whole screen. */
@@ -381,6 +401,207 @@ afterEach(() => {
 })
 
 describe('title suggestions in the article editor', () => {
+  it('uses compact phone typography and grows a long title', async () => {
+    setBody(
+      doc,
+      '# Main heading\n\n## Supporting heading\n\n### Short detail\n\nA body paragraph.',
+    )
+    await page.viewport(375, 667)
+    render({
+      layout: 'mobile',
+      slug: 'field-notes',
+      title: 'A title that can grow as the writer types on a phone',
+    })
+    const phoneTitle = titleInput()
+    const slugRow = host.querySelector<HTMLElement>(
+      'button[aria-label="slug を変更"]',
+    )
+    if (!(phoneTitle instanceof HTMLTextAreaElement) || !slugRow)
+      throw new Error('The phone title or slug row did not mount')
+    const initialTitleRect = phoneTitle.getBoundingClientRect()
+    const titleLineHeight = Number.parseFloat(
+      getComputedStyle(phoneTitle).lineHeight,
+    )
+    const initialTitleHeight = initialTitleRect.height
+    const slugRowContainer = slugRow.parentElement
+    if (!slugRowContainer)
+      throw new Error('The phone slug row container did not mount')
+    const bodyContent = host.querySelector<HTMLElement>('.cm-content')
+    const bodyLine = Array.from(
+      host.querySelectorAll<HTMLElement>('.cm-line'),
+    ).find((line) => line.textContent.includes('A body paragraph.'))
+    if (!bodyContent || !bodyLine)
+      throw new Error('The phone body editor did not mount')
+    const bodyWalker = document.createTreeWalker(bodyLine, NodeFilter.SHOW_TEXT)
+    const bodyText = bodyWalker.nextNode()
+    if (!(bodyText instanceof Text))
+      throw new Error('The phone body text did not mount')
+    const bodyRange = document.createRange()
+    bodyRange.setStart(bodyText, 0)
+    bodyRange.setEnd(bodyText, 1)
+
+    await act(async () => {
+      await userEvent.fill(
+        phoneTitle,
+        'A much longer phone title that grows across several lines while the writer enters the full sentence. '.repeat(
+          2,
+        ),
+      )
+    })
+
+    await click('slug を変更')
+    const slugInput = host.querySelector<HTMLInputElement>(
+      'input[aria-label="slug"]',
+    )
+    if (!slugInput) throw new Error('The phone slug input did not mount')
+    const titleRect = phoneTitle.getBoundingClientRect()
+    const slugRowRect = slugRowContainer.getBoundingClientRect()
+    const bodyContentRect = bodyContent.getBoundingClientRect()
+    const bodyRightInset = Math.round(
+      window.innerWidth -
+        bodyContentRect.right +
+        Number.parseFloat(getComputedStyle(bodyContent).paddingRight),
+    )
+
+    const readOutput = () => ({
+      phoneTag: phoneTitle.tagName,
+      phoneTitleFontSize: getComputedStyle(phoneTitle).fontSize,
+      phoneTitleLineHeight: lineHeightRatio(phoneTitle),
+      phoneTitleWraps: initialTitleHeight > titleLineHeight + 1,
+      phoneTitleGrows: titleRect.height > initialTitleHeight + 1,
+      phoneTitleLeft: Math.round(titleRect.left),
+      phoneTitleRight: Math.round(window.innerWidth - titleRect.right),
+      titleSlugGap: Math.round(slugRowRect.top - titleRect.bottom),
+      slugRowLeft: Math.round(slugRowRect.left),
+      slugInputFontSize: getComputedStyle(slugInput).fontSize,
+      editorContentFontSize: getComputedStyle(bodyContent).fontSize,
+      bodyFontSize: getComputedStyle(bodyLine).fontSize,
+      bodyLineHeight: lineHeightRatio(bodyLine),
+      headingFontSizes: [1, 2, 3].map(
+        (level) =>
+          getComputedStyle(
+            host.querySelector<HTMLElement>(
+              `.cm-md-heading-${String(level)}`,
+            ) ?? bodyLine,
+          ).fontSize,
+      ),
+      headingLineHeights: [1, 2, 3].map((level) => {
+        const heading =
+          host.querySelector<HTMLElement>(`.cm-md-heading-${String(level)}`) ??
+          bodyLine
+        return lineHeightRatio(heading)
+      }),
+      bodyTextLeft: Math.round(bodyRange.getBoundingClientRect().left),
+      bodyRightInset,
+    })
+    expect(readOutput()).toEqual({
+      phoneTag: 'TEXTAREA',
+      phoneTitleFontSize: '22px',
+      phoneTitleLineHeight: '1.40',
+      phoneTitleWraps: true,
+      phoneTitleGrows: true,
+      phoneTitleLeft: 16,
+      phoneTitleRight: 16,
+      titleSlugGap: 0,
+      slugRowLeft: 16,
+      slugInputFontSize: '16px',
+      editorContentFontSize: '16px',
+      bodyFontSize: '15px',
+      bodyLineHeight: '1.75',
+      headingFontSizes: ['20px', '18px', '16px'],
+      headingLineHeights: ['1.45', '1.45', '1.45'],
+      bodyTextLeft: 16,
+      bodyRightInset: 16,
+    })
+  })
+
+  it('keeps a failed phone image upload error within the page inset', async () => {
+    await page.viewport(375, 667)
+    render({ layout: 'mobile' })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValue(new Error('Upload failed')),
+    )
+    const content = host.querySelector<HTMLElement>('.cm-content')
+    if (!content) throw new Error('The phone body editor did not mount')
+    const file = new File(['image data'], 'sample.png', { type: 'image/png' })
+    const transfer = new DataTransfer()
+    transfer.items.add(file)
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', { value: transfer })
+
+    await act(async () => {
+      content.dispatchEvent(event)
+      await vi.waitUntil(() => host.querySelector('[role="alert"]') !== null)
+    })
+
+    const alert = host.querySelector<HTMLElement>('[role="alert"]')
+    if (!alert) throw new Error('The image upload error did not mount')
+    expect(readImageUploadErrorOutput(alert)).toEqual({
+      message: '画像をアップロードできませんでした: 接続できませんでした。',
+      leftInset: 16,
+      rightInset: 16,
+    })
+  })
+
+  it('keeps the desktop title as a single-line input', () => {
+    render()
+
+    expect(titleInput()?.tagName).toBe('INPUT')
+  })
+
+  it('removes pasted title line breaks', async () => {
+    await page.viewport(375, 667)
+    render({ layout: 'mobile' })
+    const title = titleInput()
+    if (!(title instanceof HTMLTextAreaElement))
+      throw new Error('The phone title field did not mount')
+    await act(async () => {
+      await userEvent.fill(title, 'First line\nSecond line')
+    })
+    const readOutput = () => ({ title: title.value })
+    expect(readOutput()).toEqual({ title: 'First lineSecond line' })
+  })
+
+  it('lets Enter finish an IME composition and prevents an ordinary line break', async () => {
+    await page.viewport(375, 667)
+    render({ layout: 'mobile' })
+    const title = titleInput()
+    if (!(title instanceof HTMLTextAreaElement))
+      throw new Error('The phone title field did not mount')
+    const compositionEnter = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      isComposing: true,
+      key: 'Enter',
+    })
+    title.dispatchEvent(compositionEnter)
+    const safariCompositionEnter = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      key: 'Enter',
+    })
+    Object.defineProperty(safariCompositionEnter, 'keyCode', { value: 229 })
+    title.dispatchEvent(safariCompositionEnter)
+    const regularEnter = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      key: 'Enter',
+    })
+    title.dispatchEvent(regularEnter)
+
+    const readOutput = () => ({
+      compositionEnterPrevented: compositionEnter.defaultPrevented,
+      safariCompositionEnterPrevented: safariCompositionEnter.defaultPrevented,
+      regularEnterPrevented: regularEnter.defaultPrevented,
+    })
+    expect(readOutput()).toEqual({
+      compositionEnterPrevented: false,
+      safariCompositionEnterPrevented: false,
+      regularEnterPrevented: true,
+    })
+  })
+
   it('aligns the slug row with the title field', () => {
     render({ slug: 'field-notes' })
 
@@ -471,23 +692,29 @@ describe('title suggestions in the article editor', () => {
     },
   )
 
-  it('keeps phone body text 38 pixels from the viewport edge', async () => {
+  it('places the phone suggestion marker above body text with eight pixels of space', async () => {
     await page.viewport(375, 667)
-    writeBodyProposal('body', 'First paragraph.')
+    setBody(doc, 'First paragraph.\nSecond paragraph.\n')
+    writeBodyProposal('body', 'Second paragraph.')
     render({ layout: 'mobile' })
     const bodyContent = host.querySelector<HTMLElement>('.cm-content')
     const bodyView = bodyContent ? EditorView.findFromDOM(bodyContent) : null
     if (!bodyView) throw new Error('The article body editor did not mount')
     act(() => {
       bodyView.dispatch({
-        selection: { anchor: body.indexOf('Second paragraph.') + 1 },
+        selection: { anchor: 0 },
       })
     })
     await vi.waitFor(() => {
       expect(host.querySelector('.cm-suggestion-marker')).not.toBeNull()
     })
 
-    const bodyLine = host.querySelector<HTMLElement>('.cm-line')
+    const bodyLine = Array.from(
+      host.querySelectorAll<HTMLElement>('.cm-line'),
+    ).find((line) => line.textContent.includes('Second paragraph.'))
+    const previousLine = Array.from(
+      host.querySelectorAll<HTMLElement>('.cm-line'),
+    ).find((line) => line.textContent.includes('First paragraph.'))
     const marker = host.querySelector<HTMLElement>('.cm-suggestion-marker')
     const scroller = host.querySelector<HTMLElement>('.cm-scroller')
     const walker = bodyLine
@@ -500,29 +727,104 @@ describe('title suggestions in the article editor', () => {
     ) {
       textNode = walker?.nextNode() ?? null
     }
-    if (!(textNode instanceof Text) || !marker || !scroller)
+    if (
+      !(textNode instanceof Text) ||
+      !bodyLine ||
+      !previousLine ||
+      !marker ||
+      !scroller
+    )
       throw new Error('The article body text did not mount')
     const textRange = document.createRange()
     textRange.setStart(textNode, 0)
     textRange.setEnd(textNode, 1)
 
-    const textLeft = textRange.getBoundingClientRect().left
+    const textRect = textRange.getBoundingClientRect()
     const markerRect = marker.getBoundingClientRect()
+    const bodyLineRect = bodyLine.getBoundingClientRect()
+    const previousLineRect = previousLine.getBoundingClientRect()
     const scrollerRect = scroller.getBoundingClientRect()
     const readOutput = () => ({
-      bodyTextLeft: Math.round(textLeft),
-      bodyMarkerGap: Math.round(textLeft - markerRect.right),
+      bodyTextLeft: Math.round(textRect.left),
+      markerLeft: Math.round(markerRect.left),
+      markerBelowGap: Math.round(bodyLineRect.top - markerRect.bottom),
+      markerDoesNotOverlapPreviousLine:
+        markerRect.top >= previousLineRect.bottom,
       markerWithinViewport: markerRect.left >= 0,
       markerWithinScroller:
         markerRect.left >= scrollerRect.left + scroller.clientLeft,
     })
     expect(readOutput()).toEqual({
-      bodyTextLeft: 38,
-      bodyMarkerGap: 4,
+      bodyTextLeft: 16,
+      markerLeft: 16,
+      markerBelowGap: 8,
+      markerDoesNotOverlapPreviousLine: true,
       markerWithinViewport: true,
       markerWithinScroller: true,
     })
   })
+
+  it('shows phone body suggestion typography and keeps its outline inside the scroller', async () => {
+    await page.viewport(375, 667)
+    setBody(doc, 'First paragraph.\nSecond paragraph.\n')
+    writeBodyProposal('body', 'Second paragraph.')
+    render({ layout: 'mobile' })
+    await click('提案を開く')
+    await vi.waitFor(() => {
+      expect(host.querySelector('.cm-suggestion-block')).not.toBeNull()
+    })
+    const diff = host.querySelector<HTMLElement>('.cm-suggestion-block')
+    if (!diff) throw new Error('The phone body suggestion did not open')
+    const diffTypography = {
+      fontSize: getComputedStyle(diff).fontSize,
+      lineHeight: lineHeightRatio(diff),
+    }
+    const diffRect = diff.getBoundingClientRect()
+    const scroller = host.querySelector<HTMLElement>('.cm-scroller')
+    if (!scroller) throw new Error('The phone body scroller did not mount')
+    const scrollerRect = scroller.getBoundingClientRect()
+    const outlineFitsScroller =
+      diffRect.left - scrollerRect.left >= 9 &&
+      scrollerRect.right - diffRect.right >= 9
+
+    const readOutput = () => ({ diffTypography, outlineFitsScroller })
+    expect(readOutput()).toEqual({
+      diffTypography: { fontSize: '15px', lineHeight: '1.75' },
+      outlineFitsScroller: true,
+    })
+  })
+
+  it.each([
+    {
+      decision: '採用',
+      expectedBody: 'First paragraph.\nSecond paragraph. Revised.\n',
+      expectedStatus: 'accepted',
+    },
+    {
+      decision: '却下',
+      expectedBody: 'First paragraph.\nSecond paragraph.\n',
+      expectedStatus: 'rejected',
+    },
+  ])(
+    'can $decision a phone body suggestion',
+    async ({ decision, expectedBody, expectedStatus }) => {
+      await page.viewport(375, 667)
+      setBody(doc, 'First paragraph.\nSecond paragraph.\n')
+      writeBodyProposal('body', 'Second paragraph.')
+      render({ layout: 'mobile' })
+      await click('提案を開く')
+      await click(decision)
+
+      const readOutput = () => ({
+        body: getBody(doc).toJSON(),
+        statuses: statuses('proposals'),
+      })
+      expect(readOutput()).toEqual({
+        body: expectedBody,
+        statuses: { body: expectedStatus },
+      })
+    },
+  )
 
   it('keeps the slug row below the title while a title suggestion is open', async () => {
     writeTitleProposal('suggestion')
@@ -575,21 +877,35 @@ describe('title suggestions in the article editor', () => {
     })
   })
 
-  it('leaves 28 pixels between the phone title diff and the slug row', async () => {
+  it('leaves 34 pixels between the phone title diff and the slug row', async () => {
     writeTitleProposal('suggestion')
     render({ layout: 'mobile', slug: 'field-notes' })
     await openFromInput()
 
-    expect(readMobileProposalSlugGap()).toBe(28)
+    const titleDiff = host.querySelector<HTMLElement>(
+      '[aria-label="タイトルの提案"]',
+    )
+    if (!titleDiff) throw new Error('The phone title suggestion did not open')
+
+    const readOutput = () => ({
+      gap: readMobileProposalSlugGap(),
+      fontSize: getComputedStyle(titleDiff).fontSize,
+      lineHeight: lineHeightRatio(titleDiff),
+    })
+    expect(readOutput()).toEqual({
+      gap: 34,
+      fontSize: '22px',
+      lineHeight: '1.40',
+    })
   })
 
-  it('leaves 28 pixels between paired phone title and slug differences', async () => {
+  it('leaves 34 pixels between paired phone title and slug differences', async () => {
     writeTitleProposal('pair', { replacement: 'paired-title' })
     writeSlugProposal('pair', { replacement: 'paired-slug' })
     render({ layout: 'mobile', slug: 'old-slug' })
     await click('タイトルと slug の提案を開く')
 
-    expect(readMobileProposalSlugGap()).toBe(28)
+    expect(readMobileProposalSlugGap()).toBe(34)
   })
 
   it('accepts the newest suggestion with Tab and rejects the rest', async () => {
