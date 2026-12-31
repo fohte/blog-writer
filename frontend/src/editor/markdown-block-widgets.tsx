@@ -34,8 +34,10 @@ import {
 } from '#editor/markdown-block-widget-preservation'
 import {
   childNodes,
+  hasMarkdownTablePreview,
   imageData,
   type MarkdownSyntaxNode,
+  mermaidCodeText,
   selectionTouches,
 } from '#editor/markdown-block-widget-utils'
 import {
@@ -163,6 +165,7 @@ function buildBlockWidgetDecorations(
 
   while (cursor.next()) {
     if (cursor.name === 'Table') {
+      if (!hasMarkdownTablePreview(cursor.node)) continue
       const table = markdownTable(state, cursor.node)
       const range = { from: cursor.from, to: cursor.to }
       if (
@@ -232,17 +235,8 @@ function buildBlockWidgetDecorations(
     }
 
     if (cursor.name === 'FencedCode') {
-      const codeInfo = childNodes(cursor.node).find(
-        (child) => child.name === 'CodeInfo',
-      )
-      const codeText = childNodes(cursor.node).find(
-        (child) => child.name === 'CodeText',
-      )
-      if (
-        codeInfo &&
-        codeText &&
-        state.doc.sliceString(codeInfo.from, codeInfo.to).trim() === 'mermaid'
-      ) {
+      const codeText = mermaidCodeText(state, cursor.node)
+      if (codeText) {
         const source = state.doc
           .sliceString(codeText.from, codeText.to)
           .trimEnd()

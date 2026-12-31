@@ -177,8 +177,32 @@ describe('suggestion acceptance cursor', () => {
     })
   })
 
+  it('keeps the cursor at accepted text end when its replacement uses CRLF', () => {
+    const source = 'Old paragraph.\n\nTail paragraph.'
+    const replacement = 'Accepted paragraph.\r\n'
+    const { body, view } = editorFor(
+      source,
+      0,
+      'Old paragraph.'.length,
+      replacement,
+    )
+
+    act(() => {
+      dispatchKey(view, 'Tab')
+    })
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      cursor: view.state.selection.main.head,
+    })
+    expect(readOutput()).toEqual({
+      body: 'Accepted paragraph.\n\n\nTail paragraph.',
+      cursor: 'Accepted paragraph.'.length,
+    })
+  })
+
   it.each(blockFixtures)(
-    'keeps the cursor out of a following $name block',
+    'moves to the blank line after a $name block that ends the accepted text',
     ({ block }) => {
       const source = 'Old paragraph.\n\nTail paragraph.'
       const from = 0
@@ -204,6 +228,55 @@ describe('suggestion acceptance cursor', () => {
       })
     },
   )
+
+  it('keeps the cursor at accepted text end before a regular code block', () => {
+    const source = 'Old paragraph.\n\nTail paragraph.'
+    const replacement = 'Accepted paragraph.\n\n```ts\nconst value = 1\n```'
+    const { body, view } = editorFor(
+      source,
+      0,
+      'Old paragraph.'.length,
+      replacement,
+    )
+
+    act(() => {
+      dispatchKey(view, 'Tab')
+    })
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      cursor: view.state.selection.main.head,
+    })
+    expect(readOutput()).toEqual({
+      body: `${replacement}\n\nTail paragraph.`,
+      cursor: replacement.length,
+    })
+  })
+
+  it('keeps the cursor at accepted text end before an invalid CardLink', () => {
+    const source = 'Old paragraph.\n\nTail paragraph.'
+    const replacement =
+      'Accepted paragraph.\n\n<CardLink href="javascript:alert(1)" />'
+    const { body, view } = editorFor(
+      source,
+      0,
+      'Old paragraph.'.length,
+      replacement,
+    )
+
+    act(() => {
+      dispatchKey(view, 'Tab')
+    })
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      cursor: view.state.selection.main.head,
+    })
+    expect(readOutput()).toEqual({
+      body: `${replacement}\n\nTail paragraph.`,
+      cursor: replacement.length,
+    })
+  })
 
   it('uses the preceding blank line when the accepted block ends the document', () => {
     const card = '<CardLink href="https://example.test/card" />'

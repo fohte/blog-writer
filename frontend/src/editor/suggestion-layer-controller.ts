@@ -199,8 +199,13 @@ export class SuggestionLayerController {
       insert: suggestion.replacement,
     }
     const preview = view.state.update({ changes })
-    const replacementEnd =
-      suggestion.from + suggestion.replacement.replace(/[\r\n]+$/u, '').length
+    let replacementEnd = preview.changes.mapPos(suggestion.to, 1)
+    while (
+      replacementEnd > suggestion.from &&
+      /[\r\n]/u.test(preview.state.sliceDoc(replacementEnd - 1, replacementEnd))
+    ) {
+      replacementEnd -= 1
+    }
     const cursor = acceptedSuggestionCursor(preview.state, replacementEnd)
 
     view.dispatch({
