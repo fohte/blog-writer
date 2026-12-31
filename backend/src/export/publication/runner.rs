@@ -29,21 +29,32 @@ pub(super) async fn run(
     }
 
     loop {
-        let mut delay = service.inner.timing.poll_interval;
+        let delay = service.inner.timing.poll_interval;
         if timed_out(&progress, service.inner.timing.timeout) {
-            finish(
-                &service,
-                &article_id,
-                &mut progress,
-                PublicationStatus::Failed,
-                Some(failure(
-                    PublicationFailureKind::Timeout,
-                    "Publication exceeded its 60 minute limit".to_owned(),
-                    Vec::new(),
-                    Vec::new(),
-                )),
-            )
-            .await;
+            if pull_is_merged(&service, &progress).await {
+                finish(
+                    &service,
+                    &article_id,
+                    &mut progress,
+                    PublicationStatus::Published,
+                    None,
+                )
+                .await;
+            } else {
+                finish(
+                    &service,
+                    &article_id,
+                    &mut progress,
+                    PublicationStatus::Failed,
+                    Some(failure(
+                        PublicationFailureKind::Timeout,
+                        "Publication exceeded its 60 minute limit".to_owned(),
+                        Vec::new(),
+                        Vec::new(),
+                    )),
+                )
+                .await;
+            }
             return;
         }
         match tick(
@@ -57,13 +68,6 @@ pub(super) async fn run(
         {
             Ok(Tick::Continue) => {
                 connection_failed_at = None;
-            }
-            Ok(Tick::ContinueAfter(wait)) => {
-                connection_failed_at = None;
-                let elapsed = Duration::from_secs(
-                    unix_seconds().saturating_sub(progress.started_at).max(0) as u64,
-                );
-                delay = wait.min(service.inner.timing.timeout.saturating_sub(elapsed));
             }
             Ok(Tick::Published) => {
                 finish(
@@ -87,8 +91,13 @@ pub(super) async fn run(
                 .await;
                 return;
             }
-            Err(StepError::Connection(details)) => {
-                stable_snapshot = None;
+            Err(StepError::Connection {
+                details,
+                reset_stable_snapshot,
+            }) => {
+                if reset_stable_snapshot {
+                    stable_snapshot = None;
+                }
                 let failed_at = connection_failed_at.get_or_insert_with(Instant::now);
                 if failed_at.elapsed() >= service.inner.timing.connection_grace {
                     finish(
@@ -107,23 +116,41 @@ pub(super) async fn run(
                     return;
                 }
             }
-            Err(StepError::RateLimited(wait)) => {
-                stable_snapshot = None;
-                connection_failed_at = None;
-                let elapsed = Duration::from_secs(
-                    unix_seconds().saturating_sub(progress.started_at).max(0) as u64,
-                );
-                delay = wait
-                    .max(service.inner.timing.poll_interval)
-                    .min(service.inner.timing.timeout.saturating_sub(elapsed));
-                tracing::warn!(
-                    article_id,
-                    wait_seconds = delay.as_secs(),
-                    "GitHub rate limit active; delaying publication"
-                );
-            }
         }
         sleep(delay).await;
+    }
+}
+
+async fn pull_is_merged(service: &PublicationService, progress: &PublicationProgress) -> bool {
+    let Some(destination) = service
+        .inner
+        .export
+        .destinations()
+        .iter()
+        .find(|destination| destination.id == progress.destination_id)
+    else {
+        tracing::warn!(
+            destination_id = progress.destination_id,
+            "could not check pull request before publication timeout"
+        );
+        return false;
+    };
+    match service
+        .inner
+        .export
+        .pull_for_publication(destination, progress.pull_number)
+        .await
+    {
+        Ok(pull) => pull.merged,
+        Err(error) => {
+            tracing::warn!(
+                destination_id = progress.destination_id,
+                pull_number = progress.pull_number,
+                %error,
+                "could not check pull request before publication timeout"
+            );
+            false
+        }
     }
 }
 

@@ -18,7 +18,6 @@ pub(crate) struct PublicationProgress {
     pub pull_number: u64,
     pub pull_url: String,
     pub slug: String,
-    pub published_at: String,
     pub date_to_apply: Option<String>,
     pub path: String,
     pub article_paths: Vec<String>,
@@ -93,27 +92,43 @@ pub(super) async fn get(
     article_id: &str,
 ) -> Result<Option<PublicationProgress>, PublicationStateError> {
     let document = sync.open_document(ARTICLE_INDEX_ID).await?;
-    let doc = decode_document(&document.encode_state().await)?;
+    let doc = match decode_document(&document.encode_state().await) {
+        Ok(doc) => doc,
+        Err(PublicationStateError::InvalidState) => {
+            tracing::warn!(article_id, "skipping invalid publication state");
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
+    };
     let transaction = doc.transact();
     let Some(article) = article_map(&transaction, article_id) else {
         return Err(PublicationStateError::ArticleMissing);
     };
-    let Some(Out::Any(Any::Map(value))) = article.get(&transaction, PUBLICATION_KEY) else {
+    let Some(value) = article.get(&transaction, PUBLICATION_KEY) else {
         return Ok(None);
     };
-    let value = Any::Map(value);
-    serde_json::from_value(
-        serde_json::to_value(value).map_err(|_| PublicationStateError::InvalidState)?,
-    )
-    .map(Some)
-    .map_err(|_| PublicationStateError::InvalidState)
+    let Out::Any(Any::Map(value)) = value else {
+        tracing::warn!(
+            article_id,
+            "skipping publication state with an invalid shape"
+        );
+        return Ok(None);
+    };
+    Ok(parse_progress(article_id, Any::Map(value)))
 }
 
 pub(super) async fn all_running(
     sync: &SyncService,
 ) -> Result<Vec<(String, PublicationProgress)>, PublicationStateError> {
     let document = sync.open_document(ARTICLE_INDEX_ID).await?;
-    let doc = decode_document(&document.encode_state().await)?;
+    let doc = match decode_document(&document.encode_state().await) {
+        Ok(doc) => doc,
+        Err(PublicationStateError::InvalidState) => {
+            tracing::warn!("skipping publication recovery because article-index is invalid");
+            return Ok(Vec::new());
+        }
+        Err(error) => return Err(error),
+    };
     let transaction = doc.transact();
     let Some(articles) = transaction.get_map(ARTICLES_MAP) else {
         return Ok(Vec::new());
@@ -123,19 +138,41 @@ pub(super) async fn all_running(
         let Ok(article) = MapRef::try_from(entry) else {
             continue;
         };
-        let Some(Out::Any(Any::Map(value))) = article.get(&transaction, PUBLICATION_KEY) else {
+        let Some(value) = article.get(&transaction, PUBLICATION_KEY) else {
             continue;
         };
-        let value = Any::Map(value);
-        let progress: PublicationProgress = serde_json::from_value(
-            serde_json::to_value(value).map_err(|_| PublicationStateError::InvalidState)?,
-        )
-        .map_err(|_| PublicationStateError::InvalidState)?;
+        let Out::Any(Any::Map(value)) = value else {
+            tracing::warn!(
+                article_id,
+                "skipping publication state with an invalid shape"
+            );
+            continue;
+        };
+        let Some(progress) = parse_progress(article_id, Any::Map(value)) else {
+            continue;
+        };
         if progress.status == PublicationStatus::Running {
             running.push((article_id.to_owned(), progress));
         }
     }
     Ok(running)
+}
+
+fn parse_progress(article_id: &str, value: Any) -> Option<PublicationProgress> {
+    let value = match serde_json::to_value(value) {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::warn!(article_id, %error, "skipping invalid publication state");
+            return None;
+        }
+    };
+    match serde_json::from_value(value) {
+        Ok(progress) => Some(progress),
+        Err(error) => {
+            tracing::warn!(article_id, %error, "skipping invalid publication state");
+            None
+        }
+    }
 }
 
 pub(super) async fn put(
@@ -231,7 +268,7 @@ mod tests {
 
     use super::{
         FailedCheck, PublicationFailure, PublicationFailureKind, PublicationProgress,
-        PublicationStage, PublicationStatus, get, put,
+        PublicationStage, PublicationStatus, all_running, get, put,
     };
 
     type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
@@ -262,7 +299,6 @@ mod tests {
             pull_number: 7,
             pull_url: "https://example.test/pull/7".to_owned(),
             slug: "example-article".to_owned(),
-            published_at: "2030-07-11T09:30:00+09:00".to_owned(),
             date_to_apply: Some("2030-07-11T09:30:00+09:00".to_owned()),
             path: "posts/example-article.mdx".to_owned(),
             article_paths: vec!["posts/example-article.mdx".to_owned()],
@@ -295,6 +331,33 @@ mod tests {
         let before = document.encode_state().await;
         put(&sync, "article-example", &progress).await?;
         assert_eq!(document.encode_state().await, before);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn skips_invalid_progress_during_reads_and_recovery() -> TestResult {
+        let pool = db::initialize(Some("sqlite::memory:")).await?;
+        let sync = SyncService::new(pool)?;
+        let doc = Doc::new();
+        let articles = doc.get_or_insert_map("articles");
+        let article = articles.insert(
+            &mut doc.transact_mut(),
+            "article-example",
+            MapPrelim::default(),
+        );
+        let publication =
+            article.insert(&mut doc.transact_mut(), "publication", MapPrelim::default());
+        publication.insert(&mut doc.transact_mut(), "status", "unknown");
+        let update = doc
+            .transact()
+            .encode_state_as_update_v1(&StateVector::default());
+        sync.open_document("article-index")
+            .await?
+            .apply_update(&update)
+            .await?;
+
+        assert_eq!(get(&sync, "article-example").await?, None);
+        assert_eq!(all_running(&sync).await?, Vec::new());
         Ok(())
     }
 }

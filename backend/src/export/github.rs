@@ -9,7 +9,6 @@ mod publication;
 pub(crate) mod publication_flow;
 mod published_article;
 mod pulls;
-mod rate_limit;
 
 pub(crate) use frontmatter_images::FrontmatterFieldImage;
 pub(crate) use preview::ArticlePreview;
@@ -19,8 +18,6 @@ use std::{fs, sync::Arc, time::Duration};
 use reqwest::{Client, Method, RequestBuilder, Response, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-
-use rate_limit::{is_rate_limited, rate_limit_delay};
 
 use crate::{
     config::{ExportConfig, ExportDestination, valid_export_date, valid_export_slug},
@@ -39,11 +36,6 @@ pub struct ExportService {
     config: ExportConfig,
     client: Client,
     github_api_url: String,
-}
-
-pub(super) struct PublicReadResponse {
-    pub response: Response,
-    pub anonymous: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,8 +75,6 @@ pub enum ExportError {
     TokenExchangeStatus(u16),
     #[error("remote API returned HTTP status {0}")]
     HttpStatus(u16),
-    #[error("GitHub's public API rate limit is active")]
-    RateLimited(Duration),
     #[error("HTTP client initialization failed")]
     HttpClient,
     #[error("GitHub API request failed")]
@@ -393,43 +383,6 @@ impl ExportService {
             .request(method, url)
             .bearer_auth(token)
             .header("Accept", GITHUB_ACCEPT)
-    }
-
-    pub(super) async fn public_read_github(
-        &self,
-        method: Method,
-        url: Url,
-        token: &str,
-    ) -> Result<PublicReadResponse, ExportError> {
-        let response = self
-            .send_github(self.github_request(method.clone(), url.clone(), token))
-            .await?;
-        if is_rate_limited(&response) {
-            return Err(ExportError::RateLimited(rate_limit_delay(&response)));
-        }
-        if !matches!(
-            response.status(),
-            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
-        ) {
-            return Ok(PublicReadResponse {
-                response,
-                anonymous: false,
-            });
-        }
-        let response = self
-            .send_github(
-                self.client
-                    .request(method, url)
-                    .header("Accept", GITHUB_ACCEPT),
-            )
-            .await?;
-        if is_rate_limited(&response) {
-            return Err(ExportError::RateLimited(rate_limit_delay(&response)));
-        }
-        Ok(PublicReadResponse {
-            response,
-            anonymous: true,
-        })
     }
 
     async fn send_github(&self, request: RequestBuilder) -> Result<Response, ExportError> {

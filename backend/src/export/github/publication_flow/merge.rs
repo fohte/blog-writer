@@ -90,6 +90,9 @@ impl ExportService {
                 .map(MergeRequestResult::Existing)
                 .ok_or(ExportError::InvalidResponse);
         }
+        if response.status() == StatusCode::TOO_MANY_REQUESTS {
+            return Err(ExportError::GitHubRequest);
+        }
         if !response.status().is_success() {
             let status = response.status();
             let body = response
@@ -124,16 +127,8 @@ impl ExportService {
         let response = self
             .send_github(self.github_request(Method::GET, url, &token))
             .await?;
-        let status = response.status();
-        if !status.is_success() {
-            if status.is_client_error() {
-                let body = response
-                    .text()
-                    .await
-                    .map_err(|_| ExportError::GitHubRequest)?;
-                return Ok(MergeResult::Failed(error_message(&body)));
-            }
-            return Err(ExportError::HttpStatus(status.as_u16()));
+        if !response.status().is_success() {
+            return Err(ExportError::GitHubRequest);
         }
         let response = response
             .json::<MergeResponse>()

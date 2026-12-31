@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use crate::{
     config::ExportDestination,
     export::github::publication_flow::{
@@ -17,14 +15,31 @@ pub(super) type StableSnapshot = Option<(String, CheckSnapshot)>;
 
 pub(super) enum Tick {
     Continue,
-    ContinueAfter(Duration),
     Published,
     Failed(PublicationFailure),
 }
 
 pub(super) enum StepError {
-    Connection(String),
-    RateLimited(Duration),
+    Connection {
+        details: String,
+        reset_stable_snapshot: bool,
+    },
+}
+
+impl StepError {
+    fn connection(error: impl ToString) -> Self {
+        Self::Connection {
+            details: error.to_string(),
+            reset_stable_snapshot: true,
+        }
+    }
+
+    fn merge_connection(error: impl ToString) -> Self {
+        Self::Connection {
+            details: error.to_string(),
+            reset_stable_snapshot: false,
+        }
+    }
 }
 
 struct MergeReconciliation<'a> {
@@ -47,15 +62,13 @@ pub(super) async fn tick(
         .iter()
         .find(|destination| destination.id == progress.destination_id)
         .cloned()
-        .ok_or_else(|| {
-            StepError::Connection("Export destination is no longer configured".to_owned())
-        })?;
+        .ok_or_else(|| StepError::connection("Export destination is no longer configured"))?;
     let pull = service
         .inner
         .export
         .pull_for_publication(&destination, progress.pull_number)
         .await
-        .map_err(|error| StepError::Connection(error.to_string()))?;
+        .map_err(StepError::connection)?;
     if let Some(terminal) = pull_terminal_result(&pull) {
         return Ok(terminal);
     }
@@ -99,7 +112,7 @@ pub(super) async fn tick(
                 )));
             }
             Err(ReflectionError::GitHub(error)) => {
-                return Err(StepError::Connection(error.to_string()));
+                return Err(StepError::connection(error));
             }
         }
     }
@@ -118,7 +131,7 @@ pub(super) async fn tick(
             .export
             .publication_merge_result(&destination, progress.pull_number, &uuid)
             .await
-            .map_err(|error| StepError::Connection(error.to_string()))?;
+            .map_err(StepError::merge_connection)?;
         return match result {
             MergeResult::Pending => Ok(Tick::Continue),
             MergeResult::Merged => Ok(Tick::Published),
@@ -155,7 +168,7 @@ pub(super) async fn tick(
             &progress.article_paths,
         )
         .await
-        .map_err(|error| StepError::Connection(error.to_string()))?;
+        .map_err(StepError::connection)?;
     if let Some(failure) = change_failure(
         changes,
         "The article file changed after the confirmed commit",
@@ -171,31 +184,10 @@ pub(super) async fn tick(
         .export
         .publication_check_snapshot(&destination, &pull.head_oid)
         .await
-        .map_err(|error| match error {
-            crate::export::ExportError::RateLimited(wait) => StepError::RateLimited(wait),
-            error => StepError::Connection(error.to_string()),
-        })?;
-    let poll_interval = super::super::pacing::anonymous_poll_interval(
-        snapshot.anonymous_requests,
-        service
-            .inner
-            .active_articles
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .len(),
-        service.inner.timing.poll_interval,
-    );
+        .map_err(StepError::connection)?;
     progress.checks_done = snapshot.completed;
     progress.checks_total = snapshot.total;
     persist(service, article_id, progress).await;
-    if !snapshot.ready {
-        *stable_snapshot = None;
-        return Ok(Tick::ContinueAfter(poll_interval));
-    }
-    if stable_snapshot.as_ref() != Some(&(pull.head_oid.clone(), snapshot.clone())) {
-        *stable_snapshot = Some((pull.head_oid.clone(), snapshot));
-        return Ok(Tick::ContinueAfter(poll_interval));
-    }
     if !snapshot.failures.is_empty() {
         return Ok(Tick::Failed(failure(
             PublicationFailureKind::CheckFailure,
@@ -204,13 +196,21 @@ pub(super) async fn tick(
             snapshot.failures,
         )));
     }
+    if !snapshot.ready {
+        *stable_snapshot = None;
+        return Ok(Tick::Continue);
+    }
+    if stable_snapshot.as_ref() != Some(&(pull.head_oid.clone(), snapshot.clone())) {
+        *stable_snapshot = Some((pull.head_oid.clone(), snapshot));
+        return Ok(Tick::Continue);
+    }
 
     let latest_pull = service
         .inner
         .export
         .pull_for_publication(&destination, progress.pull_number)
         .await
-        .map_err(|error| StepError::Connection(error.to_string()))?;
+        .map_err(StepError::connection)?;
     if let Some(terminal) = pull_terminal_result(&latest_pull) {
         return Ok(terminal);
     }
@@ -230,7 +230,7 @@ pub(super) async fn tick(
             &progress.article_paths,
         )
         .await
-        .map_err(|error| StepError::Connection(error.to_string()))?;
+        .map_err(StepError::connection)?;
     if let Some(failure) = change_failure(final_changes, "The article file changed before merge") {
         return Ok(Tick::Failed(failure));
     }
@@ -242,7 +242,7 @@ pub(super) async fn tick(
         .export
         .request_publication_merge(&destination, progress.pull_number, &latest_pull.head_oid)
         .await
-        .map_err(|error| StepError::Connection(error.to_string()))?;
+        .map_err(StepError::merge_connection)?;
     match request {
         MergeRequestResult::Accepted(uuid) | MergeRequestResult::Existing(uuid) => {
             *merge_request = Some((latest_pull.head_oid, uuid));
@@ -287,7 +287,7 @@ async fn reconcile_merge_result(
         .export
         .pull_for_publication(destination, progress.pull_number)
         .await
-        .map_err(|error| StepError::Connection(error.to_string()))?;
+        .map_err(StepError::connection)?;
     if let Some(terminal) = pull_terminal_result(&pull) {
         return Ok(terminal);
     }

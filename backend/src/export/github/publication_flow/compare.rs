@@ -52,7 +52,7 @@ impl ExportService {
             let mut unexpected = BTreeSet::new();
             let mut article_changed = false;
             for path in paths {
-                if article_paths.contains(path.as_str()) || destination.matches_file_path(&path) {
+                if article_paths.contains(path.as_str()) {
                     article_changed = true;
                 } else if !destination.is_generated_path(&path) {
                     unexpected.insert(path);
