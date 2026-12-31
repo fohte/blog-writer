@@ -392,10 +392,12 @@ async function waitForButtonFocus(name: string) {
   })
 }
 
-async function waitForPreviewPolling() {
+async function waitForPreviewPolling(expectedTimerCount = 1) {
   await waitForReact(() => {
-    if (vi.getTimerCount() !== 1) {
-      throw new Error('Waiting for preview polling to start')
+    if (vi.getTimerCount() !== expectedTimerCount) {
+      throw new Error(
+        `Waiting for ${String(expectedTimerCount)} preview polling timers`,
+      )
     }
   })
 }
@@ -2868,6 +2870,7 @@ describe('ArticlePublishContainer', () => {
       .find((text) =>
         text.includes('preview と OG 画像は、いま PR に入っている内容です。'),
       )
+    await waitForPreviewPolling(0)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(15_000)
     })
