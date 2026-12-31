@@ -849,6 +849,44 @@ describe('ArticlePublishContainer', () => {
     )
   })
 
+  it('keeps the frontmatter editor open when a slug change matches GitHub', async () => {
+    fileResponses.push(
+      response(fileResponse({ content: contentFor('# Sample body') })),
+      response(fileResponse({ content: contentFor('# Sample body') })),
+    )
+    renderPublish({ exportSlug: 'other-entry' })
+    await waitForButton('PR #14 を更新')
+    await clickButton('slug を変更')
+    await fillTextbox('slug', 'sample-entry')
+    await act(async () => userEvent.keyboard('{Enter}'))
+    await waitForText(
+      'section[aria-label="PR"] p',
+      'PR #14 は本文と同じ内容です (08:16 に更新)。 内容を閉じる',
+    )
+
+    expectState(
+      {
+        editor: document.querySelector<HTMLTextAreaElement>('textarea')?.value,
+        fileRequestCount: getFileRequestCount(),
+        closeAction: buttonState('内容を閉じる'),
+        publishAction: buttonState('PR #14 を更新'),
+        settingsUpdates,
+      },
+      {
+        editor: articleFrontmatter,
+        fileRequestCount: 2,
+        closeAction: { label: '内容を閉じる', disabled: false },
+        publishAction: null,
+        settingsUpdates: [
+          {
+            id: 'sample-article',
+            settings: { exportSlug: 'sample-entry' },
+          },
+        ],
+      },
+    )
+  })
+
   it('reads the destination after a missing date is entered', async () => {
     const datedDestination: ExportDestination = {
       ...destination,
@@ -1138,7 +1176,45 @@ describe('ArticlePublishContainer', () => {
   it('lets the user select a configured destination after the saved one is unavailable', async () => {
     renderPublish({ exportDestinationId: 'removed-site' })
     await waitForReact(() => {
-      if (document.querySelector('[role="option"]') === null) {
+      if (
+        document.querySelector('[aria-label="公開先"]') === null ||
+        document.querySelector('[role="status"]')?.textContent !==
+          '保存済みの公開先は利用できません。公開先を選び直してください。'
+      ) {
+        throw new Error('Waiting for the unavailable destination message')
+      }
+    })
+    expectState(
+      {
+        destination:
+          document.querySelector('[aria-label="公開先"]')?.textContent,
+        fileRequestCount: getFileRequestCount(),
+        options: document.querySelectorAll('[role="option"]').length,
+        settingsUpdates,
+        statusMessages: [...document.querySelectorAll('[role="status"]')].map(
+          ({ textContent }) => textContent,
+        ),
+      },
+      {
+        destination: '公開先を選択',
+        fileRequestCount: 0,
+        options: 0,
+        settingsUpdates: [],
+        statusMessages: [
+          '保存済みの公開先は利用できません。公開先を選び直してください。',
+        ],
+      },
+    )
+    await act(async () => {
+      await userEvent.click(page.getByRole('combobox', { name: '公開先' }))
+      await userEvent.keyboard('{ArrowDown}')
+    })
+    await waitForReact(() => {
+      if (
+        document
+          .querySelector('[aria-label="公開先"]')
+          ?.getAttribute('aria-expanded') !== 'true'
+      ) {
         throw new Error('Waiting for the available destination')
       }
     })
@@ -1678,11 +1754,8 @@ describe('ArticlePublishContainer', () => {
       }),
       response(
         fileResponse({
-          path: 'posts/2026-01-15-sample-entry.md',
-          content: contentFor(
-            'Concurrent body',
-            'title: "Sample article"\ndate: "2026-01-15"',
-          ),
+          path: null,
+          content: contentFor('Concurrent body', 'title: "Sample article"'),
           sha: 'fictional-latest-sha',
         }),
       ),

@@ -15,7 +15,7 @@ let slugChanges: Array<string | undefined>
 function renderSlug(initialSlug: string) {
   function Harness() {
     const [slug, setSlug] = useState(initialSlug)
-    const [editing, setEditing] = useState(false)
+    const [editing, setEditing] = useState(initialSlug === '')
     updateRemoteSlug = setSlug
 
     return (
@@ -64,6 +64,19 @@ function readRemoteUpdateOutput(
   editingState: ReturnType<typeof readState>,
 ) {
   return { closedState, editingState, afterCancel: readState() }
+}
+
+function readUntouchedRemoteEditOutput(
+  editingState: ReturnType<typeof readState>,
+) {
+  return { editingState, afterBlur: readState() }
+}
+
+function readRemoteUpdateSequenceOutput(
+  afterSave: ReturnType<typeof readState>,
+  afterRemoteUnset: ReturnType<typeof readState>,
+) {
+  return { afterSave, afterRemoteUnset, afterRemoteValue: readState() }
 }
 
 async function openEditor() {
@@ -133,6 +146,22 @@ describe('ArticlePublishSlug', () => {
       inputValue: undefined,
       error: undefined,
       changes: ['blurred-post'],
+    })
+  })
+
+  it('saves the original slug again after clearing it', async () => {
+    renderSlug('sample-post')
+    await openEditor()
+    await fillSlug('')
+    await press('{Enter}')
+    await fillSlug('sample-post')
+    await press('{Enter}')
+
+    expect(readState()).toEqual({
+      displayedSlug: 'sample-post',
+      inputValue: undefined,
+      error: undefined,
+      changes: [undefined, 'sample-post'],
     })
   })
 
@@ -272,16 +301,40 @@ describe('ArticlePublishSlug', () => {
     })
   })
 
-  it('syncs remote updates into an untouched open editor', async () => {
+  it('closes an untouched editor after applying a remote slug without saving', async () => {
     renderSlug('sample-post')
     await openEditor()
     act(() => {
       updateRemoteSlug('remote-post')
     })
+    const editingState = readState()
+    blurInput()
+
+    expect(readUntouchedRemoteEditOutput(editingState)).toEqual({
+      editingState: {
+        displayedSlug: undefined,
+        inputValue: 'remote-post',
+        error: undefined,
+        changes: [],
+      },
+      afterBlur: {
+        displayedSlug: 'remote-post',
+        inputValue: undefined,
+        error: undefined,
+        changes: [],
+      },
+    })
+  })
+
+  it('shows a remote slug in display mode when the unset editor was untouched', () => {
+    renderSlug('')
+    act(() => {
+      updateRemoteSlug('remote-post')
+    })
 
     expect(readState()).toEqual({
-      displayedSlug: undefined,
-      inputValue: 'remote-post',
+      displayedSlug: 'remote-post',
+      inputValue: undefined,
       error: undefined,
       changes: [],
     })
@@ -301,23 +354,39 @@ describe('ArticlePublishSlug', () => {
     })
   })
 
-  it('keeps the remote value when the edited draft returns to its starting value', async () => {
-    renderSlug('sample-post')
-    await openEditor()
-    await fillSlug('edited-post')
-    act(() => {
-      updateRemoteSlug('remote-post')
-    })
-    await fillSlug('sample-post')
-    await press('{Enter}')
+  it.each([
+    {
+      name: 'a saved slug',
+      initialSlug: 'sample-post',
+      editedSlug: 'edited-post',
+      restoredSlug: 'sample-post',
+    },
+    {
+      name: 'an unset slug',
+      initialSlug: '',
+      editedSlug: 'temporary-post',
+      restoredSlug: '',
+    },
+  ])(
+    'keeps the remote value when editing $name back to its starting value',
+    async ({ initialSlug, editedSlug, restoredSlug }) => {
+      renderSlug(initialSlug)
+      if (initialSlug !== '') await openEditor()
+      await fillSlug(editedSlug)
+      act(() => {
+        updateRemoteSlug('remote-post')
+      })
+      await fillSlug(restoredSlug)
+      await press('{Enter}')
 
-    expect(readState()).toEqual({
-      displayedSlug: 'remote-post',
-      inputValue: undefined,
-      error: undefined,
-      changes: [],
-    })
-  })
+      expect(readState()).toEqual({
+        displayedSlug: 'remote-post',
+        inputValue: undefined,
+        error: undefined,
+        changes: [],
+      })
+    },
+  )
 
   it('saves the original slug after a remote update unsets it', async () => {
     renderSlug('sample-post')
@@ -337,5 +406,92 @@ describe('ArticlePublishSlug', () => {
       error: undefined,
       changes: ['sample-post'],
     })
+  })
+
+  it('saves the original slug after an untouched slug is remotely unset', async () => {
+    renderSlug('sample-post')
+    act(() => {
+      updateRemoteSlug('')
+    })
+    await fillSlug('sample-post')
+    await press('{Enter}')
+
+    expect(readState()).toEqual({
+      displayedSlug: 'sample-post',
+      inputValue: undefined,
+      error: undefined,
+      changes: ['sample-post'],
+    })
+  })
+
+  it('clears a cancelled draft when a remote update unsets the slug', async () => {
+    renderSlug('sample-post')
+    await openEditor()
+    await fillSlug('discarded-post')
+    await press('{Escape}')
+    act(() => {
+      updateRemoteSlug('')
+    })
+
+    expect(readState()).toEqual({
+      displayedSlug: undefined,
+      inputValue: '',
+      error: '! slug が未設定です。決めると PR を作れます。',
+      changes: [],
+    })
+  })
+
+  it('saves the previous slug after a remote update reaches an untouched editor', async () => {
+    renderSlug('sample-post')
+    await openEditor()
+    act(() => {
+      updateRemoteSlug('remote-post')
+    })
+    await fillSlug('sample-post')
+    await press('{Enter}')
+
+    expect(readState()).toEqual({
+      displayedSlug: 'sample-post',
+      inputValue: undefined,
+      error: undefined,
+      changes: ['sample-post'],
+    })
+  })
+
+  it('applies rapid remote slug changes after saving', async () => {
+    renderSlug('')
+    await fillSlug('sample-post')
+    await press('{Enter}')
+    const afterSave = readState()
+    act(() => {
+      updateRemoteSlug('')
+    })
+    const afterRemoteUnset = readState()
+    act(() => {
+      updateRemoteSlug('remote-post')
+    })
+
+    expect(readRemoteUpdateSequenceOutput(afterSave, afterRemoteUnset)).toEqual(
+      {
+        afterSave: {
+          displayedSlug: 'sample-post',
+          inputValue: undefined,
+          error: undefined,
+          changes: ['sample-post'],
+        },
+        afterRemoteUnset: {
+          displayedSlug: undefined,
+          inputValue: '',
+          error: '! slug が未設定です。決めると PR を作れます。',
+          changes: ['sample-post'],
+        },
+        afterRemoteValue: {
+          displayedSlug: 'remote-post',
+          inputValue: undefined,
+          error: undefined,
+          changes: ['sample-post'],
+        },
+      },
+    )
   })
 })
