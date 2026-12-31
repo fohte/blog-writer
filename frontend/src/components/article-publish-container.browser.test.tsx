@@ -657,6 +657,81 @@ describe('ArticlePublishContainer', () => {
     },
   )
 
+  it('does not record content when the public article is missing', async () => {
+    fileResponses.push(
+      response(
+        fileResponse({
+          content: null,
+          path: null,
+          pull_request: null,
+          sha: null,
+        }),
+      ),
+    )
+    renderPublish()
+    await waitForButton('PR を作成')
+
+    expectState(
+      {
+        fileRequests: getFileRequestCount(),
+        sharedArticleRecords,
+      },
+      {
+        fileRequests: 1,
+        sharedArticleRecords: [],
+      },
+    )
+  })
+
+  it.each([
+    { case: 'pending', failRefresh: false },
+    { case: 'failed', failRefresh: true },
+  ])(
+    'does not record stale content while a refresh is $case',
+    async ({ failRefresh }) => {
+      fileResponses.push(response(fileResponse()))
+      postResponses.push(response({ error: 'The file changed.' }, 409))
+      const renderPublishState = renderPublish()
+      await waitForButton('PR #14 を更新')
+
+      let rejectFileResponse: ((error: Error) => void) | undefined
+      pendingFileResponse = new Promise<Response>((_, reject) => {
+        rejectFileResponse = reject
+      })
+      await clickButton('PR #14 を更新')
+      await waitForReact(() => {
+        if (getFileRequestCount() !== 2) {
+          throw new Error('Waiting for the article refresh')
+        }
+      })
+
+      if (failRefresh) {
+        act(() => {
+          rejectFileResponse?.(new Error('network unavailable'))
+        })
+        await waitForText('[role="alert"]', '! 公開先を確認できませんでした。')
+      }
+
+      renderPublishState.updateBody('Old body')
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      expectState(
+        {
+          fileRequests: getFileRequestCount(),
+          sharedArticleRecords,
+        },
+        {
+          fileRequests: 2,
+          sharedArticleRecords: [],
+        },
+      )
+    },
+  )
+
   it('keeps matching contents open after frontmatter is edited back to the PR value', async () => {
     fileResponses.push(
       response(fileResponse({ content: contentFor('# Sample body') })),

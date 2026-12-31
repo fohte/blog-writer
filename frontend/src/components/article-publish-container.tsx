@@ -306,13 +306,11 @@ export function ArticlePublishContainer({
   useRecordSharedArticle({
     articleId: article.id,
     client,
-    content: remote.status === 'ready' ? remote.response?.content : undefined,
+    content: remote.response?.content,
     destinationId: selectedDestinationId,
-    isMatching: remote.status === 'ready' && hasChanges === false,
-    pullRequestUrl:
-      remote.status === 'ready'
-        ? (remote.response?.pull_request?.url ?? null)
-        : null,
+    isMatching:
+      remote.status === 'ready' && publishComparison.hasChanges === false,
+    pullRequestUrl: remote.response?.pull_request?.url ?? null,
   })
   const initialCheck =
     !initialPublishComparisonComplete &&

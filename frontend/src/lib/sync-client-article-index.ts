@@ -14,7 +14,7 @@ export function listIndexedArticles(index: Y.Doc, now: number): Article[] {
   return [...index.getMap<Y.Map<unknown>>('articles')]
     .filter(([, entry]) => {
       const trashedAt = entry.get('trashedAt')
-      // Expired articles only stop being listed and opened; their data remains on the server.
+      // shortcut: expired articles only stop being listed and opened, their data stays on the server, purge it if storage becomes a concern.
       return (
         typeof trashedAt !== 'number' || now - trashedAt < TRASH_RETENTION_MS
       )

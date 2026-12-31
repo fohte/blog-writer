@@ -13,6 +13,7 @@ export function recordSharedArticle(
 ) {
   return Result.fromThrowable(() => {
     const records = doc.getMap<string>('lastSharedArticles')
+    // Closing an unmerged PR restores the previous merged content, so each PR needs its own snapshot.
     const recordKey = JSON.stringify([destinationId, pullRequestUrl])
     if (records.get(recordKey) === content) return
 
