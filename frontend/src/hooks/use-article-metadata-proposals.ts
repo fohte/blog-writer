@@ -1,5 +1,5 @@
 import { EditorView } from '@codemirror/view'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type * as Y from 'yjs'
 
 import { listPendingArticleMetadataProposals } from '#article/metadata-proposals'
@@ -86,6 +86,11 @@ export function useArticleMetadataProposals({
     } else setSelection(undefined)
   }
 
+  const proposalState = useRef({ openProposal, proposals })
+  useEffect(() => {
+    proposalState.current = { openProposal, proposals }
+  }, [openProposal, proposals])
+
   const step = (direction: SuggestionDirection) => {
     const adjacent = proposals[openIndex + (direction === 'next' ? 1 : -1)]
     if (adjacent) openProposal(adjacent.id)
@@ -107,6 +112,18 @@ export function useArticleMetadataProposals({
     return true
   }
 
+  const firstSlugOnly = proposals.find(
+    ({ title: itemTitle, slug: itemSlug }) =>
+      itemTitle === undefined && itemSlug !== undefined,
+  )
+  const onNextSlugSuggestion = (): boolean => {
+    if (firstSlugOnly) {
+      openProposal(firstSlugOnly.id)
+      return true
+    }
+    return onNextSuggestion()
+  }
+
   const bodyListener = useMemo(
     () =>
       EditorView.updateListener.of((update) => {
@@ -125,10 +142,6 @@ export function useArticleMetadataProposals({
   const firstTitle = proposals.find(
     ({ title: itemTitle }) => itemTitle !== undefined,
   )
-  const firstSlugOnly = proposals.find(
-    ({ title: itemTitle, slug: itemSlug }) =>
-      itemTitle === undefined && itemSlug !== undefined,
-  )
 
   const toView = (
     item: (typeof proposals)[number],
@@ -143,24 +156,21 @@ export function useArticleMetadataProposals({
             title: item.title !== undefined,
             slug: item.slug !== undefined,
           }
-    const staleOriginals = {
-      ...(selected.title && item.title && title !== item.title.original
+    const rewrittenOriginals = {
+      ...(item.title && title !== item.title.original
         ? { title: item.title.original }
         : {}),
-      ...(selected.slug && item.slug && (slug ?? '') !== item.slug.original
+      ...(item.slug && (slug ?? '') !== item.slug.original
         ? { slug: item.slug.original }
         : {}),
     }
-    const stale = Object.keys(staleOriginals).length > 0
+    const stale =
+      (selected.title && rewrittenOriginals.title !== undefined) ||
+      (selected.slug && rewrittenOriginals.slug !== undefined)
+    const staleOriginals = stale ? rewrittenOriginals : undefined
     const anySelected = selected.title || selected.slug
     const target = isPair
-      ? selected.title && selected.slug
-        ? 'タイトルと slug'
-        : selected.title
-          ? 'タイトル'
-          : selected.slug
-            ? 'slug'
-            : 'タイトルと slug'
+      ? 'タイトルと slug'
       : item.title
         ? item.title.original === '' && title === ''
           ? 'タイトルを付ける (新規)'
@@ -208,11 +218,13 @@ export function useArticleMetadataProposals({
           }
         : {}),
       target,
-      ...(item.title && !isPair && stale && staleOriginals.title !== undefined
-        ? { staleOriginal: staleOriginals.title }
-        : stale
-          ? { staleOriginals }
-          : {}),
+      ...(stale && !isPair && rewrittenOriginals.title !== undefined
+        ? { staleOriginal: rewrittenOriginals.title }
+        : stale && !isPair && rewrittenOriginals.slug !== undefined
+          ? { staleOriginal: rewrittenOriginals.slug }
+          : stale && isPair
+            ? { staleOriginals }
+            : {}),
       ...(isPair
         ? {
             selection: {
@@ -234,11 +246,15 @@ export function useArticleMetadataProposals({
               },
             },
             acceptDisabled: !anySelected,
-            ...(anySelected && selected.title && selected.slug && !stale
-              ? { acceptLabel: '両方を採用' }
-              : !anySelected
-                ? { acceptLabel: '採用' }
-                : {}),
+            acceptLabel: stale
+              ? '今の値を置き換える'
+              : selected.title && selected.slug
+                ? '両方を採用'
+                : selected.title
+                  ? 'タイトルだけ採用'
+                  : selected.slug
+                    ? 'slug だけ採用'
+                    : '採用',
             tabAcceptEnabled: !stale && anySelected,
           }
         : {}),
@@ -294,21 +310,26 @@ export function useArticleMetadataProposals({
       : firstSlugOnly
         ? toView(firstSlugOnly)
         : undefined
+  const proposalCount = proposals.length
+  const isOpen = openId !== undefined
+  const firstProposalId = proposals[0]?.id
+  const lastProposalId = proposals.at(-1)?.id
   const editorExtension = useMemo(
     () => [
       bodyListener,
       leadingSuggestions.of({
-        count: proposals.length,
-        open: openId !== undefined,
+        count: proposalCount,
+        open: isOpen,
         enter: (direction) => {
-          const item = direction === 'next' ? proposals[0] : proposals.at(-1)
-          if (item) {
-            openProposal(item.id)
-          }
+          const item =
+            direction === 'next'
+              ? proposalState.current.proposals[0]
+              : proposalState.current.proposals.at(-1)
+          if (item) proposalState.current.openProposal(item.id)
         },
       }),
     ],
-    [bodyListener, openId, proposals],
+    [bodyListener, firstProposalId, isOpen, lastProposalId, proposalCount],
   )
 
   return {
@@ -316,6 +337,7 @@ export function useArticleMetadataProposals({
     slugProposal,
     slugMarkerProposal,
     onNextSuggestion,
+    onNextSlugSuggestion,
     editorExtension,
   }
 }

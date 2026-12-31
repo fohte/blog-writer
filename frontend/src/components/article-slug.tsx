@@ -1,12 +1,18 @@
 import { Input } from '@fohte/ui/input'
 import { Kbd } from '@fohte/ui/kbd'
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
+import {
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react'
 
 import { isValidArticleSlug } from '#article/export'
 import type { ArticleMetadataProposalView } from '#components/article-proposal-types'
 import { SuggestionActionBar } from '#components/suggestion-action-bar'
-import { SuggestionDiff } from '#components/suggestion-diff'
-import { nextSuggestionKeys } from '#editor/suggestion-layer-navigation'
+import { isNextSuggestionKey } from '#editor/suggestion-layer-navigation'
 
 export type ArticleSlugProps = {
   slug?: string | undefined
@@ -26,16 +32,6 @@ function isCompositionKey(event: KeyboardEvent<HTMLInputElement>) {
   return event.nativeEvent.isComposing || event.keyCode === 229
 }
 
-function isNextSuggestionKey(event: KeyboardEvent<HTMLElement>) {
-  return (
-    event.altKey &&
-    !event.ctrlKey &&
-    !event.metaKey &&
-    !event.shiftKey &&
-    nextSuggestionKeys.includes(event.key)
-  )
-}
-
 export function ArticleSlug({
   slug,
   mobile = false,
@@ -50,53 +46,66 @@ export function ArticleSlug({
   const inputId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const diffRef = useRef<HTMLDivElement>(null)
+  const valueRef = useRef<HTMLButtonElement>(null)
   const closeAfterSave = useRef(false)
   const draftAtStart = useRef(slug ?? '')
+  const wasStandaloneOpen = useRef(false)
   const invalid = draft !== '' && !isValidArticleSlug(draft)
   const slugProposal = proposal?.slug
   const open = proposal?.open === true && slugProposal !== undefined
   const paired = proposal?.title !== undefined
   const hasStandaloneProposal = markerProposal !== undefined
 
+  const finishEditing = useCallback(
+    (keepOnSaveFailure: boolean) => {
+      if (!editing || closeAfterSave.current) return true
+      const shouldSave =
+        draft !== draftAtStart.current && !invalid && draft !== (slug ?? '')
+      if (
+        shouldSave &&
+        !onSlugChange(draft === '' ? undefined : draft) &&
+        keepOnSaveFailure
+      )
+        return false
+      closeAfterSave.current = true
+      setEditing(false)
+      return true
+    },
+    [draft, editing, invalid, onSlugChange, slug],
+  )
+
   useEffect(() => {
-    if (open && !paired) diffRef.current?.focus()
     if (editing) inputRef.current?.focus()
-  }, [editing, open, paired])
+  }, [editing])
 
   useEffect(() => {
-    if (!open || !editing) return
-    closeAfterSave.current = true
-    if (draft !== draftAtStart.current && !invalid && draft !== (slug ?? ''))
-      onSlugChange(draft === '' ? undefined : draft)
-    setEditing(false)
-  }, [draft, editing, invalid, onSlugChange, open, slug])
+    if (open && !paired) {
+      diffRef.current?.focus()
+      wasStandaloneOpen.current = true
+    } else if (!open && wasStandaloneOpen.current) {
+      if (!mobile && document.activeElement === document.body)
+        valueRef.current?.focus()
+      wasStandaloneOpen.current = false
+    } else if (open) wasStandaloneOpen.current = false
+  }, [mobile, open, paired, proposal?.id])
 
-  const close = () => {
+  useEffect(() => {
+    if (open && editing) finishEditing(false)
+  }, [editing, finishEditing, open])
+
+  const cancelEditing = () => {
     closeAfterSave.current = true
     setEditing(false)
   }
 
   const save = () => {
     if (closeAfterSave.current) return
-    if (draft === draftAtStart.current && draft !== (slug ?? '')) {
-      close()
-      return
-    }
     if (invalid) return
-    const nextSlug = draft === '' ? undefined : draft
-    if (nextSlug === slug || onSlugChange(nextSlug)) close()
-  }
-
-  const saveBeforeOpening = () => {
-    if (!editing || closeAfterSave.current) return
-    closeAfterSave.current = true
-    if (draft !== draftAtStart.current && !invalid && draft !== (slug ?? ''))
-      onSlugChange(draft === '' ? undefined : draft)
-    setEditing(false)
+    finishEditing(true)
   }
 
   const openProposal = () => {
-    saveBeforeOpening()
+    finishEditing(false)
     if (markerProposal) markerProposal.onOpen()
     else proposal?.onOpen()
   }
@@ -114,7 +123,7 @@ export function ArticleSlug({
       event.stopPropagation()
       if (isCompositionKey(event)) return
       event.preventDefault()
-      close()
+      cancelEditing()
       return
     }
     if (isCompositionKey(event)) return
@@ -131,7 +140,7 @@ export function ArticleSlug({
     ) {
       event.preventDefault()
       openProposal()
-    } else if (proposal && isNextSuggestionKey(event)) {
+    } else if (isNextSuggestionKey(event)) {
       if (onNextSuggestion?.() === true) event.preventDefault()
     }
   }
@@ -142,13 +151,13 @@ export function ArticleSlug({
         className={
           mobile
             ? 'flex flex-col gap-1.5 py-3.5 font-mono text-xs text-muted-foreground-strong'
-            : `editor-slug-edit-grid editor-slug-text relative mt-2 grid min-h-7 gap-x-2.5 font-mono text-muted-foreground-strong ${hasStandaloneProposal ? 'pl-11' : ''}`
+            : 'editor-slug-edit-grid editor-slug-text relative mt-2 grid min-h-7 gap-x-2.5 font-mono text-muted-foreground-strong'
         }
       >
         {hasStandaloneProposal && !mobile ? (
           <button
             aria-label="slug の提案を開く"
-            className="absolute left-0 top-0.5 cursor-pointer border border-tint-green-foreground px-0.5 font-mono text-xs leading-4 whitespace-nowrap text-tint-green-foreground"
+            className="absolute top-3.5 right-full mr-0.5 -translate-y-1/2 cursor-pointer border border-tint-green-foreground px-0.5 font-mono text-xs leading-4 whitespace-nowrap text-tint-green-foreground"
             onClick={openProposal}
             type="button"
           >
@@ -193,7 +202,10 @@ export function ArticleSlug({
   }
 
   if (open) {
-    const stale = proposal.staleOriginals !== undefined
+    const stale =
+      proposal.staleOriginal !== undefined ||
+      (proposal.staleOriginals !== undefined &&
+        Object.keys(proposal.staleOriginals).length > 0)
     const standalone = !paired
     const showSlugDiff = !paired || proposal.selection?.slug !== false
     const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -218,10 +230,10 @@ export function ArticleSlug({
     return (
       <div onKeyDown={handleKeyDown}>
         <div
-          className={`editor-slug-text relative flex gap-2.5 font-mono text-xs leading-relaxed text-muted-foreground-strong ${mobile ? '' : `mt-2 pl-11 ${standalone ? 'min-h-7 items-center' : ''}`}`}
+          className={`editor-slug-text relative flex gap-2.5 font-mono text-muted-foreground-strong ${mobile ? (standalone ? 'mt-5' : '') : 'mt-2 min-h-7 items-center'}`}
         >
           {standalone && proposal.presentation === 'inline' ? (
-            <span className="absolute top-0.5 left-0 bg-tint-green-foreground px-1 font-mono text-xs leading-5 whitespace-nowrap text-background">
+            <span className="absolute top-1/2 right-full mr-0.5 -translate-y-1/2 bg-tint-green-foreground px-1 font-mono text-xs leading-5 whitespace-nowrap text-background">
               提案
             </span>
           ) : null}
@@ -233,12 +245,20 @@ export function ArticleSlug({
             ref={diffRef}
             role="group"
             tabIndex={-1}
+            style={{ outline: 'none' }}
           >
             {showSlugDiff ? (
-              <SuggestionDiff
-                original={unset ? '' : slug}
-                replacement={slugProposal.replacement}
-              />
+              <span className="suggestion-diff-text whitespace-pre-wrap">
+                {!unset ? (
+                  <del className="suggestion-diff-removed bg-tint-red text-tint-red-foreground line-through decoration-tint-red-foreground">
+                    {slug}
+                  </del>
+                ) : null}
+                {!unset ? ' ' : null}
+                <ins className="suggestion-diff-added bg-tint-green text-tint-green-foreground underline decoration-tint-green-foreground underline-offset-5">
+                  {slugProposal.replacement}
+                </ins>
+              </span>
             ) : unset ? (
               '未設定'
             ) : (
@@ -255,6 +275,7 @@ export function ArticleSlug({
             onAccept={proposal.onAccept}
             onReject={proposal.onReject}
             presentation={proposal.presentation}
+            staleOriginal={proposal.staleOriginal}
             staleOriginals={proposal.staleOriginals}
             tabAcceptEnabled={proposal.tabAcceptEnabled}
             target={proposal.target}
@@ -271,7 +292,7 @@ export function ArticleSlug({
   const value = (
     <button
       aria-label="slug を変更"
-      className={`cursor-pointer ${mobile ? 'h-11 min-w-0 flex-1 text-left' : ''} ${unset ? 'text-muted-foreground-strong underline underline-offset-4' : `text-foreground ${hasDottedSuggestion ? 'underline decoration-tint-green-foreground decoration-dotted decoration-2 underline-offset-5' : ''}`}`}
+      className={`cursor-pointer ${mobile ? 'flex h-11 min-w-0 flex-1 items-center gap-2.5 overflow-hidden text-left' : ''}`}
       onClick={startEditing}
       onKeyDown={(event) => {
         if (
@@ -284,19 +305,38 @@ export function ArticleSlug({
         ) {
           event.preventDefault()
           openProposal()
-        } else if (proposal && isNextSuggestionKey(event)) {
+        } else if (isNextSuggestionKey(event)) {
           if (onNextSuggestion?.() === true) event.preventDefault()
         }
       }}
+      ref={valueRef}
       type="button"
     >
-      {displayValue}
+      {mobile ? (
+        <>
+          <span className="shrink-0 text-muted-foreground-strong">slug</span>
+          <span
+            className={`min-w-0 truncate ${unset ? 'text-muted-foreground-strong underline underline-offset-4' : `text-foreground ${hasDottedSuggestion ? 'underline decoration-tint-green-foreground decoration-dotted decoration-2 underline-offset-5' : ''}`}`}
+          >
+            {displayValue}
+          </span>
+        </>
+      ) : (
+        <span
+          className={
+            unset
+              ? 'text-muted-foreground-strong underline underline-offset-4'
+              : `text-foreground ${hasDottedSuggestion ? 'underline decoration-tint-green-foreground decoration-dotted decoration-2 underline-offset-5' : ''}`
+          }
+        >
+          {displayValue}
+        </span>
+      )}
     </button>
   )
 
   return mobile ? (
-    <div className="editor-slug-text flex h-11 items-center gap-2.5 font-mono text-muted-foreground-strong">
-      <span>slug</span>
+    <div className="editor-slug-text flex h-11 items-center font-mono text-muted-foreground-strong">
       {value}
       {hasStandaloneProposal ? (
         <button
@@ -312,20 +352,17 @@ export function ArticleSlug({
       ) : null}
     </div>
   ) : (
-    <div
-      className={`editor-slug-text relative mt-2 flex min-h-7 items-center gap-2.5 font-mono text-muted-foreground-strong ${desktopMarker ? 'pl-11' : ''}`}
-    >
+    <div className="editor-slug-text relative mt-2 flex min-h-7 items-center gap-2.5 font-mono text-muted-foreground-strong">
       {desktopMarker ? (
         <button
           aria-label="slug の提案を開く"
-          className="absolute top-0.5 left-0 cursor-pointer border border-tint-green-foreground px-0.5 font-mono text-xs leading-4 whitespace-nowrap text-tint-green-foreground"
+          className="absolute top-1/2 right-full mr-0.5 -translate-y-1/2 cursor-pointer border border-tint-green-foreground px-0.5 font-mono text-xs leading-4 whitespace-nowrap text-tint-green-foreground"
           onClick={openProposal}
           type="button"
         >
           提案
         </button>
       ) : null}
-      <span>slug</span>
       {value}
     </div>
   )

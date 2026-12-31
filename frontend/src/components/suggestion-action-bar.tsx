@@ -30,6 +30,7 @@ export interface SuggestionActionBarProps {
   staleOriginal?: string | undefined
   staleOriginals?: Partial<Record<'title' | 'slug', string>> | undefined
   selection?: ArticleProposalSelection | undefined
+  onSelectionPointerDown?: (() => void) | undefined
   acceptDisabled?: boolean | undefined
   acceptLabel?: string | undefined
   tabAcceptEnabled?: boolean | undefined
@@ -68,7 +69,11 @@ function StaleWarning({
       </span>
       {values.map(([field, value]) => (
         <span className="block" key={field ?? 'original'}>
-          {field === undefined ? '提案時: ' : `提案時の${field}: `}
+          {field === undefined
+            ? '提案時: '
+            : field === 'slug'
+              ? '提案時の slug: '
+              : '提案時のタイトル: '}
           {value.length > 0 ? value : '(空)'}
         </span>
       ))}
@@ -85,6 +90,7 @@ export function SuggestionActionBar({
   staleOriginal,
   staleOriginals,
   selection,
+  onSelectionPointerDown,
   acceptDisabled = false,
   acceptLabel,
   tabAcceptEnabled,
@@ -99,23 +105,38 @@ export function SuggestionActionBar({
   const selectionControls = selection ? (
     <div
       aria-label="採用する項目"
-      className="flex basis-full items-center gap-6 text-foreground"
+      className={`flex items-center text-foreground ${presentation === 'sheet' ? 'gap-6' : 'gap-3 text-xs'}`}
       role="group"
+      style={{ fontSize: presentation === 'sheet' ? 15 : undefined }}
     >
-      <label className="inline-flex h-11 items-center gap-2">
+      <label
+        className={`inline-flex items-center ${presentation === 'sheet' ? 'h-11 gap-2' : 'h-5 gap-1.5'}`}
+        onPointerDown={(event) => {
+          event.preventDefault()
+          onSelectionPointerDown?.()
+        }}
+      >
         <Checkbox
           aria-label="タイトルを採用"
           checked={selection.title}
+          className={`${presentation === 'sheet' ? 'size-4.5' : 'size-3.5'} border-muted-foreground-strong`}
           onCheckedChange={(checked) => {
             selection.onTitleChange(checked)
           }}
         />
         タイトル
       </label>
-      <label className="inline-flex h-11 items-center gap-2">
+      <label
+        className={`inline-flex items-center ${presentation === 'sheet' ? 'h-11 gap-2' : 'h-5 gap-1.5'}`}
+        onPointerDown={(event) => {
+          event.preventDefault()
+          onSelectionPointerDown?.()
+        }}
+      >
         <Checkbox
           aria-label="slug を採用"
           checked={selection.slug}
+          className={`${presentation === 'sheet' ? 'size-4.5' : 'size-3.5'} border-muted-foreground-strong`}
           onCheckedChange={(checked) => {
             selection.onSlugChange(checked)
           }}
@@ -193,7 +214,7 @@ export function SuggestionActionBar({
             onClick={onAccept}
             type="button"
             variant="solid"
-            className="h-12 text-base font-bold disabled:border-border disabled:bg-border disabled:text-muted-foreground disabled:opacity-100"
+            className="h-12 text-base font-bold disabled:border-border disabled:bg-border disabled:text-muted-foreground-strong disabled:opacity-100"
           >
             {label}
           </Button>
@@ -247,7 +268,7 @@ export function SuggestionActionBar({
         size="sm"
         type="button"
         variant="solid"
-        className="font-sans disabled:border-border disabled:bg-border disabled:text-muted-foreground disabled:opacity-100"
+        className="font-sans disabled:border-border disabled:bg-border disabled:text-muted-foreground-strong disabled:opacity-100"
       >
         {acceptsOnTab ? (
           <>

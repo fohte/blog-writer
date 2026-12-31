@@ -267,6 +267,10 @@ function metadataScreen() {
   }
 }
 
+function focusedLabel() {
+  return document.activeElement?.getAttribute('aria-label') ?? null
+}
+
 async function expectScreen(expected: ReturnType<typeof screen>) {
   await vi.waitFor(() => {
     expect(screen()).toEqual(expected)
@@ -444,13 +448,13 @@ describe('title suggestions in the article editor', () => {
     expect(readMobileProposalSlugGap()).toBe(28)
   })
 
-  it('leaves 14 pixels between paired phone title and slug differences', async () => {
+  it('leaves 28 pixels between paired phone title and slug differences', async () => {
     writeTitleProposal('pair', { replacement: 'paired-title' })
     writeSlugProposal('pair', { replacement: 'paired-slug' })
     render({ layout: 'mobile', slug: 'old-slug' })
     await click('タイトルと slug の提案を開く')
 
-    expect(readMobileProposalSlugGap()).toBe(14)
+    expect(readMobileProposalSlugGap()).toBe(28)
   })
 
   it('accepts the newest suggestion with Tab and rejects the rest', async () => {
@@ -810,11 +814,15 @@ describe('slug and paired metadata suggestions in the article editor', () => {
     await click('slug の提案を開く')
     const opened = metadataScreen()
     await press('{Tab}')
+    const focusReturned =
+      document.activeElement ===
+      host.querySelector('button[aria-label="slug を変更"]')
 
     const readOutput = () => ({
       before,
       opened,
       after: metadataScreen(),
+      focusReturned,
       statuses: statuses('slugProposals'),
     })
     expect(readOutput()).toEqual({
@@ -834,7 +842,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
         titleDiff: undefined,
         slug: 'old-slug',
         slugInput: undefined,
-        slugDiff: 'oldnew-slug',
+        slugDiff: 'old-slug new-slug',
         markers: [],
         actions: ['slug を置き換えslug却下 Esc採用 Tab'],
         acceptDisabled: false,
@@ -851,6 +859,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
         acceptDisabled: false,
         selected: { title: false, slug: false },
       },
+      focusReturned: true,
       statuses: { slug: 'accepted' },
     })
   })
@@ -871,7 +880,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
         titleDiff: undefined,
         slug: 'old-slug',
         slugInput: undefined,
-        slugDiff: 'oldnew-slug',
+        slugDiff: 'old-slug new-slug',
         markers: [],
         actions: ['slug を置き換えslug却下 Esc採用 Tab'],
         acceptDisabled: false,
@@ -899,7 +908,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
         titleDiff: undefined,
         slug: 'old-slug',
         slugInput: undefined,
-        slugDiff: 'oldnewer-slug',
+        slugDiff: 'old-slug newer-slug',
         markers: [],
         actions: [
           `slug を置き換え · 1 / 2newer${altLabel}] 次の提案却下 Esc採用 Tab`,
@@ -912,7 +921,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
         titleDiff: undefined,
         slug: 'old-slug',
         slugInput: undefined,
-        slugDiff: 'older-slug',
+        slugDiff: 'old-slug older-slug',
         markers: [],
         actions: [
           `slug を置き換え · 2 / 2older${altLabel}] 次の提案却下 Esc採用 Tab`,
@@ -920,6 +929,100 @@ describe('slug and paired metadata suggestions in the article editor', () => {
         acceptDisabled: false,
         selected: { title: false, slug: false },
       },
+    })
+  })
+
+  it('focuses a new slug difference after moving from the action bar', async () => {
+    writeSlugProposal('older', { replacement: 'older-slug' })
+    writeSlugProposal('newer', {
+      replacement: 'newer-slug',
+      createdAt: '2026-12-02T00:00:00.000Z',
+    })
+    render({ slug: 'old-slug' })
+
+    await click('slug の提案を開く')
+    focusButton('却下 Esc')
+    await press(nextKey)
+
+    const readFocus = () => ({
+      focused: focusedLabel(),
+      slugDiff: host.querySelector('[aria-label="slug の提案"]')?.textContent,
+    })
+    expect(readFocus()).toEqual({
+      focused: 'slug の提案',
+      slugDiff: 'old-slug older-slug',
+    })
+  })
+
+  it('moves to other suggestions with Option+] from a slug row without a slug proposal', async () => {
+    writeTitleProposal('title')
+    render({ slug: 'old-slug' })
+
+    focusButton('slug を変更')
+    await press(nextKey)
+
+    const readFocus = () => ({
+      focused: focusedLabel(),
+      titleOpen: host.querySelector('[aria-label="タイトルの提案"]') !== null,
+      slugOpen: host.querySelector('[aria-label="slug の提案"]') !== null,
+      statuses: statuses('titleProposals'),
+    })
+    expect(readFocus()).toEqual({
+      focused: 'タイトルの提案',
+      titleOpen: true,
+      slugOpen: false,
+      statuses: { title: 'pending' },
+    })
+  })
+
+  it('opens a slug-only suggestion before a newer title suggestion from the slug row', async () => {
+    writeTitleProposal('title', { createdAt: '2026-12-02T00:00:00.000Z' })
+    writeSlugProposal('slug')
+    render({ slug: 'old-slug' })
+
+    focusButton('slug を変更')
+    await press(nextKey)
+
+    const readFocus = () => ({
+      focused: focusedLabel(),
+      titleOpen: host.querySelector('[aria-label="タイトルの提案"]') !== null,
+      slugDiff: host.querySelector('[aria-label="slug の提案"]')?.textContent,
+      statuses: {
+        title: statuses('titleProposals'),
+        slug: statuses('slugProposals'),
+      },
+    })
+    expect(readFocus()).toEqual({
+      focused: 'slug の提案',
+      titleOpen: false,
+      slugDiff: 'old-slug slug-slug',
+      statuses: { title: { title: 'pending' }, slug: { slug: 'pending' } },
+    })
+  })
+
+  it('keeps an invalid slug draft unfocused when a paired suggestion arrives', async () => {
+    render({ slug: 'old-slug' })
+    await click('slug を変更')
+    await fillSlug('invalid slug')
+    await focusInput()
+    writeTitleProposal('pair', { replacement: 'paired-title' })
+    writeSlugProposal('pair', { replacement: 'paired-slug' })
+
+    const readDraftFocus = () => ({
+      focused: focusedLabel(),
+      slugDraft: host.querySelector<HTMLInputElement>(
+        'input[aria-label="slug"]',
+      )?.value,
+      slugError: host.querySelector('[role="alert"]')?.textContent,
+      titleProposalOpen:
+        host.querySelector('[aria-label="タイトルの提案"]') !== null,
+    })
+    expect(readDraftFocus()).toEqual({
+      focused: 'タイトル',
+      slugDraft: 'invalid slug',
+      slugError:
+        '! 英数字と . _ - だけを使えます。先頭は英数字にしてください。',
+      titleProposalOpen: false,
     })
   })
 
@@ -948,10 +1051,10 @@ describe('slug and paired metadata suggestions in the article editor', () => {
         titleDiff: undefined,
         slug: 'rewritten-slug',
         slugInput: undefined,
-        slugDiff: 'rewrittennew-slug',
+        slugDiff: 'rewritten-slug new-slug',
         markers: [],
         actions: [
-          '! 提案のあとに書き換えられています。上は今の値との差分です。提案時のslug: (空)slug を置き換えslug却下 Esc今の値を置き換える',
+          '! 提案のあとに書き換えられています。上は今の値との差分です。提案時: (空)slug を置き換えslug却下 Esc今の値を置き換える',
         ],
         acceptDisabled: false,
         selected: { title: false, slug: false },
@@ -984,7 +1087,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
       slug: 'old-slug',
       titleStatus: 'accepted',
       slugStatus: 'rejected',
-      button: '採用',
+      button: 'タイトルだけ採用',
     },
     {
       name: 'accepts only the slug and rejects the pair title',
@@ -994,7 +1097,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
       slug: 'paired-slug',
       titleStatus: 'rejected',
       slugStatus: 'accepted',
-      button: '採用',
+      button: 'slug だけ採用',
     },
   ])('$name', async (scenario) => {
     writeTitleProposal('pair', { replacement: 'paired-title' })
@@ -1005,9 +1108,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
     const opened = metadataScreen()
     if (!scenario.titleSelected) await clickCheckbox('タイトルを採用')
     if (!scenario.slugSelected) await clickCheckbox('slug を採用')
-    await click(
-      scenario.button === '両方を採用' ? '両方を採用 Tab' : '採用 Tab',
-    )
+    await click(`${scenario.button} Tab`)
 
     const readOutput = () => ({
       opened,
@@ -1022,7 +1123,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
         titleDiff: 'Old paired-title',
         slug: 'old-slug',
         slugInput: undefined,
-        slugDiff: 'oldpaired-slug',
+        slugDiff: 'old-slug paired-slug',
         markers: [],
         actions: ['タイトルと slugpairタイトルslug却下 Esc両方を採用 Tab'],
         acceptDisabled: false,
@@ -1070,7 +1171,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
         titleDiff: 'Rewritten paired-title',
         slug: 'old-slug',
         slugInput: undefined,
-        slugDiff: 'oldpaired-slug',
+        slugDiff: 'old-slug paired-slug',
         markers: [],
         actions: [
           '! 提案のあとに書き換えられています。上は今の値との差分です。提案時のタイトル: Old titleタイトルと slugpairタイトルslug却下 Esc今の値を置き換える',
@@ -1105,9 +1206,6 @@ describe('slug and paired metadata suggestions in the article editor', () => {
     const stale = metadataScreen()
     await clickCheckbox('タイトルを採用')
     const unselectedTitle = metadataScreen()
-    act(() => {
-      host.querySelector<HTMLElement>('[aria-label="slug の提案"]')?.focus()
-    })
     await press('{Tab}')
 
     const readOutput = () => ({
@@ -1124,7 +1222,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
         titleDiff: 'Rewritten paired-title',
         slug: 'old-slug',
         slugInput: undefined,
-        slugDiff: 'oldpaired-slug',
+        slugDiff: 'old-slug paired-slug',
         markers: [],
         actions: [
           '! 提案のあとに書き換えられています。上は今の値との差分です。提案時のタイトル: Earlier titleタイトルと slugpairタイトルslug却下 Esc今の値を置き換える',
@@ -1137,9 +1235,9 @@ describe('slug and paired metadata suggestions in the article editor', () => {
         titleDiff: undefined,
         slug: 'old-slug',
         slugInput: undefined,
-        slugDiff: 'oldpaired-slug',
+        slugDiff: 'old-slug paired-slug',
         markers: [],
-        actions: ['slugpairタイトルslug却下 Esc採用 Tab'],
+        actions: ['タイトルと slugpairタイトルslug却下 Escslug だけ採用 Tab'],
         acceptDisabled: false,
         selected: { title: false, slug: true },
       },
@@ -1147,6 +1245,53 @@ describe('slug and paired metadata suggestions in the article editor', () => {
       slug: 'paired-slug',
       titleStatuses: { pair: 'rejected' },
       slugStatuses: { pair: 'accepted' },
+    })
+  })
+
+  it('keeps both original values in the stale warning while one rewritten field remains selected', async () => {
+    writeTitleProposal('pair', {
+      original: 'Old title',
+      replacement: 'paired-title',
+    })
+    writeSlugProposal('pair', {
+      original: 'old-slug',
+      replacement: 'paired-slug',
+    })
+    render({ title: 'Rewritten title', slug: 'rewritten-slug' })
+
+    await click('タイトルと slug の提案を開く')
+    const bothSelected = metadataScreen()
+    await clickCheckbox('タイトルを採用')
+    const titleUnselected = metadataScreen()
+
+    const readOutput = () => ({ bothSelected, titleUnselected })
+    expect(readOutput()).toEqual({
+      bothSelected: {
+        title: 'Rewritten title',
+        titleDiff: 'Rewritten paired-title',
+        slug: 'rewritten-slug',
+        slugInput: undefined,
+        slugDiff: 'rewritten-slug paired-slug',
+        markers: [],
+        actions: [
+          '! 提案のあとに書き換えられています。上は今の値との差分です。提案時のタイトル: Old title提案時の slug: old-slugタイトルと slugpairタイトルslug却下 Esc今の値を置き換える',
+        ],
+        acceptDisabled: false,
+        selected: { title: true, slug: true },
+      },
+      titleUnselected: {
+        title: 'Rewritten title',
+        titleDiff: undefined,
+        slug: 'rewritten-slug',
+        slugInput: undefined,
+        slugDiff: 'rewritten-slug paired-slug',
+        markers: [],
+        actions: [
+          '! 提案のあとに書き換えられています。上は今の値との差分です。提案時のタイトル: Old title提案時の slug: old-slugタイトルと slugpairタイトルslug却下 Esc今の値を置き換える',
+        ],
+        acceptDisabled: false,
+        selected: { title: false, slug: true },
+      },
     })
   })
 
@@ -1306,7 +1451,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
         titleDiff: undefined,
         slug: 'old-slug',
         slugInput: undefined,
-        slugDiff: 'oldnew-slug',
+        slugDiff: 'old-slug new-slug',
         markers: [],
         actions: ['slug を置き換えslug却下採用'],
         acceptDisabled: false,
@@ -1348,8 +1493,8 @@ describe('slug and paired metadata suggestions in the article editor', () => {
       input: undefined,
       diff:
         expectedSlug === 'draft-slug'
-          ? 'draftproposed-slug'
-          : 'oldproposed-slug',
+          ? 'draft-slug proposed-slug'
+          : 'old-slug proposed-slug',
       status: { slug: 'pending' },
     })
   })

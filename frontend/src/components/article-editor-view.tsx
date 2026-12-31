@@ -250,6 +250,7 @@ export function ArticleEditorView({
         slugProposal={metadataProposals.slugProposal}
         slugMarkerProposal={metadataProposals.slugMarkerProposal}
         onNextSuggestion={metadataProposals.onNextSuggestion}
+        onNextSlugSuggestion={metadataProposals.onNextSlugSuggestion}
         onWriteMemo={writeMemo}
         title={title}
       >

@@ -3,14 +3,12 @@ import { type KeyboardEvent, type ReactNode, useEffect, useRef } from 'react'
 import type { ArticleMetadataProposalView } from '#components/article-proposal-types'
 import { SuggestionActionBar } from '#components/suggestion-action-bar'
 import { SuggestionDiff } from '#components/suggestion-diff'
-import { nextSuggestionKeys } from '#editor/suggestion-layer-navigation'
-
-export type ArticleTitleProposal = ArticleMetadataProposalView
+import { isNextSuggestionKey } from '#editor/suggestion-layer-navigation'
 
 export type ArticleTitleProps = {
   title: string
   belowTitle?: ReactNode | undefined
-  proposal?: ArticleTitleProposal | undefined
+  proposal?: ArticleMetadataProposalView | undefined
   onTitleChange: (title: string) => void
   /** Moves on from the title field. Returns false when there is no suggestion to move to. */
   onNextSuggestion?: (() => boolean) | undefined
@@ -20,18 +18,6 @@ const markerPosition = {
   inline: 'right-full top-1/2 mr-0.5 -translate-y-1/2',
   // Above the field rather than in the flow, so a suggestion arriving does not move the line being typed.
   sheet: 'bottom-full left-0',
-}
-
-// Matches the keys bound in the editor, since `code` names another physical key on a JIS keyboard.
-// shortcut: no fallback to the physical key as CodeMirror has for non-Latin layouts on Windows and Linux; add it if such a layout is used.
-function isNextSuggestionKey(event: KeyboardEvent) {
-  return (
-    event.altKey &&
-    !event.ctrlKey &&
-    !event.metaKey &&
-    !event.shiftKey &&
-    nextSuggestionKeys.includes(event.key)
-  )
 }
 
 export function ArticleTitle({
@@ -120,15 +106,7 @@ export function ArticleTitle({
           </div>
         </div>
         {belowTitle !== undefined && belowTitle !== null ? (
-          <div
-            className={
-              presentation === 'sheet'
-                ? proposal.slug === undefined
-                  ? 'mt-7'
-                  : 'mt-3.5'
-                : undefined
-            }
-          >
+          <div className={presentation === 'sheet' ? 'mt-7' : undefined}>
             {belowTitle}
           </div>
         ) : null}
@@ -139,6 +117,7 @@ export function ArticleTitle({
           note={note}
           onAccept={proposal.onAccept}
           onReject={proposal.onReject}
+          onSelectionPointerDown={() => diffRef.current?.focus()}
           presentation={presentation}
           selection={proposal.selection}
           staleOriginal={proposal.staleOriginal}

@@ -92,6 +92,37 @@ export const ClosedPhone: Story = {
   tags: ['mobile-only'],
 }
 
+export const ClosedPair: Story = {
+  name: 'the desktop title and slug fields both mark the paired suggestion.',
+  args: {
+    belowTitle: (
+      <ArticleSlug
+        onSlugChange={() => true}
+        proposal={pairedProposal}
+        slug="sync-notes"
+      />
+    ),
+    proposal: pairedProposal,
+  },
+  tags: ['desktop-only'],
+}
+
+export const ClosedPairPhone: Story = {
+  name: 'the phone title and slug fields both mark the paired suggestion.',
+  args: {
+    belowTitle: (
+      <ArticleSlug
+        mobile
+        onSlugChange={() => true}
+        proposal={{ ...pairedProposal, presentation: 'sheet' }}
+        slug="sync-notes"
+      />
+    ),
+    proposal: { ...pairedProposal, presentation: 'sheet' },
+  },
+  tags: ['mobile-only'],
+}
+
 export const Open: Story = {
   name: 'the open suggestion shows the difference in place of the title field.',
   args: { proposal: { ...proposal, open: true, navigation } },
@@ -195,6 +226,37 @@ export const OpenPairPhone: Story = {
   tags: ['mobile-only'],
 }
 
+export const OpenPairTitleOnly: Story = {
+  name: 'the paired suggestion keeps the slug while only the title is selected.',
+  args: {
+    belowTitle: (
+      <ArticleSlug
+        onSlugChange={() => true}
+        proposal={{
+          ...pairedProposal,
+          open: true,
+          selection: {
+            ...pairedProposal.selection,
+            slug: false,
+          },
+          acceptLabel: 'タイトルだけ採用',
+        }}
+        slug="sync-notes"
+      />
+    ),
+    proposal: {
+      ...pairedProposal,
+      open: true,
+      selection: {
+        ...pairedProposal.selection,
+        slug: false,
+      },
+      acceptLabel: 'タイトルだけ採用',
+    },
+  },
+  tags: ['desktop-only'],
+}
+
 export const OpenPairStalePhone: Story = {
   name: 'the phone sheet warns when selected title and slug values changed after the suggestion.',
   args: {
@@ -209,6 +271,7 @@ export const OpenPairStalePhone: Story = {
           presentation: 'sheet',
           navigation,
           staleOriginals: { title: 'Sync notes', slug: 'sync-notes' },
+          acceptLabel: '今の値を置き換える',
         }}
         slug="updated-sync-notes"
       />
@@ -219,6 +282,7 @@ export const OpenPairStalePhone: Story = {
       presentation: 'sheet',
       navigation,
       staleOriginals: { title: 'Sync notes', slug: 'sync-notes' },
+      acceptLabel: '今の値を置き換える',
     },
   },
   tags: ['mobile-only'],

@@ -12,6 +12,21 @@ export type SuggestionDirection = 'next' | 'previous'
 // macOS reports the character Option+] types, and CodeMirror does not fall back to the key's base name there.
 export const nextSuggestionKeys = [']', '‘']
 
+export function isNextSuggestionKey(
+  event: Pick<
+    KeyboardEvent,
+    'altKey' | 'ctrlKey' | 'key' | 'metaKey' | 'shiftKey'
+  >,
+): boolean {
+  return (
+    event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    nextSuggestionKeys.includes(event.key)
+  )
+}
+
 // One suggestion layer is installed per editor, so this facet has one value.
 export const suggestionStops = Facet.define<
   readonly SuggestionPosition[],
