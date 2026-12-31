@@ -1,11 +1,13 @@
 use crate::config::ExportDestination;
 
-use super::{ExportError, ExportService, PullResponse, compare};
+use super::{ExportError, ExportService, PullResponse, RemoteFile, compare, published_article};
 
 pub(super) struct ArticleLocation {
     pub head_oid: String,
     pub current_path: String,
     pub candidate_paths: Vec<String>,
+    pub published: Option<published_article::PublishedArticle>,
+    pub current_file: Option<RemoteFile>,
 }
 
 pub(super) struct ArticleLocationRequest<'a> {
@@ -30,6 +32,9 @@ pub(super) async fn resolve_article_location(
         target_path,
         token,
     } = request;
+    let published =
+        published_article::find_published_article(service, destination, owner, repo, branch, token)
+            .await?;
     let reference_branch = pull.map_or(destination.base_branch.as_str(), |_| branch);
     let head_oid = service
         .get_reference_sha(owner, repo, reference_branch, token)
@@ -41,11 +46,25 @@ pub(super) async fn resolve_article_location(
         }
         None => Vec::new(),
     };
-    let current_path = compare::current_article_path(target_path, &candidate_paths);
+    let current_file = match &published {
+        Some(article) if pull.is_some() => {
+            service
+                .get_contents_file(destination, &article.path, &head_oid, token)
+                .await?
+        }
+        None => None,
+        Some(_) => None,
+    };
+    let current_path = match &published {
+        Some(article) if pull.is_none() || current_file.is_some() => article.path.clone(),
+        _ => compare::current_article_path(target_path, &candidate_paths),
+    };
 
     Ok(ArticleLocation {
         head_oid,
         current_path,
         candidate_paths,
+        published,
+        current_file,
     })
 }

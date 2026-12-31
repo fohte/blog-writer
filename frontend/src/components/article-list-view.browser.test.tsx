@@ -126,6 +126,7 @@ describe('article list pull request state', () => {
               number: 14,
               state: 'open',
               url: 'https://github.com/example/site/pull/14',
+              published: false,
             }
           : undefined,
     })
