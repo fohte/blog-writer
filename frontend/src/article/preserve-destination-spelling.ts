@@ -39,6 +39,10 @@ function splitContent(content: string): ContentParts {
   }
 }
 
+function getLeadingNewlines(body: string): string {
+  return /^(?:\r?\n)*/.exec(body)?.[0] ?? ''
+}
+
 function getBlocks(source: string): Block[] {
   const blocks: Block[] = []
   let previousTo = 0
@@ -147,7 +151,7 @@ export async function preserveMdxBodySpelling(
   remoteContent: string,
 ): Promise<string> {
   const remoteBody = splitContent(remoteContent).body
-  const leadingNewlines = /^(?:\r?\n)*/.exec(remoteBody)?.[0] ?? ''
+  const leadingNewlines = getLeadingNewlines(remoteBody)
   const bodyWithSeparator = `${leadingNewlines}${exportedBody}`
   const convertedRemoteBody = await normalizeBodyForComparison(remoteBody)
   if (convertedRemoteBody === undefined) return exportedBody
@@ -266,7 +270,10 @@ export function preserveDestinationSpelling(
 ): string {
   const exportedParts = splitContent(exportedContent)
   const remoteParts = splitContent(remoteContent)
-  const remoteLeadingNewlines = /^(?:\r?\n)*/.exec(remoteParts.body)?.[0] ?? ''
+  const remoteLeadingNewlines =
+    remoteParts.frontmatter === undefined
+      ? getLeadingNewlines(exportedParts.body)
+      : getLeadingNewlines(remoteParts.body)
   const body =
     preservedBody === undefined
       ? exportedParts.body

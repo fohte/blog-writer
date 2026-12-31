@@ -522,14 +522,25 @@ describe('compareArticlePublish', () => {
     {
       name: 'when there is no blank line after frontmatter',
       remoteContent: '---\ntitle: Example\n---\nhttps://example.test/path',
+      expectedContent: '---\ntitle: Example\n---\nhttps://example.test/path',
+      expectedHasChanges: false,
     },
     {
       name: 'when there are two blank lines after frontmatter',
       remoteContent: '---\ntitle: Example\n---\n\n\nhttps://example.test/path',
+      expectedContent:
+        '---\ntitle: Example\n---\n\n\nhttps://example.test/path',
+      expectedHasChanges: false,
+    },
+    {
+      name: 'when the destination has no frontmatter',
+      remoteContent: 'https://example.test/path',
+      expectedContent: '---\ntitle: Example\n---\n\nhttps://example.test/path',
+      expectedHasChanges: true,
     },
   ])(
     'preserves spacing after frontmatter for a matching first block: $name',
-    async ({ remoteContent }) => {
+    async ({ remoteContent, expectedContent, expectedHasChanges }) => {
       expect(
         await compareMdxArticlePublish(
           'https://example.test/path',
@@ -543,8 +554,8 @@ describe('compareArticlePublish', () => {
           slugIssue: undefined,
           dateIssue: undefined,
         },
-        content: remoteContent,
-        hasChanges: false,
+        content: expectedContent,
+        hasChanges: expectedHasChanges,
       })
     },
   )
