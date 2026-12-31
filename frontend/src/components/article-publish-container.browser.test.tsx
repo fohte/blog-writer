@@ -6,7 +6,7 @@ import { page, userEvent } from 'vitest/browser'
 import * as Y from 'yjs'
 
 import { setBody } from '#article/body'
-import { prependArticleFrontmatter } from '#article/export'
+import { exportArticleBody, prependArticleFrontmatter } from '#article/export'
 import { ArticlePublishContainer } from '#components/article-publish-container'
 import type { ArticlePulls } from '#hooks/use-article-pulls'
 import type {
@@ -636,55 +636,78 @@ describe('ArticlePublishContainer', () => {
       ...destination,
       format: 'mdx',
     }
+    const remoteFrontmatter = 'title: "Remote title"\ndate: "2031-01-02"'
+    const body = '# Sample body'
+    const remoteBody = await exportArticleBody(body, 'mdx').match(
+      (body) => body,
+      (error) => {
+        throw error
+      },
+    )
     fileResponses.push(
-      response(fileResponse({ content: contentFor('# Sample body\n') })),
+      response(
+        fileResponse({
+          content: contentFor(remoteBody, remoteFrontmatter),
+        }),
+      ),
     )
     const rendered = renderPublish({}, { destinations: [mdxDestination] })
-    await waitForButton('内容を見る')
-    await clickButton('内容を見る')
+    await waitForButton('PR #14 を更新')
     const input = document.querySelector<HTMLTextAreaElement>('textarea')
     if (input === null) throw new Error('The frontmatter input is missing')
     input.focus()
+    await fillTextbox('frontmatter', remoteFrontmatter)
+    await waitForButton('内容を閉じる')
+    const matchingState = {
+      active: document.activeElement === input,
+      editorValue: input.value,
+      editorMounted: document.querySelector('textarea') === input,
+      openContentButton: buttonState('内容を見る'),
+      closeContentButton: buttonState('内容を閉じる'),
+      difference: readDiffRows(),
+    }
     rendered.updateBody('## Updated body')
     const pendingState = {
       active: document.activeElement === input,
       editorValue: input.value,
       editorMounted: document.querySelector('textarea') === input,
-      publishButton: buttonState('PR #14 を更新'),
+      updateButton: buttonState('PR #14 を更新'),
     }
-    await waitForReact(() => {
-      if (
-        JSON.stringify(readDiffRows()) !==
-        JSON.stringify(['-# Sample body', '+## Updated body'])
-      ) {
-        throw new Error('Waiting for the converted body')
-      }
-    })
+    await waitForButton('PR #14 を更新')
 
     expectState(
       {
+        matchingState,
         pendingState,
         convertedState: {
           active: document.activeElement === input,
           editorValue: input.value,
           editorMounted: document.querySelector('textarea') === input,
           difference: readDiffRows(),
-          publishButton: buttonState('PR #14 を更新'),
+          updateButton: buttonState('PR #14 を更新'),
         },
       },
       {
+        matchingState: {
+          active: true,
+          editorValue: remoteFrontmatter,
+          editorMounted: true,
+          openContentButton: null,
+          closeContentButton: { label: '内容を閉じる', disabled: false },
+          difference: [],
+        },
         pendingState: {
           active: true,
-          editorValue: articleFrontmatter,
+          editorValue: remoteFrontmatter,
           editorMounted: true,
-          publishButton: null,
+          updateButton: null,
         },
         convertedState: {
           active: true,
-          editorValue: articleFrontmatter,
+          editorValue: remoteFrontmatter,
           editorMounted: true,
           difference: ['-# Sample body', '+## Updated body'],
-          publishButton: { label: 'PR #14 を更新', disabled: false },
+          updateButton: { label: 'PR #14 を更新', disabled: false },
         },
       },
     )
