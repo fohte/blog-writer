@@ -1,5 +1,6 @@
 import '#index.css'
 
+import { syntaxTreeAvailable } from '@codemirror/language'
 import { EditorView } from '@codemirror/view'
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -432,6 +433,17 @@ describe('title suggestions in the article editor', () => {
     ).find((line) => line.textContent.includes('A body paragraph.'))
     if (!bodyContent || !bodyLine)
       throw new Error('The phone body editor did not mount')
+    const bodyView = EditorView.findFromDOM(bodyContent)
+    if (!bodyView) throw new Error('The phone body editor view did not mount')
+    await vi.waitUntil(
+      () =>
+        syntaxTreeAvailable(bodyView.state) &&
+        [1, 2, 3].every(
+          (level) =>
+            host.querySelector(`.cm-md-heading-${String(level)}`) !== null,
+        ),
+      { timeout: 5_000 },
+    )
     const bodyWalker = document.createTreeWalker(bodyLine, NodeFilter.SHOW_TEXT)
     const bodyText = bodyWalker.nextNode()
     if (!(bodyText instanceof Text))
