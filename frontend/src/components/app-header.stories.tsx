@@ -27,15 +27,23 @@ export const WithStatus: Story = {
 }
 
 export const InArticle: Story = {
-  name: 'the header shows the article title, its sync status, and export inside the editor.',
+  name: 'the header shows the article title, sync status, and publishing actions.',
   args: {
     articleTitle: 'Notes on a weekend project',
     onHome: () => {},
     status: <SyncStatus state="synced" />,
     actions: (
-      <Button type="button" variant="outline">
-        書き出し
-      </Button>
+      <div className="flex items-center gap-3">
+        <span className="text-xs text-muted-foreground-strong">
+          ファイル ✓ notes/example.md
+        </span>
+        <Button aria-label="記事の操作" type="button" variant="outline">
+          ⋯
+        </Button>
+        <Button type="button" variant="outline">
+          公開
+        </Button>
+      </div>
     ),
   },
 }

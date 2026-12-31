@@ -581,7 +581,7 @@ describe('MarkdownEditor IME', () => {
   )
 
   it.skipIf(!isChromium)(
-    'keeps move handles stable and ignores block movement during composition',
+    'ignores block movement during composition',
     async () => {
       const initial = 'first\n\ntwo\n'
       const doc = new Y.Doc()
@@ -606,9 +606,7 @@ describe('MarkdownEditor IME', () => {
       })
       const content = host.querySelector<HTMLElement>('.cm-content')
       const view = viewRef.current
-      const initialHandle = host.querySelector('.cm-block-drag-handle')
-      if (!content || !view || !initialHandle)
-        throw new Error('The MarkdownEditor move handles did not mount')
+      if (!content || !view) throw new Error('The MarkdownEditor did not mount')
 
       try {
         content.focus()
@@ -625,9 +623,6 @@ describe('MarkdownEditor IME', () => {
         })
         await nextFrame()
         const duringComposition = body.toJSON()
-        const handleCountDuringComposition = host.querySelectorAll(
-          '.cm-block-drag-handle',
-        ).length
         await cdp().send('Input.dispatchKeyEvent', {
           type: 'keyDown',
           key: 'ArrowDown',
@@ -655,14 +650,12 @@ describe('MarkdownEditor IME', () => {
 
         const readOutput = () => ({
           duringComposition,
-          handleCountDuringComposition,
           afterShortcut,
           afterComposition,
           editor: view.state.doc.toString(),
         })
         expect(readOutput()).toEqual({
           duringComposition: '日本語first\n\ntwo\n',
-          handleCountDuringComposition: 2,
           afterShortcut: '日本語first\n\ntwo\n',
           afterComposition: '日本語first\n\ntwo\n',
           editor: '日本語first\n\ntwo\n',

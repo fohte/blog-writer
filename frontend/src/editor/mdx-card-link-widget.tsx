@@ -290,12 +290,9 @@ export function createMdxCardLinkWidget(options: CardLinkWidgetOptions) {
     },
     identity,
     {
-      attachDecorators: activeEditor === undefined,
       contentKey: activeEditor === undefined ? undefined : source,
       destroyPreview: destroyCardLinkWidget,
-      sourceFrom: sourceRange.from,
       sourceRange,
-      state,
       updatePreview: (host: HTMLElement, view: EditorView) => {
         if (activeEditor) renderCardLinkWidget(host, view, options)
         else updateCardLinkWidgetOptions(host, options)
@@ -305,10 +302,9 @@ export function createMdxCardLinkWidget(options: CardLinkWidgetOptions) {
 }
 
 export function createMdxCardLinkEditorTrigger(
-  state: EditorState,
   sourceRange: CardLinkSourceRange,
 ) {
-  const id = `mdx:card-link-editor-trigger:${String(sourceRange.from)}`
+  const id = `mdx:card-link-editor-trigger:${String(sourceRange.from)}:${String(sourceRange.to)}`
   return createBlockWidget(
     (view) => {
       const host = document.createElement('div')
@@ -326,7 +322,6 @@ export function createMdxCardLinkEditorTrigger(
     },
     id,
     {
-      attachDecorators: false,
       destroyPreview: (host) => {
         const root = cardLinkTriggerRoots.get(host)
         if (root)
@@ -335,9 +330,7 @@ export function createMdxCardLinkEditorTrigger(
           })
         cardLinkTriggerRoots.delete(host)
       },
-      sourceFrom: sourceRange.from,
       sourceRange,
-      state,
     },
   )
 }

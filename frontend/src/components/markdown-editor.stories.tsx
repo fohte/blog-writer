@@ -1,7 +1,6 @@
-import type { EditorView } from '@codemirror/view'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { okAsync } from 'neverthrow'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo } from 'react'
 import * as Y from 'yjs'
 
 import { getBody } from '#article/body'
@@ -9,7 +8,7 @@ import { addSource } from '#article/sources'
 import type { EvidenceVerdict } from '#article/types'
 import { MarkdownEditor } from '#components/markdown-editor'
 import type { ArticleImageUploader } from '#editor/image-upload'
-import { createMoveHistory, createOutlineEditorExtension } from '#outline/index'
+import { createMoveHistory } from '#outline/index'
 
 interface StoryEvidence {
   claim: string
@@ -22,8 +21,6 @@ interface StoryArgs {
   className?: string
   initialSelection?: { anchor: number; head?: number }
   evidence?: StoryEvidence[]
-  showMoveHandles?: boolean
-  focusedBlockIndex?: number
 }
 
 function seedEvidence(
@@ -89,8 +86,6 @@ const otherSyntaxContent = [
 
 const noEvidence: StoryEvidence[] = []
 const storySourceTitles = ['Example research report', 'Example survey']
-const blockMoveContent =
-  '# Overview\n\nA first paragraph.\n\n## Details\n\nA second paragraph.\n'
 const uploadArticleImage: ArticleImageUploader = () =>
   okAsync({
     src: 'https://assets.example.test/images/uploaded.webp?w=640&h=360',
@@ -101,38 +96,8 @@ function MarkdownEditorPreview({
   className,
   initialSelection,
   evidence = noEvidence,
-  showMoveHandles = false,
-  focusedBlockIndex,
 }: StoryArgs) {
-  const viewRef = useRef<EditorView | null>(null)
-  const focusStoryHandle = useCallback(
-    (view: EditorView | null) => {
-      viewRef.current = view
-      if (!view) return
-      if (focusedBlockIndex === undefined) {
-        const active = view.dom.ownerDocument.activeElement
-        if (
-          active instanceof HTMLButtonElement &&
-          active.matches('.cm-block-drag-handle') &&
-          view.dom.contains(active)
-        ) {
-          view.focus()
-        }
-        return
-      }
-      const handle = [
-        ...view.dom.querySelectorAll<HTMLButtonElement>(
-          '.cm-block-drag-handle',
-        ),
-      ][focusedBlockIndex]
-      handle?.focus()
-    },
-    [focusedBlockIndex],
-  )
-  useEffect(() => {
-    if (viewRef.current) focusStoryHandle(viewRef.current)
-  }, [focusStoryHandle])
-  const { body, doc, history, extensions } = useMemo(() => {
+  const { body, doc, history } = useMemo(() => {
     const doc = new Y.Doc()
     const body = getBody(doc)
     body.insert(0, content)
@@ -164,11 +129,8 @@ function MarkdownEditorPreview({
       })
     }
     const history = createMoveHistory(doc)
-    const extensions = [
-      ...(showMoveHandles ? [createOutlineEditorExtension(history)] : []),
-    ]
-    return { body, doc, history, extensions }
-  }, [content, evidence, showMoveHandles])
+    return { body, doc, history }
+  }, [content, evidence])
 
   useEffect(() => {
     return () => {
@@ -182,11 +144,9 @@ function MarkdownEditorPreview({
       <MarkdownEditor
         text={body}
         history={history}
-        extensions={extensions}
         uploadArticleImage={uploadArticleImage}
         {...(className === undefined ? {} : { className })}
         {...(initialSelection ? { initialSelection } : {})}
-        onViewChange={focusStoryHandle}
       />
     </div>
   )
@@ -239,26 +199,12 @@ const tableContent = [
   '| Diagrams | Yes |',
 ].join('\n')
 const tablePreviewContent = `${tableContent}\n\nA paragraph after the table.`
-const blockPreviewTableContent = [
-  '| Feature | Offline |',
-  '| :--- | ---: |',
-].join('\n')
 const imageDataUrl =
   "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='320'%20height='180'%3E%3Crect%20width='320'%20height='180'%20fill='%23dbeafe'/%3E%3C/svg%3E"
 const imageContent = `![Sample image](${imageDataUrl})`
 const imagePreviewContent = `${imageContent}\n\nA paragraph after the image.`
 const mermaidContent = '```mermaid\ngraph LR\n  Draft --> Preview\n```'
 const mermaidPreviewContent = `${mermaidContent}\n\nA paragraph after the diagram.`
-const blockPreviewMoveContent = [
-  'A paragraph before the rendered blocks.',
-  '',
-  blockPreviewTableContent,
-  '',
-  imageContent,
-  '',
-  mermaidContent,
-].join('\n')
-
 export const TablePreview: Story = {
   name: 'the editor draws a GFM table while the cursor is outside it.',
   args: {
@@ -346,33 +292,5 @@ export const MultiSourceEvidenceMarkers: Story = {
       { claim: 'Third claim.', source: 1, verdict: 'supported' },
       { claim: 'Fourth claim.', source: 0, verdict: 'supported' },
     ],
-  },
-}
-
-export const BlockMoveHandles: Story = {
-  name: 'the editor shows drag handles beside Markdown blocks.',
-  args: {
-    content: blockMoveContent,
-    initialSelection: { anchor: 0 },
-    showMoveHandles: true,
-  },
-}
-
-export const BlockMoveHandlesInsidePreviews: Story = {
-  name: 'the editor shows move handles inside rendered tables, images, and Mermaid diagrams.',
-  args: {
-    content: blockPreviewMoveContent,
-    initialSelection: { anchor: 1 },
-    showMoveHandles: true,
-  },
-}
-
-export const KeyboardFocusedBlockHandle: Story = {
-  name: 'the editor shows a keyboard-focused block move handle.',
-  args: {
-    content: blockMoveContent,
-    focusedBlockIndex: 0,
-    initialSelection: { anchor: 0 },
-    showMoveHandles: true,
   },
 }

@@ -1,11 +1,12 @@
 import type { Extension } from '@codemirror/state'
-import type { EditorView } from '@codemirror/view'
+import { EditorView } from '@codemirror/view'
 import { Tabs, TabsPanel } from '@fohte/ui/tabs'
 import { err, ok } from 'neverthrow'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { getBody } from '#article/index'
 import { ArticleBody } from '#components/article-body'
+import { ArticleEditorActionsMenu } from '#components/article-editor-actions-menu'
 import {
   getCachedEditorExtensions,
   getMoveHistory,
@@ -20,7 +21,7 @@ import {
   type ArticleEditorViewProps,
   EditorNotReadyError,
 } from '#components/article-editor-types'
-import type { ArticleExportSection } from '#components/article-export-screen'
+import { ArticleFileSyncDialog } from '#components/article-file-sync-dialog'
 import { EditorStatusBarContainer } from '#components/editor-status-bar-container'
 import type { MarkdownEditorHandle } from '#components/markdown-editor'
 import { MarkdownEditor } from '#components/markdown-editor'
@@ -49,7 +50,6 @@ export type {
   ArticleEditorIntegrationProps,
   ArticleEditorPanel,
   ArticleEditorViewProps,
-  ArticleExportContext,
 } from '#components/article-editor-types'
 
 function isArticleEditorPanel(value: string): value is ArticleEditorPanel {
@@ -66,6 +66,14 @@ function isSidePanel(value: ArticleEditorPanel) {
 }
 
 const emptyExtensions: Extension[] = []
+const nonMobileBodyTheme = EditorView.theme({
+  '.cm-suggestion-marker': {
+    right: 'calc(100% + 0.125rem)',
+    fontSize: '12px',
+    lineHeight: '16px',
+    padding: '0 2px',
+  },
+})
 
 export function ArticleEditorView({
   articleId,
@@ -78,11 +86,10 @@ export function ArticleEditorView({
   editorExtensions,
   fetchOgp,
   articleNotice,
-  exportScreen,
-  exportActive,
-  exportSection,
-  onOpenExport,
-  onCloseExport,
+  fileSync,
+  syncFilePath,
+  syncFileStatus = 'unset',
+  publish,
   sourcesPanel,
   onViewChange,
   syncStatus,
@@ -103,6 +110,7 @@ export function ArticleEditorView({
   const mobileVisibleArea = isMobile ? visibleArea : undefined
   const [panel, setPanel] = useState<ArticleEditorPanel>(initialPanel)
   const [sourceDetailOpen, setSourceDetailOpen] = useState(false)
+  const [fileSyncDialogOpen, setFileSyncDialogOpen] = useState(false)
   const writeMemo = useWriteMemo(setPanel)
   const { writingOutline, leaveOutlineMode } = useOutlineMode(
     initialOutlineMode,
@@ -146,8 +154,12 @@ export function ArticleEditorView({
   })
   // Kept apart from the memo above, which would recreate its extensions and drop their state.
   const editorViewExtensions = useMemo(
-    () => [...extensions, metadataProposals.editorExtension],
-    [extensions, metadataProposals.editorExtension],
+    () => [
+      ...extensions,
+      ...(!isMobile ? [nonMobileBodyTheme] : []),
+      metadataProposals.editorExtension,
+    ],
+    [extensions, isMobile, metadataProposals.editorExtension],
   )
 
   useEffect(() => {
@@ -163,9 +175,6 @@ export function ArticleEditorView({
     return ok(undefined)
   }
 
-  const openExport = (section?: ArticleExportSection) => {
-    onOpenExport(section)
-  }
   const context =
     doc && history
       ? {
@@ -180,20 +189,34 @@ export function ArticleEditorView({
           closePanel: () => {
             setPanel('body')
           },
-          openExport,
+          openFileSyncDialog: () => {
+            setFileSyncDialogOpen(true)
+          },
+          closeFileSyncDialog: () => {
+            setFileSyncDialogOpen(false)
+          },
         }
       : undefined
-  const exportContent =
-    exportActive && context && exportScreen
-      ? exportScreen({
+  const publishContent =
+    publish?.active === true && context
+      ? publish.screen({
           ...context,
-          section: exportSection,
           syncStatus,
           onBack: () => {
-            onCloseExport()
+            publish.onClose()
           },
         })
       : undefined
+  const fileSyncDialogContent =
+    context && fileSync !== undefined ? (
+      <ArticleFileSyncDialog
+        onOpenChange={setFileSyncDialogOpen}
+        open={fileSyncDialogOpen}
+      >
+        {fileSync.dialog(context)}
+      </ArticleFileSyncDialog>
+    ) : null
+  const openPublish = publish?.onOpen ?? (() => {})
 
   const handleViewChange = (nextView: EditorView | null) => {
     editorViewRef.current = nextView
@@ -259,7 +282,7 @@ export function ArticleEditorView({
             <MarkdownEditor
               ariaLabel="本文"
               // The negative margin offsets the editor's wide start padding, which holds the suggestion markers in the page margin.
-              className="min-h-96 -ms-7"
+              className={isMobile ? 'min-h-96 -ms-7' : 'min-h-96 -ms-12'}
               extensions={editorViewExtensions}
               fetchOgp={fetchOgp}
               history={history}
@@ -300,12 +323,13 @@ export function ArticleEditorView({
     : { hidden: false, inert: false, style: { display: 'block' } }
   return (
     <>
-      {exportContent}
+      {publishContent}
+      {fileSyncDialogContent}
       {/* Hidden instead of unmounted so the editor keeps its undo history and can still take imported text. */}
       {/* On mobile the transform makes this the containing block of the fixed suggestion sheet, so the sheet follows it above the keyboard. */}
       <div
         className={`flex min-h-dvh flex-col ${isMobile ? 'h-dvh transform-gpu' : 'lg:h-dvh'}`}
-        hidden={exportContent !== undefined}
+        hidden={publishContent !== undefined}
         style={
           mobileVisibleArea
             ? {
@@ -333,14 +357,24 @@ export function ArticleEditorView({
                   },
                 }
           }
-          onBack={onBack}
-          onExport={
-            context && exportScreen
-              ? () => {
-                  openExport()
-                }
-              : undefined
+          actions={
+            context ? (
+              <ArticleEditorActionsMenu
+                articleId={articleId}
+                articleTitle={title}
+                doc={context.doc}
+                fileSyncConfigurationError={fileSync?.configurationError}
+                fileSyncEnabled={fileSync?.enabled ?? false}
+                mobile={isMobile}
+                onOpenFileSyncDialog={context.openFileSyncDialog}
+                onOpenPublish={openPublish}
+                publishAvailable={publish?.available ?? false}
+                syncFilePath={syncFilePath}
+                syncFileStatus={syncFileStatus}
+              />
+            ) : null
           }
+          onBack={onBack}
           syncStatus={syncStatus}
           title={title}
         />

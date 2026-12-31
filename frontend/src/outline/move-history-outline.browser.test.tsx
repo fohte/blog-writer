@@ -5,14 +5,14 @@ import { userEvent } from 'vitest/browser'
 import * as Y from 'yjs'
 
 import { getBody } from '#article/index'
-import { createBodyMenuEditor } from '#outline/body-menu-editor.test-support.test'
 import { ArticleOutline } from '#outline/index'
 import { pressRedo, pressUndo } from '#outline/move-history.test-support.test'
+import { createOutlineEditor } from '#outline/outline-editor.test-support.test'
 
 const cleanups: (() => void)[] = []
 
 function mountOutline(markdown: string) {
-  const editor = createBodyMenuEditor(markdown)
+  const editor = createOutlineEditor(markdown)
   const outlineHost = document.createElement('div')
   document.body.append(outlineHost)
   const root = createRoot(outlineHost)

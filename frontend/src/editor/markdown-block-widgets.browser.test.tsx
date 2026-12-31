@@ -572,7 +572,6 @@ describe('image paste and drop uploads', () => {
       expectedBody: `${linkedTableSource}\n\n${uploadedImageMarkdown}\n\nAfter paragraph.`,
       selector: 'table td',
       previewSelector: 'table',
-      showMoveHandles: false,
     },
     {
       target: 'an image',
@@ -580,7 +579,6 @@ describe('image paste and drop uploads', () => {
       expectedBody: `${localImageSource}\n\n${uploadedImageMarkdown}\n\nAfter paragraph.`,
       selector: 'figure img',
       previewSelector: 'figure img',
-      showMoveHandles: false,
     },
     {
       target: 'an SVG diagram',
@@ -588,7 +586,6 @@ describe('image paste and drop uploads', () => {
       expectedBody: `${mermaidSource}\n\n${uploadedImageMarkdown}\n\nAfter paragraph.`,
       selector: 'svg',
       previewSelector: 'svg',
-      showMoveHandles: false,
     },
     {
       target: 'a table link',
@@ -596,25 +593,17 @@ describe('image paste and drop uploads', () => {
       expectedBody: `${linkedTableSource}\n\n${uploadedImageMarkdown}\n\nAfter paragraph.`,
       selector: 'table a',
       previewSelector: 'table a',
-      showMoveHandles: false,
     },
     {
-      target: 'a widget move handle',
+      target: 'a table preview',
       source: `${tableSource}\n\nAfter paragraph.`,
       expectedBody: `${tableSource}\n\n${uploadedImageMarkdown}\n\nAfter paragraph.`,
-      selector: '.cm-markdown-block-widget-handle .cm-block-drag-handle',
+      selector: 'table',
       previewSelector: 'table',
-      showMoveHandles: true,
     },
   ])(
     'uploads a dropped image from $target',
-    async ({
-      source,
-      expectedBody,
-      selector,
-      previewSelector,
-      showMoveHandles,
-    }) => {
+    async ({ source, expectedBody, selector, previewSelector }) => {
       const uploadedFiles: string[] = []
       const uploader: ArticleImageUploader = (file) => {
         uploadedFiles.push(file.name)
@@ -627,7 +616,6 @@ describe('image paste and drop uploads', () => {
         {
           uploadArticleImage: uploader,
           initialSelection: { anchor: source.length },
-          showMoveHandles,
         },
       )
       if (!content) throw new Error('The Markdown editor did not mount')
@@ -660,26 +648,23 @@ describe('image paste and drop uploads', () => {
     },
   )
 
-  it('ignores a dropped non-image file on a widget move handle', async () => {
+  it('ignores a dropped non-image file on a widget preview', async () => {
     const source = `${tableSource}\n\nAfter paragraph.`
     const uploadedFiles: string[] = []
     const uploader: ArticleImageUploader = (file) => {
       uploadedFiles.push(file.name)
       return okAsync({ src: uploadedImageUrl })
     }
-    const { body, content, host } = mountMarkdownEditor(source, [], undefined, {
+    const { body, content } = mountMarkdownEditor(source, [], undefined, {
       uploadArticleImage: uploader,
       initialSelection: { anchor: source.length },
-      showMoveHandles: true,
     })
     if (!content) throw new Error('The Markdown editor did not mount')
     await act(async () => {
       await vi.waitUntil(() => content.querySelector('table') !== null)
     })
-    const target = host.querySelector<HTMLElement>(
-      '.cm-markdown-block-widget-handle .cm-block-drag-handle',
-    )
-    if (!target) throw new Error('The widget move handle did not mount')
+    const target = content.querySelector<HTMLElement>('table')
+    if (!target) throw new Error('The table preview did not mount')
 
     const drop = dispatchFileDrop(
       content,

@@ -3,14 +3,14 @@ import type { ReactNode } from 'react'
 type MobileEditorHeaderProps = {
   title: string
   status?: ReactNode
-  onExport?: (() => void) | undefined
+  actions?: ReactNode
   onBack: () => void
 }
 
 export function MobileEditorHeader({
   title,
   status,
-  onExport,
+  actions,
   onBack,
 }: MobileEditorHeaderProps) {
   return (
@@ -25,15 +25,7 @@ export function MobileEditorHeader({
       </button>
       <span className="min-w-0 flex-1 truncate text-sm font-bold">{title}</span>
       {status}
-      {onExport ? (
-        <button
-          className="h-11 shrink-0 px-2 text-sm"
-          onClick={onExport}
-          type="button"
-        >
-          書き出し
-        </button>
-      ) : null}
+      {actions}
     </header>
   )
 }
