@@ -1021,7 +1021,7 @@ describe('title suggestions in the article editor', () => {
     })
     expect(readOutput()).toEqual({
       warned: [
-        '! 提案のあとに書き換えられています。上は今の値との差分です。提案時: Earlier titleタイトルを置き換えtitle却下 Esc今の値を置き換える',
+        '! 提案のあとに内容が変わりました。上は今の値との差分です。提案時: Earlier titleタイトルを置き換えtitle却下 Esc今の値を置き換える',
       ],
       afterTab: { title: 'pending' },
       statuses: { title: 'accepted' },
@@ -1521,7 +1521,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
         slugDiff: 'rewritten-slug new-slug',
         markers: [],
         actions: [
-          '! 提案のあとに書き換えられています。上は今の値との差分です。提案時: (空)slug を置き換えslug却下 Esc今の値を置き換える',
+          '! 提案のあとに内容が変わりました。上は今の値との差分です。提案時: (空)slug を置き換えslug却下 Esc今の値を置き換える',
         ],
         acceptDisabled: false,
         selected: { title: false, slug: false },
@@ -1641,7 +1641,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
         slugDiff: 'old-slug paired-slug',
         markers: [],
         actions: [
-          '! 提案のあとに書き換えられています。上は今の値との差分です。提案時のタイトル: Old titleタイトルと slugpairタイトルslug却下 Esc今の値を置き換える',
+          '! 提案のあとに内容が変わりました。上は今の値との差分です。提案時のタイトル: Old titleタイトルと slugpairタイトルslug却下 Esc今の値を置き換える',
         ],
         acceptDisabled: false,
         selected: { title: true, slug: true },
@@ -1692,7 +1692,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
         slugDiff: 'old-slug paired-slug',
         markers: [],
         actions: [
-          '! 提案のあとに書き換えられています。上は今の値との差分です。提案時のタイトル: Earlier titleタイトルと slugpairタイトルslug却下 Esc今の値を置き換える',
+          '! 提案のあとに内容が変わりました。上は今の値との差分です。提案時のタイトル: Earlier titleタイトルと slugpairタイトルslug却下 Esc今の値を置き換える',
         ],
         acceptDisabled: false,
         selected: { title: true, slug: true },
@@ -1741,7 +1741,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
         slugDiff: 'rewritten-slug paired-slug',
         markers: [],
         actions: [
-          '! 提案のあとに書き換えられています。上は今の値との差分です。提案時のタイトル: Old title提案時の slug: old-slugタイトルと slugpairタイトルslug却下 Esc今の値を置き換える',
+          '! 提案のあとに内容が変わりました。上は今の値との差分です。提案時のタイトル: Old title提案時の slug: old-slugタイトルと slugpairタイトルslug却下 Esc今の値を置き換える',
         ],
         acceptDisabled: false,
         selected: { title: true, slug: true },
@@ -1754,7 +1754,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
         slugDiff: 'rewritten-slug paired-slug',
         markers: [],
         actions: [
-          '! 提案のあとに書き換えられています。上は今の値との差分です。提案時のタイトル: Old title提案時の slug: old-slugタイトルと slugpairタイトルslug却下 Esc今の値を置き換える',
+          '! 提案のあとに内容が変わりました。上は今の値との差分です。提案時のタイトル: Old title提案時の slug: old-slugタイトルと slugpairタイトルslug却下 Esc今の値を置き換える',
         ],
         acceptDisabled: false,
         selected: { title: false, slug: true },
