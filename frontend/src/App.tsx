@@ -1,9 +1,9 @@
 import { useParams, useRouter, useRouterState } from '@tanstack/react-router'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { ArticleExportContainer } from '#components/article-export-container'
-import type { ArticleExportSection } from '#components/article-export-screen'
 import { ArticleFileSyncBanner } from '#components/article-file-sync-banner'
+import { ArticleFileSyncSection } from '#components/article-file-sync-section'
+import { ArticlePublishScreen } from '#components/article-publish-screen'
 import { UnapplicableProposalsNotice } from '#components/unapplicable-proposals-notice'
 import { storedProposalExtension } from '#editor/index'
 import { useArticlePulls } from '#hooks/use-article-pulls'
@@ -28,9 +28,7 @@ export function App() {
   })
   const { articleId } = useParams({ strict: false })
   const online = useOnline()
-  const exportHistoryArticleId = useRef<string | undefined>(undefined)
-  const [exportSection, setExportSection] = useState<ArticleExportSection>()
-  const exportActive = routeId === '/articles/$articleId/export'
+  const publishHistoryArticleId = useRef<string | undefined>(undefined)
   const [fileSyncConfiguration, setFileSyncConfiguration] =
     useState<FileSyncConfiguration>()
   const [fileSyncConfigurationError, setFileSyncConfigurationError] =
@@ -39,6 +37,7 @@ export function App() {
     useState<ExportDestination[]>()
   const [exportDestinationsError, setExportDestinationsError] =
     useState<string>()
+  const exportDestinationsRequest = useRef(0)
   const {
     articles,
     statuses,
@@ -79,7 +78,10 @@ export function App() {
         }
       },
       (loadError) => {
-        if (active) setFileSyncConfigurationError(loadError.message)
+        if (active) {
+          console.warn('File sync configuration request failed', loadError)
+          setFileSyncConfigurationError(loadError.message)
+        }
       },
     )
     return () => {
@@ -87,29 +89,38 @@ export function App() {
     }
   }, [])
 
-  useEffect(() => {
-    let active = true
+  const reloadExportDestinations = useCallback(() => {
+    const requestId = exportDestinationsRequest.current + 1
+    exportDestinationsRequest.current = requestId
+    setExportDestinations(undefined)
+    setExportDestinationsError(undefined)
     void getExportDestinations(fetch).match(
       (response) => {
-        if (active) {
-          setExportDestinations(response.destinations)
-          setExportDestinationsError(undefined)
-        }
+        if (exportDestinationsRequest.current !== requestId) return
+        setExportDestinations(response.destinations)
       },
       (loadError) => {
-        if (!active) return
+        if (exportDestinationsRequest.current !== requestId) return
         if (loadError instanceof ExportApiError && loadError.status === 503) {
           setExportDestinations(undefined)
-          setExportDestinationsError(undefined)
           return
         }
+        console.warn('Publishing destinations request failed', loadError)
         setExportDestinationsError(loadError.message)
       },
     )
-    return () => {
-      active = false
-    }
   }, [])
+
+  useEffect(() => {
+    reloadExportDestinations()
+    return () => {
+      exportDestinationsRequest.current += 1
+    }
+  }, [reloadExportDestinations])
+
+  const publishAvailable =
+    exportDestinationsError !== undefined ||
+    (exportDestinations?.length ?? 0) > 0
 
   return (
     <ArticleWorkspace
@@ -133,29 +144,33 @@ export function App() {
           </>
         )
       }}
-      exportScreen={(context) => (
-        <ArticleExportContainer
-          article={articles.find(({ id }) => id === context.articleId)}
-          articlePulls={articlePulls}
-          client={client}
-          context={context}
-          destinationError={exportDestinationsError}
-          destinations={exportDestinations}
-          fileSyncConfigurationError={fileSyncConfigurationError}
-          fileSyncDirectory={
-            fileSyncConfiguration?.enabled === true
-              ? fileSyncConfiguration.directory
-              : undefined
-          }
-          fileSyncEnabled={fileSyncConfiguration?.enabled === true}
-        />
-      )}
+      fileSync={{
+        configurationError: fileSyncConfigurationError,
+        dialog: (context) => {
+          const article = articles.find(({ id }) => id === context.articleId)
+          return (
+            <ArticleFileSyncSection
+              articleId={context.articleId}
+              directory={
+                fileSyncConfiguration?.enabled === true
+                  ? fileSyncConfiguration.directory
+                  : undefined
+              }
+              doc={context.doc}
+              initialPath={article?.syncFilePath}
+              initialStatus={article?.syncFileStatus ?? 'unset'}
+              onClose={context.closeFileSyncDialog}
+              replaceBody={context.replaceBody}
+            />
+          )
+        },
+        enabled: fileSyncConfiguration?.enabled === true,
+      }}
       onCreateArticle={createArticle}
       onDuplicateArticle={duplicateArticle}
       onRestoreArticle={restoreArticle}
       onTrashArticle={trashArticle}
       onOpenArticle={(id) => {
-        setExportSection(undefined)
         if (id === undefined) {
           void router.navigate({ to: '/' })
           return
@@ -166,30 +181,43 @@ export function App() {
         })
       }}
       selectedArticleId={articleId ?? null}
-      exportActive={exportActive}
-      exportSection={exportSection}
-      onOpenExport={(section) => {
-        if (articleId !== undefined) exportHistoryArticleId.current = articleId
-        setExportSection(section)
-        if (articleId !== undefined) {
-          void router.navigate({
-            to: '/articles/$articleId/export',
-            params: { articleId },
-          })
-        }
-      }}
-      onCloseExport={() => {
-        if (articleId !== undefined) {
-          if (exportHistoryArticleId.current === articleId) {
-            router.history.back()
-          } else {
+      publish={{
+        active: routeId === '/articles/$articleId/export',
+        available: publishAvailable,
+        onOpen: () => {
+          if (articleId !== undefined)
+            publishHistoryArticleId.current = articleId
+          if (articleId !== undefined) {
             void router.navigate({
-              to: '/articles/$articleId',
+              to: '/articles/$articleId/export',
               params: { articleId },
-              replace: true,
             })
           }
-        }
+        },
+        onClose: () => {
+          if (articleId !== undefined) {
+            if (publishHistoryArticleId.current === articleId) {
+              router.history.back()
+            } else {
+              void router.navigate({
+                to: '/articles/$articleId',
+                params: { articleId },
+                replace: true,
+              })
+            }
+          }
+        },
+        screen: (context) => (
+          <ArticlePublishScreen
+            article={articles.find(({ id }) => id === context.articleId)}
+            articlePulls={articlePulls}
+            client={client}
+            context={context}
+            destinationError={exportDestinationsError}
+            destinations={exportDestinations}
+            onRetryDestinations={reloadExportDestinations}
+          />
+        ),
       }}
       sourcesPanel={(context) => (
         <SourcePanel

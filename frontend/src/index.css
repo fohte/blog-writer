@@ -25,6 +25,58 @@
   font-size: 11px;
 }
 
+@utility article-actions-menu-desktop-label {
+  font-size: 13px;
+}
+
+@utility article-actions-menu-mobile-label {
+  font-size: 15px;
+}
+
+@utility article-actions-menu-detail {
+  font-size: 11px;
+}
+
+@utility article-file-sync-dialog-content {
+  max-height: calc(100dvh - 2rem);
+  max-width: calc(100vw - 2rem);
+  overflow-y: auto;
+}
+
+@utility article-file-sync-dialog-title {
+  font-size: 17px;
+  line-height: normal;
+}
+
+@utility article-file-sync-copy {
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+@utility article-file-sync-metadata {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 18px;
+  row-gap: 8px;
+  line-height: 1.7;
+}
+
+@utility article-file-sync-control {
+  font-size: 13px;
+}
+
+@utility article-file-sync-path-input {
+  font-size: 16px;
+}
+
+@utility article-file-sync-path-input-desktop {
+  font-size: 13px;
+}
+
+@utility article-publish-page-heading {
+  font-size: 22px;
+}
+
 @utility editor-slug-edit-grid {
   grid-template-columns: max-content max-content minmax(0, 1fr);
 }

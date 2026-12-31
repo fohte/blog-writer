@@ -2,7 +2,6 @@ import { useState } from 'react'
 
 import { readBody } from '#article/index'
 import type { ArticleEditorIntegrationProps } from '#components/article-editor-view'
-import type { ArticleExportSection } from '#components/article-export-screen'
 import { ArticleListView } from '#components/article-list-view'
 import type { ArticlePulls } from '#hooks/use-article-pulls'
 import { useOnline } from '#hooks/use-online'
@@ -24,10 +23,6 @@ export type ArticleWorkspaceProps = {
   onRestoreArticle: (id: string) => void
   onOpenArticle: (id: string | undefined) => void
   selectedArticleId: string | null
-  exportActive: boolean
-  exportSection?: ArticleExportSection | undefined
-  onOpenExport: (section?: ArticleExportSection) => void
-  onCloseExport: () => void
   readArticlePull: ArticlePulls['read']
 } & ArticleEditorIntegrationProps
 
@@ -45,13 +40,10 @@ export function ArticleWorkspace({
   onRestoreArticle,
   onOpenArticle,
   selectedArticleId,
-  exportActive,
-  exportSection,
-  onOpenExport,
-  onCloseExport,
   editorExtensions,
   articleNotice,
-  exportScreen,
+  fileSync,
+  publish,
   onViewChange,
   readArticlePull,
   sourcesPanel,
@@ -74,11 +66,8 @@ export function ArticleWorkspace({
         editorExtensions={editorExtensions}
         error={error}
         articleNotice={articleNotice}
-        exportScreen={exportScreen}
-        exportActive={exportActive}
-        exportSection={exportSection}
-        onOpenExport={onOpenExport}
-        onCloseExport={onCloseExport}
+        fileSync={fileSync}
+        publish={publish}
         onLoginAgain={() => {
           window.location.reload()
         }}

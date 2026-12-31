@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { getBody } from '#article/index'
 import { ArticleBody } from '#components/article-body'
+import { ArticleEditorActionsMenu } from '#components/article-editor-actions-menu'
 import {
   getCachedEditorExtensions,
   getMoveHistory,
@@ -20,7 +21,7 @@ import {
   type ArticleEditorViewProps,
   EditorNotReadyError,
 } from '#components/article-editor-types'
-import type { ArticleExportSection } from '#components/article-export-screen'
+import { ArticleFileSyncDialog } from '#components/article-file-sync-dialog'
 import { EditorStatusBarContainer } from '#components/editor-status-bar-container'
 import type { MarkdownEditorHandle } from '#components/markdown-editor'
 import { MarkdownEditor } from '#components/markdown-editor'
@@ -49,7 +50,7 @@ export type {
   ArticleEditorIntegrationProps,
   ArticleEditorPanel,
   ArticleEditorViewProps,
-  ArticleExportContext,
+  ArticlePublishContext,
 } from '#components/article-editor-types'
 
 function isArticleEditorPanel(value: string): value is ArticleEditorPanel {
@@ -78,11 +79,10 @@ export function ArticleEditorView({
   editorExtensions,
   fetchOgp,
   articleNotice,
-  exportScreen,
-  exportActive,
-  exportSection,
-  onOpenExport,
-  onCloseExport,
+  fileSync,
+  syncFilePath,
+  syncFileStatus = 'unset',
+  publish,
   sourcesPanel,
   onViewChange,
   syncStatus,
@@ -103,6 +103,7 @@ export function ArticleEditorView({
   const mobileVisibleArea = isMobile ? visibleArea : undefined
   const [panel, setPanel] = useState<ArticleEditorPanel>(initialPanel)
   const [sourceDetailOpen, setSourceDetailOpen] = useState(false)
+  const [fileSyncDialogOpen, setFileSyncDialogOpen] = useState(false)
   const writeMemo = useWriteMemo(setPanel)
   const { writingOutline, leaveOutlineMode } = useOutlineMode(
     initialOutlineMode,
@@ -161,9 +162,6 @@ export function ArticleEditorView({
     return ok(undefined)
   }
 
-  const openExport = (section?: ArticleExportSection) => {
-    onOpenExport(section)
-  }
   const context =
     doc && history
       ? {
@@ -178,20 +176,34 @@ export function ArticleEditorView({
           closePanel: () => {
             setPanel('body')
           },
-          openExport,
+          openFileSyncDialog: () => {
+            setFileSyncDialogOpen(true)
+          },
+          closeFileSyncDialog: () => {
+            setFileSyncDialogOpen(false)
+          },
         }
       : undefined
-  const exportContent =
-    exportActive && context && exportScreen
-      ? exportScreen({
+  const publishContent =
+    publish?.active === true && context
+      ? publish.screen({
           ...context,
-          section: exportSection,
           syncStatus,
           onBack: () => {
-            onCloseExport()
+            publish.onClose()
           },
         })
       : undefined
+  const fileSyncDialogContent =
+    context && fileSync !== undefined ? (
+      <ArticleFileSyncDialog
+        onOpenChange={setFileSyncDialogOpen}
+        open={fileSyncDialogOpen}
+      >
+        {fileSync.dialog(context)}
+      </ArticleFileSyncDialog>
+    ) : null
+  const openPublish = publish?.onOpen ?? (() => {})
 
   const handleViewChange = (nextView: EditorView | null) => {
     editorViewRef.current = nextView
@@ -295,12 +307,13 @@ export function ArticleEditorView({
     : { hidden: false, inert: false, style: { display: 'block' } }
   return (
     <>
-      {exportContent}
+      {publishContent}
+      {fileSyncDialogContent}
       {/* Hidden instead of unmounted so the editor keeps its undo history and can still take imported text. */}
       {/* On mobile the transform makes this the containing block of the fixed suggestion sheet, so the sheet follows it above the keyboard. */}
       <div
         className={`flex min-h-dvh flex-col ${isMobile ? 'h-dvh transform-gpu' : 'lg:h-dvh'}`}
-        hidden={exportContent !== undefined}
+        hidden={publishContent !== undefined}
         style={
           mobileVisibleArea
             ? {
@@ -328,14 +341,24 @@ export function ArticleEditorView({
                   },
                 }
           }
-          onBack={onBack}
-          onExport={
-            context && exportScreen
-              ? () => {
-                  openExport()
-                }
-              : undefined
+          actions={
+            context ? (
+              <ArticleEditorActionsMenu
+                articleId={articleId}
+                articleTitle={title}
+                doc={context.doc}
+                fileSyncConfigurationError={fileSync?.configurationError}
+                fileSyncEnabled={fileSync?.enabled ?? false}
+                mobile={isMobile}
+                onOpenFileSyncDialog={context.openFileSyncDialog}
+                onOpenPublish={openPublish}
+                publishAvailable={publish?.available ?? false}
+                syncFilePath={syncFilePath}
+                syncFileStatus={syncFileStatus}
+              />
+            ) : null
           }
+          onBack={onBack}
           syncStatus={syncStatus}
           title={title}
         />

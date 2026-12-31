@@ -4,7 +4,7 @@ import type { Result } from 'neverthrow'
 import type { ReactNode } from 'react'
 import type * as Y from 'yjs'
 
-import type { ArticleExportSection } from '#components/article-export-screen'
+import type { ArticleFileSyncStatus } from '#lib/file-sync-api'
 import type { OgpFetcher } from '#lib/ogp-api'
 import type { SyncState } from '#lib/sync-client'
 import type { MoveHistory } from '#outline/index'
@@ -21,12 +21,24 @@ export type ArticleEditorContext = {
   isMobile: boolean
   onSourceDetailOpenChange?: ((open: boolean) => void) | undefined
   closePanel: () => void
-  openExport: (section?: ArticleExportSection) => void
+  openFileSyncDialog: () => void
+  closeFileSyncDialog: () => void
 }
-export type ArticleExportContext = ArticleEditorContext & {
-  section: ArticleExportSection | undefined
+export type ArticlePublishContext = ArticleEditorContext & {
   syncStatus: SyncState | undefined
   onBack: () => void
+}
+export type ArticleFileSyncIntegration = {
+  enabled: boolean
+  configurationError: string | undefined
+  dialog: (context: ArticleEditorContext) => ReactNode
+}
+export type ArticlePublishIntegration = {
+  active: boolean
+  available: boolean
+  screen: (context: ArticlePublishContext) => ReactNode
+  onOpen: () => void
+  onClose: () => void
 }
 export class EditorNotReadyError extends Error {
   constructor() {
@@ -49,11 +61,10 @@ export interface ArticleEditorViewProps {
   fetchOgp?: OgpFetcher | undefined
   /** Renders above every panel so the writer notices it whichever panel is open. */
   articleNotice?: ((context: ArticleEditorContext) => ReactNode) | undefined
-  exportScreen?: ((context: ArticleExportContext) => ReactNode) | undefined
-  exportActive: boolean
-  exportSection?: ArticleExportSection | undefined
-  onOpenExport: (section?: ArticleExportSection) => void
-  onCloseExport: () => void
+  fileSync?: ArticleFileSyncIntegration | undefined
+  syncFilePath?: string | undefined
+  syncFileStatus?: ArticleFileSyncStatus | undefined
+  publish?: ArticlePublishIntegration | undefined
   sourcesPanel?:
     ReactNode | ((context: ArticleEditorContext) => ReactNode) | undefined
   onViewChange?: ((view: EditorView | null) => void) | undefined
@@ -73,11 +84,8 @@ export interface ArticleEditorViewProps {
 export type ArticleEditorIntegrationProps = Pick<
   ArticleEditorViewProps,
   | 'editorExtensions'
-  | 'exportScreen'
-  | 'exportActive'
-  | 'exportSection'
-  | 'onOpenExport'
-  | 'onCloseExport'
+  | 'fileSync'
+  | 'publish'
   | 'articleNotice'
   | 'onViewChange'
   | 'sourcesPanel'

@@ -22,7 +22,6 @@ import {
 } from '#article/index'
 import type { ArticleEditorContext } from '#components/article-editor-types'
 import type { ArticleEditorIntegrationProps } from '#components/article-editor-view'
-import type { ArticleExportSection } from '#components/article-export-screen'
 import { SourceDetailView } from '#components/source-detail-view'
 import type { Article, SyncClientApi } from '#lib/sync-client'
 import { ArticleEditorPage } from '#pages/article-editor-page'
@@ -33,10 +32,7 @@ let root: Root | undefined
 let doc: Y.Doc | undefined
 let additionalDocs: Y.Doc[] = []
 
-type WorkspaceOptions = Omit<
-  ArticleEditorIntegrationProps,
-  'exportActive' | 'exportSection' | 'onOpenExport' | 'onCloseExport'
-> & {
+type WorkspaceOptions = ArticleEditorIntegrationProps & {
   error?: string
   requiresAuthentication?: boolean
   syncStatus?: 'saved' | 'unsynced' | 'syncing' | 'synced'
@@ -63,8 +59,8 @@ function renderWorkspace(
     const [selectedArticleId, setSelectedArticleId] = useState<string | null>(
       null,
     )
-    const [exportActive, setExportActive] = useState(false)
-    const [exportSection, setExportSection] = useState<ArticleExportSection>()
+    const [publishActive, setPublishActive] = useState(false)
+    const publishIntegration = integrations.publish
     const articlesRef = useRef(articles)
     const [client] = useState<SyncClientApi>(() => ({
       start: () => okAsync(undefined),
@@ -104,19 +100,10 @@ function renderWorkspace(
           articles={articles}
           client={client}
           error={error}
-          exportActive={exportActive}
-          exportSection={exportSection}
           onCreateArticle={() => undefined}
           onDuplicateArticle={() => {}}
           onOpenArticle={(id) => {
             setSelectedArticleId(id ?? null)
-          }}
-          onOpenExport={(section) => {
-            setExportSection(section)
-            setExportActive(true)
-          }}
-          onCloseExport={() => {
-            setExportActive(false)
           }}
           onRestoreArticle={() => {}}
           onTrashArticle={() => {}}
@@ -125,6 +112,19 @@ function renderWorkspace(
           selectedArticleId={selectedArticleId}
           statuses={{ [article.id]: syncStatus }}
           {...integrations}
+          publish={{
+            active: publishActive,
+            available: publishIntegration?.available ?? false,
+            onClose: () => {
+              setPublishActive(false)
+              publishIntegration?.onClose()
+            },
+            onOpen: () => {
+              setPublishActive(true)
+              publishIntegration?.onOpen()
+            },
+            screen: publishIntegration?.screen ?? (() => null),
+          }}
         />
       </StrictMode>
     )
@@ -1773,9 +1773,11 @@ First paragraph.
     const editor = host?.querySelector('.cm-content')
     const toolbar = readToolbar()
     const hasMoreMenu = host?.querySelector('[aria-label="その他"]') !== null
-    const hasExportAction = [
+    const hasActionMenu =
+      host?.querySelector('[aria-label="記事の操作"]') !== null
+    const hasPublishAction = [
       ...(host?.querySelectorAll('header button') ?? []),
-    ].some((button) => button.textContent.trim() === '書き出し')
+    ].some((button) => button.textContent.trim() === '公開')
     await act(async () => {
       await userEvent.click(toolbarButton('メモ'))
     })
@@ -1823,7 +1825,8 @@ First paragraph.
       memoCount: listMemos(articleDoc).length,
       toolbar,
       hasMoreMenu,
-      hasExportAction,
+      hasActionMenu,
+      hasPublishAction,
       memoScreen,
       screenAfterClose,
       outlineScreen,
@@ -1840,7 +1843,8 @@ First paragraph.
         fits: true,
       },
       hasMoreMenu: false,
-      hasExportAction: false,
+      hasActionMenu: true,
+      hasPublishAction: false,
       memoScreen: { title: 'メモ', toolbar: false },
       screenAfterClose: { title: 'article', toolbar: true },
       outlineScreen: { title: '構成', toolbar: true },
@@ -1851,7 +1855,7 @@ First paragraph.
     })
   })
 
-  it('opens export from the mobile header action when export is available', async () => {
+  it('opens publishing from the mobile header action when a destination is available', async () => {
     await page.viewport(375, 812)
     const article: Article = {
       id: 'article-mobile-export',
@@ -1862,26 +1866,35 @@ First paragraph.
     doc = articleDoc
     setBody(articleDoc, '# Starting point\n')
     renderWorkspace(article, articleDoc, {
-      exportScreen: () => <div data-testid="export-screen">Export screen</div>,
+      publish: {
+        active: false,
+        available: true,
+        onClose: () => {},
+        onOpen: () => {},
+        screen: () => <div data-testid="publish-screen">Publish screen</div>,
+      },
     })
 
     await act(async () => {
       await userEvent.click(page.getByRole('button', { name: article.title }))
     })
     await act(async () => {
-      await userEvent.click(page.getByRole('button', { name: '書き出し' }))
+      await userEvent.click(page.getByRole('button', { name: '公開' }))
     })
 
     const readOutput = () => {
-      const exportScreen = host?.querySelector('[data-testid="export-screen"]')
+      const publishScreen = host?.querySelector(
+        '[data-testid="publish-screen"]',
+      )
       const editor = host?.querySelector('.cm-content')
       return {
-        exportScreen: {
-          text: exportScreen?.textContent ?? null,
+        publishScreen: {
+          text: publishScreen?.textContent ?? null,
           visible:
-            exportScreen != null && exportScreen.closest('[hidden]') === null,
+            publishScreen != null && publishScreen.closest('[hidden]') === null,
         },
-        hasMoreMenu: host?.querySelector('[aria-label="その他"]') !== null,
+        hasActionMenu:
+          host?.querySelector('[aria-label="記事の操作"]') !== null,
         editor: {
           present: editor != null,
           hidden: editor != null && editor.closest('[hidden]') !== null,
@@ -1889,8 +1902,8 @@ First paragraph.
       }
     }
     expect(readOutput()).toEqual({
-      exportScreen: { text: 'Export screen', visible: true },
-      hasMoreMenu: false,
+      publishScreen: { text: 'Publish screen', visible: true },
+      hasActionMenu: true,
       editor: { present: true, hidden: true },
     })
   })
@@ -2259,7 +2272,7 @@ First paragraph.
     })
   })
 
-  it('opens the export screen over the hidden editor and returns to the article', async () => {
+  it('opens the publish screen over the hidden editor and returns to the article', async () => {
     const article: Article = {
       id: 'article-export',
       title: 'A useful article',
@@ -2269,26 +2282,22 @@ First paragraph.
     doc = articleDoc
     setBody(articleDoc, '# Starting point\n')
     renderWorkspace(article, articleDoc, {
-      articleNotice: ({ openExport }) => (
-        <button
-          onClick={() => {
-            openExport('sync')
-          }}
-          type="button"
-        >
-          Compare file
-        </button>
-      ),
-      exportScreen: ({ section, syncStatus, onBack }) => (
-        <button onClick={onBack} type="button">
-          {`Export ${section ?? 'default'} ${syncStatus ?? 'unknown'}`}
-        </button>
-      ),
+      publish: {
+        active: false,
+        available: true,
+        onClose: () => {},
+        onOpen: () => {},
+        screen: ({ syncStatus, onBack }) => (
+          <button onClick={onBack} type="button">
+            {`Publish ${syncStatus ?? 'unknown'}`}
+          </button>
+        ),
+      },
     })
     const readScreen = () => ({
-      exportScreen:
+      publishScreen:
         [...(host?.querySelectorAll('button') ?? [])].find(({ textContent }) =>
-          textContent.startsWith('Export '),
+          textContent.startsWith('Publish '),
         )?.textContent ?? null,
       editorHidden:
         host?.querySelector('.cm-editor')?.closest('[hidden]') !== null,
@@ -2298,26 +2307,85 @@ First paragraph.
       await userEvent.click(page.getByRole('button', { name: article.title }))
     })
     await act(async () => {
-      await userEvent.click(page.getByRole('button', { name: '書き出し' }))
+      await userEvent.click(page.getByRole('button', { name: '公開' }))
     })
     const fromHeader = readScreen()
     await act(async () => {
-      await userEvent.click(page.getByRole('button', { name: /^Export / }))
+      await userEvent.click(page.getByRole('button', { name: /^Publish / }))
     })
     const afterBack = readScreen()
+
+    const readPublishOutput = () => ({
+      fromHeader,
+      afterBack,
+    })
+    expect(readPublishOutput()).toEqual({
+      fromHeader: { publishScreen: 'Publish synced', editorHidden: true },
+      afterBack: { publishScreen: null, editorHidden: false },
+    })
+  })
+
+  it('opens the file sync dialog above the visible editor', async () => {
+    const article: Article = {
+      id: 'article-sync-dialog',
+      title: 'A useful article',
+      createdAt: Date.UTC(2026, 0, 15),
+    }
+    const articleDoc = new Y.Doc()
+    doc = articleDoc
+    setBody(articleDoc, '# Starting point\n')
+    renderWorkspace(article, articleDoc, {
+      articleNotice: ({ openFileSyncDialog }) => (
+        <button onClick={openFileSyncDialog} type="button">
+          Compare file
+        </button>
+      ),
+      fileSync: {
+        configurationError: undefined,
+        dialog: ({ closeFileSyncDialog }) => (
+          <button onClick={closeFileSyncDialog} type="button">
+            Close sync dialog
+          </button>
+        ),
+        enabled: true,
+      },
+    })
+
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: article.title }))
+    })
     await act(async () => {
       await userEvent.click(page.getByRole('button', { name: 'Compare file' }))
     })
-
-    const readExportOutput = () => ({
-      fromHeader,
-      afterBack,
-      fromNotice: readScreen(),
+    const openOutput = {
+      editorVisible:
+        host?.querySelector('.cm-editor')?.closest('[hidden]') === null,
+      routeStayedOnArticle: host?.querySelector('.cm-editor') !== null,
+      dialogTitle:
+        document.querySelector('[role="dialog"] [data-slot="dialog-title"]')
+          ?.textContent ?? null,
+      closeButton: document.querySelector('[role="dialog"] button')
+        ?.textContent,
+    }
+    await act(async () => {
+      await userEvent.click(
+        page.getByRole('button', { name: 'Close sync dialog' }),
+      )
     })
-    expect(readExportOutput()).toEqual({
-      fromHeader: { exportScreen: 'Export default synced', editorHidden: true },
-      afterBack: { exportScreen: null, editorHidden: false },
-      fromNotice: { exportScreen: 'Export sync synced', editorHidden: true },
+
+    const readCloseOutput = () => ({
+      openOutput,
+      dialogOpen: document.querySelector('[role="dialog"]') !== null,
+    })
+
+    expect(readCloseOutput()).toEqual({
+      openOutput: {
+        editorVisible: true,
+        routeStayedOnArticle: true,
+        dialogTitle: '本文ファイルへの自動同期',
+        closeButton: 'Close sync dialog',
+      },
+      dialogOpen: false,
     })
   })
 
@@ -2508,10 +2576,6 @@ First paragraph.
         <ArticleEditorPage
           article={article}
           client={client}
-          exportActive={false}
-          exportSection={undefined}
-          onOpenExport={() => {}}
-          onCloseExport={() => {}}
           articleNotice={({ replaceBody }) => {
             if (article.id === firstArticle.id) {
               staleReplaceBody ??= replaceBody
