@@ -74,8 +74,8 @@ const nonMobileBodyTheme = EditorView.theme({
     padding: '0 2px',
   },
 })
+// Keep the focus target at 16px because iOS Safari zooms smaller text on focus.
 const mobileBodyTheme = EditorView.theme({
-  '.cm-scroller': { lineHeight: '1.75' },
   '.cm-content.cm-content': { padding: '1rem 9px 4rem' },
   '.cm-line': { fontSize: '15px', lineHeight: '1.75' },
   '.cm-line.cm-md-heading-1': { fontSize: '20px', lineHeight: '1.45' },
@@ -286,24 +286,20 @@ export function ArticleEditorView({
         title={title}
       >
         {doc && body && history ? (
-          <div
+          <MarkdownEditor
+            ariaLabel="本文"
+            // On desktop, the negative margin offsets the wide start padding that holds suggestion markers in the page margin.
             className={
-              isMobile ? 'article-body-phone-editor-bleed relative' : 'relative'
+              isMobile ? 'h-full min-h-96 -mx-2.25' : 'h-full min-h-96 -ms-12'
             }
-          >
-            {/* The phone scroller extends beyond the text so its suggestion outline stays inside the page. */}
-            <MarkdownEditor
-              ariaLabel="本文"
-              className={isMobile ? 'min-h-96' : 'min-h-96 -ms-12'}
-              extensions={editorViewExtensions}
-              fetchOgp={fetchOgp}
-              history={history}
-              onViewChange={handleViewChange}
-              ref={editorRef}
-              text={body}
-              uploadArticleImage={uploadArticleImage}
-            />
-          </div>
+            extensions={editorViewExtensions}
+            fetchOgp={fetchOgp}
+            history={history}
+            onViewChange={handleViewChange}
+            ref={editorRef}
+            text={body}
+            uploadArticleImage={uploadArticleImage}
+          />
         ) : null}
       </ArticleBody>
     )

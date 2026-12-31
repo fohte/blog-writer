@@ -87,6 +87,7 @@ export const ClosedPhone: Story = {
   name: 'the phone layout puts the suggestion marker above the title.',
   args: {
     mobile: true,
+    title: 'A longer title that wraps neatly on a phone screen',
     belowTitle: phoneSlug,
     proposal: { ...proposal, presentation: 'sheet' },
   },
@@ -112,6 +113,7 @@ export const ClosedPairPhone: Story = {
   name: 'the phone title and slug fields both mark the paired suggestion.',
   args: {
     mobile: true,
+    title: 'A longer title that wraps neatly on a phone screen',
     belowTitle: (
       <ArticleSlug
         mobile

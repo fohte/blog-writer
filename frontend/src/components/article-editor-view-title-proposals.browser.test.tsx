@@ -412,14 +412,14 @@ describe('title suggestions in the article editor', () => {
     )
     if (!(phoneTitle instanceof HTMLTextAreaElement) || !slugRow)
       throw new Error('The phone title or slug row did not mount')
-    const titleRect = phoneTitle.getBoundingClientRect()
+    const initialTitleRect = phoneTitle.getBoundingClientRect()
     const titleLineHeight = Number.parseFloat(
       getComputedStyle(phoneTitle).lineHeight,
     )
-    const titleLeft = Math.round(titleRect.left)
-    const titleHeight = Math.round(titleRect.height)
-    const titleFontSize = getComputedStyle(phoneTitle).fontSize
-    const slugLeft = Math.round(slugRow.getBoundingClientRect().left)
+    const initialTitleHeight = initialTitleRect.height
+    const slugRowContainer = slugRow.parentElement
+    if (!slugRowContainer)
+      throw new Error('The phone slug row container did not mount')
     const bodyContent = host.querySelector<HTMLElement>('.cm-content')
     const bodyLine = Array.from(
       host.querySelectorAll<HTMLElement>('.cm-line'),
@@ -434,18 +434,38 @@ describe('title suggestions in the article editor', () => {
     bodyRange.setStart(bodyText, 0)
     bodyRange.setEnd(bodyText, 1)
 
+    await act(async () => {
+      await userEvent.fill(
+        phoneTitle,
+        'A much longer phone title that grows across several lines while the writer enters the full sentence. '.repeat(
+          2,
+        ),
+      )
+    })
+
     await click('slug を変更')
     const slugInput = host.querySelector<HTMLInputElement>(
       'input[aria-label="slug"]',
     )
     if (!slugInput) throw new Error('The phone slug input did not mount')
+    const titleRect = phoneTitle.getBoundingClientRect()
+    const slugRowRect = slugRowContainer.getBoundingClientRect()
+    const bodyContentRect = bodyContent.getBoundingClientRect()
+    const bodyRightInset = Math.round(
+      window.innerWidth -
+        bodyContentRect.right +
+        Number.parseFloat(getComputedStyle(bodyContent).paddingRight),
+    )
 
     const readOutput = () => ({
       phoneTag: phoneTitle.tagName,
-      phoneTitleFontSize: titleFontSize,
-      phoneTitleWraps: titleHeight > titleLineHeight + 1,
-      phoneTitleLeft: titleLeft,
-      slugRowLeft: slugLeft,
+      phoneTitleFontSize: getComputedStyle(phoneTitle).fontSize,
+      phoneTitleWraps: initialTitleHeight > titleLineHeight + 1,
+      phoneTitleGrows: titleRect.height > initialTitleHeight + 1,
+      phoneTitleLeft: Math.round(titleRect.left),
+      phoneTitleRight: Math.round(window.innerWidth - titleRect.right),
+      titleSlugGap: Math.round(slugRowRect.top - titleRect.bottom),
+      slugRowLeft: Math.round(slugRowRect.left),
       slugInputFontSize: getComputedStyle(slugInput).fontSize,
       editorContentFontSize: getComputedStyle(bodyContent).fontSize,
       bodyFontSize: getComputedStyle(bodyLine).fontSize,
@@ -465,12 +485,16 @@ describe('title suggestions in the article editor', () => {
         return lineHeightRatio(heading)
       }),
       bodyTextLeft: Math.round(bodyRange.getBoundingClientRect().left),
+      bodyRightInset,
     })
     expect(readOutput()).toEqual({
       phoneTag: 'TEXTAREA',
       phoneTitleFontSize: '22px',
       phoneTitleWraps: true,
+      phoneTitleGrows: true,
       phoneTitleLeft: 16,
+      phoneTitleRight: 16,
+      titleSlugGap: 0,
       slugRowLeft: 16,
       slugInputFontSize: '16px',
       editorContentFontSize: '16px',
@@ -479,6 +503,7 @@ describe('title suggestions in the article editor', () => {
       headingFontSizes: ['20px', '18px', '16px'],
       headingLineHeights: ['1.45', '1.45', '1.45'],
       bodyTextLeft: 16,
+      bodyRightInset: 16,
     })
   })
 
@@ -650,6 +675,9 @@ describe('title suggestions in the article editor', () => {
     const bodyLine = Array.from(
       host.querySelectorAll<HTMLElement>('.cm-line'),
     ).find((line) => line.textContent.includes('Second paragraph.'))
+    const previousLine = Array.from(
+      host.querySelectorAll<HTMLElement>('.cm-line'),
+    ).find((line) => line.textContent.includes('First paragraph.'))
     const marker = host.querySelector<HTMLElement>('.cm-suggestion-marker')
     const scroller = host.querySelector<HTMLElement>('.cm-scroller')
     const walker = bodyLine
@@ -662,7 +690,13 @@ describe('title suggestions in the article editor', () => {
     ) {
       textNode = walker?.nextNode() ?? null
     }
-    if (!(textNode instanceof Text) || !bodyLine || !marker || !scroller)
+    if (
+      !(textNode instanceof Text) ||
+      !bodyLine ||
+      !previousLine ||
+      !marker ||
+      !scroller
+    )
       throw new Error('The article body text did not mount')
     const textRange = document.createRange()
     textRange.setStart(textNode, 0)
@@ -671,11 +705,14 @@ describe('title suggestions in the article editor', () => {
     const textRect = textRange.getBoundingClientRect()
     const markerRect = marker.getBoundingClientRect()
     const bodyLineRect = bodyLine.getBoundingClientRect()
+    const previousLineRect = previousLine.getBoundingClientRect()
     const scrollerRect = scroller.getBoundingClientRect()
     const readOutput = () => ({
       bodyTextLeft: Math.round(textRect.left),
       markerLeft: Math.round(markerRect.left),
       markerBelowGap: Math.round(bodyLineRect.top - markerRect.bottom),
+      markerDoesNotOverlapPreviousLine:
+        markerRect.top >= previousLineRect.bottom,
       markerWithinViewport: markerRect.left >= 0,
       markerWithinScroller:
         markerRect.left >= scrollerRect.left + scroller.clientLeft,
@@ -684,6 +721,7 @@ describe('title suggestions in the article editor', () => {
       bodyTextLeft: 16,
       markerLeft: 16,
       markerBelowGap: 8,
+      markerDoesNotOverlapPreviousLine: true,
       markerWithinViewport: true,
       markerWithinScroller: true,
     })
@@ -709,8 +747,8 @@ describe('title suggestions in the article editor', () => {
     if (!scroller) throw new Error('The phone body scroller did not mount')
     const scrollerRect = scroller.getBoundingClientRect()
     const outlineFitsScroller =
-      diffRect.left - scrollerRect.left >= 8 &&
-      scrollerRect.right - diffRect.right >= 8
+      diffRect.left - scrollerRect.left >= 9 &&
+      scrollerRect.right - diffRect.right >= 9
 
     const readOutput = () => ({ diffTypography, outlineFitsScroller })
     expect(readOutput()).toEqual({

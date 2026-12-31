@@ -157,10 +157,6 @@ body[data-column-resizing] * {
   margin-top: 34px;
 }
 
-.article-body-phone-editor-bleed {
-  margin-inline: -9px;
-}
-
 @media (width < 64rem) {
   .memo-detail-body-wide,
   .memo-detail-body-wide .cm-content {

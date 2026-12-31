@@ -180,7 +180,7 @@ export function ArticleTitle({
         {mobile ? (
           <textarea
             aria-label="タイトル"
-            className={`article-title-phone article-title-phone-type w-full resize-none overflow-hidden bg-transparent font-bold outline-none placeholder:text-muted-foreground ${proposal && title !== '' ? 'underline decoration-tint-green-foreground decoration-dotted decoration-2 underline-offset-8' : ''}`}
+            className={`article-title-phone article-title-phone-type block w-full resize-none overflow-hidden bg-transparent font-bold outline-none placeholder:text-muted-foreground ${proposal && title !== '' ? 'underline decoration-tint-green-foreground decoration-dotted decoration-2 underline-offset-6' : ''}`}
             onChange={(event) => {
               onTitleChange(event.currentTarget.value.replace(/[\r\n]/gu, ''))
             }}
