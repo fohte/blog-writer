@@ -197,7 +197,7 @@ function frontmatterWithRemoteArticleDate(
   return frontmatterWithDateLine(frontmatter, dateLine)
 }
 
-export function frontmatterWithDateLine(
+function frontmatterWithDateLine(
   frontmatter: string,
   dateLine: string | undefined,
 ): string {
