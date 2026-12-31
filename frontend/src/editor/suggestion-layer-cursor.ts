@@ -8,7 +8,10 @@ import {
   mermaidCodeText,
 } from '#editor/markdown-block-widget-utils'
 import { mdxBlockPreview } from '#editor/mdx-block-widgets'
-import { analyzeImageGrids } from '#markdown/image-grid-pairs'
+import {
+  analyzeImageGrids,
+  isImageGridImageCandidate,
+} from '#markdown/image-grid-pairs'
 
 type BlockRange = Readonly<{ from: number; to: number }>
 
@@ -30,6 +33,18 @@ function blockRanges(
     }
 
     if (node.name === 'Image') {
+      images.push(node)
+      continue
+    }
+
+    if (
+      node.name === 'HTMLTag' &&
+      isImageGridImageCandidate(
+        node.name,
+        markdown.slice(node.from, node.to),
+        cursor.node.parent?.name,
+      )
+    ) {
       images.push(node)
       continue
     }
