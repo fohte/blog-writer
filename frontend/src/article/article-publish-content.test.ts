@@ -6,6 +6,7 @@ import {
   getArticlePublishTargetState,
 } from '#article/article-publish-content'
 import { exportArticleBody } from '#article/export'
+import { preserveDestinationBodySpelling } from '#article/preserve-destination-spelling'
 
 describe('getArticlePublishTargetState', () => {
   it.each([
@@ -266,7 +267,7 @@ describe('compareArticlePublish', () => {
       },
     },
     {
-      name: 'keeps remote trailing whitespace when local Markdown has no final newline',
+      name: 'keeps Markdown body text when the destination has a final newline',
       input: {
         body: 'A paragraph without a final newline',
         format: 'markdown' as const,
@@ -288,8 +289,8 @@ describe('compareArticlePublish', () => {
           dateIssue: undefined,
         },
         content:
-          "---\ntitle: 'Example title'\n---\n\nA paragraph without a final newline\n",
-        hasChanges: false,
+          "---\ntitle: 'Example title'\n---\n\nA paragraph without a final newline",
+        hasChanges: true,
       },
     },
     {
@@ -314,6 +315,31 @@ describe('compareArticlePublish', () => {
           dateIssue: undefined,
         },
         content: '---\ndescription: hello\ntags: example\n---\n\nBody',
+        hasChanges: false,
+      },
+    },
+    {
+      name: 'does not add an empty line after a preserved block scalar',
+      input: {
+        body: 'Body',
+        format: 'markdown' as const,
+        frontmatter: 'd: "x\\ny\\n"\ntitle: "a"',
+        pathTemplate: 'posts/{slug}.md',
+        response: {
+          path: 'posts/example.md',
+          content: '---\nd: |\n  x\n  y\ntitle: a\n---\n\nBody',
+        },
+        slug: 'example',
+      },
+      expected: {
+        pathDate: undefined,
+        targetFrontmatter: 'd: "x\\ny\\n"\ntitle: "a"',
+        targetState: {
+          target: { slug: 'example', path: 'posts/example.md' },
+          slugIssue: undefined,
+          dateIssue: undefined,
+        },
+        content: '---\nd: |\n  x\n  y\ntitle: a\n---\n\nBody',
         hasChanges: false,
       },
     },
@@ -343,15 +369,15 @@ describe('compareArticlePublish', () => {
       },
     },
     {
-      name: 'keeps the existing export when top-level block counts differ',
+      name: 'keeps Markdown indentation changes',
       input: {
-        body: 'First block\n\nSecond block',
+        body: 'Intro\n\n    npm test',
         format: 'markdown' as const,
         frontmatter: 'title: Example',
         pathTemplate: 'posts/{slug}.md',
         response: {
           path: 'posts/example.md',
-          content: '---\ntitle: Example\n---\n\nFirst block',
+          content: '---\ntitle: Example\n---\n\nIntro\n\nnpm test',
         },
         slug: 'example',
       },
@@ -363,7 +389,32 @@ describe('compareArticlePublish', () => {
           slugIssue: undefined,
           dateIssue: undefined,
         },
-        content: '---\ntitle: Example\n---\n\nFirst block\n\nSecond block',
+        content: '---\ntitle: Example\n---\n\nIntro\n\n    npm test',
+        hasChanges: true,
+      },
+    },
+    {
+      name: 'keeps Markdown block spacing changes',
+      input: {
+        body: 'Intro\n\n\nnpm test',
+        format: 'markdown' as const,
+        frontmatter: 'title: Example',
+        pathTemplate: 'posts/{slug}.md',
+        response: {
+          path: 'posts/example.md',
+          content: '---\ntitle: Example\n---\n\nIntro\n\nnpm test',
+        },
+        slug: 'example',
+      },
+      expected: {
+        pathDate: undefined,
+        targetFrontmatter: 'title: Example',
+        targetState: {
+          target: { slug: 'example', path: 'posts/example.md' },
+          slugIssue: undefined,
+          dateIssue: undefined,
+        },
+        content: '---\ntitle: Example\n---\n\nIntro\n\n\nnpm test',
         hasChanges: true,
       },
     },
@@ -392,8 +443,8 @@ describe('compareArticlePublish', () => {
         hasChanges: true,
       },
     },
-  ])('$name', async ({ input, expected }) => {
-    expect(await compareArticlePublish(input)).toEqual(expected)
+  ])('$name', ({ input, expected }) => {
+    expect(compareArticlePublish(input)).toEqual(expected)
   })
 
   it('keeps destination spelling for unchanged MDX blocks and scalar frontmatter values', async () => {
@@ -447,8 +498,13 @@ describe('compareArticlePublish', () => {
       response: { path: 'posts/example.md', content: remoteContent },
       slug: 'example',
     }
+    const bodySpelling = await preserveDestinationBodySpelling(
+      `\n${input.body}`,
+      remoteContent,
+      'mdx',
+    )
 
-    expect(await compareArticlePublish(input)).toEqual({
+    expect(compareArticlePublish({ ...input, bodySpelling })).toEqual({
       pathDate: undefined,
       targetFrontmatter: 'title: "Example title"\ncount: 2\nenabled: true',
       targetState: {
@@ -518,10 +574,16 @@ describe('compareArticlePublish', () => {
       (value) => value,
       () => '',
     )
+    const bodySpelling = await preserveDestinationBodySpelling(
+      `\n${body}`,
+      remoteContent,
+      'mdx',
+    )
 
     expect(
-      await compareArticlePublish({
+      compareArticlePublish({
         body,
+        bodySpelling,
         format: 'mdx',
         frontmatter: 'title: Example',
         pathTemplate: 'posts/{slug}.mdx',
@@ -529,6 +591,69 @@ describe('compareArticlePublish', () => {
         slug: 'example',
       }),
     ).toEqual(expected)
+  })
+
+  it.each([
+    {
+      name: 'preserves an unchanged URL block after adding a paragraph',
+      sourceBody:
+        'Intro\n\nNew paragraph\n\nhttps://example.test/path\n\nOutro',
+      remoteBody: 'Intro\n\nhttps://example.test/path\n\nOutro',
+      expectedBody:
+        'Intro\n\nNew paragraph\n\nhttps://example.test/path\n\nOutro',
+    },
+    {
+      name: 'preserves an unchanged URL block after deleting a paragraph',
+      sourceBody: 'Intro\n\nhttps://example.test/path\n\nOutro',
+      remoteBody:
+        'Intro\n\nhttps://example.test/path\n\nDeleted paragraph\n\nOutro',
+      expectedBody: 'Intro\n\nhttps://example.test/path\n\nOutro',
+    },
+    {
+      name: 'preserves an unchanged URL block when paragraphs are reordered',
+      sourceBody: 'Outro\n\nhttps://example.test/path\n\nIntro',
+      remoteBody: 'Intro\n\nhttps://example.test/path\n\nOutro',
+      expectedBody: 'Outro\n\nhttps://example.test/path\n\nIntro\n',
+    },
+    {
+      name: 'handles deleting every paragraph',
+      sourceBody: '',
+      remoteBody: 'https://example.test/path',
+      expectedBody: '',
+    },
+  ])('$name', async ({ sourceBody, remoteBody, expectedBody }) => {
+    const body = await exportArticleBody(sourceBody, 'mdx').match(
+      (value) => value,
+      () => '',
+    )
+    const remoteContent = `---\ntitle: Example\n---\n\n${remoteBody}`
+    const bodySpelling = await preserveDestinationBodySpelling(
+      `\n${body}`,
+      remoteContent,
+      'mdx',
+    )
+
+    expect(
+      compareArticlePublish({
+        body,
+        bodySpelling,
+        format: 'mdx',
+        frontmatter: 'title: Example',
+        pathTemplate: 'posts/{slug}.mdx',
+        response: { path: 'posts/example.mdx', content: remoteContent },
+        slug: 'example',
+      }),
+    ).toEqual({
+      pathDate: undefined,
+      targetFrontmatter: 'title: Example',
+      targetState: {
+        target: { slug: 'example', path: 'posts/example.mdx' },
+        slugIssue: undefined,
+        dateIssue: undefined,
+      },
+      content: `---\ntitle: Example\n---\n\n${expectedBody}`,
+      hasChanges: true,
+    })
   })
 })
 

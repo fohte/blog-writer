@@ -57,7 +57,7 @@ export function getArticlePublishTargetState({
   }
 }
 
-export async function compareArticlePublish({
+export function compareArticlePublish({
   body,
   format,
   frontmatter,
@@ -67,7 +67,7 @@ export async function compareArticlePublish({
   slug,
 }: {
   body: string | undefined
-  bodySpelling?: Promise<string> | undefined
+  bodySpelling?: string | undefined
   format: ExportFormat
   frontmatter: string
   pathTemplate: string
@@ -95,17 +95,11 @@ export async function compareArticlePublish({
   const content =
     defaultContent === undefined || response?.content == null
       ? defaultContent
-      : await preserveDestinationSpelling(
+      : preserveDestinationSpelling(
           defaultContent,
           response.content,
           format,
           bodySpelling,
-        ).then(
-          (preservedContent) => preservedContent,
-          (error: unknown) => {
-            console.warn('Could not preserve destination spelling', error)
-            return defaultContent
-          },
         )
 
   return {

@@ -1,10 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type * as Y from 'yjs'
 
-import {
-  compareArticlePublish,
-  getArticlePublishTargetState,
-} from '#article/article-publish-content'
+import { compareArticlePublish } from '#article/article-publish-content'
 import { readBody } from '#article/body'
 import {
   createArticleFrontmatter,
@@ -46,12 +43,14 @@ type BodyExportState =
       error: string
     }
 
-type PublishComparisonInput = Parameters<typeof compareArticlePublish>[0]
-type PublishComparison = Awaited<ReturnType<typeof compareArticlePublish>>
-type PublishComparisonState = {
-  input: PublishComparisonInput
-  comparison: PublishComparison
+type BodySpellingState = {
+  body: string
+  format: ExportDestination['format']
+  remoteContent: string
+  content: string
 }
+
+type PublishComparisonInput = Parameters<typeof compareArticlePublish>[0]
 
 export function ArticlePublishContainer({
   article,
@@ -86,8 +85,8 @@ export function ArticlePublishContainer({
   )
   const [body, setBody] = useState(() => readBody(doc))
   const [bodyExport, setBodyExport] = useState<BodyExportState>()
-  const [publishComparisonState, setPublishComparisonState] =
-    useState<PublishComparisonState>()
+  const [bodySpellingState, setBodySpellingState] =
+    useState<BodySpellingState>()
   const [
     initialPublishComparisonComplete,
     setInitialPublishComparisonComplete,
@@ -96,8 +95,8 @@ export function ArticlePublishContainer({
   const [actionError, setActionError] = useState<string>()
   const [contentOpen, setContentOpen] = useState(false)
   const bodyExportId = useRef(0)
+  const bodySpellingRequestId = useRef(0)
   const actionRequestId = useRef(0)
-  const publishComparisonId = useRef(0)
   const resolvedFrontmatter = createArticleFrontmatter(
     frontmatter,
     article.title,
@@ -119,8 +118,8 @@ export function ArticlePublishContainer({
   useEffect(() => {
     return () => {
       bodyExportId.current += 1
+      bodySpellingRequestId.current += 1
       actionRequestId.current += 1
-      publishComparisonId.current += 1
     }
   }, [])
 
@@ -170,30 +169,32 @@ export function ArticlePublishContainer({
     frontmatter: resolvedFrontmatter,
     slug,
   })
-  const bodySpelling = useMemo(
-    () =>
-      bodyExportIsCurrent &&
-      bodyExport.status === 'ready' &&
-      remote.response?.content != null
-        ? preserveDestinationBodySpelling(
-            `\n${bodyExport.content}`,
-            remote.response.content,
-            destinationFormat,
-          )
-        : undefined,
-    [
-      bodyExport,
-      bodyExportIsCurrent,
-      destinationFormat,
-      remote.response?.content,
-    ],
-  )
+  const remoteContent = remote.response?.content
+  const hasCurrentBodySpelling =
+    destinationFormat === 'mdx' &&
+    remoteContent != null &&
+    bodyExportIsCurrent &&
+    bodyExport.status === 'ready' &&
+    bodySpellingState?.body === bodyExport.content &&
+    bodySpellingState.format === destinationFormat &&
+    bodySpellingState.remoteContent === remoteContent
+  const bodySpellingIsCurrent =
+    destinationFormat !== 'mdx' ||
+    remoteContent == null ||
+    hasCurrentBodySpelling
+  const comparisonBodyIsReady =
+    bodyExportIsCurrent &&
+    bodyExport.status === 'ready' &&
+    bodySpellingIsCurrent
+  const comparisonBodyIsSettled =
+    bodyExportIsCurrent &&
+    (bodyExport.status === 'failed' || comparisonBodyIsReady)
+  const bodySpelling = hasCurrentBodySpelling
+    ? bodySpellingState.content
+    : undefined
   const publishComparisonInput = useMemo<PublishComparisonInput>(
     () => ({
-      body:
-        bodyExportIsCurrent && bodyExport.status === 'ready'
-          ? bodyExport.content
-          : undefined,
+      body: comparisonBodyIsReady ? bodyExport.content : undefined,
       format: destinationFormat ?? 'markdown',
       bodySpelling,
       frontmatter: resolvedFrontmatter,
@@ -203,8 +204,8 @@ export function ArticlePublishContainer({
     }),
     [
       bodyExport,
-      bodyExportIsCurrent,
       bodySpelling,
+      comparisonBodyIsReady,
       destinationFormat,
       remote.response,
       resolvedFrontmatter,
@@ -212,28 +213,26 @@ export function ArticlePublishContainer({
       slug,
     ],
   )
-  const publishComparisonIsCurrent =
-    publishComparisonState?.input === publishComparisonInput
-  const publishTargetState = getArticlePublishTargetState({
-    frontmatter: resolvedFrontmatter,
-    path: remote.response?.path ?? null,
-    pathTemplate: selectedDestination?.path_template ?? '',
-    remoteContent: remote.response?.content ?? null,
-    slug,
-  })
-  const publishComparison: PublishComparison = publishComparisonIsCurrent
-    ? publishComparisonState.comparison
-    : {
-        ...publishTargetState,
-        content: undefined,
-        hasChanges: undefined,
-      }
+  const publishComparison = useMemo(
+    () => compareArticlePublish(publishComparisonInput),
+    [publishComparisonInput],
+  )
   const {
     content,
     targetFrontmatter,
     targetState: exportTargetState,
   } = publishComparison
   const target = exportTargetState.target
+
+  useEffect(() => {
+    if (
+      remote.status === 'ready' &&
+      remote.response !== undefined &&
+      comparisonBodyIsSettled
+    ) {
+      setInitialPublishComparisonComplete(true)
+    }
+  }, [comparisonBodyIsSettled, remote.response, remote.status])
 
   useEffect(() => {
     if (destinationFormat === undefined) {
@@ -268,23 +267,39 @@ export function ArticlePublishContainer({
   }, [body, destinationFormat])
 
   useEffect(() => {
-    const currentComparisonId = publishComparisonId.current + 1
-    publishComparisonId.current = currentComparisonId
-    void compareArticlePublish(publishComparisonInput).then((comparison) => {
-      if (publishComparisonId.current === currentComparisonId) {
-        if (
-          remote.status === 'ready' &&
-          publishComparisonInput.response !== undefined
-        ) {
-          setInitialPublishComparisonComplete(true)
-        }
-        setPublishComparisonState({
-          input: publishComparisonInput,
-          comparison,
+    const currentRequestId = bodySpellingRequestId.current + 1
+    bodySpellingRequestId.current = currentRequestId
+    if (
+      destinationFormat !== 'mdx' ||
+      remoteContent == null ||
+      !bodyExportIsCurrent ||
+      bodyExport.status !== 'ready'
+    ) {
+      setBodySpellingState(undefined)
+      return
+    }
+
+    const exportedBody = bodyExport.content
+    void preserveDestinationBodySpelling(
+      `\n${exportedBody}`,
+      remoteContent,
+      destinationFormat,
+    ).then((content) => {
+      if (bodySpellingRequestId.current === currentRequestId) {
+        setBodySpellingState({
+          body: exportedBody,
+          format: destinationFormat,
+          remoteContent,
+          content,
         })
       }
     })
-  }, [publishComparisonInput, remote.status])
+    return () => {
+      if (bodySpellingRequestId.current === currentRequestId) {
+        bodySpellingRequestId.current += 1
+      }
+    }
+  }, [bodyExport, bodyExportIsCurrent, destinationFormat, remoteContent])
 
   const bodyError =
     bodyExportIsCurrent && bodyExport.status === 'failed'
@@ -295,9 +310,7 @@ export function ArticlePublishContainer({
       ? []
       : getArticleFileSyncChangedLines(remote.response.content ?? '', content)
   const hasChanges =
-    remote.status === 'ready' && publishComparisonIsCurrent
-      ? publishComparison.hasChanges
-      : undefined
+    remote.status === 'ready' ? publishComparison.hasChanges : undefined
 
   function updateSettings(next: {
     destinationId?: string
@@ -328,7 +341,6 @@ export function ArticlePublishContainer({
 
   function handleDestinationChange(nextId: string) {
     if (!destinations.some(({ id }) => id === nextId)) return
-    setInitialPublishComparisonComplete(true)
     setDestinationId(nextId)
     setActionError(undefined)
     updateSettings({ destinationId: nextId })
@@ -390,9 +402,20 @@ export function ArticlePublishContainer({
         ) {
           return
         }
-        const refreshedComparison = await compareArticlePublish({
+        const refreshedBodySpelling =
+          destinationFormat === 'mdx' &&
+          refreshed.response.content != null &&
+          bodyExportIsCurrent &&
+          bodyExport.status === 'ready'
+            ? await preserveDestinationBodySpelling(
+                `\n${bodyExport.content}`,
+                refreshed.response.content,
+                destinationFormat,
+              )
+            : undefined
+        const refreshedComparison = compareArticlePublish({
           ...publishComparisonInput,
-          bodySpelling: undefined,
+          bodySpelling: refreshedBodySpelling,
           response: refreshed.response,
         })
         setActionError(
@@ -435,14 +458,11 @@ export function ArticlePublishContainer({
         (remote.status === 'ready' &&
           !initialPublishComparisonComplete &&
           publishComparisonInput.response !== undefined &&
-          bodyExportIsCurrent &&
-          bodyExport.status === 'ready' &&
-          !publishComparisonIsCurrent)
+          !comparisonBodyIsSettled)
       }
       onContentOpenChange={setContentOpen}
       onDestinationChange={handleDestinationChange}
       onFrontmatterChange={(value) => {
-        setInitialPublishComparisonComplete(true)
         setContentOpen(true)
         setFrontmatter(value)
         frontmatterPersisted.current = true
@@ -451,7 +471,6 @@ export function ArticlePublishContainer({
       onPublish={() => void handlePublish()}
       onRetry={() => void remote.refresh()}
       onSlugChange={(value) => {
-        setInitialPublishComparisonComplete(true)
         setContentOpen(true)
         return updateSettings({ slug: value })
       }}

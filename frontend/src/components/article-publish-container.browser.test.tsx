@@ -1206,6 +1206,10 @@ describe('ArticlePublishContainer', () => {
   })
 
   it('lets the user select a configured destination after the saved one is unavailable', async () => {
+    let resolveFileResponse: ((response: Response) => void) | undefined
+    pendingFileResponse = new Promise<Response>((resolve) => {
+      resolveFileResponse = resolve
+    })
     renderPublish({ exportDestinationId: 'removed-site' })
     await waitForReact(() => {
       if (
@@ -1246,11 +1250,25 @@ describe('ArticlePublishContainer', () => {
         throw new Error('Waiting for the replacement destination')
       }
     })
+    const initialComparison = {
+      status: document.querySelector('[role="status"]')?.textContent ?? null,
+      destination:
+        document.querySelector('[aria-label="公開先"]')?.textContent ?? null,
+      frontmatterInput: document.querySelector('textarea')?.value ?? null,
+      details:
+        document.querySelector('section[aria-label="PR"] > div')?.textContent ??
+        null,
+      publishButton: buttonState('PR を作成'),
+    }
+    act(() => {
+      resolveFileResponse?.(Response.json(fileResponse()))
+    })
     await waitForButton('PR #14 を更新')
 
     expectState(
       {
         beforeSelection,
+        initialComparison,
         afterSelection: {
           destinationButton: buttonState('変更'),
           focusedDestinationButton: document.activeElement?.textContent ?? null,
@@ -1272,6 +1290,13 @@ describe('ArticlePublishContainer', () => {
           statusMessages: [
             '保存済みの公開先は利用できません。公開先を選び直してください。',
           ],
+        },
+        initialComparison: {
+          status: '公開先と本文を比べています…',
+          destination: null,
+          frontmatterInput: null,
+          details: null,
+          publishButton: null,
         },
         afterSelection: {
           destinationButton: { label: '変更', disabled: false },

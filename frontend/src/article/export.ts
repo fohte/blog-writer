@@ -196,6 +196,12 @@ type ExportNode = {
   type: string
   value?: string
   children?: unknown[]
+  position?:
+    | {
+        start?: { offset?: number | undefined } | undefined
+        end?: { offset?: number | undefined } | undefined
+      }
+    | undefined
 }
 
 type ArticleBodyExportOptions = {
@@ -300,35 +306,41 @@ function rewriteTree(node: ExportNode): void {
   }
 }
 
-function restoreMdxComments(node: ExportNode): void {
-  if (node.children === undefined) return
+type SourceRange = { from: number; to: number }
 
-  node.children = node.children.flatMap((child) => {
-    if (!isExportNode(child)) return [child]
-    if (child.type === 'text' && child.value !== undefined) {
-      const children: ExportNode[] = []
-      let previousEnd = 0
-      for (const match of child.value.matchAll(/\{\/\*([\s\S]*?)\*\/\}/g)) {
-        const start = match.index
-        const comment = match[0]
-        if (start > previousEnd) {
-          children.push({
-            type: 'text',
-            value: child.value.slice(previousEnd, start),
-          })
-        }
-        children.push({ type: 'html', value: `<!--${match[1] ?? ''}-->` })
-        previousEnd = start + comment.length
-      }
-      if (previousEnd === 0) return [child]
-      if (previousEnd < child.value.length) {
-        children.push({ type: 'text', value: child.value.slice(previousEnd) })
-      }
-      return children
-    }
-    restoreMdxComments(child)
-    return [child]
-  })
+function getCodeRanges(
+  node: ExportNode,
+  ranges: SourceRange[] = [],
+): SourceRange[] {
+  if (node.type === 'code' || node.type === 'inlineCode') {
+    const from = node.position?.start?.offset
+    const to = node.position?.end?.offset
+    if (from !== undefined && to !== undefined) ranges.push({ from, to })
+  }
+  for (const child of node.children ?? []) {
+    if (isExportNode(child)) getCodeRanges(child, ranges)
+  }
+  return ranges
+}
+
+function restoreMdxComments(body: string, tree: ExportNode): string {
+  const codeRanges = getCodeRanges(tree)
+  let restored = ''
+  let previousEnd = 0
+  for (const match of body.matchAll(/\{\/\*([\s\S]*?)\*\/\}/g)) {
+    const from = match.index
+    const to = from + match[0].length
+    const intersectsCode = codeRanges.some(
+      (range) =>
+        range.from < to &&
+        from < range.to &&
+        !(from <= range.from && range.to <= to),
+    )
+    restored += body.slice(previousEnd, from)
+    restored += intersectsCode ? match[0] : `<!--${match[1] ?? ''}-->`
+    previousEnd = to
+  }
+  return previousEnd === 0 ? body : `${restored}${body.slice(previousEnd)}`
 }
 
 async function convertMdx(
@@ -341,8 +353,13 @@ async function convertMdx(
       import('remark-mdx'),
       import('remark-gfm'),
     ])
-  const tree = remark().use(remarkGfm).parse(body)
-  if (options.restoreMdxComments === true) restoreMdxComments(tree)
+  const markdown = remark().use(remarkGfm)
+  const parsed = markdown.parse(body)
+  const source =
+    options.restoreMdxComments === true
+      ? restoreMdxComments(body, parsed)
+      : body
+  const tree = source === body ? parsed : markdown.parse(source)
   rewriteTree(tree)
 
   const processor = remark().use(remarkMdx).use(remarkGfm).data('settings', {

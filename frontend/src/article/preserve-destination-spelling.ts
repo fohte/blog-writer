@@ -68,10 +68,7 @@ function preserveMatchingBlockSpelling(
   const exportedBlocks = getBlocks(exportedBody)
   const convertedRemoteBlocks = getBlocks(convertedRemoteBody)
   const remoteBlocks = getBlocks(remoteBody)
-  if (
-    exportedBlocks.length !== convertedRemoteBlocks.length ||
-    remoteBlocks.length !== convertedRemoteBlocks.length
-  ) {
+  if (remoteBlocks.length !== convertedRemoteBlocks.length) {
     return undefined
   }
 
@@ -115,7 +112,7 @@ function preserveMatchingBlockSpelling(
     }
     previousRemoteIndex = remoteIndex
   }
-  if (exportedBlocks.length === 0) return remoteBody
+  if (exportedBlocks.length === 0) return exportedBody
   return result
 }
 
@@ -153,6 +150,8 @@ export async function preserveDestinationBodySpelling(
   remoteContent: string,
   format: ExportFormat,
 ): Promise<string> {
+  if (format === 'markdown') return exportedBody
+
   const remoteBody = splitContent(remoteContent).body
   const convertedRemoteBody = await normalizeBodyForComparison(
     remoteBody,
@@ -238,14 +237,19 @@ function preserveFrontmatterValues(
       remoteRange[0],
       remoteRange[1],
     )
+    const followingText = exportedFrontmatter.slice(range[1])
     const trailingNewline = /(?:\r?\n)+$/.exec(exportedValue)?.[0] ?? ''
+    const hasFollowingNewline = /^(?:\r?\n)/.test(followingText)
+    const replacementValue =
+      hasFollowingNewline && remoteValueText.endsWith('\n')
+        ? remoteValueText.slice(0, remoteValueText.endsWith('\r\n') ? -2 : -1)
+        : trailingNewline !== '' && !remoteValueText.endsWith('\n')
+          ? `${remoteValueText}${trailingNewline}`
+          : remoteValueText
     replacements.push({
       from: range[0],
       to: range[1],
-      value:
-        trailingNewline !== '' && !remoteValueText.endsWith('\n')
-          ? `${remoteValueText}${trailingNewline}`
-          : remoteValueText,
+      value: replacementValue,
     })
   }
 
@@ -260,16 +264,18 @@ function preserveFrontmatterValues(
     : exportedFrontmatter
 }
 
-export async function preserveDestinationSpelling(
+export function preserveDestinationSpelling(
   exportedContent: string,
   remoteContent: string,
   format: ExportFormat,
-  bodySpelling?: Promise<string>,
-): Promise<string> {
+  bodySpelling?: string,
+): string {
   const exportedParts = splitContent(exportedContent)
   const remoteParts = splitContent(remoteContent)
-  const preservedBody = await (bodySpelling ??
-    preserveDestinationBodySpelling(exportedParts.body, remoteContent, format))
+  const preservedBody =
+    format === 'markdown'
+      ? exportedParts.body
+      : (bodySpelling ?? exportedParts.body)
   const preservedFrontmatter =
     exportedParts.frontmatter === undefined ||
     remoteParts.frontmatter === undefined
