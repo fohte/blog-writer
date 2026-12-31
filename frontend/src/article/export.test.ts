@@ -195,9 +195,11 @@ describe('article frontmatter', () => {
     const frontmatter = createArticleFrontmatter(
       [
         'title: {{ title }}',
+        '  nested: {{ title }} # current title',
+        '- {{ title }}',
         'quoted: "literal {{ title }}"',
         'partial: before {{ title }} after',
-        'date: {{ date }}',
+        'date: {{ date }} # publish date',
         'quotedDate: "{{ date }}"',
       ].join('\n'),
       'A title with $&',
@@ -207,9 +209,11 @@ describe('article frontmatter', () => {
     expect(frontmatter).toEqual(
       [
         'title: "A title with $&"',
+        '  nested: "A title with $&" # current title',
+        '- "A title with $&"',
         'quoted: "literal {{ title }}"',
         'partial: before {{ title }} after',
-        'date: "2026-01-15"',
+        'date: "2026-01-15" # publish date',
         'quotedDate: "{{ date }}"',
       ].join('\n'),
     )

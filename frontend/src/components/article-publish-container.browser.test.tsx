@@ -1998,6 +1998,104 @@ describe('ArticlePublishContainer', () => {
     })
   })
 
+  it('keeps the title template when another frontmatter line is edited', async () => {
+    const rerender = renderPublish(
+      {},
+      {
+        article: articleWithoutFrontmatter(),
+      },
+    )
+    await fillTextbox(
+      'frontmatter',
+      'title: "Sample article"\ndate: "2026-01-15"\ntags: [draft]',
+    )
+    rerender({
+      ...articleWithoutFrontmatter({ title: 'Updated article' }),
+      exportFrontmatter:
+        'title: {{ title }}\ndate: "2026-01-15"\ntags: [draft]',
+    })
+    await waitForFrontmatter(
+      'title: "Updated article"\ndate: "2026-01-15"\ntags: [draft]',
+      'Waiting for the title template after another frontmatter line changes',
+    )
+
+    expect(readDestinationState()).toEqual({
+      selectedDestination: 'sample-site',
+      frontmatter:
+        'title: "Updated article"\ndate: "2026-01-15"\ntags: [draft]',
+      unavailableMessage: null,
+      showDiffDisabled: false,
+      canCreatePullRequest: false,
+      settingsUpdates: [
+        {
+          id: 'article-one',
+          settings: {
+            exportFrontmatter:
+              'title: {{ title }}\ndate: "2026-01-15"\ntags: [draft]',
+          },
+        },
+      ],
+      requests: [],
+    })
+  })
+
+  it('fixes a manually entered date marker to the date shown in the diff', async () => {
+    renderPublish(
+      {},
+      {
+        article: articleWithoutFrontmatter(),
+      },
+    )
+    await fillTextbox(
+      'frontmatter',
+      'title: "Sample article"\ndate: {{ date }}',
+    )
+    await clickAndWait('差分を見る', waitForDiff)
+    const diffContents = readDiffContents()
+    vi.setSystemTime(new Date(2026, 0, 16, 9, 5))
+    await clickAndWait('PR を作成', waitForPublishedLink)
+    const publishedHref = document.querySelector('a')?.getAttribute('href')
+
+    expect(readPublishedState(diffContents, publishedHref)).toEqual({
+      diffContents: [
+        'Old body',
+        "---\ntitle: 'Sample article'\ndate: '2026-01-15'\n---\n\n# Sample body",
+      ],
+      publishedHref: 'https://github.com/example/site/pull/12',
+      settingsUpdates: [
+        {
+          id: 'article-one',
+          settings: {
+            exportFrontmatter: 'title: {{ title }}\ndate: {{ date }}',
+          },
+        },
+        {
+          id: 'article-one',
+          settings: {
+            exportFrontmatter: 'title: {{ title }}\ndate: "2026-01-15"',
+          },
+        },
+      ],
+      requests: [
+        {
+          method: 'GET',
+          url: '/api/export/sample-site/articles/article-one?slug=sample-post',
+          body: null,
+        },
+        {
+          method: 'POST',
+          url: '/api/export/sample-site/articles/article-one',
+          body: {
+            slug: 'sample-post',
+            content:
+              "---\ntitle: 'Sample article'\ndate: '2026-01-15'\n---\n\n# Sample body",
+            sha: 'base-sha',
+          },
+        },
+      ],
+    })
+  })
+
   it('uses the local date and current title until frontmatter is saved', async () => {
     const rerender = renderPublish(
       {},

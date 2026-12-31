@@ -126,18 +126,45 @@ export function createArticleFrontmatterForPublish(
   )
 }
 
+export function preserveUnchangedArticleFrontmatterTemplates(
+  storedFrontmatter: string,
+  displayedFrontmatter: string,
+  editedFrontmatter: string,
+): string {
+  const storedLines = storedFrontmatter.split('\n')
+  const displayedLines = displayedFrontmatter.split('\n')
+  const editedLines = editedFrontmatter.split('\n')
+
+  for (const [lineNumber, storedLine] of storedLines.entries()) {
+    if (!frontmatterTemplateValuePattern.test(storedLine)) continue
+    const displayedLine = displayedLines[lineNumber]
+    if (displayedLine === undefined) continue
+
+    const matchingLines = editedLines.flatMap((line, index) =>
+      line === displayedLine ? [index] : [],
+    )
+    if (matchingLines.length !== 1) continue
+    const editedLineNumber = matchingLines[0]
+    if (editedLineNumber === undefined) continue
+    editedLines[editedLineNumber] = storedLine
+  }
+
+  return editedLines.join('\n')
+}
+
+const frontmatterTemplateValuePattern =
+  /^([ \t]*(?:-[ \t]+)?(?:[^#\s][^:\n]*:[ \t]*)?)\{\{ (title|date) \}\}([ \t]*(?:#.*)?)$/
+
 function replaceFrontmatterTemplateValue(
   template: string,
   name: 'title' | 'date',
   value: string,
 ): string {
-  const pattern = new RegExp(
-    String.raw`^([^#\s][^:]*:[ \t]*)\{\{ ${name} \}\}[ \t]*$`,
-    'gm',
-  )
+  const pattern = new RegExp(frontmatterTemplateValuePattern.source, 'gm')
   return template.replace(
     pattern,
-    (_match, prefix: string) => `${prefix}${value}`,
+    (match, prefix: string, marker: string, suffix: string) =>
+      marker === name ? `${prefix}${value}${suffix}` : match,
   )
 }
 
