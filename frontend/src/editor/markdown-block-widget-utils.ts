@@ -21,6 +21,28 @@ export function imageData(state: EditorState, node: MarkdownSyntaxNode) {
   return markdownImageData(state.doc, node)
 }
 
+export function hasMarkdownTablePreview(node: MarkdownSyntaxNode): boolean {
+  const children = childNodes(node)
+  return (
+    children.some((child) => child.name === 'TableHeader') &&
+    children.some((child) => child.name === 'TableDelimiter')
+  )
+}
+
+export function mermaidCodeText(
+  state: EditorState,
+  node: MarkdownSyntaxNode,
+): MarkdownSyntaxNode | null {
+  const children = childNodes(node)
+  const codeInfo = children.find((child) => child.name === 'CodeInfo')
+  const codeText = children.find((child) => child.name === 'CodeText')
+  return codeInfo &&
+    codeText &&
+    state.doc.sliceString(codeInfo.from, codeInfo.to).trim() === 'mermaid'
+    ? codeText
+    : null
+}
+
 export function selectionTouches(
   state: EditorState,
   from: number,

@@ -37,6 +37,17 @@ type MarkdownEditorMountOptions = {
   parent?: HTMLElement
 }
 
+export type EvidenceFixture = {
+  id: string
+  from: number
+  to: number
+  claim: string
+  sourceId: string | null
+  quote: string
+  verdict: 'supported' | 'insufficient' | 'outdated' | 'contradicted'
+  checkedAt: string
+}
+
 const cleanups: (() => void)[] = []
 
 beforeEach(() => {
@@ -152,4 +163,27 @@ export function mountMarkdownEditor(
       })
     },
   }
+}
+
+export function seedEvidence(doc: Y.Doc, evidence: EvidenceFixture): void {
+  const body = getBody(doc)
+  const data = new Y.Map<unknown>()
+  data.set(
+    'from',
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(body, evidence.from, 1),
+    ),
+  )
+  data.set(
+    'to',
+    Y.relativePositionToJSON(
+      Y.createRelativePositionFromTypeIndex(body, evidence.to, -1),
+    ),
+  )
+  data.set('claim', evidence.claim)
+  data.set('sourceId', evidence.sourceId)
+  data.set('quote', evidence.quote)
+  data.set('verdict', evidence.verdict)
+  data.set('checkedAt', evidence.checkedAt)
+  doc.getMap<Y.Map<unknown>>('evidence').set(evidence.id, data)
 }

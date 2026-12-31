@@ -71,6 +71,36 @@ function safeCardUrl(value: string | undefined): string | null {
   return url.protocol === 'http:' || url.protocol === 'https:' ? value : null
 }
 
+export type MdxBlockPreview =
+  | Readonly<{ type: 'CardLink'; href: string }>
+  | Readonly<{ type: 'SpeakerDeck'; id: string }>
+
+export function mdxBlockPreview(
+  state: EditorState,
+  node: MarkdownSyntaxNode,
+): MdxBlockPreview | null {
+  const tag = componentTag(state, node)
+  if (!tag || tag.closing || !tag.selfClosing || !isTopLevelTag(state, node))
+    return null
+
+  if (tag.name === 'CardLink') {
+    const href = safeCardUrl(tag.attributes.get('href')?.value)
+    return href === null ? null : { type: 'CardLink', href }
+  }
+
+  const id = tag.attributes.get('id')?.value
+  if (
+    tag.name === 'SpeakerDeck' &&
+    hasOnlyAttribute(tag, 'id') &&
+    id !== undefined &&
+    /^[A-Za-z0-9]+$/u.test(id)
+  ) {
+    return { type: 'SpeakerDeck', id }
+  }
+
+  return null
+}
+
 export function mdxImageGridImageExclusions(
   state: EditorState,
 ): BlockWidgetExclusionRange[] {
@@ -194,9 +224,8 @@ export function buildMdxBlockWidgetDecorations(
   }
 
   for (const node of tags) {
-    const tag = componentTag(state, node)
-    if (!tag || tag.closing || !tag.selfClosing || !isTopLevelTag(state, node))
-      continue
+    const preview = mdxBlockPreview(state, node)
+    if (!preview) continue
 
     const range = { from: node.from, to: node.to }
     if (
@@ -207,11 +236,10 @@ export function buildMdxBlockWidgetDecorations(
     )
       continue
 
-    let widget: ReturnType<typeof createBlockWidget> | undefined
+    let widget: ReturnType<typeof createBlockWidget>
     const source = state.doc.sliceString(range.from, range.to)
-    if (tag.name === 'CardLink') {
-      const href = safeCardUrl(tag.attributes.get('href')?.value)
-      if (href === null) continue
+    if (preview.type === 'CardLink') {
+      const { href } = preview
       const activeEditor = state.field(cardLinkEditorStateField, false)
       if (
         activeEditor &&
@@ -243,11 +271,9 @@ export function buildMdxBlockWidgetDecorations(
           state,
         })
       }
-    } else if (tag.name === 'SpeakerDeck') {
+    } else {
       if (selectionTouches(state, range.from, range.to)) continue
-      if (!hasOnlyAttribute(tag, 'id')) continue
-      const id = tag.attributes.get('id')?.value
-      if (id === undefined || !/^[A-Za-z0-9]+$/u.test(id)) continue
+      const { id } = preview
       widget = createBlockWidget(
         () => createMdxSpeakerDeckPreview({ id }),
         `mdx:speaker-deck:${source}`,
@@ -255,12 +281,10 @@ export function buildMdxBlockWidgetDecorations(
       )
     }
 
-    if (widget) {
-      decorations.push(
-        Decoration.replace({ widget, block: true }).range(range.from, range.to),
-      )
-      ranges.push(range)
-    }
+    decorations.push(
+      Decoration.replace({ widget, block: true }).range(range.from, range.to),
+    )
+    ranges.push(range)
   }
 
   return {

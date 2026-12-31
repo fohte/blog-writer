@@ -6,42 +6,10 @@ import * as Y from 'yjs'
 
 import { getBody, listEvidence, readBody } from '#article/index'
 import { addSource } from '#article/sources'
-import { mountMarkdownEditor } from '#editor/__tests__/markdown-editor-setup.test'
-
-function seedEvidence(
-  doc: Y.Doc,
-  evidence: {
-    id: string
-    from: number
-    to: number
-    claim: string
-    sourceId: string | null
-    quote: string
-    verdict: 'supported' | 'insufficient' | 'outdated' | 'contradicted'
-    checkedAt: string
-  },
-): void {
-  const body = getBody(doc)
-  const data = new Y.Map<unknown>()
-  data.set(
-    'from',
-    Y.relativePositionToJSON(
-      Y.createRelativePositionFromTypeIndex(body, evidence.from, 1),
-    ),
-  )
-  data.set(
-    'to',
-    Y.relativePositionToJSON(
-      Y.createRelativePositionFromTypeIndex(body, evidence.to, -1),
-    ),
-  )
-  data.set('claim', evidence.claim)
-  data.set('sourceId', evidence.sourceId)
-  data.set('quote', evidence.quote)
-  data.set('verdict', evidence.verdict)
-  data.set('checkedAt', evidence.checkedAt)
-  doc.getMap<Y.Map<unknown>>('evidence').set(evidence.id, data)
-}
+import {
+  mountMarkdownEditor,
+  seedEvidence,
+} from '#editor/__tests__/markdown-editor-setup.test'
 
 function readEvidenceCardOutput(
   marker: HTMLButtonElement,
