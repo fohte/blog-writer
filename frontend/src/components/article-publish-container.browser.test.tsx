@@ -75,7 +75,7 @@ const destinationFacts = [
 
 function articleWithoutFrontmatter(overrides: Partial<Article> = {}): Article {
   const nextArticle = { ...article, ...overrides }
-  delete nextArticle.exportFrontmatter
+  if (!('exportFrontmatter' in overrides)) delete nextArticle.exportFrontmatter
   return nextArticle
 }
 
@@ -341,7 +341,9 @@ async function exerciseConflictRefresh(
   renderPublish(
     {},
     {
-      article: articleWithoutFrontmatter(),
+      article: articleWithoutFrontmatter({
+        exportFrontmatter: 'title: {{ title }}\ndate: {{ date }}',
+      }),
       destinations: [datedDestination],
     },
   )
@@ -2240,7 +2242,9 @@ describe('ArticlePublishContainer', () => {
     renderPublish(
       {},
       {
-        article: articleWithoutFrontmatter(),
+        article: articleWithoutFrontmatter({
+          exportFrontmatter: 'title: {{ title }}\ndate: {{ date }}',
+        }),
       },
     )
     await clickAndWait('差分を見る', waitForDiff)

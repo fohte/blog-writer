@@ -203,6 +203,16 @@ export const Published: Story = {
   },
 }
 
+export const PublishedTitleTemplate: Story = {
+  name: 'the saved title marker explains its exported value',
+  args: {
+    frontmatter: 'title: {{ title }}\ndate: "2026-01-15"',
+    resolvedFrontmatter: 'title: "Sample article"\ndate: "2026-01-15"',
+    canPublish: false,
+    publishedUrl: 'https://github.com/example/site/pull/12',
+  },
+}
+
 export const Error: Story = {
   name: 'the publish request shows an error',
   args: {
