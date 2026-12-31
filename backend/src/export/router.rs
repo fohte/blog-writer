@@ -3,9 +3,9 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use crate::{
     app::AppState,
     export::handler::{
-        __path_get_article_file, __path_list_article_pulls, __path_list_destinations,
-        __path_publish_article, get_article_file, list_article_pulls, list_destinations,
-        publish_article,
+        __path_get_article_file, __path_get_article_preview, __path_list_article_pulls,
+        __path_list_destinations, __path_publish_article, get_article_file, get_article_preview,
+        list_article_pulls, list_destinations, publish_article,
     },
 };
 
@@ -14,5 +14,6 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(list_destinations))
         .routes(routes!(list_article_pulls))
         .routes(routes!(get_article_file))
+        .routes(routes!(get_article_preview))
         .routes(routes!(publish_article))
 }

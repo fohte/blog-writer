@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use utoipa::ToSchema;
@@ -21,6 +22,8 @@ pub struct ExportDestination {
     pub repository: String,
     pub base_branch: String,
     pub path_template: String,
+    #[serde(default)]
+    pub article_url_template: Option<String>,
     pub format: ExportFormat,
     pub frontmatter_template: String,
     #[serde(default)]
@@ -102,6 +105,12 @@ fn validate_destinations(
             || !valid_repository(&destination.repository)
             || !valid_path_template(&destination.path_template)
             || destination
+                .article_url_template
+                .as_deref()
+                .is_some_and(|template| {
+                    !valid_article_url_template(template, &destination.path_template)
+                })
+            || destination
                 .ogp_json_path
                 .as_deref()
                 .is_some_and(|path| !valid_repository_path(path))
@@ -134,6 +143,29 @@ fn valid_path_template(path_template: &str) -> bool {
             .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
+fn valid_article_url_template(url_template: &str, path_template: &str) -> bool {
+    const SLUG_MARKER: &str = "article-slug-marker";
+    const DATE_MARKER: &str = "article-date-marker";
+
+    let slug_count = url_template.matches("{slug}").count();
+    let date_count = url_template.matches("{date}").count();
+    if slug_count != 1 || date_count > 1 || (date_count == 1 && !path_template.contains("{date}")) {
+        return false;
+    }
+
+    let candidate = url_template
+        .replace("{date}", DATE_MARKER)
+        .replace("{slug}", SLUG_MARKER);
+    let Ok(url) = Url::parse(&candidate) else {
+        return false;
+    };
+
+    matches!(url.scheme(), "http" | "https")
+        && url.host_str().is_some()
+        && url.path().matches(SLUG_MARKER).count() == 1
+        && (date_count == 0 || url.path().matches(DATE_MARKER).count() == 1)
+}
+
 impl ExportDestination {
     pub fn file_path(&self, date: Option<&str>, slug: &str) -> String {
         self.path_template
@@ -146,39 +178,50 @@ impl ExportDestination {
     }
 
     pub(crate) fn matches_file_path(&self, file_path: &str) -> bool {
-        match_path_template(self.path_template.as_bytes(), file_path.as_bytes())
+        self.file_path_parameters(file_path).is_some()
+    }
+
+    pub(crate) fn file_path_parameters(&self, file_path: &str) -> Option<(Option<String>, String)> {
+        let (date, slug) =
+            capture_path_template(self.path_template.as_bytes(), file_path.as_bytes())?;
+        Some((date, slug?))
     }
 }
 
-fn match_path_template(template: &[u8], path: &[u8]) -> bool {
+fn capture_path_template(template: &[u8], path: &[u8]) -> Option<(Option<String>, Option<String>)> {
     if template.is_empty() {
-        return path.is_empty();
+        return path.is_empty().then_some((None, None));
     }
 
     if let Some(remaining_template) = template.strip_prefix(b"{date}") {
-        if path.len() < 10 || !std::str::from_utf8(&path[..10]).is_ok_and(valid_export_date) {
-            return false;
+        let date = std::str::from_utf8(path.get(..10)?).ok()?;
+        if !valid_export_date(date) {
+            return None;
         }
-        return match_path_template(remaining_template, &path[10..]);
+        let (_, slug) = capture_path_template(remaining_template, &path[10..])?;
+        return Some((Some(date.to_owned()), slug));
     }
 
     if let Some(remaining_template) = template.strip_prefix(b"{slug}") {
         for length in (1..=path.len()).rev() {
             let candidate = &path[..length];
-            if !std::str::from_utf8(candidate).is_ok_and(valid_export_slug) {
+            let Ok(candidate) = std::str::from_utf8(candidate) else {
+                continue;
+            };
+            if !valid_export_slug(candidate) {
                 continue;
             }
-            if match_path_template(remaining_template, &path[length..]) {
-                return true;
+            if let Some((date, _)) = capture_path_template(remaining_template, &path[length..]) {
+                return Some((date, Some(candidate.to_owned())));
             }
         }
-        return false;
+        return None;
     }
 
-    if template[0] == path.first().copied().unwrap_or_default() && !path.is_empty() {
-        match_path_template(&template[1..], &path[1..])
+    if !path.is_empty() && template[0] == path[0] {
+        capture_path_template(&template[1..], &path[1..])
     } else {
-        false
+        None
     }
 }
 
@@ -210,6 +253,14 @@ mod tests {
     use crate::config::{ConfigError, ExportFormat};
 
     const DESTINATIONS: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","format":"mdx","frontmatter_template":"title: {{ title }}"}]"#;
+    const DESTINATIONS_WITH_ARTICLE_URL_TEMPLATE: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{date}-{slug}.mdx","article_url_template":"https://writer.example/posts/{date}-{slug}","format":"mdx","frontmatter_template":"title: {{ title }}"}]"#;
+    const DESTINATIONS_WITH_HTTP_ARTICLE_URL_TEMPLATE: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","article_url_template":"http://writer.example/posts/{slug}","format":"mdx","frontmatter_template":"title: {{ title }}"}]"#;
+    const DESTINATIONS_WITHOUT_PATH_DATE_AND_URL_DATE: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","article_url_template":"https://writer.example/posts/{date}-{slug}","format":"mdx","frontmatter_template":""}]"#;
+    const DESTINATIONS_WITH_MULTIPLE_URL_SLUGS: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","article_url_template":"https://writer.example/{slug}/{slug}","format":"mdx","frontmatter_template":""}]"#;
+    const DESTINATIONS_WITHOUT_URL_SLUG: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","article_url_template":"https://writer.example/posts", "format":"mdx","frontmatter_template":""}]"#;
+    const DESTINATIONS_WITH_INVALID_URL_SCHEME: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","article_url_template":"ftp://writer.example/posts/{slug}","format":"mdx","frontmatter_template":""}]"#;
+    const DESTINATIONS_WITH_URL_SLUG_IN_QUERY: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","article_url_template":"https://writer.example/posts?slug={slug}","format":"mdx","frontmatter_template":""}]"#;
+    const DESTINATIONS_WITH_MULTIPLE_URL_DATES: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{date}-{slug}.mdx","article_url_template":"https://writer.example/{date}/{date}/{slug}","format":"mdx","frontmatter_template":""}]"#;
     const DESTINATIONS_WITH_OGP_PATH: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","format":"mdx","frontmatter_template":"title: {{ title }}","ogp_json_path":"data/link-cards.json"}]"#;
     const DESTINATIONS_WITH_INVALID_OGP_PATH: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","format":"mdx","frontmatter_template":"","ogp_json_path":"../cards.json"}]"#;
     const DUPLICATE_ID_DESTINATIONS: &str = r#"[{"id":"site-one","repository":"writer/notes","base_branch":"main","path_template":"posts/{slug}.mdx","format":"mdx","frontmatter_template":""},{"id":"site-one","repository":"writer/other","base_branch":"main","path_template":"posts/{slug}.mdx","format":"mdx","frontmatter_template":""}]"#;
@@ -278,6 +329,48 @@ mod tests {
         Some("/var/run/token"),
         Err(ConfigError::InvalidExportDestinations)
     )]
+    #[case::article_url_date_requires_path_date(
+        Some(DESTINATIONS_WITHOUT_PATH_DATE_AND_URL_DATE),
+        Some("https://sts.example"),
+        Some("writer-export"),
+        Some("/var/run/token"),
+        Err(ConfigError::InvalidExportDestinations)
+    )]
+    #[case::article_url_with_multiple_slugs(
+        Some(DESTINATIONS_WITH_MULTIPLE_URL_SLUGS),
+        Some("https://sts.example"),
+        Some("writer-export"),
+        Some("/var/run/token"),
+        Err(ConfigError::InvalidExportDestinations)
+    )]
+    #[case::article_url_without_slug(
+        Some(DESTINATIONS_WITHOUT_URL_SLUG),
+        Some("https://sts.example"),
+        Some("writer-export"),
+        Some("/var/run/token"),
+        Err(ConfigError::InvalidExportDestinations)
+    )]
+    #[case::article_url_with_invalid_scheme(
+        Some(DESTINATIONS_WITH_INVALID_URL_SCHEME),
+        Some("https://sts.example"),
+        Some("writer-export"),
+        Some("/var/run/token"),
+        Err(ConfigError::InvalidExportDestinations)
+    )]
+    #[case::article_url_slug_outside_path(
+        Some(DESTINATIONS_WITH_URL_SLUG_IN_QUERY),
+        Some("https://sts.example"),
+        Some("writer-export"),
+        Some("/var/run/token"),
+        Err(ConfigError::InvalidExportDestinations)
+    )]
+    #[case::article_url_with_multiple_dates(
+        Some(DESTINATIONS_WITH_MULTIPLE_URL_DATES),
+        Some("https://sts.example"),
+        Some("writer-export"),
+        Some("/var/run/token"),
+        Err(ConfigError::InvalidExportDestinations)
+    )]
     #[case::malformed_repository(
         Some(MALFORMED_REPOSITORY_DESTINATIONS),
         Some("https://sts.example"),
@@ -306,11 +399,30 @@ mod tests {
     }
 
     #[rstest]
-    #[case::without_ogp_path(DESTINATIONS, None)]
-    #[case::with_ogp_path(DESTINATIONS_WITH_OGP_PATH, Some("data/link-cards.json"))]
+    #[case::without_optional_paths(DESTINATIONS, "posts/{slug}.mdx", None, None)]
+    #[case::with_ogp_path(
+        DESTINATIONS_WITH_OGP_PATH,
+        "posts/{slug}.mdx",
+        Some("data/link-cards.json"),
+        None
+    )]
+    #[case::with_article_url_template(
+        DESTINATIONS_WITH_ARTICLE_URL_TEMPLATE,
+        "posts/{date}-{slug}.mdx",
+        None,
+        Some("https://writer.example/posts/{date}-{slug}")
+    )]
+    #[case::with_http_article_url_template(
+        DESTINATIONS_WITH_HTTP_ARTICLE_URL_TEMPLATE,
+        "posts/{slug}.mdx",
+        None,
+        Some("http://writer.example/posts/{slug}")
+    )]
     fn parses_valid_destination(
         #[case] raw_destinations: &str,
+        #[case] path_template: &str,
         #[case] ogp_json_path: Option<&str>,
+        #[case] article_url_template: Option<&str>,
     ) {
         let actual = ExportConfig::from_values(
             Some(raw_destinations),
@@ -327,7 +439,8 @@ mod tests {
                     id: "site-one".to_owned(),
                     repository: "writer/notes".to_owned(),
                     base_branch: "main".to_owned(),
-                    path_template: "posts/{slug}.mdx".to_owned(),
+                    path_template: path_template.to_owned(),
+                    article_url_template: article_url_template.map(str::to_owned),
                     format: ExportFormat::Mdx,
                     frontmatter_template: "title: {{ title }}".to_owned(),
                     ogp_json_path: ogp_json_path.map(str::to_owned),
@@ -379,11 +492,42 @@ mod tests {
             repository: "writer/notes".to_owned(),
             base_branch: "main".to_owned(),
             path_template: path_template.to_owned(),
+            article_url_template: None,
             format: ExportFormat::Mdx,
             frontmatter_template: String::new(),
             ogp_json_path: None,
         };
 
         assert_eq!(destination.matches_file_path(file_path), expected);
+    }
+
+    #[rstest]
+    #[case::dated_path(
+        "posts/{date}-{slug}.mdx",
+        "posts/2031-04-07-actual-entry.mdx",
+        Some((Some("2031-04-07".to_owned()), "actual-entry".to_owned()))
+    )]
+    #[case::undated_path(
+        "posts/{slug}.mdx",
+        "posts/actual-entry.mdx",
+        Some((None, "actual-entry".to_owned()))
+    )]
+    #[case::nonmatching_path("posts/{slug}.mdx", "posts/.mdx", None)]
+    fn extracts_article_path_parameters(
+        #[case] path_template: &str,
+        #[case] file_path: &str,
+        #[case] expected: Option<(Option<String>, String)>,
+    ) {
+        let destination = super::ExportDestination {
+            id: "site-one".to_owned(),
+            repository: "writer/notes".to_owned(),
+            base_branch: "main".to_owned(),
+            path_template: path_template.to_owned(),
+            article_url_template: None,
+            format: ExportFormat::Mdx,
+            frontmatter_template: String::new(),
+            ogp_json_path: None,
+        };
+        assert_eq!(destination.file_path_parameters(file_path), expected);
     }
 }
