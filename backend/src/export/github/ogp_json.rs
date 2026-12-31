@@ -3,7 +3,6 @@ use std::{
     sync::Arc,
 };
 
-use base64::{Engine, engine::general_purpose::STANDARD};
 use tokio::task::JoinSet;
 
 use crate::{
@@ -12,7 +11,7 @@ use crate::{
     safe_fetch::SafeFetchService,
 };
 
-use super::{ExportError, ExportService, PutContentsRequest};
+use super::{ExportError, ExportService};
 
 mod card_link_scan;
 pub(super) use card_link_scan::{CardLink, CardLinkOverrides, card_links};
@@ -31,12 +30,16 @@ struct OgpEntriesPlan {
 
 pub(super) struct PreparedOgpJson {
     path: String,
-    sha: Option<String>,
     original_entries: serde_json::Map<String, serde_json::Value>,
     entries: serde_json::Map<String, serde_json::Value>,
     hrefs_to_fetch: Vec<String>,
     refresh_hrefs: HashSet<String>,
     overrides: HashMap<String, CardLinkOverrides>,
+}
+
+pub(super) struct PreparedFile {
+    pub path: String,
+    pub content: String,
 }
 
 impl ExportService {
@@ -68,7 +71,6 @@ impl ExportService {
 
         Ok(Some(PreparedOgpJson {
             path: json_path.to_owned(),
-            sha: remote_file.map(|file| file.sha),
             original_entries: plan.original_entries,
             entries: plan.entries,
             hrefs_to_fetch: plan.hrefs_to_fetch,
@@ -77,14 +79,11 @@ impl ExportService {
         }))
     }
 
-    pub(super) async fn commit_ogp_json(
+    pub(super) async fn finish_ogp_json(
         &self,
-        destination: &ExportDestination,
-        branch: &str,
-        token: &str,
         mut prepared: PreparedOgpJson,
         safe_fetch: Arc<dyn SafeFetchService>,
-    ) -> Result<(), ExportError> {
+    ) -> Result<Option<PreparedFile>, ExportError> {
         for (href, metadata) in fetch_ogp_entries(&prepared.hrefs_to_fetch, safe_fetch).await? {
             if prepared.refresh_hrefs.contains(&href) {
                 if metadata.available {
@@ -103,24 +102,16 @@ impl ExportService {
         apply_card_link_overrides(&mut prepared.entries, &prepared.overrides);
 
         if prepared.entries == prepared.original_entries {
-            return Ok(());
+            return Ok(None);
         }
 
         let mut content = serde_json::to_string_pretty(&prepared.entries)
             .map_err(|_| ExportError::InvalidResponse)?;
         content.push('\n');
-        self.put_raw_contents(
-            destination,
-            &prepared.path,
-            PutContentsRequest {
-                message: format!("Update {}", prepared.path),
-                content: STANDARD.encode(content.as_bytes()),
-                branch,
-                sha: prepared.sha.as_deref(),
-            },
-            token,
-        )
-        .await
+        Ok(Some(PreparedFile {
+            path: prepared.path,
+            content,
+        }))
     }
 }
 
@@ -308,13 +299,12 @@ mod tests {
         sync::Arc,
     };
 
-    use base64::{Engine, engine::general_purpose::STANDARD};
     use reqwest::Url;
     use rstest::rstest;
     use serde_json::{Map, json};
     use wiremock::{
         Mock, MockServer, ResponseTemplate,
-        matchers::{body_json, method, path, query_param},
+        matchers::{method, path, query_param},
     };
 
     use crate::{
@@ -621,7 +611,6 @@ mod tests {
         let article = format!(
             "<CardLink href=\"{available_href}\" title=\"Written title\" /><CardLink href=\"{unavailable_href}\" title=\"Fallback title\" description=\"Fallback description\" image=\"https://example.test/fallback.png\" />"
         );
-        let branch = "blog-writer/example-article";
         Mock::given(method("GET"))
             .and(path(
                 "/repos/example-owner/example-repo/contents/data/card-links.json",
@@ -656,25 +645,8 @@ mod tests {
         }))
         .map_err(|_| ExportError::InvalidResponse)?;
         expected_content.push('\n');
-        Mock::given(method("PUT"))
-            .and(path(
-                "/repos/example-owner/example-repo/contents/data/card-links.json",
-            ))
-            .and(body_json(json!({
-                "message": "Update data/card-links.json",
-                "content": STANDARD.encode(expected_content.as_bytes()),
-                "branch": branch,
-            })))
-            .respond_with(ResponseTemplate::new(200))
-            .expect(1)
-            .mount(&github)
-            .await;
-
         let actual = service
-            .commit_ogp_json(
-                &destination,
-                branch,
-                "example-token",
+            .finish_ogp_json(
                 prepared,
                 Arc::new(SelectiveFetcher {
                     unavailable_href: unavailable_href.to_owned(),
@@ -682,7 +654,10 @@ mod tests {
             )
             .await;
 
-        assert_eq!(actual, Ok(()));
+        assert_eq!(
+            actual.map(|file| file.map(|file| (file.path, file.content))),
+            Ok(Some(("data/card-links.json".to_owned(), expected_content,))),
+        );
         github.verify().await;
         Ok(())
     }

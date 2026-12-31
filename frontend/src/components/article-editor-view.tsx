@@ -32,12 +32,12 @@ import {
   moveConflictExtension,
   suggestionActionsPresentation,
 } from '#editor/index'
+import { useArticleMetadataProposals } from '#hooks/use-article-metadata-proposals'
 import {
   useDesktopViewport,
   useMobileViewport,
 } from '#hooks/use-mobile-viewport'
 import { useOutlineMode } from '#hooks/use-outline-mode'
-import { useTitleProposals } from '#hooks/use-title-proposals'
 import { useVisualViewportArea } from '#hooks/use-visual-viewport-area'
 import { useWriteMemo } from '#hooks/use-write-memo'
 import { uploadArticleImage } from '#lib/article-image-api'
@@ -136,17 +136,19 @@ export function ArticleEditorView({
         : [],
     [doc, history, isMobile, suppliedExtensions],
   )
-  const titleProposals = useTitleProposals({
+  const metadataProposals = useArticleMetadataProposals({
     doc,
     title,
+    slug,
     view,
     presentation: isMobile ? 'sheet' : 'inline',
     onTitleChange,
+    onSlugChange,
   })
   // Kept apart from the memo above, which would recreate its extensions and drop their state.
   const editorViewExtensions = useMemo(
-    () => [...extensions, titleProposals.editorExtension],
-    [extensions, titleProposals.editorExtension],
+    () => [...extensions, metadataProposals.editorExtension],
+    [extensions, metadataProposals.editorExtension],
   )
 
   useEffect(() => {
@@ -256,8 +258,11 @@ export function ArticleEditorView({
         onSlugChange={onSlugChange}
         onTitleChange={onTitleChange}
         slug={slug}
-        titleProposal={titleProposals.proposal}
-        onNextSuggestion={titleProposals.onNextSuggestion}
+        titleProposal={metadataProposals.titleProposal}
+        slugProposal={metadataProposals.slugProposal}
+        slugMarkerProposal={metadataProposals.slugMarkerProposal}
+        onNextSuggestion={metadataProposals.onNextSuggestion}
+        onNextSlugSuggestion={metadataProposals.onNextSlugSuggestion}
         onWriteMemo={writeMemo}
         title={title}
       >

@@ -738,7 +738,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Current file contents, or null when the file does not exist",
+            "description": "Current article file path and contents, with the published path and frontmatter date when the article has been published",
             "content": {
               "application/json": {
                 "schema": {
@@ -823,7 +823,7 @@
             }
           },
           "400": {
-            "description": "Invalid article ID, slug, or date, or more than 50 unregistered HTTP(S) CardLink hrefs",
+            "description": "Invalid article ID, slug, or date; an occupied article path; a change to a published article path or to its date when frontmatter has one; no changes to publish; or more than 50 unregistered HTTP(S) CardLink hrefs",
             "content": {
               "application/json": {
                 "schema": {
@@ -863,7 +863,7 @@
             }
           },
           "500": {
-            "description": "Export failed, including an image upload failure or a conflict while updating OGP metadata after the article commit",
+            "description": "Export failed, including a GitHub API or image upload failure",
             "content": {
               "application/json": {
                 "schema": {
@@ -901,7 +901,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Newest pull request of each article, among the 100 newest pull requests of the destination",
+            "description": "Newest pull request of each article among the 100 newest pull requests of the destination, with whether any pull request for the article among those 100 newest repository pull requests has been merged",
             "content": {
               "application/json": {
                 "schema": {
@@ -1151,10 +1151,25 @@
     "schemas": {
       "ArticleFileResponse": {
         "type": "object",
-        "required": ["content", "sha"],
+        "required": ["path", "content", "sha", "published"],
         "properties": {
           "content": {
             "type": ["string", "null"]
+          },
+          "path": {
+            "type": ["string", "null"],
+            "description": "Current article file path, or null when no file exists."
+          },
+          "published": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PublishedArticleResponse",
+                "description": "Published path and frontmatter date, or null when the article has not been published."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "sha": {
             "type": ["string", "null"]
@@ -1185,7 +1200,7 @@
       },
       "ArticlePull": {
         "type": "object",
-        "required": ["article_id", "number", "state", "url"],
+        "required": ["article_id", "number", "state", "url", "published"],
         "properties": {
           "article_id": {
             "type": "string"
@@ -1194,6 +1209,10 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          },
+          "published": {
+            "type": "boolean",
+            "description": "Whether a merged pull request for the article appears among the 100 newest pull requests in the repository."
           },
           "state": {
             "$ref": "#/components/schemas/ArticlePullState"
@@ -1428,6 +1447,20 @@
         "properties": {
           "url": {
             "type": "string"
+          }
+        }
+      },
+      "PublishedArticleResponse": {
+        "type": "object",
+        "required": ["path", "date"],
+        "properties": {
+          "date": {
+            "type": ["string", "null"],
+            "description": "Frontmatter date with surrounding quotes removed, or null when it is absent."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the article file on the base branch."
           }
         }
       },

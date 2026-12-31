@@ -2,11 +2,9 @@ import { Button } from '@fohte/ui/button'
 import { Kbd } from '@fohte/ui/kbd'
 import type { ReactNode } from 'react'
 
+import type { ArticleMetadataProposalView } from '#components/article-proposal-types'
 import { ArticleSlug } from '#components/article-slug'
-import {
-  ArticleTitle,
-  type ArticleTitleProposal,
-} from '#components/article-title'
+import { ArticleTitle } from '#components/article-title'
 import { writeMemoKeyLabel } from '#lib/key-labels'
 
 type ArticleBodyProps = {
@@ -14,8 +12,11 @@ type ArticleBodyProps = {
   slug?: string | undefined
   mobile?: boolean | undefined
   onSlugChange: (slug: string | undefined) => boolean
-  titleProposal?: ArticleTitleProposal | undefined
+  titleProposal?: ArticleMetadataProposalView | undefined
+  slugProposal?: ArticleMetadataProposalView | undefined
+  slugMarkerProposal?: ArticleMetadataProposalView | undefined
   onNextSuggestion?: (() => boolean) | undefined
+  onNextSlugSuggestion?: (() => boolean) | undefined
   loading: boolean
   empty: boolean
   children?: ReactNode
@@ -31,7 +32,10 @@ export function ArticleBody({
   mobile = false,
   onSlugChange,
   titleProposal,
+  slugProposal,
+  slugMarkerProposal,
   onNextSuggestion,
+  onNextSlugSuggestion,
   loading,
   empty,
   children,
@@ -45,6 +49,9 @@ export function ArticleBody({
           <ArticleSlug
             mobile={mobile}
             onSlugChange={onSlugChange}
+            onNextSuggestion={onNextSlugSuggestion}
+            proposal={slugProposal}
+            markerProposal={slugMarkerProposal}
             slug={slug}
           />
         }

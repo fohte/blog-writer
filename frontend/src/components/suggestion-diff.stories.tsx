@@ -44,3 +44,12 @@ export const Inline: Story = {
     replacement: 'a clearer phrase',
   },
 }
+
+export const Whole: Story = {
+  name: 'the whole previous slug is struck through before its replacement.',
+  args: {
+    mode: 'whole',
+    original: 'previous-entry',
+    replacement: 'updated-entry',
+  },
+}

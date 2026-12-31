@@ -40,6 +40,7 @@ describe('getArticlePulls', () => {
     number: 14,
     state: 'open',
     url: 'https://github.com/example/site/pull/14',
+    published: false,
   }
 
   it('requests the pull requests of the given destination', async () => {
@@ -100,9 +101,43 @@ describe('getExportDestinations', () => {
 })
 
 describe('article export requests', () => {
+  it('accepts the current and published article paths', async () => {
+    const response = {
+      path: 'posts/current-entry.mdx',
+      content: 'content',
+      sha: 'file-sha',
+      published: {
+        path: 'posts/published-entry.mdx',
+        date: '2030-12-31',
+      },
+    }
+    const fetcher = vi.fn<typeof fetch>(() =>
+      Promise.resolve(Response.json(response)),
+    )
+
+    const actual = await getExportArticleFile(
+      fetcher,
+      'sample-site',
+      'sample-article',
+      'current-entry',
+    ).match(
+      (value) => ({ result: 'ok', value }),
+      (error) => ({ result: 'error', message: error.message }),
+    )
+
+    expect(actual).toEqual({ result: 'ok', value: response })
+  })
+
   it('uses the resolved date and slug for diff requests', async () => {
     const fetcher = vi.fn<typeof fetch>(() =>
-      Promise.resolve(Response.json({ content: null, sha: null })),
+      Promise.resolve(
+        Response.json({
+          path: null,
+          content: null,
+          sha: null,
+          published: null,
+        }),
+      ),
     )
     await getExportArticleFile(
       fetcher,

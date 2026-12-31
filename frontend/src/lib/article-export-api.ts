@@ -58,16 +58,27 @@ function isArticlePullList(
         (pull['state'] === 'open' ||
           pull['state'] === 'closed' ||
           pull['state'] === 'merged') &&
-        typeof pull['url'] === 'string',
+        typeof pull['url'] === 'string' &&
+        typeof pull['published'] === 'boolean',
     )
+  )
+}
+
+function isPublishedArticle(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value['path'] === 'string' &&
+    (typeof value['date'] === 'string' || value['date'] === null)
   )
 }
 
 function isArticleFile(value: unknown): value is ArticleFileResponse {
   return (
     isRecord(value) &&
+    (typeof value['path'] === 'string' || value['path'] === null) &&
     (typeof value['content'] === 'string' || value['content'] === null) &&
-    (typeof value['sha'] === 'string' || value['sha'] === null)
+    (typeof value['sha'] === 'string' || value['sha'] === null) &&
+    (value['published'] === null || isPublishedArticle(value['published']))
   )
 }
 

@@ -89,6 +89,21 @@ function addTitleProposal(doc: Y.Doc, id: string, replacement: string) {
   )
 }
 
+function addSlugProposal(doc: Y.Doc, id: string, replacement: string) {
+  doc.getMap('slugProposals').set(
+    id,
+    new Y.Map(
+      Object.entries({
+        original: '',
+        replacement,
+        note: 'A reason.',
+        status: 'pending',
+        createdAt: '2026-12-01T00:00:00.000Z',
+      }),
+    ),
+  )
+}
+
 function addBodyProposal(
   doc: Y.Doc,
   id: string,
@@ -624,7 +639,7 @@ describe('createSyncClient', () => {
     client.destroy()
   })
 
-  it('counts the suggestions that the writing screen offers', async () => {
+  it('counts paired metadata once and adds slug-only suggestions', async () => {
     const { client, providers } = createFixture()
     const article = client.createArticle()._unsafeUnwrap()
     await Promise.resolve()
@@ -635,6 +650,10 @@ describe('createSyncClient', () => {
     setBody(doc, 'First sentence. Second sentence.')
     addTitleProposal(doc, 'new-title', 'A better title')
     addTitleProposal(doc, 'current-title', article.title)
+    addTitleProposal(doc, 'paired-title', 'A paired title')
+    addSlugProposal(doc, 'paired-title', 'paired-slug')
+    addSlugProposal(doc, 'slug-only', 'standalone-slug')
+    addSlugProposal(doc, 'current-slug', '')
     addBodyProposal(doc, 'applicable', 0, 'First')
     addBodyProposal(doc, 'overlapping', 0, 'First sentence.')
     addBodyProposal(doc, 'separate', 16, 'Second')
@@ -643,7 +662,7 @@ describe('createSyncClient', () => {
     expect(client.getArticleSummary(article.id)).toEqual({
       memoCount: 0,
       bodyIsEmpty: false,
-      proposalCount: 3,
+      proposalCount: 5,
     })
     client.destroy()
   })
