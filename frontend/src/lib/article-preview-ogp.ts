@@ -1,9 +1,8 @@
-let imageRequestId = 0
-
 export function resolvePreviewOgpImageUrl(
   image: string,
   previewUrl: string,
   articleUrlTemplate: string,
+  requestId: string,
 ): string | undefined {
   if (
     !URL.canParse(image) ||
@@ -21,7 +20,6 @@ export function resolvePreviewOgpImageUrl(
     imageUrl.port = preview.port
   }
 
-  imageRequestId += 1
-  imageUrl.searchParams.set('preview_ogp_request', String(imageRequestId))
+  imageUrl.searchParams.set('preview_ogp_request', requestId)
   return imageUrl.toString()
 }

@@ -20,6 +20,19 @@ type StoredState = {
   state: ArticlePreviewOgpState
 }
 
+function matchesStoredState(
+  stored: StoredState | undefined,
+  articleId: string,
+  destinationId: string | undefined,
+  preview: ArticlePreview | undefined,
+) {
+  return (
+    stored?.articleId === articleId &&
+    stored.destinationId === destinationId &&
+    stored.preview === preview
+  )
+}
+
 export function useArticlePreviewOgp({
   articleId,
   destinationId,
@@ -35,124 +48,114 @@ export function useArticlePreviewOgp({
   const requestId = useRef(0)
 
   const load = useCallback(
-    (currentPreview: ReadyArticlePreview) => {
-      const currentArticleUrlTemplate = articleUrlTemplate
-      if (
-        destinationId === undefined ||
-        currentArticleUrlTemplate === undefined
-      )
-        return
+    (
+      currentPreview: ReadyArticlePreview,
+      currentArticleUrlTemplate: string,
+    ) => {
+      if (destinationId === undefined) return
       const currentRequestId = requestId.current + 1
       requestId.current = currentRequestId
-      setStoredState({
-        articleId,
-        destinationId,
-        preview: currentPreview,
-        state: { status: 'loading' },
-      })
+      const commit = (state: ArticlePreviewOgpState) => {
+        setStoredState({
+          articleId,
+          destinationId,
+          preview: currentPreview,
+          state,
+        })
+      }
+      commit({ status: 'loading' })
       void fetchOgp(fetch, currentPreview.url).match(
         (response) => {
           if (requestId.current !== currentRequestId) return
           if (!response.available) {
-            setStoredState({
-              articleId,
-              destinationId,
-              preview: currentPreview,
-              state: { status: 'failed' },
-            })
+            commit({ status: 'failed' })
             return
           }
           if (response.image === null) {
-            setStoredState({
-              articleId,
-              destinationId,
-              preview: currentPreview,
-              state: { status: 'missing' },
-            })
+            commit({ status: 'missing' })
             return
           }
           const imageUrl = resolvePreviewOgpImageUrl(
             response.image,
             currentPreview.url,
             currentArticleUrlTemplate,
+            crypto.randomUUID(),
           )
-          setStoredState({
-            articleId,
-            destinationId,
-            preview: currentPreview,
-            state:
-              imageUrl === undefined
-                ? { status: 'failed' }
-                : { status: 'image-loading', imageUrl },
-          })
+          commit(
+            imageUrl === undefined
+              ? { status: 'failed' }
+              : { status: 'image-loading', imageUrl },
+          )
         },
         () => {
           if (requestId.current !== currentRequestId) return
-          setStoredState({
-            articleId,
-            destinationId,
-            preview: currentPreview,
-            state: { status: 'failed' },
-          })
+          commit({ status: 'failed' })
         },
       )
     },
-    [articleId, articleUrlTemplate, destinationId],
+    [articleId, destinationId],
   )
 
   useEffect(() => {
-    if (preview?.status !== 'ready') return
-    load(preview)
+    if (
+      preview?.status !== 'ready' ||
+      destinationId === undefined ||
+      articleUrlTemplate === undefined
+    )
+      return
+    load(preview, articleUrlTemplate)
     return () => {
       requestId.current += 1
     }
-  }, [load, preview])
+  }, [articleUrlTemplate, destinationId, load, preview])
 
-  const currentState =
-    storedState?.articleId === articleId &&
-    storedState.destinationId === destinationId &&
-    storedState.preview === preview
-      ? storedState.state
-      : preview?.status === 'ready'
-        ? ({ status: 'loading' } as const)
-        : undefined
+  const currentState = matchesStoredState(
+    storedState,
+    articleId,
+    destinationId,
+    preview,
+  )
+    ? storedState?.state
+    : preview?.status === 'ready'
+      ? ({ status: 'loading' } as const)
+      : undefined
+
+  const settleImage = useCallback(
+    (imageUrl: string, state: ArticlePreviewOgpState) => {
+      setStoredState((current) => {
+        if (
+          !matchesStoredState(current, articleId, destinationId, preview) ||
+          current?.state.status !== 'image-loading' ||
+          current.state.imageUrl !== imageUrl
+        )
+          return current
+        return { ...current, state }
+      })
+    },
+    [articleId, destinationId, preview],
+  )
 
   return {
     state: currentState,
     retry: useCallback(() => {
-      if (preview?.status === 'ready') load(preview)
-    }, [load, preview]),
+      if (
+        preview?.status === 'ready' &&
+        destinationId !== undefined &&
+        articleUrlTemplate !== undefined
+      )
+        load(preview, articleUrlTemplate)
+    }, [articleUrlTemplate, destinationId, load, preview]),
     onImageLoad: useCallback(
       (imageUrl: string) => {
-        setStoredState((current) => {
-          if (
-            current?.articleId !== articleId ||
-            current.destinationId !== destinationId ||
-            current.preview !== preview ||
-            current.state.status !== 'image-loading' ||
-            current.state.imageUrl !== imageUrl
-          )
-            return current
-          return { ...current, state: { status: 'ready', imageUrl } }
-        })
+        settleImage(imageUrl, { status: 'ready', imageUrl })
       },
-      [articleId, destinationId, preview],
+      [settleImage],
     ),
     onImageError: useCallback(
       (imageUrl: string) => {
-        setStoredState((current) => {
-          if (
-            current?.articleId !== articleId ||
-            current.destinationId !== destinationId ||
-            current.preview !== preview ||
-            current.state.status !== 'image-loading' ||
-            current.state.imageUrl !== imageUrl
-          )
-            return current
-          return { ...current, state: { status: 'failed' } }
-        })
+        settleImage(imageUrl, { status: 'failed' })
       },
-      [articleId, destinationId, preview],
+      [settleImage],
     ),
   }
 }

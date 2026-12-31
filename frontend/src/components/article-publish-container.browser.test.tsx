@@ -118,6 +118,13 @@ function response(payload: unknown, status = 200) {
   return { status, payload }
 }
 
+function withoutPreviewOgpRequest(value: string | undefined) {
+  if (value === undefined) return null
+  const url = new URL(value)
+  url.searchParams.delete('preview_ogp_request')
+  return url.toString()
+}
+
 function ogpResponse(image: string | null, available = true) {
   return response({
     available,
@@ -2399,6 +2406,57 @@ describe('ArticlePublishContainer', () => {
           body: { url: 'https://preview.example.test/sample-entry' },
         },
       ],
+    )
+  })
+
+  it('shows the preview-origin image after its request succeeds', async () => {
+    const previewDestination: ExportDestination = {
+      ...destination,
+      article_url_template: 'https://blog.example.test/posts/{slug}',
+    }
+    previewResponses.push(
+      response({
+        preview: {
+          status: 'ready',
+          url: 'https://preview.example.test/sample-entry',
+        },
+      }),
+    )
+    ogpResponses.push(
+      ogpResponse('https://blog.example.test/images/sample.png?size=large'),
+    )
+    renderPublish({}, { destinations: [previewDestination] })
+    await waitForReact(() => {
+      if (document.querySelector('img[alt=""]') === null) {
+        throw new Error('Waiting for the hidden image request')
+      }
+    })
+    act(() => {
+      document.querySelector('img[alt=""]')?.dispatchEvent(new Event('load'))
+    })
+    await waitForReact(() => {
+      if (document.querySelector('img[alt="記事の OG 画像"]') === null) {
+        throw new Error('Waiting for the displayed OG image')
+      }
+    })
+
+    expectState(
+      {
+        imageSrc: withoutPreviewOgpRequest(
+          document.querySelector<HTMLImageElement>('img[alt="記事の OG 画像"]')
+            ?.src,
+        ),
+        imageLinkHref: withoutPreviewOgpRequest(
+          document.querySelector<HTMLAnchorElement>(
+            'a[aria-label="OG 画像を原寸で開く"]',
+          )?.href,
+        ),
+      },
+      {
+        imageSrc: 'https://preview.example.test/images/sample.png?size=large',
+        imageLinkHref:
+          'https://preview.example.test/images/sample.png?size=large',
+      },
     )
   })
 
