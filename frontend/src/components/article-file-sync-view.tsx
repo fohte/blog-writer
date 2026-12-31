@@ -27,6 +27,8 @@ const statusLabels: Record<ArticleFileSyncStatus, string> = {
   synced: '同期済み',
   external_changed: '外部で変更あり',
 }
+const secondaryButtonClassName =
+  'article-file-sync-control h-11 rounded-none !border-muted-foreground-strong !bg-transparent px-4 !font-normal sm:h-9'
 
 export function ArticleFileSyncView({
   status,
@@ -105,7 +107,7 @@ export function ArticleFileSyncView({
             value={path}
           />
           <Button
-            className="article-file-sync-control h-11 rounded-none !border-muted-foreground-strong !bg-transparent px-4 !font-normal sm:h-9"
+            className={secondaryButtonClassName}
             disabled={busy || path.trim().length === 0}
             onClick={onSetPath}
             type="button"
@@ -158,7 +160,7 @@ export function ArticleFileSyncView({
         }
       >
         <Button
-          className="article-file-sync-control h-11 rounded-none !border-muted-foreground-strong !bg-transparent px-4 !font-normal sm:h-9"
+          className={secondaryButtonClassName}
           onClick={onClose}
           type="button"
           variant="outline"
@@ -168,7 +170,7 @@ export function ArticleFileSyncView({
         {showDiff ? (
           <>
             <Button
-              className="article-file-sync-control h-11 rounded-none !border-muted-foreground-strong !bg-transparent px-4 !font-normal sm:h-9"
+              className={secondaryButtonClassName}
               disabled={busy}
               onClick={onOverwrite}
               type="button"
