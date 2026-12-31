@@ -2923,6 +2923,9 @@ describe('ArticlePublishContainer', () => {
     renderPublish({}, { destinations: [previewDestination] })
     await waitForButton('◐ preview を作成中')
     await act(async () => {
+      await Promise.resolve()
+    })
+    await act(async () => {
       await vi.advanceTimersByTimeAsync(15_000)
     })
     await waitForReact(() => {
