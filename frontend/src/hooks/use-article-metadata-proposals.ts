@@ -167,7 +167,6 @@ export function useArticleMetadataProposals({
     const stale =
       (selected.title && rewrittenOriginals.title !== undefined) ||
       (selected.slug && rewrittenOriginals.slug !== undefined)
-    const staleOriginals = stale ? rewrittenOriginals : undefined
     const anySelected = selected.title || selected.slug
     const target = isPair
       ? 'タイトルと slug'
@@ -218,13 +217,14 @@ export function useArticleMetadataProposals({
           }
         : {}),
       target,
-      ...(stale && !isPair && rewrittenOriginals.title !== undefined
-        ? { staleOriginal: rewrittenOriginals.title }
-        : stale && !isPair && rewrittenOriginals.slug !== undefined
-          ? { staleOriginal: rewrittenOriginals.slug }
-          : stale && isPair
-            ? { staleOriginals }
-            : {}),
+      ...(!stale
+        ? {}
+        : isPair
+          ? { staleOriginals: rewrittenOriginals }
+          : {
+              staleOriginal:
+                rewrittenOriginals.title ?? rewrittenOriginals.slug,
+            }),
       ...(isPair
         ? {
             selection: {

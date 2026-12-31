@@ -12,6 +12,7 @@ import {
 import { isValidArticleSlug } from '#article/export'
 import type { ArticleMetadataProposalView } from '#components/article-proposal-types'
 import { SuggestionActionBar } from '#components/suggestion-action-bar'
+import { SuggestionDiff } from '#components/suggestion-diff'
 import { isNextSuggestionKey } from '#editor/suggestion-layer-navigation'
 
 export type ArticleSlugProps = {
@@ -248,17 +249,12 @@ export function ArticleSlug({
             style={{ outline: 'none' }}
           >
             {showSlugDiff ? (
-              <span className="suggestion-diff-text whitespace-pre-wrap">
-                {!unset ? (
-                  <del className="suggestion-diff-removed bg-tint-red text-tint-red-foreground line-through decoration-tint-red-foreground">
-                    {slug}
-                  </del>
-                ) : null}
-                {!unset ? ' ' : null}
-                <ins className="suggestion-diff-added bg-tint-green text-tint-green-foreground underline decoration-tint-green-foreground underline-offset-5">
-                  {slugProposal.replacement}
-                </ins>
-              </span>
+              <SuggestionDiff
+                inline
+                mode="whole"
+                original={unset ? '' : slug}
+                replacement={slugProposal.replacement}
+              />
             ) : unset ? (
               '未設定'
             ) : (

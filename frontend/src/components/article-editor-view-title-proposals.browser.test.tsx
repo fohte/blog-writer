@@ -806,6 +806,22 @@ describe('title suggestions in the article editor', () => {
 })
 
 describe('slug and paired metadata suggestions in the article editor', () => {
+  it('leaves the focus in the body when it closes an open slug suggestion', async () => {
+    writeSlugProposal('slug')
+    render({ slug: 'old-slug' })
+    await click('slug の提案を開く')
+
+    await act(async () => {
+      await userEvent.click(page.getByRole('textbox', { name: '本文' }))
+    })
+
+    const readOutput = () => ({
+      focused: focusedLabel(),
+      open: host.querySelector('[aria-label="slug の提案"]') !== null,
+    })
+    expect(readOutput()).toEqual({ focused: '本文', open: false })
+  })
+
   it('keeps the saved slug unchanged until a slug-only suggestion is accepted with Tab', async () => {
     writeSlugProposal('slug', { replacement: 'new-slug' })
     render({ slug: 'old-slug' })
