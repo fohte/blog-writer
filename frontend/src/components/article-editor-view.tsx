@@ -66,7 +66,7 @@ function isSidePanel(value: ArticleEditorPanel) {
 }
 
 const emptyExtensions: Extension[] = []
-const desktopBodyTheme = EditorView.theme({
+const nonMobileBodyTheme = EditorView.theme({
   '.cm-suggestion-marker': {
     right: 'calc(100% + 0.125rem)',
     fontSize: '12px',
@@ -156,7 +156,7 @@ export function ArticleEditorView({
   const editorViewExtensions = useMemo(
     () => [
       ...extensions,
-      ...(!isMobile ? [desktopBodyTheme] : []),
+      ...(!isMobile ? [nonMobileBodyTheme] : []),
       metadataProposals.editorExtension,
     ],
     [extensions, isMobile, metadataProposals.editorExtension],
