@@ -40,10 +40,7 @@ import {
   selectionTouches,
 } from '#editor/markdown-block-widget-utils'
 import { markdownImageCaptionStateField } from '#editor/markdown-image-caption-state'
-import {
-  createMarkdownImageCaptionWidget,
-  markdownImageCaptionIdentity,
-} from '#editor/markdown-image-caption-widget'
+import { createMarkdownImageCaptionWidget } from '#editor/markdown-image-caption-widget'
 import {
   buildMdxBlockWidgetDecorations,
   mdxImageGridImageExclusions,
@@ -166,6 +163,7 @@ function buildBlockWidgetDecorations(
   )
   ranges.push(...mdxWidgets.ranges)
   const cursor = syntaxTree(state).cursor()
+  const imageOccurrences = new Map<string, number>()
 
   while (cursor.next()) {
     if (cursor.name === 'Table') {
@@ -196,6 +194,8 @@ function buildBlockWidgetDecorations(
 
     if (cursor.name === 'Image') {
       const image = imageData(state, cursor.node)
+      const occurrence = image ? (imageOccurrences.get(image.source) ?? 0) : 0
+      if (image) imageOccurrences.set(image.source, occurrence + 1)
       const insideImageGrid = image
         ? mdxWidgets.imageGridRanges.some(
             (grid) => image.from > grid.from && image.to < grid.to,
@@ -210,9 +210,13 @@ function buildBlockWidgetDecorations(
         const sourceVisible =
           activeForImage === null &&
           selectionTouches(state, range.from, range.to)
+        const id =
+          activeForImage?.id ??
+          `image-caption:${image.source}:${String(occurrence)}`
         const widget = createMarkdownImageCaptionWidget(
           image,
-          activeForImage?.id ?? markdownImageCaptionIdentity(state, image),
+          id,
+          activeForImage !== null,
         )
         if (sourceVisible) {
           const position = image.lineTo

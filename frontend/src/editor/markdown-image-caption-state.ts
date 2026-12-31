@@ -4,7 +4,7 @@ export type MarkdownImageCaptionRange = Readonly<{ from: number; to: number }>
 
 export type ActiveMarkdownImageCaption = Readonly<{
   id: string
-  initialCaption: string
+  initialAlt: string
   range: MarkdownImageCaptionRange
 }>
 
@@ -16,7 +16,7 @@ type MarkdownImageCaptionEffect =
   | Readonly<{
       action: 'open'
       id: string
-      initialCaption: string
+      initialAlt: string
       range: MarkdownImageCaptionRange
     }>
 

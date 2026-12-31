@@ -38,6 +38,7 @@ describe('Markdown image captions', () => {
     await userEvent.fill(input, '日本語 [a] \\ <b> & `c`')
     const escapedCaption = '日本語 \\[a\\] \\\\ \\<b\\> \\& \\`c\\`'
     body.insert(0, 'Prefix\n')
+    await userEvent.type(input, ' 続き')
 
     const readOutput = () => ({
       body: body.toJSON(),
@@ -46,19 +47,21 @@ describe('Markdown image captions', () => {
       focused: document.activeElement === input,
     })
     expect(readOutput()).toEqual({
-      body: `Prefix\n${markdown}\n\n![${escapedCaption}](https://image.example.test/photo.png)`,
-      caption: '日本語 [a] \\ <b> & `c`',
+      body: `Prefix\n${markdown}\n\n![${escapedCaption} 続き](https://image.example.test/photo.png)`,
+      caption: '日本語 [a] \\ <b> & `c` 続き',
       count: 2,
       focused: true,
     })
   })
 
   it('undoes and redoes caption edits without losing input focus', async () => {
-    const source = '![before](https://image.example.test/photo.png)'
+    const markdown = '![before](https://image.example.test/photo.png)'
+    const source = `${markdown}\n\n${markdown}`
     const { body, content } = mountMarkdownEditor(source)
-    const input = content?.querySelector<HTMLTextAreaElement>(
+    const inputs = content?.querySelectorAll<HTMLTextAreaElement>(
       'figcaption textarea',
     )
+    const input = inputs?.[1]
     if (!input) throw new Error('The image caption input did not mount')
 
     await userEvent.fill(input, 'after')
@@ -76,15 +79,16 @@ describe('Markdown image captions', () => {
       value: input.value,
     })
     expect(readOutput()).toEqual({
-      afterUndo: { body: source, value: 'before' },
-      afterRedo: '![after](https://image.example.test/photo.png)',
+      afterUndo: { body: `${markdown}\n\n${markdown}`, value: 'before' },
+      afterRedo: `${markdown}\n\n![after](https://image.example.test/photo.png)`,
       focused: true,
       value: 'after',
     })
   })
 
-  it('keeps the image source valid when finishing with Escape', async () => {
-    const source = '![before](https://image.example.test/photo.png)\nAfter'
+  it('restores the original caption and moves the cursor to the next line on Escape', async () => {
+    const source =
+      '![snake\\_case &amp; *emphasis*](https://image.example.test/photo.png)\nAfter'
     const { body, content } = mountMarkdownEditor(source)
     const view = content ? EditorView.findFromDOM(content) : null
     const input = content?.querySelector<HTMLTextAreaElement>(
@@ -104,8 +108,32 @@ describe('Markdown image captions', () => {
     expect(readOutput()).toEqual({
       body: source,
       focused: true,
-      inputValue: 'before',
+      inputValue: 'snake_case &amp; *emphasis*',
       selection: source.indexOf('After'),
+    })
+  })
+
+  it('commits the caption and moves the editor cursor on Enter', async () => {
+    const source = '![before](https://image.example.test/photo.png)\nAfter'
+    const { body, content } = mountMarkdownEditor(source)
+    const view = content ? EditorView.findFromDOM(content) : null
+    const input = content?.querySelector<HTMLTextAreaElement>(
+      'figcaption textarea',
+    )
+    if (!input || !view) throw new Error('The image editor did not mount')
+
+    await userEvent.fill(input, 'edited')
+    await userEvent.keyboard('{Enter}')
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      focused: document.activeElement === view.contentDOM,
+      selection: view.state.selection.main.head,
+    })
+    expect(readOutput()).toEqual({
+      body: '![edited](https://image.example.test/photo.png)\nAfter',
+      focused: true,
+      selection: '![edited](https://image.example.test/photo.png)\n'.length,
     })
   })
 
@@ -145,18 +173,49 @@ describe('Markdown image captions', () => {
       key: 'Enter',
     })
     input.dispatchEvent(enter)
+    const escape = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      isComposing: true,
+      key: 'Escape',
+    })
+    input.dispatchEvent(escape)
 
     const readOutput = () => ({
       body: body.toJSON(),
       defaultPrevented: enter.defaultPrevented,
+      escapeDefaultPrevented: escape.defaultPrevented,
       focused: document.activeElement === input,
       value: input.value,
     })
     expect(readOutput()).toEqual({
       body: '![にほんご](https://image.example.test/photo.png)',
       defaultPrevented: false,
+      escapeDefaultPrevented: false,
       focused: true,
       value: 'にほんご',
+    })
+  })
+
+  it('keeps the caption field when the image fails to load', () => {
+    const source = '![A useful caption](https://image.example.test/missing.png)'
+    const { body, content } = mountMarkdownEditor(source)
+    const image = content?.querySelector<HTMLImageElement>('figure img')
+    if (!image) throw new Error('The image preview did not mount')
+
+    image.dispatchEvent(new Event('error'))
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      caption:
+        content?.querySelector<HTMLTextAreaElement>('figcaption textarea')
+          ?.value ?? null,
+      fallback: content?.querySelector('figure code')?.textContent ?? null,
+    })
+    expect(readOutput()).toEqual({
+      body: source,
+      caption: 'A useful caption',
+      fallback: source,
     })
   })
 })

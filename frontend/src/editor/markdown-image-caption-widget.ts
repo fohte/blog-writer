@@ -1,5 +1,5 @@
 import { syntaxTree } from '@codemirror/language'
-import { type EditorState, Transaction } from '@codemirror/state'
+import { Transaction } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
 
 import {
@@ -32,21 +32,6 @@ function currentImage(
   return null
 }
 
-export function markdownImageCaptionIdentity(
-  state: EditorState,
-  target: MarkdownImageData,
-): string {
-  let occurrence = 0
-  const cursor = syntaxTree(state).cursor()
-  while (cursor.next()) {
-    if (cursor.name !== 'Image') continue
-    const image = markdownImageData(state.doc, cursor.node)
-    if (image && image.from < target.from && image.source === target.source)
-      occurrence += 1
-  }
-  return `image-caption:${target.source}:${String(occurrence)}`
-}
-
 function updateCaption(view: EditorView, id: string, value: string) {
   const active = view.state.field(markdownImageCaptionStateField)
   if (active?.id !== id) return
@@ -75,28 +60,33 @@ function finishCaption(
     })
     return
   }
-  const changes = cancel
-    ? {
-        from: image.altFrom,
-        insert: escapeMarkdownImageCaption(active.initialCaption),
-        to: image.altTo,
-      }
-    : undefined
+  const changes =
+    cancel &&
+    view.state.doc.sliceString(image.altFrom, image.altTo) !== active.initialAlt
+      ? {
+          from: image.altFrom,
+          insert: active.initialAlt,
+          to: image.altTo,
+        }
+      : undefined
   const input =
     document.activeElement instanceof HTMLTextAreaElement
       ? document.activeElement
       : null
+  const changeDelta = changes
+    ? changes.insert.length - (changes.to - changes.from)
+    : 0
+  const lineTo = image.lineTo + changeDelta
   const nextLine =
-    image.lineTo < view.state.doc.length
-      ? view.state.doc.lineAt(image.lineTo + 1).from
-      : image.lineTo
+    lineTo < view.state.doc.length + changeDelta ? lineTo + 1 : lineTo
   view.dispatch({
     ...(changes ? { changes } : {}),
     effects: markdownImageCaptionEffect.of({ action: 'close', id }),
     selection: { anchor: nextLine },
     scrollIntoView: cancel,
   })
-  if (cancel && input) input.value = active.initialCaption
+  if (cancel && input)
+    input.value = unescapeMarkdownImageCaption(active.initialAlt)
   if (cancel || returnFocus) view.focus()
 }
 
@@ -106,7 +96,7 @@ function focusCaption(view: EditorView, image: MarkdownImageData, id: string) {
     effects: markdownImageCaptionEffect.of({
       action: 'open',
       id,
-      initialCaption: unescapeMarkdownImageCaption(image.alt),
+      initialAlt: image.alt,
       range: { from: image.from, to: image.lineTo },
     }),
     ...(selected ? {} : { selection: { anchor: image.lineTo } }),
@@ -130,15 +120,12 @@ function history(view: EditorView, action: 'redo' | 'undo') {
     )
   const active = view.state.field(markdownImageCaptionStateField)
   const image = active ? currentImage(view, active.range.from) : null
-  const currentInput = view.dom.querySelector<HTMLTextAreaElement>(
-    '.cm-markdown-block-widget textarea',
-  )
-  if (!currentInput) return
-  if (image) currentInput.value = unescapeMarkdownImageCaption(image.alt)
-  currentInput.focus({ preventScroll: true })
-  currentInput.setSelectionRange(
-    Math.min(selection.start, currentInput.value.length),
-    Math.min(selection.end, currentInput.value.length),
+  if (!input.isConnected) return
+  if (image) input.value = unescapeMarkdownImageCaption(image.alt)
+  input.focus({ preventScroll: true })
+  input.setSelectionRange(
+    Math.min(selection.start, input.value.length),
+    Math.min(selection.end, input.value.length),
     selection.direction,
   )
 }
@@ -169,6 +156,7 @@ function captionProps(view: EditorView, image: MarkdownImageData, id: string) {
 export function createMarkdownImageCaptionWidget(
   image: MarkdownImageData,
   id: string,
+  editing: boolean,
 ) {
   return createBlockWidget(
     (view) => {
@@ -185,7 +173,7 @@ export function createMarkdownImageCaptionWidget(
     id,
     {
       sourceRange: { from: image.from, to: image.lineTo },
-      stableIdentity: true,
+      contentKey: `${image.source}:${editing ? 'editing' : 'idle'}`,
       updatePreview: (figure, view) => {
         const current = currentImage(view, image.from)
         if (!current) return
