@@ -70,7 +70,8 @@ export const PublishSelected: Story = {
           original: 'title: "小さな記事"\n\n古い本文',
           modified: 'title: "小さな記事の書き方"\n\n新しい本文',
         }}
-        frontmatter={'title: "小さな記事の書き方"\ndate: "2026-01-15"'}
+        frontmatter={'title: {{ title }}\ndate: {{ date }}'}
+        resolvedFrontmatter={'title: "小さな記事の書き方"\ndate: "2026-01-15"'}
         onDestinationChange={() => {}}
         onFrontmatterChange={() => {}}
         onPublish={() => {}}

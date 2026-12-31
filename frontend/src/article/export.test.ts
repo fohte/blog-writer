@@ -191,7 +191,7 @@ describe('article frontmatter', () => {
     )
   })
 
-  it('replaces only unquoted whole-line template values', () => {
+  it('replaces only unquoted whole values on top-level keys', () => {
     const frontmatter = createArticleFrontmatter(
       [
         'title: {{ title }}',
@@ -201,6 +201,8 @@ describe('article frontmatter', () => {
         'partial: before {{ title }} after',
         'date: {{ date }} # publish date',
         'quotedDate: "{{ date }}"',
+        '- title: {{ title }}',
+        '- "note: {{ title }} # x"',
       ].join('\n'),
       'A title with $&',
       Date.UTC(2026, 0, 15, 12),
@@ -209,23 +211,41 @@ describe('article frontmatter', () => {
     expect(frontmatter).toEqual(
       [
         'title: "A title with $&"',
-        '  nested: "A title with $&" # current title',
-        '- "A title with $&"',
+        '  nested: {{ title }} # current title',
+        '- {{ title }}',
         'quoted: "literal {{ title }}"',
         'partial: before {{ title }} after',
-        'date: "2026-01-15" # publish date',
+        'date: {{ date }} # publish date',
         'quotedDate: "{{ date }}"',
+        '- title: {{ title }}',
+        '- "note: {{ title }} # x"',
       ].join('\n'),
     )
   })
 
   it('retains the title template while saving the formatted date', () => {
     const frontmatter = createArticleFrontmatterForPublish(
-      'title: {{ title }}\ndate: {{ date }}',
+      [
+        'title: {{ title }}',
+        'date: {{ date }}',
+        'metadata:',
+        '  date: {{ date }}',
+        'quotedDate: "{{ date }}"',
+        'commentedDate: {{ date }} # note',
+      ].join('\n'),
       Date.UTC(2026, 0, 15, 12),
     )
 
-    expect(frontmatter).toEqual('title: {{ title }}\ndate: "2026-01-15"')
+    expect(frontmatter).toEqual(
+      [
+        'title: {{ title }}',
+        'date: "2026-01-15"',
+        'metadata:',
+        '  date: {{ date }}',
+        'quotedDate: "{{ date }}"',
+        'commentedDate: {{ date }} # note',
+      ].join('\n'),
+    )
   })
 
   it('escapes title replacement characters and formats the local date', () => {
