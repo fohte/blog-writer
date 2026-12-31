@@ -1,7 +1,6 @@
 import { Textarea } from '@fohte/ui/textarea'
 import { useId } from 'react'
 
-import { frontmatterWithLockedDateLine } from '#article/article-publish-content'
 import { hasArticleFrontmatterTemplateValue } from '#article/export'
 
 export type ArticlePublishFrontmatterProps = {
@@ -28,10 +27,12 @@ export function ArticlePublishFrontmatter({
     templateFrontmatter ?? frontmatter,
     'title',
   )
-  const hasDateTemplate = hasArticleFrontmatterTemplateValue(
-    templateFrontmatter ?? frontmatter,
-    'date',
-  )
+  const hasDateTemplate =
+    lockedDateLine === undefined &&
+    hasArticleFrontmatterTemplateValue(
+      templateFrontmatter ?? frontmatter,
+      'date',
+    )
   const description = [
     hasTitleTemplate || hasDateTemplate ? templateNoteId : undefined,
     dateUnavailable ? dateErrorId : undefined,
@@ -54,21 +55,22 @@ export function ArticlePublishFrontmatter({
           onChange={(event) => {
             const textarea = event.currentTarget
             const proposed = textarea.value
-            const next = frontmatterWithLockedDateLine(proposed, lockedDateLine)
-            const selection =
-              lockedDateLine === undefined
-                ? textarea.selectionStart
-                : lockedDateSelection(
-                    proposed,
-                    textarea.selectionStart,
-                    lockedDateLine,
-                  )
-            onChange(next)
-            if (next !== proposed) {
+            if (
+              lockedDateLine !== undefined &&
+              !hasLockedDateLine(proposed, lockedDateLine)
+            ) {
+              const selection = mapRejectedSelection(
+                frontmatter,
+                proposed,
+                textarea.selectionStart,
+                textarea.selectionEnd,
+              )
               requestAnimationFrame(() => {
-                textarea.setSelectionRange(selection, selection)
+                textarea.setSelectionRange(selection.start, selection.end)
               })
+              return
             }
+            onChange(proposed)
           }}
           rows={4}
           style={dateUnavailable ? { borderColor: '#ef4444' } : undefined}
@@ -112,30 +114,52 @@ export function ArticlePublishFrontmatter({
   )
 }
 
-function lockedDateSelection(
+function hasLockedDateLine(
+  frontmatter: string,
+  lockedDateLine: string,
+): boolean {
+  const dateLines = frontmatter
+    .split('\n')
+    .filter((line) => /^date:/.test(line))
+  return dateLines.length === 1 && dateLines[0] === lockedDateLine
+}
+
+function mapRejectedSelection(
+  current: string,
   proposed: string,
   selectionStart: number,
-  dateLine: string,
-): number {
-  const lines = proposed.split('\n')
-  const firstDateIndex = lines.findIndex((line) => /^date:/.test(line))
-  if (firstDateIndex < 0) return selectionStart
-
-  let lineStart = 0
-  let selectionDelta = 0
-  for (const [index, line] of lines.entries()) {
-    const lineEnd = lineStart + line.length
-    if (index === firstDateIndex) {
-      if (selectionStart >= lineStart && selectionStart <= lineEnd)
-        return lineStart + selectionDelta + dateLine.length
-      if (selectionStart > lineEnd)
-        selectionDelta += dateLine.length - line.length
-    } else if (/^date:/.test(line) && selectionStart >= lineStart) {
-      if (selectionStart <= lineEnd)
-        return Math.max(0, lineStart + selectionDelta)
-      selectionDelta -= line.length + 1
-    }
-    lineStart = lineEnd + 1
+  selectionEnd: number,
+): { start: number; end: number } {
+  let prefixLength = 0
+  while (
+    prefixLength < current.length &&
+    prefixLength < proposed.length &&
+    current[prefixLength] === proposed[prefixLength]
+  ) {
+    prefixLength += 1
   }
-  return Math.max(0, selectionStart + selectionDelta)
+
+  let suffixLength = 0
+  while (
+    suffixLength < current.length - prefixLength &&
+    suffixLength < proposed.length - prefixLength &&
+    current[current.length - suffixLength - 1] ===
+      proposed[proposed.length - suffixLength - 1]
+  ) {
+    suffixLength += 1
+  }
+
+  const currentChangedEnd = current.length - suffixLength
+  const proposedChangedEnd = proposed.length - suffixLength
+  const mapSelection = (selection: number) => {
+    if (selection <= prefixLength) return selection
+    if (selection >= proposedChangedEnd)
+      return selection + currentChangedEnd - proposedChangedEnd
+    return prefixLength
+  }
+
+  return {
+    start: mapSelection(selectionStart),
+    end: mapSelection(selectionEnd),
+  }
 }

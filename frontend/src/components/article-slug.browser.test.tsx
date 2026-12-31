@@ -231,6 +231,18 @@ describe('article slug field', () => {
     })
   })
 
+  it.each([
+    ['desktop', false],
+    ['phone', true],
+  ])('uses the editor slug size for the published %s row', (_name, mobile) => {
+    renderSlug('sample-entry', mobile, true)
+
+    const row = host.querySelector<HTMLElement>('.editor-slug-text')
+    expect(row === null ? undefined : getComputedStyle(row).fontSize).toBe(
+      '13px',
+    )
+  })
+
   it('switches to the published slug after publication loads', () => {
     renderSlug('sample-entry')
 

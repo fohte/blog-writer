@@ -91,6 +91,7 @@
 }
 
 @utility article-publish-page-heading {
+  margin-bottom: -18px;
   font-size: 22px;
 }
 

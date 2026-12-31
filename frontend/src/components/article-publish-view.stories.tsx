@@ -76,6 +76,7 @@ export const PublishedDifferent: Story = {
   name: 'the published article differs from its open pull request',
   args: {
     publishedSlug: true,
+    lockedDateLine: 'date: 2033-05-02T10:20:00Z',
     slug: 'sample-entry',
     frontmatter: 'title: {{ title }}\ndate: 2033-05-02T10:20:00Z',
     targetFrontmatter: 'title: "Sample entry"\ndate: 2033-05-02T10:20:00Z',

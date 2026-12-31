@@ -86,6 +86,7 @@ export function ArticlePublishView({
   onPublish,
 }: ArticlePublishViewProps) {
   const [slugEditing, setSlugEditing] = useState(slug === '')
+  const isSlugEditing = slugEditing && !publishedSlug
   const [destinationSelectorOpen, setDestinationSelectorOpen] = useState(
     destinationSelectionOpen,
   )
@@ -137,6 +138,10 @@ export function ArticlePublishView({
     ((remoteStatus === 'checking' || remoteStatus === 'failed') &&
       !initialCheck) ||
     remoteStatus === 'idle'
+
+  useEffect(() => {
+    if (publishedSlug) setSlugEditing(false)
+  }, [publishedSlug])
 
   useEffect(() => {
     if (!destinationSelectorOpen && restoreDestinationFocus.current) {
@@ -242,17 +247,19 @@ export function ArticlePublishView({
                         {selectedDestination.repository} ·{' '}
                         {selectedDestination.base_branch}
                       </span>
-                      <button
-                        className="shrink-0 cursor-pointer whitespace-nowrap text-xs text-muted-foreground-strong underline underline-offset-4 disabled:cursor-not-allowed"
-                        disabled={actionBusy}
-                        onClick={() => {
-                          setDestinationSelectorOpen(true)
-                        }}
-                        ref={destinationChangeButtonRef}
-                        type="button"
-                      >
-                        変更
-                      </button>
+                      {publishedSlug ? null : (
+                        <button
+                          className="shrink-0 cursor-pointer whitespace-nowrap text-xs text-muted-foreground-strong underline underline-offset-4 disabled:cursor-not-allowed"
+                          disabled={actionBusy}
+                          onClick={() => {
+                            setDestinationSelectorOpen(true)
+                          }}
+                          ref={destinationChangeButtonRef}
+                          type="button"
+                        >
+                          変更
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div className="flex flex-col gap-1">
@@ -298,7 +305,7 @@ export function ArticlePublishView({
 
                 <ArticlePublishSlug
                   disabled={actionBusy}
-                  editing={slugEditing}
+                  editing={isSlugEditing}
                   frontmatter={targetFrontmatter}
                   published={publishedSlug}
                   onEditingChange={setSlugEditing}
@@ -367,7 +374,7 @@ export function ArticlePublishView({
                   <Button
                     disabled={
                       actionBusy ||
-                      slugEditing ||
+                      isSlugEditing ||
                       slugUnavailable ||
                       dateUnavailable ||
                       !canPublish

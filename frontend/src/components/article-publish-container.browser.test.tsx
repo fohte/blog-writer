@@ -225,6 +225,16 @@ function readDiffRows() {
   ].map(({ textContent }) => textContent)
 }
 
+function readPublishedSlugState() {
+  return {
+    button: buttonState('PR #14 を更新'),
+    slugRow: document
+      .querySelector('section[aria-label="PR"] dl')
+      ?.children.item(2)?.textContent,
+    destinationChange: buttonState('変更'),
+  }
+}
+
 function buttonState(label: string) {
   const button = [
     ...document.querySelectorAll<HTMLButtonElement>('button'),
@@ -2174,25 +2184,27 @@ describe('ArticlePublishContainer', () => {
         slugRow: document
           .querySelector('section[aria-label="PR"] dl')
           ?.children.item(2)?.textContent,
+        destinationChange: buttonState('変更'),
         dateNote: [...document.querySelectorAll('p')].find((item) =>
           item.textContent.startsWith('date は初回の公開日時'),
         )?.textContent,
         templateNote: [...document.querySelectorAll('p')].find((item) =>
-          item.textContent.startsWith('{{ title }} と {{ date }}'),
+          item.textContent.startsWith('{{ title }}'),
         )?.textContent,
       },
       {
         frontmatter: `title: {{ title }}\ndate: ${publishedDate}`,
         publishedMessage: '2031-01-02 14:05 (+09:00) に公開しました。',
         slugRow: 'slugsample-entry公開済みのため変えられません',
+        destinationChange: null,
         dateNote: 'date は初回の公開日時のまま変えられません',
         templateNote:
-          '{{ title }} と {{ date }} は、書き出すときに記事のタイトルと日付に変わります。',
+          '{{ title }} は、書き出すときに記事のタイトルに変わります。',
       },
     )
   })
 
-  it('restores the published date after the frontmatter date is deleted or changed', async () => {
+  it('rejects deleting or changing the published date in frontmatter', async () => {
     const { publishedDate } = await renderPublishedDatedArticle()
     await fillTextbox('frontmatter', 'title: "Edited article"')
     const dateAfterDelete =
@@ -2209,15 +2221,78 @@ describe('ArticlePublishContainer', () => {
         afterChange: dateAfterChange,
       },
       {
-        afterDelete: `title: "Edited article"\ndate: ${publishedDate}`,
-        afterChange: `title: "Edited article"\ndate: ${publishedDate}`,
+        afterDelete: `title: {{ title }}\ndate: ${publishedDate}`,
+        afterChange: `title: {{ title }}\ndate: ${publishedDate}`,
       },
     )
+    expect(settingsUpdates).toEqual([])
+  })
+
+  it('ends slug editing after the selected destination reports a published path', async () => {
+    const alternateDestination: ExportDestination = {
+      ...destination,
+      id: 'alternate-site',
+      repository: 'example/notes',
+    }
+    fileResponses.push(response(fileResponse({ published: null })))
+    renderPublish({}, { destinations: [destination, alternateDestination] })
+    await waitForButton('PR #14 を更新')
+    await clickButton('slug を変更')
+
+    let resolvePublishedFileResponse: ((response: Response) => void) | undefined
+    pendingFileResponse = new Promise<Response>((resolve) => {
+      resolvePublishedFileResponse = resolve
+    })
+    await clickButton('変更')
+    await waitForReact(() => {
+      if (
+        document
+          .querySelector('[aria-label="公開先"]')
+          ?.getAttribute('aria-expanded') !== 'true'
+      ) {
+        throw new Error('Waiting for the alternate destination')
+      }
+    })
+    await act(async () => {
+      await userEvent.keyboard('{ArrowDown}')
+    })
+    await act(async () => {
+      await page.getByRole('option', { name: 'alternate-site' }).click()
+    })
+    await waitForReact(() => {
+      if (getFileRequestCount() !== 2)
+        throw new Error('Waiting for the selected destination check')
+    })
+    act(() => {
+      resolvePublishedFileResponse?.(
+        Response.json(
+          fileResponse({
+            content: contentFor('Old body'),
+            published: { path: 'posts/sample-entry.md', date: null },
+          }),
+        ),
+      )
+    })
+
+    await waitForReact(() => {
+      const button = buttonState('PR #14 を更新')
+      if (button === null || button.disabled)
+        throw new Error('Waiting for the published PR action to be enabled')
+    })
+
+    expect(readPublishedSlugState()).toEqual({
+      button: { label: 'PR #14 を更新', disabled: false },
+      slugRow: 'slugsample-entry公開済みのため変えられません',
+      destinationChange: null,
+    })
   })
 
   it('uses the published path and date in the correction payload', async () => {
     const { publishedDate } = await renderPublishedDatedArticle()
-    await fillTextbox('frontmatter', 'title: "Edited article"')
+    await fillTextbox(
+      'frontmatter',
+      `title: "Edited article"\ndate: ${publishedDate}`,
+    )
 
     await clickButton('PR #14 を更新')
     await waitForReact(() => {
