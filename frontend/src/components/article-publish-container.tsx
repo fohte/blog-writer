@@ -266,19 +266,6 @@ export function ArticlePublishContainer({
     actionBusy,
     remote,
     articlePulls,
-    compareRefreshed: async (response) => {
-      const refreshedBodySpelling =
-        destinationFormat === 'mdx' &&
-        response.content != null &&
-        bodyExport?.status === 'ready'
-          ? await preserveMdxBodySpelling(bodyExport.content, response.content)
-          : undefined
-      return compareArticlePublish({
-        ...publishComparisonInput,
-        preservedBody: refreshedBodySpelling,
-        response,
-      })
-    },
   })
   useRecordSharedArticle({
     articleId: article.id,
@@ -473,8 +460,8 @@ export function ArticlePublishContainer({
       response={remote.response}
       publication={article.publication}
       publicationRequestPending={publication.pending}
+      publicationRequestTarget={publication.requestTarget}
       publicationRefreshPending={publication.refreshPending}
-      publicationRequestDate={publication.requestDate}
       publicationRequestFailure={publication.requestFailure}
       checkError={remote.error}
       hasChanges={hasChanges}

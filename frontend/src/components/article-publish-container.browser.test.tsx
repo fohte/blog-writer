@@ -370,8 +370,16 @@ function buttonState(label: string) {
 }
 
 function readArticleChangedPublicationState() {
+  const section = document.querySelector('section[aria-label="本番公開"]')
   return {
     articleChanged: document.querySelector('[role="alert"]')?.textContent,
+    box: [...(section?.querySelectorAll('p') ?? [])].find(
+      ({ textContent }) => textContent === 'PR は残っています。',
+    )?.textContent,
+    instruction: [...(section?.querySelectorAll('p') ?? [])].find(
+      ({ textContent }) =>
+        textContent === 'PR を更新してから、もう一度公開してください。',
+    )?.textContent,
     publishButton: buttonState('本番公開する'),
     retryButton: buttonState('もう一度公開する'),
     postCount: requests.filter(({ url }) => url.endsWith('/publication'))
@@ -1313,6 +1321,7 @@ describe('ArticlePublishContainer', () => {
     const datedDestination: ExportDestination = {
       ...destination,
       path_template: 'posts/{date}-{slug}.md',
+      article_url_template: 'https://blog.example.test/posts/{date}-{slug}',
     }
     renderPublish(
       { exportFrontmatter: 'title: "Sample article"' },
@@ -3780,6 +3789,10 @@ describe('ArticlePublishContainer', () => {
       path_template: 'posts/{date}-{slug}.md',
       article_url_template: 'https://blog.example.test/posts/{date}-{slug}',
     }
+    const datedSlugArticle = {
+      ...article,
+      exportSlug: '2032-04-09-sample-entry',
+    }
     fileResponses.push(
       response(
         fileResponse({
@@ -3790,7 +3803,10 @@ describe('ArticlePublishContainer', () => {
       ),
     )
     postResponses.push({ status: 202, body: '' })
-    renderPublish({}, { destinations: [datedDestination] })
+    const view = renderPublish(
+      {},
+      { article: datedSlugArticle, destinations: [datedDestination] },
+    )
     await waitForButton('本番公開する')
     await clickButton('本番公開する')
     await waitForReact(() => {
@@ -3800,15 +3816,37 @@ describe('ArticlePublishContainer', () => {
         throw new Error('Waiting for publication request')
       }
     })
+    view.updateBody('# Draft changed during publication')
+    await waitForReact(() => {
+      if (buttonState('PR #14 を更新') === null) {
+        throw new Error('Waiting for the updated pull request action')
+      }
+    })
 
     expectState(
       {
+        heading: document.querySelector('section[aria-label="本番公開"] h2')
+          ?.textContent,
         publicationRequests: requests
           .filter(({ url }) => url.endsWith('/publication'))
           .map(({ method, url, body }) => ({ method, url, body })),
         publishButton: buttonState('本番公開する'),
+        updateButton: buttonState('PR #14 を更新'),
+        stages:
+          document.querySelector('section[aria-label="本番公開"] ol')
+            ?.textContent ?? null,
+        details: [
+          ...document.querySelectorAll('section[aria-label="本番公開"] dt'),
+        ].map((label) => [
+          label.textContent,
+          label.nextElementSibling?.textContent,
+        ]),
+        urlLink:
+          document.querySelector('section[aria-label="本番公開"] dd a')
+            ?.textContent ?? null,
       },
       {
+        heading: '本番公開',
         publicationRequests: [
           {
             method: 'POST',
@@ -3820,7 +3858,15 @@ describe('ArticlePublishContainer', () => {
             },
           },
         ],
-        publishButton: null,
+        publishButton: { label: '本番公開する', disabled: true },
+        updateButton: { label: 'PR #14 を更新', disabled: true },
+        stages: null,
+        details: [
+          ['公開日時', 'ボタンを押した時刻'],
+          ['URL', 'https://blog.example.test/posts/2026-01-15-sample-entry'],
+          ['ファイル名', 'posts/2026-01-15-sample-entry.md'],
+        ],
+        urlLink: null,
       },
     )
   })
@@ -3837,7 +3883,7 @@ describe('ArticlePublishContainer', () => {
     await waitForReact(() => {
       if (
         document.querySelector('[role="alert"]')?.textContent !==
-        '! 公開の途中で PR の記事が変わったため、公開を止めました。PR は残っています。PR を更新してから、もう一度公開してください。'
+        '! 公開の途中で PR の記事が変わったため、公開を止めました。'
       ) {
         throw new Error('Waiting for the changed pull request message')
       }
@@ -3845,7 +3891,9 @@ describe('ArticlePublishContainer', () => {
 
     expect(readArticleChangedPublicationState()).toEqual({
       articleChanged:
-        '! 公開の途中で PR の記事が変わったため、公開を止めました。PR は残っています。PR を更新してから、もう一度公開してください。',
+        '! 公開の途中で PR の記事が変わったため、公開を止めました。',
+      box: 'PR は残っています。',
+      instruction: 'PR を更新してから、もう一度公開してください。',
       publishButton: null,
       retryButton: null,
       postCount: 1,
@@ -3906,7 +3954,7 @@ describe('ArticlePublishContainer', () => {
     await clickButton('本番公開する')
     await waitForText(
       'section[aria-label="本番公開"] [role="alert"]',
-      '! 公開の途中で PR の記事が変わったため、公開を止めました。PR は残っています。PR を更新してから、もう一度公開してください。',
+      '! 公開の途中で PR の記事が変わったため、公開を止めました。',
     )
 
     expectState(
@@ -3915,25 +3963,125 @@ describe('ArticlePublishContainer', () => {
         failure: document.querySelector(
           'section[aria-label="本番公開"] [role="alert"]',
         )?.textContent,
+        instruction: [
+          ...document.querySelectorAll('section[aria-label="本番公開"] p'),
+        ].find(
+          ({ textContent }) =>
+            textContent === 'PR を更新してから、もう一度公開してください。',
+        )?.textContent,
         publishButton: buttonState('本番公開する'),
         retryButton: buttonState('もう一度公開する'),
       },
       {
         fileRequests: 2,
-        failure:
-          '! 公開の途中で PR の記事が変わったため、公開を止めました。PR は残っています。PR を更新してから、もう一度公開してください。',
+        failure: '! 公開の途中で PR の記事が変わったため、公開を止めました。',
+        instruction: 'PR を更新してから、もう一度公開してください。',
         publishButton: null,
         retryButton: null,
       },
     )
   })
 
-  it('shows a pull-closed failure only when the pull request is not open or merged', async () => {
+  it.each([
+    [
+      'the closed pull is missing from an unpublished article',
+      null,
+      null,
+      true,
+    ],
+    ['the same pull is open again', openPull, null, false],
+    [
+      'the same pull was merged manually',
+      mergedPull,
+      {
+        path: 'posts/2032-04-09-sample-entry.md',
+        date: '2032-04-09T05:16:00+09:00',
+      },
+      false,
+    ],
+    [
+      'a different pull was merged before the correction was closed',
+      { ...mergedPull, number: 13 },
+      {
+        path: 'posts/2032-04-09-sample-entry.md',
+        date: '2032-04-09T05:16:00+09:00',
+      },
+      true,
+    ],
+  ])(
+    'shows a pull-closed failure only for %s',
+    async (_name, pull, published, visible) => {
+      fileResponses.push(
+        response(
+          fileResponse({
+            content: contentFor(
+              visible && published !== null
+                ? '# Previous article'
+                : '# Sample body',
+            ),
+            pull_request: pull,
+            published,
+          }),
+        ),
+      )
+      renderPublish(
+        {},
+        {
+          article: {
+            ...article,
+            publication: publicationState({
+              is_update: published !== null,
+              date_to_apply: published?.date ?? '2032-04-09T05:16:00+09:00',
+              status: 'failed',
+              failure: {
+                kind: 'pull_closed',
+                details: '',
+                paths: [],
+                checks: [],
+              },
+            }),
+          },
+        },
+      )
+      await waitForText('section[aria-label="本番公開"] h2', '本番公開')
+      if (visible) {
+        await waitForText(
+          'section[aria-label="本番公開"] [role="alert"]',
+          '! PR が閉じられています。',
+        )
+      }
+
+      expectState(
+        {
+          failure:
+            document.querySelector(
+              'section[aria-label="本番公開"] [role="alert"]',
+            )?.textContent ?? null,
+          publishButton: buttonState('本番公開する'),
+          retryButton: buttonState('もう一度公開する'),
+        },
+        {
+          failure: visible ? '! PR が閉じられています。' : null,
+          publishButton:
+            pull?.state === 'open'
+              ? { label: '本番公開する', disabled: false }
+              : null,
+          retryButton: null,
+        },
+      )
+    },
+  )
+
+  it('hides an article-changed failure after its pull is manually merged and the article is edited', async () => {
     fileResponses.push(
       response(
         fileResponse({
-          content: contentFor('# Sample body'),
-          pull_request: null,
+          content: contentFor('# Previously published article'),
+          pull_request: mergedPull,
+          published: {
+            path: 'posts/2032-04-09-sample-entry.md',
+            date: '2032-04-09T05:16:00+09:00',
+          },
         }),
       ),
     )
@@ -3943,9 +4091,11 @@ describe('ArticlePublishContainer', () => {
         article: {
           ...article,
           publication: publicationState({
+            is_update: true,
+            date_to_apply: '2032-04-09T05:16:00+09:00',
             status: 'failed',
             failure: {
-              kind: 'pull_closed',
+              kind: 'article_changed',
               details: '',
               paths: [],
               checks: [],
@@ -3954,24 +4104,21 @@ describe('ArticlePublishContainer', () => {
         },
       },
     )
-    await waitForText(
-      'section[aria-label="本番公開"] [role="alert"]',
-      '! PR が閉じられています。',
-    )
+    await waitForText('section[aria-label="本番公開"] h2', '本番公開')
 
     expectState(
       {
-        failure: document.querySelector(
-          'section[aria-label="本番公開"] [role="alert"]',
-        )?.textContent,
-        publishButton: buttonState('本番公開する'),
-        retryButton: buttonState('もう一度公開する'),
+        alert:
+          document.querySelector(
+            'section[aria-label="本番公開"] [role="alert"]',
+          )?.textContent ?? null,
+        boxCopy: [
+          ...document.querySelectorAll('section[aria-label="本番公開"] p'),
+        ]
+          .map(({ textContent }) => textContent)
+          .filter((text) => text === 'PR は残っています。'),
       },
-      {
-        failure: '! PR が閉じられています。',
-        publishButton: null,
-        retryButton: null,
-      },
+      { alert: null, boxCopy: [] },
     )
   })
 
@@ -4063,9 +4210,46 @@ describe('ArticlePublishContainer', () => {
       prMark: '✓',
       publish: null,
       progress:
-        '2本番公開していますPR をマージして、読者が見られるようにします。◐公開日時とファイル名を PR に反映○CI の完了を待っています○マージ公開日時2026-01-15 09:05 (+00:00)ファイル名posts/sample-entry.md画面を閉じても続きます。本文はそのまま書けますが、公開されるのは PR に入っている内容です。',
+        '2本番公開しています◐公開日時とファイル名を PR に反映○CI の完了待ち○マージ公開日時2026-01-15 09:05 (+00:00)ファイル名posts/sample-entry.md画面を閉じても続きます。本文はそのまま書けますが、公開されるのは PR に入っている内容です。',
       posts: 1,
     })
+  })
+
+  it('keeps the publication section exclusive when the article changes during a running publication', async () => {
+    fileResponses.push(
+      response(fileResponse({ content: contentFor('# Sample body') })),
+    )
+    const view = renderPublish(
+      {},
+      {
+        article: {
+          ...article,
+          publication: publicationState({ stage: 'ci_wait' }),
+        },
+      },
+    )
+    await waitForText('section[aria-label="本番公開"] h2', '本番公開しています')
+    view.updateBody('# Changed while CI is running')
+
+    expectState(
+      {
+        heading: document.querySelector('section[aria-label="本番公開"] h2')
+          ?.textContent,
+        subtitle:
+          document.querySelector('section[aria-label="本番公開"] h2 + p')
+            ?.textContent ?? null,
+        updateCopy: [
+          ...document.querySelectorAll('section[aria-label="本番公開"] p'),
+        ].some(({ textContent }) => textContent.includes('PR を更新すると')),
+        updateButton: buttonState('PR #14 を更新'),
+      },
+      {
+        heading: '本番公開しています',
+        subtitle: null,
+        updateCopy: false,
+        updateButton: null,
+      },
+    )
   })
 
   it('shows synchronized publication progress while the first file check is pending', async () => {
@@ -4088,6 +4272,9 @@ describe('ArticlePublishContainer', () => {
       {
         prNotice: document.querySelector('section[aria-label="PR"] p')
           ?.textContent,
+        prCheckNotice:
+          document.querySelector('section[aria-label="PR"] p[role="status"]')
+            ?.textContent ?? null,
         prMark: document.querySelector('section[aria-label="PR"] > div > span')
           ?.textContent,
         publicationHeading: document.querySelector(
@@ -4099,6 +4286,7 @@ describe('ArticlePublishContainer', () => {
       },
       {
         prNotice: 'PR #14 は公開が終わるまで更新できません。',
+        prCheckNotice: null,
         prMark: '✓',
         publicationHeading: '本番公開しています',
         stages:
@@ -4110,6 +4298,42 @@ describe('ArticlePublishContainer', () => {
     act(() => {
       resolveFileResponse?.(Response.json(fileResponse()))
     })
+  })
+
+  it('keeps publication progress visible when the article file check fails', async () => {
+    fileResponses.push({ error: new Error('file unavailable') })
+    renderPublish(
+      {},
+      {
+        article: {
+          ...article,
+          publication: publicationState({ stage: 'ci_wait' }),
+        },
+      },
+    )
+    await waitForText('section[aria-label="本番公開"] h2', '本番公開しています')
+
+    expectState(
+      {
+        publicationHeading: document.querySelector(
+          'section[aria-label="本番公開"] h2',
+        )?.textContent,
+        prNotice: document.querySelector('section[aria-label="PR"] p')
+          ?.textContent,
+        prCheckFailure:
+          document.querySelector('section[aria-label="PR"] [role="alert"]')
+            ?.textContent ?? null,
+        checkNotice:
+          document.querySelector('section[aria-label="PR"] p[role="status"]')
+            ?.textContent ?? null,
+      },
+      {
+        publicationHeading: '本番公開しています',
+        prNotice: 'PR #14 は公開が終わるまで更新できません。',
+        prCheckFailure: null,
+        checkNotice: null,
+      },
+    )
   })
 
   it('uses the initial article file response for an already published article', async () => {
@@ -4147,7 +4371,132 @@ describe('ArticlePublishContainer', () => {
         fileRequests: getFileRequestCount(),
         pullRefreshes: reloadPulls.mock.calls.length,
       },
-      { heading: '本番公開', fileRequests: 1, pullRefreshes: 1 },
+      { heading: '本番公開', fileRequests: 1, pullRefreshes: 0 },
+    )
+  })
+
+  it('does not show publication progress or refresh pulls for a publication already completed on open', async () => {
+    let resolveFileResponse: ((response: Response) => void) | undefined
+    pendingFileResponse = new Promise<Response>((resolve) => {
+      resolveFileResponse = resolve
+    })
+    renderPublish(
+      {},
+      {
+        article: {
+          ...article,
+          publication: publicationState({
+            status: 'published',
+            stage: 'merge',
+          }),
+        },
+      },
+    )
+    await waitForReact(() => {
+      if (getFileRequestCount() !== 1) {
+        throw new Error('Waiting for the initial article file request')
+      }
+    })
+
+    expectState(
+      {
+        publicationSection: document.querySelector(
+          'section[aria-label="本番公開"]',
+        ),
+        pullRefreshes: reloadPulls.mock.calls.length,
+      },
+      { publicationSection: null, pullRefreshes: 0 },
+    )
+
+    act(() => {
+      resolveFileResponse?.(
+        Response.json(
+          fileResponse({
+            content: contentFor('# Sample body'),
+            pull_request: mergedPull,
+            published: {
+              path: 'posts/sample-entry.md',
+              date: '2032-04-09T05:16:00+09:00',
+            },
+          }),
+        ),
+      )
+    })
+    await waitForText('section[aria-label="本番公開"] h2', '本番公開')
+
+    expectState(
+      {
+        heading: document.querySelector('section[aria-label="本番公開"] h2')
+          ?.textContent,
+        fileRequests: getFileRequestCount(),
+        pullRefreshes: reloadPulls.mock.calls.length,
+      },
+      { heading: '本番公開', fileRequests: 1, pullRefreshes: 0 },
+    )
+  })
+
+  it('refreshes the file after reflection completes and after publication fails', async () => {
+    const matchingFile = response(
+      fileResponse({ content: contentFor('# Sample body') }),
+    )
+    fileResponses.push(matchingFile, matchingFile, matchingFile)
+    const view = renderPublish(
+      {},
+      {
+        article: {
+          ...article,
+          publication: publicationState({ stage: 'reflection' }),
+        },
+      },
+    )
+    await waitForText('section[aria-label="本番公開"] h2', '本番公開しています')
+
+    view.updateArticle({
+      ...article,
+      publication: publicationState({ stage: 'ci_wait' }),
+    })
+    await waitForReact(() => {
+      if (getFileRequestCount() !== 2) {
+        throw new Error('Waiting for the reflection refresh')
+      }
+    })
+
+    view.updateArticle({
+      ...article,
+      publication: publicationState({
+        status: 'failed',
+        stage: 'ci_wait',
+        failure: {
+          kind: 'check_failure',
+          details: '',
+          paths: [],
+          checks: [{ name: 'lint', url: 'https://ci.example.test/run/14' }],
+        },
+      }),
+    })
+    await waitForReact(() => {
+      if (getFileRequestCount() !== 3) {
+        throw new Error('Waiting for the failed publication refresh')
+      }
+    })
+    await waitForText(
+      'section[aria-label="本番公開"] [role="alert"]',
+      '! CI の check が失敗しました。',
+    )
+
+    expectState(
+      {
+        fileRequests: getFileRequestCount(),
+        publicationRefreshes: reloadPulls.mock.calls.length,
+        failure: document.querySelector(
+          'section[aria-label="本番公開"] [role="alert"]',
+        )?.textContent,
+      },
+      {
+        fileRequests: 3,
+        publicationRefreshes: 0,
+        failure: '! CI の check が失敗しました。',
+      },
     )
   })
 
@@ -4202,12 +4551,71 @@ describe('ArticlePublishContainer', () => {
           url.endsWith('/publication'),
         ).length,
       },
-      { publishButton: null, failure: null, publicationPosts: 1 },
+      {
+        publishButton: { label: 'もう一度公開する', disabled: true },
+        failure: '! CI の check が失敗しました。',
+        publicationPosts: 1,
+      },
     )
 
     act(() => {
       resolvePublicationResponse?.(new Response(null, { status: 202 }))
     })
+  })
+
+  it('keeps the ready state while a publication request is pending', async () => {
+    const matchingFile = response(
+      fileResponse({ content: contentFor('# Sample body') }),
+    )
+    fileResponses.push(matchingFile, matchingFile)
+    pendingPublicationResponse = new Promise(() => {})
+    const view = renderPublish()
+    await waitForButton('本番公開する')
+    await clickButton('本番公開する')
+    await waitForReact(() => {
+      if (
+        requests.filter(({ url }) => url.endsWith('/publication')).length !== 1
+      ) {
+        throw new Error('Waiting for one publication request')
+      }
+    })
+    view.updateBody('# Changed while the request is pending')
+    await waitForButton('PR #14 を更新')
+
+    expectState(
+      {
+        heading: document.querySelector('section[aria-label="本番公開"] h2')
+          ?.textContent,
+        progress: document.querySelector('section[aria-label="本番公開"] ol'),
+        publishButton: buttonState('本番公開する'),
+        updateButton: buttonState('PR #14 を更新'),
+        date: [
+          ...document.querySelectorAll('section[aria-label="本番公開"] dt'),
+        ].find(({ textContent }) => textContent === '公開日時')
+          ?.nextElementSibling?.textContent,
+        fileName: [
+          ...document.querySelectorAll('section[aria-label="本番公開"] dt'),
+        ].find(({ textContent }) => textContent === 'ファイル名')
+          ?.nextElementSibling?.textContent,
+        publicationPosts: requests.filter(({ url }) =>
+          url.endsWith('/publication'),
+        ).length,
+        articlePosts: requests.filter(
+          ({ method, url }) =>
+            method === 'POST' && !url.endsWith('/publication'),
+        ).length,
+      },
+      {
+        heading: '本番公開',
+        progress: null,
+        publishButton: { label: '本番公開する', disabled: true },
+        updateButton: { label: 'PR #14 を更新', disabled: true },
+        date: 'ボタンを押した時刻',
+        fileName: 'posts/sample-entry.md',
+        publicationPosts: 1,
+        articlePosts: 0,
+      },
+    )
   })
 
   it('keeps completed publication stages visible until the article file refresh finishes', async () => {
@@ -4218,6 +4626,7 @@ describe('ArticlePublishContainer', () => {
     const datedDestination: ExportDestination = {
       ...destination,
       path_template: 'posts/{date}-{slug}.md',
+      article_url_template: 'https://blog.example.test/posts/{date}-{slug}',
     }
     const publishedArticle = {
       ...article,
@@ -4253,7 +4662,7 @@ describe('ArticlePublishContainer', () => {
     view.updateArticle({
       ...publishedArticle,
       publication: publicationState({
-        date_to_apply: null,
+        date_to_apply: published.date,
         is_update: true,
         status: 'published',
         stage: 'merge',
@@ -4265,13 +4674,18 @@ describe('ArticlePublishContainer', () => {
       {
         heading: document.querySelector('section[aria-label="本番公開"] h2')
           ?.textContent,
+        date: [
+          ...document.querySelectorAll('section[aria-label="本番公開"] dt'),
+        ].find(({ textContent }) => textContent === '公開日時')
+          ?.nextElementSibling?.textContent,
         stages: document.querySelector('section[aria-label="本番公開"] ol')
           ?.textContent,
         reloadCount: reloadPulls.mock.calls.length,
       },
       {
         heading: '本番公開しています',
-        stages: '✓CI の完了を待っています✓マージ',
+        date: '2032-04-09 05:16 (+09:00)初回のまま',
+        stages: '✓CI の完了待ち✓マージ',
         reloadCount: 1,
       },
     )
@@ -4304,16 +4718,27 @@ describe('ArticlePublishContainer', () => {
       {
         heading: document.querySelector('section[aria-label="本番公開"] h2')
           ?.textContent,
-        fileName: [
+        details: [
           ...document.querySelectorAll('section[aria-label="本番公開"] dt'),
-        ].find(({ textContent }) => textContent === 'ファイル名')
-          ?.nextElementSibling?.textContent,
+        ].map((label) => [
+          label.textContent,
+          label.nextElementSibling?.textContent,
+        ]),
+        urlHref:
+          document
+            .querySelector('section[aria-label="本番公開"] dd a')
+            ?.getAttribute('href') ?? null,
         refreshCount: reloadPulls.mock.calls.length,
         fileRequests: getFileRequestCount(),
       },
       {
         heading: '本番公開',
-        fileName: 'posts/2032-04-09-sample-entry.md',
+        details: [
+          ['公開日時', '2032-04-09 05:16 (+09:00)初回のまま'],
+          ['URL', 'https://blog.example.test/posts/2032-04-09-sample-entry ↗'],
+          ['ファイル名', 'posts/2032-04-09-sample-entry.md'],
+        ],
+        urlHref: 'https://blog.example.test/posts/2032-04-09-sample-entry',
         refreshCount: 1,
         fileRequests: 2,
       },

@@ -24,8 +24,8 @@ export type ArticlePublishViewProps = {
   response?: ArticleFileResponse | undefined
   publication?: ArticlePublication | undefined
   publicationRequestPending?: boolean | undefined
+  publicationRequestTarget?: string | undefined
   publicationRefreshPending?: boolean | undefined
-  publicationRequestDate?: string | undefined
   publicationRequestFailure?: PublicationFailure | undefined
   changeLines: ArticleFileSyncChangedLine[]
   hasChanges?: boolean | undefined

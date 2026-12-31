@@ -40,8 +40,8 @@ export function ArticlePublishView({
   response,
   publication,
   publicationRequestPending = false,
+  publicationRequestTarget,
   publicationRefreshPending = false,
-  publicationRequestDate,
   publicationRequestFailure,
   changeLines,
   hasChanges,
@@ -89,11 +89,10 @@ export function ArticlePublishView({
     publicationRefreshPending,
   )
   const publicationRunning =
-    publication?.status === 'running' ||
-    publicationRequestPending ||
-    publicationAwaitingRefresh
-  const publishedMessage =
-    remoteStatus !== 'ready' || response === undefined
+    publication?.status === 'running' || publicationAwaitingRefresh
+  const publishedMessage = publicationRunning
+    ? undefined
+    : remoteStatus !== 'ready' || response === undefined
       ? undefined
       : response.published === null
         ? 'この記事はまだ公開していません。'
@@ -113,7 +112,10 @@ export function ArticlePublishView({
       ? pull
       : undefined
   const sameMergedPull =
-    remoteStatus === 'ready' && hasChanges === false && pull?.state === 'merged'
+    !publicationRunning &&
+    remoteStatus === 'ready' &&
+    hasChanges === false &&
+    pull?.state === 'merged'
       ? pull
       : undefined
   const prStepComplete =
@@ -133,7 +135,9 @@ export function ArticlePublishView({
     sameOpenPull === undefined &&
     sameMergedPull === undefined
   const showInvalidPublishAction =
-    remoteStatus !== 'checking' && (slugUnavailable || dateUnavailable)
+    !publicationRunning &&
+    remoteStatus !== 'checking' &&
+    (slugUnavailable || dateUnavailable)
   const showDetails =
     !publicationRunning &&
     (isDifferent ||
@@ -189,8 +193,15 @@ export function ArticlePublishView({
           {publishedMessage}
         </p>
       )}
-      <div className="relative flex flex-col gap-8 before:pointer-events-none before:absolute before:bottom-3 before:left-3 before:top-3 before:w-px before:bg-border">
+      <div className="flex flex-col gap-8">
         <section aria-label="PR" className="relative flex flex-col gap-5">
+          {!initialCheck || publicationRunning ? (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute z-0 w-px bg-border"
+              style={{ bottom: -44, left: 11, top: 12 }}
+            />
+          ) : null}
           <div className="flex gap-3 md:gap-4">
             <span
               aria-hidden="true"
@@ -216,6 +227,7 @@ export function ArticlePublishView({
                 checkError={checkError}
                 remoteStatus={remoteStatus}
                 publicationRunning={publicationRunning}
+                publicationRequestPending={publicationRequestPending}
                 publication={publication}
                 hasChanges={hasChanges}
                 updatedAt={updatedAt}
@@ -318,7 +330,9 @@ export function ArticlePublishView({
                 </dl>
               ) : null}
 
-              {remoteStatus === 'checking' && !initialCheck ? (
+              {!publicationRunning &&
+              remoteStatus === 'checking' &&
+              !initialCheck ? (
                 <p
                   className="text-sm leading-relaxed text-muted-foreground-strong"
                   role="status"
@@ -327,7 +341,9 @@ export function ArticlePublishView({
                 </p>
               ) : null}
 
-              {remoteStatus === 'failed' && !initialCheck ? (
+              {!publicationRunning &&
+              remoteStatus === 'failed' &&
+              !initialCheck ? (
                 <ArticlePublishCheckFailure
                   message={checkError}
                   onRetry={onRetry}
@@ -377,6 +393,7 @@ export function ArticlePublishView({
                     <Button
                       disabled={
                         actionBusy ||
+                        publicationRequestPending ||
                         isSlugEditing ||
                         slugUnavailable ||
                         dateUnavailable ||
@@ -428,12 +445,12 @@ export function ArticlePublishView({
           pathTemplate={selectedDestination?.path_template}
           publication={publication}
           refreshPending={publicationRefreshPending}
-          requestDate={publicationRequestDate}
           requestFailure={publicationRequestFailure}
           requestPending={publicationRequestPending}
+          requestTarget={publicationRequestTarget}
           response={response}
           remoteStatus={remoteStatus}
-          slug={slug}
+          slug={exportTargetState.target?.slug ?? slug}
         />
       </div>
     </>

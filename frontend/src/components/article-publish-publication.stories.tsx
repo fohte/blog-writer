@@ -64,6 +64,14 @@ function failed(kind: PublicationFailureKind) {
   })
 }
 
+function failedCorrection(kind: PublicationFailureKind) {
+  return {
+    ...failed(kind),
+    is_update: true,
+    date_to_apply: '2032-04-09T05:16:00+09:00',
+  }
+}
+
 const meta = {
   component: ArticlePublishPublication,
   args: {
@@ -135,6 +143,16 @@ export const Checking: Story = {
   args: { remoteStatus: 'checking', canPublish: false },
 }
 
+export const WaitingForArticleState: Story = {
+  name: 'the publication state waits for an incomplete article check',
+  args: {
+    response: undefined,
+    remoteStatus: 'idle',
+    hasChanges: undefined,
+    canPublish: false,
+  },
+}
+
 export const CheckFailed: Story = {
   name: 'the second destination check failed while a publication failure remains',
   args: {
@@ -150,11 +168,10 @@ export const Reflecting: Story = {
 }
 
 export const Starting: Story = {
-  name: 'the publication request is still being accepted',
+  name: 'the ready publication remains visible while its request is pending',
   args: {
     requestPending: true,
-    requestDate: '2032-04-09T05:16:00+09:00',
-    canPublish: false,
+    canPublish: true,
   },
 }
 
@@ -200,7 +217,7 @@ export const UpdatingPublishedArticle: Story = {
   args: {
     publication: progress({
       is_update: true,
-      date_to_apply: null,
+      date_to_apply: '2032-04-09T05:16:00+09:00',
       stage: 'ci_wait',
     }),
     response: {
@@ -208,6 +225,24 @@ export const UpdatingPublishedArticle: Story = {
       published: {
         path: 'posts/2032-04-09-sample-entry.md',
         date: '2032-04-09T05:16:00+09:00',
+      },
+    },
+  },
+}
+
+export const UpdatingPublishedArticleWithoutDate: Story = {
+  name: 'a correction without a stored date omits the publication date row',
+  args: {
+    publication: progress({
+      is_update: true,
+      date_to_apply: null,
+      stage: 'ci_wait',
+    }),
+    response: {
+      ...response,
+      published: {
+        path: 'posts/2032-04-09-sample-entry.md',
+        date: null,
       },
     },
   },
@@ -243,6 +278,7 @@ export const PublishedResponseChecking: Story = {
   name: 'all publication stages stay complete while the article file refreshes',
   args: {
     publication: progress({ status: 'published', stage: 'merge' }),
+    refreshPending: true,
     remoteStatus: 'checking',
     canPublish: false,
     response,
@@ -310,7 +346,7 @@ export const GitHubConnection: Story = {
 export const PublishedCheckFailure: Story = {
   name: 'a failed correction keeps the initial publication date',
   args: {
-    publication: failed('check_failure'),
+    publication: failedCorrection('check_failure'),
     canPublish: true,
     response: {
       ...response,
@@ -325,7 +361,7 @@ export const PublishedCheckFailure: Story = {
 export const PublishedUnexpectedChanges: Story = {
   name: 'a published article still lists unexpected paths from a failed correction',
   args: {
-    publication: failed('unexpected_changes'),
+    publication: failedCorrection('unexpected_changes'),
     canPublish: false,
     response: {
       ...response,
@@ -340,7 +376,7 @@ export const PublishedUnexpectedChanges: Story = {
 export const PublishedArticleChanged: Story = {
   name: 'a failed correction explains that its pull request article changed',
   args: {
-    publication: failed('article_changed'),
+    publication: failedCorrection('article_changed'),
     hasChanges: true,
     canPublish: false,
     response: {
@@ -356,7 +392,7 @@ export const PublishedArticleChanged: Story = {
 export const PublishedConflict: Story = {
   name: 'a published article correction shows its pull request conflict',
   args: {
-    publication: failed('conflict'),
+    publication: failedCorrection('conflict'),
     canPublish: true,
     response: {
       ...response,
@@ -371,11 +407,16 @@ export const PublishedConflict: Story = {
 export const PublishedPullClosed: Story = {
   name: 'a closed correction pull request leaves the published article intact',
   args: {
-    publication: failed('pull_closed'),
+    publication: failedCorrection('pull_closed'),
+    hasChanges: true,
     canPublish: false,
     response: {
       ...response,
-      pull_request: null,
+      pull_request: {
+        number: 13,
+        url: 'https://github.com/example/blog/pull/13',
+        state: 'merged',
+      },
       published: {
         path: 'posts/2032-04-09-sample-entry.md',
         date: '2032-04-09T05:16:00+09:00',
@@ -387,7 +428,7 @@ export const PublishedPullClosed: Story = {
 export const PublishedMergeRejected: Story = {
   name: 'a rejected correction merge includes the GitHub details',
   args: {
-    publication: failed('merge_rejected'),
+    publication: failedCorrection('merge_rejected'),
     canPublish: true,
     response: {
       ...response,
@@ -402,7 +443,7 @@ export const PublishedMergeRejected: Story = {
 export const PublishedTimeout: Story = {
   name: 'a correction that timed out keeps its original publication date',
   args: {
-    publication: failed('timeout'),
+    publication: failedCorrection('timeout'),
     canPublish: true,
     response: {
       ...response,
@@ -417,7 +458,7 @@ export const PublishedTimeout: Story = {
 export const PublishedGitHubConnection: Story = {
   name: 'a correction can retry after a GitHub connection failure',
   args: {
-    publication: failed('git_hub_connection'),
+    publication: failedCorrection('git_hub_connection'),
     canPublish: true,
     response: {
       ...response,

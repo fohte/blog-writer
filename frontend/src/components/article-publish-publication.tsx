@@ -14,7 +14,7 @@ import type { ArticleFileResponse } from '#lib/article-export-api'
 type Props = {
   publication?: ArticlePublication | undefined
   requestPending?: boolean | undefined
-  requestDate?: string | undefined
+  requestTarget?: string | undefined
   requestFailure?: PublicationFailure | undefined
   refreshPending?: boolean | undefined
   destinationId?: string | undefined
@@ -29,10 +29,20 @@ type Props = {
   onPublish: () => void
 }
 
+type DetailItem = {
+  label: string
+  value: string
+  note?: string | undefined
+  link?: boolean | undefined
+}
+
+const ACTION_BUTTON_CLASS =
+  'article-publish-action-text h-12 w-full md:article-publish-action-text-desktop md:h-9 md:w-auto'
+
 export function ArticlePublishPublication({
   publication,
   requestPending = false,
-  requestDate,
+  requestTarget,
   requestFailure,
   refreshPending = false,
   destinationId,
@@ -46,150 +56,163 @@ export function ArticlePublishPublication({
   canPublish,
   onPublish,
 }: Props) {
-  const active = publication?.status === 'running' || requestPending
+  const active =
+    publication?.status === 'running' ||
+    isAwaitingPublishedRefresh(publication, refreshPending)
   const pull = response?.pull_request ?? undefined
-  const publishedNeedsRefresh = isAwaitingPublishedRefresh(
-    publication,
-    refreshPending,
-  )
-  const progress = active || publishedNeedsRefresh ? publication : undefined
-  const failure = requestFailure ?? publication?.failure ?? undefined
   const published = response?.published ?? null
-  const openPull = response?.pull_request?.state === 'open'
+  const openPull = pull?.state === 'open'
   const completed =
+    !active &&
     remoteStatus === 'ready' &&
     hasChanges === false &&
     !openPull &&
     published !== null
-  const pullClosedWasConfirmed =
-    response !== undefined && pull?.state !== 'merged' && pull?.state !== 'open'
-  const failureBelongsHere =
-    failure !== undefined &&
-    ((publication !== undefined &&
-      publication.destination_id === destinationId &&
-      (response?.pull_request?.number === publication.pull_number ||
-        (failure.kind === 'pull_closed' && pullClosedWasConfirmed))) ||
-      requestFailure !== undefined)
-  const failureVisible =
-    failureBelongsHere &&
+  const unavailable =
+    !active &&
     !requestPending &&
     !completed &&
-    !publishedNeedsRefresh &&
-    !(failure.kind === 'article_changed' && hasChanges === false) &&
-    !(
-      failure.kind === 'pull_closed' &&
-      response?.pull_request?.state === 'merged'
-    )
-  const publishable = canPublish && !active && !publishedNeedsRefresh
-  const unavailable =
     remoteStatus === 'ready' &&
-    (hasChanges === true || response?.pull_request?.state !== 'open')
-  const waiting =
-    !initialCheck && (remoteStatus === 'checking' || remoteStatus === 'failed')
+    (hasChanges === true || (hasChanges === false && !openPull))
+  const publishable = (canPublish || requestPending) && !active
+  const waiting = !active && !completed && !unavailable && !publishable
+  const failure = requestFailure ?? publication?.failure ?? undefined
+  const failureMatches =
+    failure !== undefined &&
+    (requestFailure !== undefined ||
+      (publication !== undefined &&
+        publication.destination_id === destinationId &&
+        (failure.kind === 'pull_closed'
+          ? response !== undefined &&
+            pull?.state !== 'open' &&
+            pull?.number !== publication.pull_number
+          : pull?.state === 'open' && pull.number === publication.pull_number)))
+  const failureVisible =
+    failureMatches &&
+    !active &&
+    !completed &&
+    !(failure.kind === 'article_changed' && hasChanges === false)
   const target: { date?: string; slug: string } | undefined =
-    progress === undefined
-      ? published === null
-        ? targetForToday(pathTemplate, slug)
+    publication !== undefined && active
+      ? articlePathTarget(pathTemplate ?? '', publication.path)
+      : published === null
+        ? requestPending && requestTarget !== undefined
+          ? targetForToday(pathTemplate, requestTarget)
+          : targetForToday(pathTemplate, slug)
         : articlePathTarget(pathTemplate ?? '', published.path)
-      : articlePathTarget(pathTemplate ?? '', progress.path)
   const url = articleUrl(articleUrlTemplate, target)
-  const date =
-    progress?.is_update === true
-      ? published?.date == null
-        ? undefined
-        : `${formatPublicationDate(published.date)} (初回のまま)`
-      : progress?.date_to_apply !== undefined && progress.date_to_apply !== null
-        ? formatPublicationDate(progress.date_to_apply)
-        : published?.date == null
-          ? progress === undefined && published === null
-            ? 'ボタンを押した時刻'
-            : undefined
-          : formatPublicationDate(published.date)
-  const displayedDate =
-    progress === undefined && requestDate !== undefined
-      ? formatPublicationDate(requestDate)
-      : date
+  const progressDate =
+    publication?.date_to_apply == null ? undefined : publication.date_to_apply
+  const displayedDate = active
+    ? progressDate
+    : published === null
+      ? publishable
+        ? 'ボタンを押した時刻'
+        : undefined
+      : (published.date ?? undefined)
+  const dateNote =
+    active && publication?.is_update === true
+      ? '初回のまま'
+      : !active && published !== null
+        ? '初回のまま'
+        : undefined
   const filePath =
-    progress?.path ??
-    published?.path ??
-    (target === undefined ? undefined : targetPath(pathTemplate, target))
+    active && publication !== undefined
+      ? publication.path
+      : (published?.path ??
+        (target === undefined ? undefined : targetPath(pathTemplate, target)))
+  const details: DetailItem[] = [
+    ...(displayedDate === undefined
+      ? []
+      : [
+          {
+            label: '公開日時',
+            value:
+              displayedDate === 'ボタンを押した時刻'
+                ? displayedDate
+                : formatPublicationDate(displayedDate),
+            ...(dateNote === undefined ? {} : { note: dateNote }),
+          },
+        ]),
+    ...(url === undefined
+      ? []
+      : [{ label: 'URL', value: url, link: published !== null }]),
+    ...(filePath === undefined
+      ? []
+      : [{ label: 'ファイル名', value: filePath }]),
+  ]
 
-  if (initialCheck && progress === undefined) return null
+  if (initialCheck && !active) return null
+
+  const articleChangedFailure =
+    failure !== undefined &&
+    failureVisible &&
+    failure.kind === 'article_changed'
+  const showSubtitle =
+    !active &&
+    !completed &&
+    !(failureVisible && publishable) &&
+    (unavailable || waiting || publishable || articleChangedFailure)
+  const subtitle =
+    publishable && published !== null
+      ? 'PR をマージして、公開済みの記事を更新します。'
+      : 'PR をマージして、読者が見られるようにします。'
 
   return (
     <section aria-label="本番公開" className="flex gap-3 md:gap-4">
       <span
         aria-hidden="true"
-        className={`relative z-10 flex size-6 shrink-0 items-center justify-center border font-mono text-xs font-bold ${active || completed ? 'border-muted-foreground-strong bg-background text-foreground' : unavailable || waiting ? 'border-muted-foreground bg-background text-muted-foreground' : 'border-foreground bg-foreground text-background'}`}
+        className={`relative z-10 flex size-6 shrink-0 items-center justify-center border font-mono text-xs font-bold ${active || completed ? 'border-foreground bg-background text-foreground' : articleChangedFailure ? 'border-foreground bg-transparent text-foreground' : unavailable || waiting ? 'border-muted-foreground bg-background text-muted-foreground' : 'border-foreground bg-foreground text-background'}`}
+        style={
+          active ? { backgroundColor: '#fafafa', color: '#0a0a0a' } : undefined
+        }
       >
         {completed ? '✓' : '2'}
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-3.5">
         <div className="flex flex-col gap-1">
           <h2
-            className={`text-base font-bold leading-6 ${unavailable || waiting ? 'text-muted-foreground-strong' : ''}`}
+            className={`text-base font-bold leading-6 ${(unavailable || waiting) && !articleChangedFailure ? 'text-muted-foreground-strong' : ''}`}
           >
-            {active || publishedNeedsRefresh
-              ? '本番公開しています'
-              : '本番公開'}
+            {active ? '本番公開しています' : '本番公開'}
           </h2>
-          {completed ? null : (
+          {showSubtitle ? (
             <p className="text-sm leading-relaxed text-muted-foreground-strong">
-              PR をマージして、読者が見られるようにします。
+              {subtitle}
             </p>
-          )}
+          ) : null}
         </div>
 
-        {active || publishedNeedsRefresh ? (
+        {active ? (
           <>
             <ol className="flex flex-col gap-1.5">
-              {progress?.is_update === true ? null : (
+              {publication?.is_update === true ? null : (
                 <ProgressStep
-                  complete={
-                    progress?.stage !== 'reflection' && progress !== undefined
-                  }
-                  current={
-                    progress?.stage === 'reflection' || progress === undefined
-                  }
+                  complete={publication?.stage !== 'reflection'}
+                  current={publication?.stage === 'reflection'}
                   label="公開日時とファイル名を PR に反映"
                 />
               )}
               <ProgressStep
                 complete={
-                  progress?.stage === 'merge' ||
-                  progress?.status === 'published'
+                  publication?.stage === 'merge' ||
+                  publication?.status === 'published'
                 }
-                label="CI の完了を待っています"
                 current={
-                  progress?.stage === 'ci_wait' ||
-                  (progress?.is_update === true &&
-                    progress.stage === 'reflection')
+                  publication?.stage === 'ci_wait' ||
+                  (publication?.is_update === true &&
+                    publication.stage === 'reflection')
                 }
-                detail={
-                  progress?.stage !== 'ci_wait'
-                    ? undefined
-                    : progress.waiting_for_generated_commits
-                      ? progress.checks_total > 0
-                        ? `CI がコミットを足したので、待ち直しています ${String(progress.checks_done)} / ${String(progress.checks_total)} 件`
-                        : 'CI がコミットを足したので、待ち直しています'
-                      : progress.checks_total > 0
-                        ? `CI の完了を待っています ${String(progress.checks_done)} / ${String(progress.checks_total)} 件`
-                        : undefined
-                }
+                detail={ciDetail(publication)}
+                label="CI の完了待ち"
               />
               <ProgressStep
-                complete={progress?.status === 'published'}
+                complete={publication?.status === 'published'}
+                current={publication?.stage === 'merge'}
                 label="マージ"
-                current={progress?.stage === 'merge'}
               />
             </ol>
-            {displayedDate === undefined ? null : (
-              <Detail label="公開日時" value={displayedDate} />
-            )}
-            {filePath === undefined ? null : (
-              <Detail label="ファイル名" value={filePath} />
-            )}
-            {url === undefined ? null : <Detail label="URL" value={url} link />}
+            <Details items={details} />
             <p className="text-sm leading-relaxed text-muted-foreground-strong">
               画面を閉じても続きます。本文はそのまま書けますが、公開されるのは
               PR に入っている内容です。
@@ -199,13 +222,7 @@ export function ArticlePublishPublication({
 
         {completed ? (
           <>
-            {date === undefined ? null : (
-              <Detail label="公開日時" value={date} />
-            )}
-            {url === undefined ? null : <Detail label="URL" value={url} link />}
-            {filePath === undefined ? null : (
-              <Detail label="ファイル名" value={filePath} />
-            )}
+            <Details items={details} />
             <p className="text-sm leading-relaxed text-muted-foreground-strong">
               サイトに出るまで少し時間がかかります。本文を直すと、ここから次の
               PR を作って公開できます。公開日時と URL は変わりません。
@@ -213,13 +230,13 @@ export function ArticlePublishPublication({
           </>
         ) : null}
 
-        {unavailable ? (
+        {unavailable && !articleChangedFailure ? (
           <p className="text-sm leading-relaxed text-muted-foreground-strong">
-            {response?.pull_request?.state === 'open'
+            {openPull
               ? 'PR を更新すると、公開できるようになります。'
               : 'PR を作ると、公開できるようになります。'}
             {published !== null
-              ? ' 公開日時と URL は初回のまま変わりません。'
+              ? '公開日時と URL は初回のまま変わりません。'
               : ''}
           </p>
         ) : null}
@@ -228,21 +245,27 @@ export function ArticlePublishPublication({
           <FailureBox
             failure={failure}
             retryable={publishable}
-            isUpdate={published !== null}
+            retryPending={requestPending}
+            isUpdate={published !== null || publication?.is_update === true}
             onRetry={onPublish}
           />
         )}
 
         {publishable && !failureVisible ? (
           <>
-            {date === undefined ? null : (
-              <Detail label="公開日時" value={date} />
-            )}
-            {filePath === undefined ? null : (
-              <Detail label="ファイル名" value={filePath} />
-            )}
-            {url === undefined ? null : <Detail label="URL" value={url} link />}
-            <Button onClick={onPublish} type="button" variant="solid">
+            <Details items={details} />
+            <p className="text-sm leading-relaxed text-muted-foreground-strong">
+              {published === null
+                ? '公開日時とファイル名を PR に反映し、CI が通ったらマージします。数分かかり、途中で画面を閉じても続きます。'
+                : 'CI が通ったらマージします。数分かかり、途中で画面を閉じても続きます。'}
+            </p>
+            <Button
+              className={ACTION_BUTTON_CLASS}
+              disabled={requestPending}
+              onClick={onPublish}
+              type="button"
+              variant="solid"
+            >
               本番公開する
             </Button>
           </>
@@ -268,21 +291,54 @@ function targetPath(
     .replaceAll('{slug}', target.slug)
 }
 
-function Detail({
-  label,
-  value,
-  link = false,
-}: {
-  label: string
-  value: string
-  link?: boolean
-}) {
+function ciDetail(publication: ArticlePublication | undefined) {
+  const isWaiting =
+    publication?.stage === 'ci_wait' ||
+    (publication?.is_update === true && publication.stage === 'reflection')
+  if (!isWaiting) return undefined
+  const count =
+    publication.checks_total > 0
+      ? `${String(publication.checks_done)} / ${String(publication.checks_total)} 件`
+      : undefined
+  return publication.waiting_for_generated_commits
+    ? {
+        label: 'CI がコミットを足したので、待ち直しています',
+        ...(count === undefined ? {} : { count }),
+      }
+    : {
+        label: 'CI の完了を待っています',
+        ...(count === undefined ? {} : { count }),
+      }
+}
+
+function Details({ items }: { items: DetailItem[] }) {
+  if (items.length === 0) return null
   return (
     <dl
-      className="grid min-w-0 gap-x-4 gap-y-2 text-xs leading-relaxed text-muted-foreground-strong"
-      style={{ gridTemplateColumns: 'max-content minmax(0, 1fr)' }}
+      className="grid min-w-0 text-xs leading-relaxed text-muted-foreground-strong"
+      style={{
+        gridTemplateColumns: 'max-content minmax(0, 1fr)',
+        columnGap: 18,
+        rowGap: 8,
+      }}
     >
-      <dt className="pt-1">{label}</dt>
+      {items.map(({ label, link, note, value }) => (
+        <Detail
+          key={label}
+          label={label}
+          link={link}
+          note={note}
+          value={value}
+        />
+      ))}
+    </dl>
+  )
+}
+
+function Detail({ label, value, note, link = false }: DetailItem) {
+  return (
+    <>
+      <dt>{label}</dt>
       <dd className="min-w-0 wrap-anywhere font-mono text-foreground">
         {link ? (
           <a
@@ -296,8 +352,13 @@ function Detail({
         ) : (
           value
         )}
+        {note === undefined ? null : (
+          <span className="ml-1 font-sans text-muted-foreground-strong">
+            {note}
+          </span>
+        )}
       </dd>
-    </dl>
+    </>
   )
 }
 
@@ -310,14 +371,28 @@ function ProgressStep({
   label: string
   complete?: boolean
   current?: boolean
-  detail?: string | undefined
+  detail?: { label: string; count?: string | undefined } | undefined
 }) {
+  const pending = !complete && !current
   return (
-    <li className="flex gap-2.5 text-sm leading-relaxed">
+    <li
+      className={`flex gap-2.5 text-sm leading-relaxed ${pending ? 'text-muted-foreground' : ''}`}
+    >
       <span aria-hidden="true" className="w-3.5 shrink-0 font-mono">
         {complete ? '✓' : current ? '◐' : '○'}
       </span>
-      <span className="min-w-0">{detail ?? label}</span>
+      {detail === undefined ? (
+        <span className="min-w-0">{label}</span>
+      ) : (
+        <span className="min-w-0">
+          <span>{detail.label}</span>
+          {detail.count === undefined ? null : (
+            <span className="ml-2 text-xs text-muted-foreground-strong">
+              {detail.count}
+            </span>
+          )}
+        </span>
+      )}
     </li>
   )
 }
@@ -325,19 +400,20 @@ function ProgressStep({
 function FailureBox({
   failure,
   retryable,
+  retryPending,
   isUpdate,
   onRetry,
 }: {
   failure: PublicationFailure
   retryable: boolean
+  retryPending: boolean
   isUpdate: boolean
   onRetry: () => void
 }) {
   const heading = {
     check_failure: 'CI の check が失敗しました。',
     unexpected_changes: 'PR に、この記事以外の変更が入っています。',
-    article_changed:
-      '公開の途中で PR の記事が変わったため、公開を止めました。PR は残っています。PR を更新してから、もう一度公開してください。',
+    article_changed: '公開の途中で PR の記事が変わったため、公開を止めました。',
     conflict: 'PR が公開先の変更とぶつかっています。',
     pull_closed: 'PR が閉じられています。',
     merge_rejected: 'GitHub がマージを受け付けませんでした。',
@@ -348,7 +424,7 @@ function FailureBox({
     check_failure: '公開は止まり、PR は残っています。',
     unexpected_changes:
       '公開は止まり、PR は残っています。次のファイルを PR から取り除いてください。',
-    article_changed: undefined,
+    article_changed: 'PR は残っています。',
     conflict:
       '公開は止まり、PR は残っています。GitHub でコンフリクトを解消してください。',
     pull_closed: '公開は止まりました。PR を作り直してください。',
@@ -357,17 +433,23 @@ function FailureBox({
     git_hub_connection:
       '公開は止まり、PR は残っています。そのままもう一度公開できます。',
   }[failure.kind]
-  const explainRetry =
+  const retryText =
     retryable &&
     failure.kind !== 'timeout' &&
     failure.kind !== 'git_hub_connection'
+      ? isUpdate
+        ? '原因を直してから、もう一度公開してください。公開日時と URL は変わりません。'
+        : '原因を直してから、もう一度公開してください。公開日時とファイル名は、押した時刻で決め直します。'
+      : failure.kind === 'article_changed'
+        ? 'PR を更新してから、もう一度公開してください。'
+        : undefined
   return (
     <>
       <div className="flex flex-col gap-1.5 border border-foreground px-3.5 py-3 text-sm leading-relaxed">
         <p role="alert">
           <span className="font-mono text-destructive">!</span> {heading}
         </p>
-        {extra === undefined ? null : <p>{extra}</p>}
+        <p>{extra}</p>
         {failure.kind === 'check_failure'
           ? failure.checks.map(({ name, url }) => (
               <p key={`${name}-${url}`} className="text-xs">
@@ -393,18 +475,16 @@ function FailureBox({
         {failure.kind === 'merge_rejected' ? (
           <p className="font-mono text-xs">{failure.details}</p>
         ) : null}
-        {explainRetry ? (
-          <p>
-            原因を直してから、もう一度公開してください。
-            {isUpdate
-              ? ' 公開日時と URL は変わりません。'
-              : ' 公開日時とファイル名は、押した時刻で決め直します。'}
-          </p>
-        ) : null}
       </div>
+      {retryText === undefined ? null : (
+        <p className="text-sm leading-relaxed text-muted-foreground-strong">
+          {retryText}
+        </p>
+      )}
       {retryable ? (
         <Button
-          className="self-start"
+          className={ACTION_BUTTON_CLASS}
+          disabled={retryPending}
           onClick={onRetry}
           type="button"
           variant="solid"

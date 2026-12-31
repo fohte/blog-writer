@@ -10,6 +10,7 @@ type Props = {
   checkError?: string | undefined
   remoteStatus: 'idle' | 'checking' | 'ready' | 'failed'
   publicationRunning: boolean
+  publicationRequestPending?: boolean | undefined
   publication?: ArticlePublication | undefined
   hasChanges?: boolean | undefined
   updatedAt?: string | undefined
@@ -27,6 +28,7 @@ export function ArticlePublishPrStatus({
   checkError,
   remoteStatus,
   publicationRunning,
+  publicationRequestPending = false,
   publication,
   hasChanges,
   updatedAt,
@@ -66,20 +68,15 @@ export function ArticlePublishPrStatus({
 
   return (
     <>
-      {publicationRunning ? (
+      {publicationRunning && publication !== undefined ? (
         <p className="text-sm leading-relaxed text-muted-foreground-strong">
-          {publication !== undefined ? (
-            <>
-              <PullLink
-                number={publication.pull_number}
-                url={publication.pull_url}
-              />
-              {hasChanges === false && remoteStatus === 'ready'
-                ? ` は本文と同じ内容です${updatedAt === undefined ? '' : ` (${updatedAt} に更新)`}。公開が終わるまで更新できません。`
-                : ' は公開が終わるまで更新できません。'}
-            </>
-          ) : null}
-          {publication === undefined ? '公開を開始しています。' : null}
+          <PullLink
+            number={publication.pull_number}
+            url={publication.pull_url}
+          />
+          {hasChanges === false && remoteStatus === 'ready'
+            ? ` は本文と同じ内容です${updatedAt === undefined ? '' : ` (${updatedAt} に更新)`}。公開が終わるまで更新できません。`
+            : ' は公開が終わるまで更新できません。'}
         </p>
       ) : null}
 
@@ -90,6 +87,7 @@ export function ArticlePublishPrStatus({
           {updatedAt === undefined ? '' : ` (${updatedAt} に更新)`}。{' '}
           <button
             className="whitespace-nowrap text-muted-foreground-strong underline underline-offset-4"
+            disabled={publicationRequestPending}
             onClick={() => {
               onContentOpenChange(!contentOpen)
             }}

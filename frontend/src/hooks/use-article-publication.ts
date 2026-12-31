@@ -9,7 +9,6 @@ import {
 import type { useArticlePublishRemote } from '#hooks/use-article-publish-remote'
 import type { ArticlePulls } from '#hooks/use-article-pulls'
 import {
-  type ArticleFileResponse,
   ExportConflictError,
   startArticlePublication,
 } from '#lib/article-export-api'
@@ -25,22 +24,18 @@ export function useArticlePublication({
   actionBusy,
   remote,
   articlePulls,
-  compareRefreshed,
 }: {
   articleId: string
   publication?: ArticlePublication | undefined
   destinationId?: string | undefined
-  target?: { slug: string } | undefined
+  target?: { date?: string | undefined; slug: string } | undefined
   hasChanges?: boolean | undefined
   actionBusy: boolean
   remote: Remote
   articlePulls: ArticlePulls
-  compareRefreshed: (
-    response: ArticleFileResponse,
-  ) => Promise<{ hasChanges?: boolean | undefined }>
 }) {
   const [pending, setPending] = useState(false)
-  const [requestDate, setRequestDate] = useState<string>()
+  const [requestTarget, setRequestTarget] = useState<string>()
   const [requestFailureState, setRequestFailureState] = useState<
     | {
         destinationId: string
@@ -58,81 +53,44 @@ export function useArticlePublication({
       : `${publication.destination_id}:${String(publication.pull_number)}:${String(publication.started_at)}:${publication.status}:${publication.stage}`
   const initialPublicationKey = useRef(publicationKey)
   const refreshKey = useRef<string | undefined>(undefined)
-  const initialPublishedRefreshKey = useRef<string | undefined>(undefined)
   const [refreshedPublicationKey, setRefreshedPublicationKey] = useState<
     string | undefined
   >()
+  const publicationChangedAfterOpen =
+    publicationKey !== initialPublicationKey.current
   const refreshPending =
     publication?.status === 'published' &&
+    publicationChangedAfterOpen &&
     publicationKey !== refreshedPublicationKey
 
   useEffect(() => {
+    requestId.current += 1
     requestInFlight.current = false
     setPending(false)
-    setRequestDate(undefined)
+    setRequestTarget(undefined)
     setRequestFailureState(undefined)
   }, [publicationKey])
 
   useEffect(() => {
-    if (publication === undefined || publicationKey === undefined) return
+    if (
+      publication === undefined ||
+      publicationKey === undefined ||
+      publicationKey === initialPublicationKey.current
+    ) {
+      return
+    }
     const shouldRefresh =
       publication.status !== 'running' || publication.stage !== 'reflection'
     if (!shouldRefresh) return
     const key = publicationKey
-    if (refreshKey.current === key) {
-      if (
-        initialPublishedRefreshKey.current === key &&
-        (remote.status === 'ready' ||
-          remote.status === 'failed' ||
-          (remote.status === 'idle' && !remote.isInitialCheck))
-      ) {
-        initialPublishedRefreshKey.current = undefined
-        setRefreshedPublicationKey(key)
-      }
-      return
-    }
+    if (refreshKey.current === key) return
     refreshKey.current = key
     if (publication.status === 'published') reloadPulls()
-    const isInitialPublication = initialPublicationKey.current === key
-    if (
-      isInitialPublication &&
-      remote.isInitialCheck &&
-      (remote.status === 'idle' || remote.status === 'checking')
-    ) {
-      if (publication.status === 'published')
-        initialPublishedRefreshKey.current = key
-      return
-    }
-    if (
-      isInitialPublication &&
-      publication.status === 'published' &&
-      remote.isInitialCheck &&
-      remote.status === 'failed'
-    ) {
-      setRefreshedPublicationKey(key)
-      return
-    }
-    if (
-      isInitialPublication &&
-      publication.status === 'published' &&
-      remote.status === 'ready' &&
-      remote.response?.published?.path === publication.path
-    ) {
-      setRefreshedPublicationKey(key)
-      return
-    }
     void remote.refresh().then(() => {
       if (publication.status !== 'published') return
       if (refreshKey.current === key) setRefreshedPublicationKey(key)
     })
-  }, [
-    publicationKey,
-    remote.isInitialCheck,
-    remote.refresh,
-    remote.response,
-    remote.status,
-    reloadPulls,
-  ])
+  }, [publicationKey, remote.refresh, reloadPulls])
 
   async function start() {
     if (
@@ -157,7 +115,7 @@ export function useArticlePublication({
     const publishedAt = publicationDateTime(new Date())
     requestInFlight.current = true
     setPending(true)
-    setRequestDate(publishedAt)
+    setRequestTarget(target.slug)
     setRequestFailureState(undefined)
     const result = await startArticlePublication(
       fetch,
@@ -170,34 +128,33 @@ export function useArticlePublication({
     )
     if (requestId.current !== currentRequestId) return
     if (result.ok || result.error.status === 423) return
-    requestInFlight.current = false
-    setPending(false)
-    setRequestDate(undefined)
     if (result.error instanceof ExportConflictError) {
-      const refreshed = await remote.refresh()
-      if (!refreshed.ok) {
+      await remote.refresh()
+      if (requestId.current === currentRequestId) {
         setRequestFailureState({
           destinationId: sentDestinationId,
           pullNumber: sentPullNumber,
           failure: publicationFailure('article_changed'),
         })
-        return
-      }
-      const refreshedComparison = await compareRefreshed(refreshed.response)
-      if (refreshedComparison.hasChanges === true) {
-        setRequestFailureState({
-          destinationId: sentDestinationId,
-          pullNumber: sentPullNumber,
-          failure: publicationFailure('article_changed'),
-        })
+        requestInFlight.current = false
+        setPending(false)
+        setRequestTarget(undefined)
       }
       return
     }
     if (result.error.status === 400) {
       setRequestFailureState(undefined)
       await remote.refresh()
+      if (requestId.current === currentRequestId) {
+        requestInFlight.current = false
+        setPending(false)
+        setRequestTarget(undefined)
+      }
       return
     }
+    requestInFlight.current = false
+    setPending(false)
+    setRequestTarget(undefined)
     if (result.error.status === 0 || result.error.status >= 500) {
       setRequestFailureState({
         destinationId: sentDestinationId,
@@ -210,13 +167,14 @@ export function useArticlePublication({
   const requestFailure =
     requestFailureState !== undefined &&
     requestFailureState.destinationId === destinationId &&
-    requestFailureState.pullNumber === remote.response?.pull_request?.number
+    remote.response?.pull_request?.state === 'open' &&
+    requestFailureState.pullNumber === remote.response.pull_request.number
       ? requestFailureState.failure
       : undefined
 
   return {
     pending,
-    requestDate,
+    requestTarget,
     requestFailure,
     refreshPending,
     start,
