@@ -17,7 +17,7 @@ function describeDestination(destination?: MoveConflictDestination): string {
     destination.parent === undefined
       ? `「${destination.section}」`
       : `「${destination.parent}」の下の「${destination.section}」`
-  return `この文が書かれた箇所は、${place}へ移動されています。`
+  return `この文が書かれた箇所は、${place}へ移動しました。`
 }
 
 export function MoveConflictNotice({
