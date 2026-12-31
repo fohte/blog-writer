@@ -9,7 +9,6 @@ import {
 } from '@codemirror/state'
 import { Decoration, EditorView, keymap, ViewPlugin } from '@codemirror/view'
 
-import { createMarkdownImagePreview } from '#components/markdown-image-preview'
 import {
   createMarkdownTablePreview,
   type TableAlignment,
@@ -40,6 +39,15 @@ import {
   mermaidCodeText,
   selectionTouches,
 } from '#editor/markdown-block-widget-utils'
+import {
+  markdownImageCaptionEffect,
+  markdownImageCaptionStateField,
+} from '#editor/markdown-image-caption-state'
+import {
+  createMarkdownImageCaptionWidget,
+  rememberMarkdownImageCaptionBodyMouseDown,
+  syncMarkdownImageCaptionInput,
+} from '#editor/markdown-image-caption-widget'
 import {
   buildMdxBlockWidgetDecorations,
   mdxImageGridImageExclusions,
@@ -162,6 +170,7 @@ function buildBlockWidgetDecorations(
   )
   ranges.push(...mdxWidgets.ranges)
   const cursor = syntaxTree(state).cursor()
+  const imageOccurrences = new Map<string, number>()
 
   while (cursor.next()) {
     if (cursor.name === 'Table') {
@@ -192,6 +201,8 @@ function buildBlockWidgetDecorations(
 
     if (cursor.name === 'Image') {
       const image = imageData(state, cursor.node)
+      const occurrence = image ? (imageOccurrences.get(image.src) ?? 0) : 0
+      if (image) imageOccurrences.set(image.src, occurrence + 1)
       const insideImageGrid = image
         ? mdxWidgets.imageGridRanges.some(
             (grid) => image.from > grid.from && image.to < grid.to,
@@ -201,16 +212,23 @@ function buildBlockWidgetDecorations(
         const range = { from: image.from, to: image.lineTo }
         const excluded = isBlockWidgetExcluded(range, exclusions)
         if (excluded) continue
-        const sourceVisible = selectionTouches(state, range.from, range.to)
-        const widget = createBlockWidget(
-          () =>
-            createMarkdownImagePreview({
-              alt: image.alt,
-              source: image.source,
-              src: image.src,
-            }),
-          'image:' + image.source + (sourceVisible ? ':source' : ':rendered'),
-          { sourceRange: range },
+        const active = state.field(markdownImageCaptionStateField)
+        const activeForImage =
+          active?.range.from === image.nodeFrom ? active : null
+        const sourceVisible =
+          activeForImage === null &&
+          selectionTouches(state, range.from, range.to)
+        const baseId = `image-caption:${image.src}:${String(occurrence)}`
+        const id =
+          activeForImage?.id ??
+          (baseId === active?.id
+            ? `${baseId}:node:${String(image.nodeFrom)}`
+            : baseId)
+        const widget = createMarkdownImageCaptionWidget(
+          image,
+          id,
+          occurrence,
+          activeForImage !== null,
         )
         if (sourceVisible) {
           const position = image.lineTo
@@ -310,6 +328,9 @@ const blockWidgetStateField = StateField.define<BlockWidgetState>({
     const cardLinkEditorChanged = transaction.effects.some((effect) =>
       effect.is(cardLinkEditorEffect),
     )
+    const imageCaptionChanged = transaction.effects.some((effect) =>
+      effect.is(markdownImageCaptionEffect),
+    )
     if (composition?.is(compositionChanged) === true) {
       if (composition.value) {
         const mapped = transaction.docChanged
@@ -364,6 +385,7 @@ const blockWidgetStateField = StateField.define<BlockWidgetState>({
       !selectionChanged &&
       !refresh &&
       !cardLinkEditorChanged &&
+      !imageCaptionChanged &&
       !treeChanged &&
       !exclusionsChanged
     ) {
@@ -378,6 +400,7 @@ const blockWidgetStateField = StateField.define<BlockWidgetState>({
         transaction,
         exclusions,
         syntaxTree(transaction.state).length,
+        transaction.state.field(markdownImageCaptionStateField)?.range,
       ),
       exclusions,
     }
@@ -438,6 +461,24 @@ export const markdownBlockWidgets: Extension = [
     },
   }),
   cardLinkEditorStateField,
+  markdownImageCaptionStateField,
+  EditorView.domEventHandlers({
+    mousedown(event, view) {
+      if (event.button === 0) rememberMarkdownImageCaptionBodyMouseDown(view)
+      return false
+    },
+  }),
+  EditorView.updateListener.of((update) => {
+    if (update.docChanged)
+      syncMarkdownImageCaptionInput(
+        update.view,
+        update.startState,
+        update.changes,
+        !update.transactions.some((transaction) =>
+          transaction.isUserEvent('input.type'),
+        ),
+      )
+  }),
   blockWidgetStateField,
   blockWidgetExclusionProviders.of(mdxImageGridImageExclusions),
   Prec.highest(

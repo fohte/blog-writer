@@ -12,10 +12,15 @@ import {
   exportArticleBody,
 } from '#article/export'
 import { preserveMdxBodySpelling } from '#article/preserve-destination-spelling'
+import type {
+  BodyExportState,
+  BodySpellingState,
+} from '#components/article-publish-container-types'
 import { ArticlePublishView } from '#components/article-publish-view'
 import { useArticlePreviewOgp } from '#hooks/use-article-preview-ogp'
 import { useArticlePublishRemote } from '#hooks/use-article-publish-remote'
 import type { ArticlePulls } from '#hooks/use-article-pulls'
+import { useRecordSharedArticle } from '#hooks/use-record-shared-article'
 import {
   ExportConflictError,
   type ExportDestination,
@@ -30,27 +35,6 @@ type ArticlePublishContainerProps = {
   doc: Y.Doc
   destinations: ExportDestination[]
   client: SyncClientApi
-}
-
-type BodyExportState =
-  | { body: string; format: ExportDestination['format']; status: 'pending' }
-  | {
-      body: string
-      format: ExportDestination['format']
-      status: 'ready'
-      content: string
-    }
-  | {
-      body: string
-      format: ExportDestination['format']
-      status: 'failed'
-      error: string
-    }
-
-type BodySpellingState = {
-  body: string
-  remoteContent: string
-  content: string
 }
 
 type PublishComparisonInput = Parameters<typeof compareArticlePublish>[0]
@@ -319,6 +303,15 @@ export function ArticlePublishContainer({
       : getArticleFileSyncChangedLines(remote.response.content ?? '', content)
   const hasChanges =
     remote.status === 'ready' ? publishComparison.hasChanges : undefined
+  useRecordSharedArticle({
+    articleId: article.id,
+    client,
+    content: remote.response?.content,
+    destinationId: selectedDestinationId,
+    isMatching:
+      remote.status === 'ready' && publishComparison.hasChanges === false,
+    pullRequestUrl: remote.response?.pull_request?.url ?? null,
+  })
   const initialCheck =
     !initialPublishComparisonComplete &&
     remote.isInitialCheck &&
@@ -402,6 +395,19 @@ export function ArticlePublishContainer({
       (response) => ({ response }) as const,
       (requestError) => ({ requestError }) as const,
     )
+    if ('response' in result) {
+      client
+        .recordSharedArticle(
+          article.id,
+          sentDestinationId,
+          result.response.url,
+          sentContent,
+        )
+        .match(
+          () => undefined,
+          () => undefined,
+        )
+    }
     if (actionRequestId.current !== currentActionRequestId) {
       return
     }

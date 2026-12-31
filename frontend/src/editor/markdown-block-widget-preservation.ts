@@ -109,30 +109,44 @@ export function carryUnparsedBlockWidgets(
   transaction: Transaction,
   exclusions: readonly BlockWidgetExclusionRange[],
   parsedTo: number,
+  preservedRange?: BlockSourceRange,
 ): BlockWidgetSet {
   const { changes, state } = transaction
+  if (parsedTo >= state.doc.length) return built
+
   const mappedPrevious = mapPreviousBlockWidgets(
     previous,
     changes,
     transaction.startState.doc.length,
   )
-  if (parsedTo >= state.doc.length) return built
+  const isUnparsedPreservedRange = (range: BlockSourceRange) =>
+    preservedRange !== undefined &&
+    range.to > parsedTo &&
+    range.from <= preservedRange.from &&
+    preservedRange.from <= range.to
 
   const candidates = mappedPrevious.replacements.filter(
     ({ range }) =>
-      range.to > parsedTo &&
-      !selectionTouches(state, range.from, range.to) &&
+      (isUnparsedPreservedRange(range) ||
+        (range.to > parsedTo &&
+          !selectionTouches(state, range.from, range.to))) &&
       !isBlockWidgetExcluded(range, exclusions),
   )
   const retained = candidates.filter(({ range }) =>
     built.ranges.every(
       (builtRange) =>
         !rangesOverlap(range, builtRange) ||
-        strictlyContains(range, builtRange),
+        strictlyContains(range, builtRange) ||
+        (isUnparsedPreservedRange(range) && sameRange(range, builtRange)),
     ),
   )
   const superseded = built.ranges.filter((range) =>
-    retained.some((candidate) => strictlyContains(candidate.range, range)),
+    retained.some(
+      (candidate) =>
+        strictlyContains(candidate.range, range) ||
+        (isUnparsedPreservedRange(candidate.range) &&
+          sameRange(candidate.range, range)),
+    ),
   )
 
   const decorations: Range<Decoration>[] = []
@@ -149,8 +163,9 @@ export function carryUnparsedBlockWidgets(
 
   const retainedSourceWidgets = mappedPrevious.sourceWidgets.filter(
     ({ range }) =>
-      range.to > parsedTo &&
-      selectionTouches(state, range.from, range.to) &&
+      (isUnparsedPreservedRange(range) ||
+        (range.to > parsedTo &&
+          selectionTouches(state, range.from, range.to))) &&
       !isBlockWidgetExcluded(range, exclusions) &&
       retained.every((candidate) => !rangesOverlap(range, candidate.range)) &&
       built.ranges.every((builtRange) => !rangesOverlap(range, builtRange)) &&

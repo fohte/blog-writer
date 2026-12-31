@@ -96,6 +96,7 @@ async function renderEditorAndPublish(
         }
         return ok(undefined)
       },
+      recordSharedArticle: () => ok(undefined),
       listArticles: () => [liveArticle],
       getArticleSummary: () => undefined,
       getStatus: () => 'synced',
