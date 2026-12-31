@@ -9,7 +9,6 @@ import {
 } from '@codemirror/state'
 import { Decoration, EditorView, keymap, ViewPlugin } from '@codemirror/view'
 
-import { createMarkdownImagePreview } from '#components/markdown-image-preview'
 import {
   createMarkdownTablePreview,
   type TableAlignment,
@@ -40,6 +39,11 @@ import {
   mermaidCodeText,
   selectionTouches,
 } from '#editor/markdown-block-widget-utils'
+import { markdownImageCaptionStateField } from '#editor/markdown-image-caption-state'
+import {
+  createMarkdownImageCaptionWidget,
+  markdownImageCaptionIdentity,
+} from '#editor/markdown-image-caption-widget'
 import {
   buildMdxBlockWidgetDecorations,
   mdxImageGridImageExclusions,
@@ -201,16 +205,14 @@ function buildBlockWidgetDecorations(
         const range = { from: image.from, to: image.lineTo }
         const excluded = isBlockWidgetExcluded(range, exclusions)
         if (excluded) continue
-        const sourceVisible = selectionTouches(state, range.from, range.to)
-        const widget = createBlockWidget(
-          () =>
-            createMarkdownImagePreview({
-              alt: image.alt,
-              source: image.source,
-              src: image.src,
-            }),
-          'image:' + image.source + (sourceVisible ? ':source' : ':rendered'),
-          { sourceRange: range },
+        const active = state.field(markdownImageCaptionStateField)
+        const activeForImage = active?.range.from === image.from ? active : null
+        const sourceVisible =
+          activeForImage === null &&
+          selectionTouches(state, range.from, range.to)
+        const widget = createMarkdownImageCaptionWidget(
+          image,
+          activeForImage?.id ?? markdownImageCaptionIdentity(state, image),
         )
         if (sourceVisible) {
           const position = image.lineTo
@@ -438,6 +440,7 @@ export const markdownBlockWidgets: Extension = [
     },
   }),
   cardLinkEditorStateField,
+  markdownImageCaptionStateField,
   blockWidgetStateField,
   blockWidgetExclusionProviders.of(mdxImageGridImageExclusions),
   Prec.highest(

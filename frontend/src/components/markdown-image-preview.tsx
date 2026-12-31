@@ -3,6 +3,7 @@ export interface MarkdownImagePreviewProps {
   source: string
   src: string
   failed?: boolean
+  withCaption?: boolean
 }
 
 export function createMarkdownImagePreview({
@@ -10,6 +11,7 @@ export function createMarkdownImagePreview({
   source,
   src,
   failed = false,
+  withCaption = false,
 }: MarkdownImagePreviewProps): HTMLElement {
   const fallback = () => {
     const code = document.createElement('code')
@@ -18,10 +20,18 @@ export function createMarkdownImagePreview({
     code.textContent = source
     return code
   }
-  if (failed) return fallback()
-
+  if (failed && !withCaption) return fallback()
   const figure = document.createElement('figure')
-  figure.className = 'flex justify-center py-2'
+  figure.className = withCaption
+    ? 'flex flex-col items-stretch gap-2 py-2'
+    : 'flex justify-center py-2'
+  const media = withCaption ? document.createElement('div') : figure
+  if (withCaption) media.className = 'flex justify-center'
+  if (failed) {
+    media.append(fallback())
+    figure.append(media)
+    return figure
+  }
   const image = document.createElement('img')
   image.alt = alt
   image.className = 'max-h-128 max-w-full rounded-md object-contain'
@@ -30,10 +40,12 @@ export function createMarkdownImagePreview({
   image.addEventListener(
     'error',
     () => {
-      figure.replaceChildren(fallback())
+      if (withCaption) image.replaceWith(fallback())
+      else figure.replaceChildren(fallback())
     },
     { once: true },
   )
-  figure.append(image)
+  media.append(image)
+  if (withCaption) figure.append(media)
   return figure
 }

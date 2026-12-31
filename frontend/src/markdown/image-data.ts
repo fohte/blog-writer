@@ -35,10 +35,13 @@ export function markdownImageData(
     children.push(child)
 
   const marks = children.filter((child) => child.name === 'LinkMark')
-  const url = children.find((child) => child.name === 'URL')
   const openingMark = marks[0]
   const altEndMark = marks[1]
-  if (!openingMark || !altEndMark || marks.length < 4 || !url) return null
+  if (!openingMark || !altEndMark || marks.length < 4) return null
+  const url = children.find(
+    (child) => child.name === 'URL' && child.from > altEndMark.to,
+  )
+  if (!url) return null
 
   const line = lineRange(source, node.from)
   const lineSource = sliceString(source, line.from, line.to)
@@ -46,6 +49,8 @@ export function markdownImageData(
 
   return {
     alt: sliceString(source, openingMark.to, altEndMark.from),
+    altFrom: openingMark.to,
+    altTo: altEndMark.from,
     from: line.from,
     lineTo: line.to,
     nodeFrom: node.from,
@@ -54,3 +59,7 @@ export function markdownImageData(
     to: line.to,
   }
 }
+
+export type MarkdownImageData = NonNullable<
+  ReturnType<typeof markdownImageData>
+>

@@ -1,0 +1,115 @@
+export interface MarkdownImageCaptionProps {
+  caption: string
+  editing: boolean
+  onCancel: () => void
+  onChange: (value: string) => void
+  onFinish: (returnFocus?: boolean) => void
+  onFocus: () => void
+  onHistory: (action: 'redo' | 'undo') => void
+}
+
+type CaptionElementState = {
+  input: HTMLTextAreaElement
+  props: MarkdownImageCaptionProps
+}
+
+const states = new WeakMap<HTMLElement, CaptionElementState>()
+
+function updateCaption(element: HTMLElement, props: MarkdownImageCaptionProps) {
+  const state = states.get(element)
+  if (!state) return
+  state.props = props
+  const { input } = state
+  const focused = document.activeElement === input
+  if (input.value !== props.caption) {
+    const start = input.selectionStart
+    const end = input.selectionEnd
+    const direction = input.selectionDirection
+    input.value = props.caption
+    if (focused)
+      input.setSelectionRange(
+        Math.min(start, props.caption.length),
+        Math.min(end, props.caption.length),
+        direction,
+      )
+  }
+  input.className = props.editing
+    ? 'box-border block w-full resize-none overflow-hidden border border-foreground bg-muted px-2.5 py-1.5 text-center text-base leading-relaxed outline-none field-sizing-content sm:text-sm'
+    : 'box-border block w-full resize-none overflow-hidden border border-transparent bg-transparent px-2.5 py-1.5 text-center text-base leading-relaxed text-muted-foreground-strong outline-none field-sizing-content sm:text-sm'
+  input.placeholder = props.editing ? '' : '+ キャプションを書く'
+  input.setAttribute('aria-label', 'キャプション')
+  input.rows = 1
+  input.spellcheck = true
+  guide(element, props.editing)
+}
+
+function guide(element: HTMLElement, editing: boolean) {
+  const keys = element.querySelector<HTMLElement>('[data-caption-guide]')
+  if (!keys) return
+  keys.hidden = !editing
+}
+
+export function createMarkdownImageCaption(
+  props: MarkdownImageCaptionProps,
+): HTMLElement {
+  const element = document.createElement('figcaption')
+  element.className = 'flex flex-col gap-1 text-center text-sm leading-relaxed'
+  const input = document.createElement('textarea')
+  const help = document.createElement('span')
+  help.dataset['captionGuide'] = 'true'
+  help.className = 'text-[11px] leading-relaxed text-muted-foreground-strong'
+  help.innerHTML =
+    '<span class="hidden sm:inline"><kbd class="rounded-sm border border-border bg-muted px-1 font-mono text-[11px]">⏎</kbd> 決定 <kbd class="rounded-sm border border-border bg-muted px-1 font-mono text-[11px]">Esc</kbd> 取り消し</span><span class="sm:hidden">改行で決定</span>'
+  element.append(input, help)
+  states.set(element, { input, props })
+  input.addEventListener('focus', () => states.get(element)?.props.onFocus())
+  input.addEventListener('input', () =>
+    states.get(element)?.props.onChange(input.value),
+  )
+  input.addEventListener('blur', () => states.get(element)?.props.onFinish())
+  input.addEventListener('keydown', (event) => {
+    if (event.isComposing) return
+    const current = states.get(element)?.props
+    if (!current) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      current.onCancel()
+      return
+    }
+    const redo =
+      (event.metaKey || event.ctrlKey) &&
+      ((event.shiftKey && event.key.toLowerCase() === 'z') ||
+        (!event.metaKey && event.key.toLowerCase() === 'y'))
+    const undo =
+      (event.metaKey || event.ctrlKey) &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === 'z'
+    if (redo || undo) {
+      event.preventDefault()
+      event.stopPropagation()
+      current.onHistory(redo ? 'redo' : 'undo')
+      return
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      event.stopPropagation()
+      current.onFinish(true)
+    }
+  })
+  element.addEventListener('click', (event) => {
+    event.stopPropagation()
+  })
+  element.addEventListener('mousedown', (event) => {
+    event.stopPropagation()
+  })
+  updateCaption(element, props)
+  return element
+}
+
+export function updateMarkdownImageCaption(
+  element: HTMLElement,
+  props: MarkdownImageCaptionProps,
+) {
+  updateCaption(element, props)
+}

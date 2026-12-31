@@ -7,6 +7,7 @@ type BlockWidgetSourceRange = Readonly<{ from: number; to: number }>
 interface BlockWidgetOptions {
   contentKey?: string | undefined
   destroyPreview?: ((preview: HTMLElement) => void) | undefined
+  stableIdentity?: boolean | undefined
   sourceRange: BlockWidgetSourceRange
   updatePreview?: ((preview: HTMLElement, view: EditorView) => void) | undefined
 }
@@ -29,16 +30,18 @@ export function createBlockWidget(
   {
     contentKey = '',
     destroyPreview,
+    stableIdentity = false,
     sourceRange,
     updatePreview,
   }: BlockWidgetOptions,
 ): DomWidget {
-  const equalityKey =
-    String(sourceRange.from) +
-    '\u0000' +
-    String(sourceRange.to) +
-    '\u0000' +
-    contentKey
+  const equalityKey = stableIdentity
+    ? identity
+    : String(sourceRange.from) +
+      '\u0000' +
+      String(sourceRange.to) +
+      '\u0000' +
+      contentKey
   const updateElement = (element: HTMLElement, view: EditorView) => {
     const preview = previewsByElement.get(element)
     if (preview) updatePreview?.(preview, view)
