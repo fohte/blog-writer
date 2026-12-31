@@ -1224,7 +1224,7 @@ export interface operations {
     }
     requestBody?: never
     responses: {
-      /** @description Image files in the configured field directory on the destination base branch */
+      /** @description Image files in the configured field directory on the destination base branch; limited to 1,000 directory entries */
       200: {
         headers: {
           [name: string]: unknown

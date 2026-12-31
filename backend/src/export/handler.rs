@@ -168,7 +168,7 @@ pub async fn list_article_pulls(
         ("key" = String, Path, description = "Configured image frontmatter field key")
     ),
     responses(
-        (status = 200, description = "Image files in the configured field directory on the destination base branch", body = FrontmatterFieldImageListResponse),
+        (status = 200, description = "Image files in the configured field directory on the destination base branch; limited to 1,000 directory entries", body = FrontmatterFieldImageListResponse),
         (status = 404, description = "Destination or image frontmatter field not found", body = ErrorResponse),
         (status = 500, description = "GitHub image list request failed", body = ErrorResponse),
         (status = 503, description = "Export publishing is not configured", body = ErrorResponse)
