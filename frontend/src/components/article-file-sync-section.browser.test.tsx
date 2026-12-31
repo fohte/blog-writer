@@ -160,6 +160,7 @@ function mount(
           doc={testDoc}
           initialPath={initialPath}
           initialStatus={initialStatus}
+          onClose={() => {}}
           replaceBody={replaceBody}
         />
       </>,
@@ -182,6 +183,7 @@ function rerenderWithIndexState(
       doc={doc}
       initialPath={initialPath}
       initialStatus={initialStatus}
+      onClose={() => {}}
       replaceBody={replaceBody}
     />,
   )

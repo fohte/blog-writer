@@ -4,6 +4,7 @@ type AppHeaderProps = {
   status?: ReactNode
   articleTitle?: string | undefined
   actions?: ReactNode
+  compact?: boolean | undefined
   onHome?: (() => void) | undefined
 }
 
@@ -11,6 +12,7 @@ export function AppHeader({
   status,
   articleTitle,
   actions,
+  compact = false,
   onHome,
 }: AppHeaderProps) {
   const logo = (
@@ -23,7 +25,9 @@ export function AppHeader({
   )
 
   return (
-    <header className="flex min-h-12 flex-wrap items-center gap-x-5 gap-y-3 border-b border-border px-4 py-2">
+    <header
+      className={`flex min-h-12 flex-wrap items-center gap-y-3 border-b border-border px-4 py-2 ${compact ? 'gap-x-4' : 'gap-x-5'}`}
+    >
       {onHome ? (
         <button
           className="flex gap-1.5 font-mono text-sm font-bold"
@@ -43,7 +47,9 @@ export function AppHeader({
           記事 / {articleTitle}
         </span>
       )}
-      <div className="ml-auto flex items-center gap-x-5">
+      <div
+        className={`ml-auto flex items-center ${compact ? 'gap-x-4' : 'gap-x-5'}`}
+      >
         {status}
         {actions}
       </div>

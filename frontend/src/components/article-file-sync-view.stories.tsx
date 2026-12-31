@@ -14,6 +14,7 @@ const meta = {
   args: {
     body: '# A small article\n\nThe article body.\n',
     onImport: () => {},
+    onClose: () => {},
     onOverwrite: () => {},
     onPathChange: () => {},
     onSetPath: () => {},

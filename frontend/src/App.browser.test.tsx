@@ -15,6 +15,7 @@ import * as Y from 'yjs'
 
 import { createAppRouter } from '#app-router'
 import { addSource, getBody, setBody } from '#article/index'
+import type { ExportDestination } from '#lib/article-export-api'
 import type { Article, SyncClientApi, SyncState } from '#lib/sync-client'
 
 const { useSyncClientMock } = vi.hoisted(() => ({
@@ -74,7 +75,11 @@ function installFetch(
   handle: (url: string, init: RequestInit) => Response | Promise<Response>,
   fileSyncEnabled = false,
   fileSyncConfiguration?: { status?: number; payload: unknown },
+  destinationResponses: Array<Response | Promise<Response>> = [
+    Response.json({ destinations: [] }),
+  ],
 ) {
+  let destinationResponseIndex = 0
   fetchMock = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
     const url =
       typeof input === 'string'
@@ -93,8 +98,14 @@ function installFetch(
           : Response.json({ enabled: fileSyncEnabled }),
       )
     }
-    if (url === '/api/export/destinations')
-      return Promise.resolve(new Response(JSON.stringify({ destinations: [] })))
+    if (url === '/api/export/destinations') {
+      const response =
+        destinationResponses[
+          Math.min(destinationResponseIndex, destinationResponses.length - 1)
+        ] ?? Response.json({ destinations: [] })
+      destinationResponseIndex += 1
+      return Promise.resolve(response)
+    }
     return Promise.resolve(handle(url, init))
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -102,6 +113,21 @@ function installFetch(
 
 function installAppFetch() {
   installFetch(() => new Response('{}'))
+}
+
+function installPublishingFetch() {
+  const destination: ExportDestination = {
+    id: 'sample-site',
+    repository: 'example/site',
+    base_branch: 'main',
+    path_template: 'posts/{slug}.md',
+    article_url_template: null,
+    format: 'markdown',
+    frontmatter_template: 'title: {{ title }}',
+  }
+  installFetch(() => new Response('{}'), false, undefined, [
+    Response.json({ destinations: [destination] }),
+  ])
 }
 
 async function renderApp(
@@ -205,7 +231,7 @@ async function navigateBack() {
   })
 }
 
-function readArticleExportHistory(
+function readArticlePublishHistory(
   editorStayedMounted: boolean,
   listStatePreserved: boolean,
 ) {
@@ -223,8 +249,8 @@ function readRoutePaths() {
 
 function readRenderedRoute() {
   const path = router?.state.location.pathname
-  if (host?.querySelector('nav[aria-label="書き出しの形"]'))
-    return { path, screen: 'export' }
+  if (host?.querySelector('main h1')?.textContent === '公開')
+    return { path, screen: 'publish' }
   if (
     host?.querySelector('[role="status"]')?.textContent === '記事を読み込み中…'
   )
@@ -235,10 +261,18 @@ function readRenderedRoute() {
   return { path, screen: 'list' }
 }
 
-function readSelectedExportSection() {
-  return host?.querySelector(
-    'nav[aria-label="書き出しの形"] button[aria-current="true"] span',
-  )?.textContent
+function hasPublishAction() {
+  return [...(host?.querySelectorAll('header button') ?? [])].some(
+    (button) => button.textContent.trim() === '公開',
+  )
+}
+
+function fileSyncActionItem() {
+  return [
+    ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+  ].find(({ textContent }) =>
+    textContent.startsWith('本文ファイルへの自動同期'),
+  )
 }
 
 beforeEach(async () => {
@@ -261,8 +295,8 @@ afterEach(() => {
 })
 
 describe('browser history navigation', () => {
-  it('keeps the article editor mounted while moving between article and export', async () => {
-    installAppFetch()
+  it('keeps the article editor mounted while moving between article and publishing', async () => {
+    installPublishingFetch()
     await renderApp(doc, '/', true)
     await act(async () => {
       await userEvent.fill(
@@ -276,14 +310,18 @@ describe('browser history navigation', () => {
       if (router?.state.location.pathname !== '/articles/article-a')
         throw new Error('The article route did not open')
     })
+    await waitFor(() => {
+      if (!hasPublishAction())
+        throw new Error('The publish action did not render')
+    })
     const editor = host?.querySelector('.cm-content')
 
     await act(async () => {
-      await userEvent.click(page.getByRole('button', { name: '書き出し' }))
+      await userEvent.click(page.getByRole('button', { name: '公開' }))
     })
     await waitFor(() => {
       if (router?.state.location.pathname !== '/articles/article-a/export')
-        throw new Error('The export route did not open')
+        throw new Error('The publish route did not open')
     })
     const editorStayedMounted = editor === host?.querySelector('.cm-content')
     await navigateBack()
@@ -314,7 +352,7 @@ describe('browser history navigation', () => {
     })
 
     expect(
-      readArticleExportHistory(editorStayedMounted, listStatePreserved),
+      readArticlePublishHistory(editorStayedMounted, listStatePreserved),
     ).toEqual({
       path: '/articles/article-a',
       browserPath: '/articles/article-a',
@@ -324,12 +362,16 @@ describe('browser history navigation', () => {
   })
 
   it('returns to the list from the article header button', async () => {
-    installAppFetch()
+    installPublishingFetch()
     await renderApp(doc, '/', true)
     await openArticle()
     await waitFor(() => {
       if (router?.state.location.pathname !== '/articles/article-a')
         throw new Error('The article route did not open')
+    })
+    await waitFor(() => {
+      if (!hasPublishAction())
+        throw new Error('The publish action did not render')
     })
     await act(async () => {
       await userEvent.click(page.getByTitle('記事の一覧へ'))
@@ -342,8 +384,8 @@ describe('browser history navigation', () => {
     expect(readRoutePaths()).toEqual(['/', '/'])
   })
 
-  it('returns to the article when the export screen back button is pressed', async () => {
-    installAppFetch()
+  it('returns to the article when the publish screen back button is pressed', async () => {
+    installPublishingFetch()
     await renderApp(doc, '/', true)
     await openArticle()
     await waitFor(() => {
@@ -351,18 +393,18 @@ describe('browser history navigation', () => {
         throw new Error('The article route did not open')
     })
     await act(async () => {
-      await userEvent.click(page.getByRole('button', { name: '書き出し' }))
+      await userEvent.click(page.getByRole('button', { name: '公開' }))
     })
     await waitFor(() => {
       if (router?.state.location.pathname !== '/articles/article-a/export')
-        throw new Error('The export route did not open')
+        throw new Error('The publish route did not open')
     })
     await act(async () => {
       await userEvent.click(page.getByRole('button', { name: '← 本文に戻る' }))
     })
     await waitFor(() => {
       if (router?.state.location.pathname !== '/articles/article-a')
-        throw new Error('The export screen did not return to the article')
+        throw new Error('The publish screen did not return to the article')
     })
     await navigateBack()
     await waitFor(() => {
@@ -373,7 +415,7 @@ describe('browser history navigation', () => {
     expect(readRoutePaths()).toEqual(['/', '/'])
   })
 
-  it('opens the file sync section from the article sync banner', async () => {
+  it('opens the same file sync dialog from the banner and action menu', async () => {
     installFetch(() => new Response('{}'), true)
     const syncArticle: Article = {
       ...article,
@@ -391,33 +433,216 @@ describe('browser history navigation', () => {
       await userEvent.click(page.getByRole('button', { name: '差分を見る' }))
     })
     await waitFor(() => {
-      if (
-        router?.state.location.pathname !== '/articles/article-a/export' ||
-        readSelectedExportSection() !== '本文ファイルへ自動同期'
+      if (document.querySelector('[role="dialog"]') === null)
+        throw new Error('The file sync dialog did not open from the banner')
+    })
+    const bannerDialog = {
+      path: router?.state.location.pathname,
+      title: document.querySelector(
+        '[role="dialog"] [data-slot="dialog-title"]',
+      )?.textContent,
+      editorVisible:
+        host?.querySelector('.cm-editor')?.closest('[hidden]') === null,
+    }
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: '閉じる' }))
+    })
+    await waitFor(() => {
+      if (document.querySelector('[role="dialog"]') !== null)
+        throw new Error('The file sync dialog did not close')
+    })
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: '記事の操作' }))
+      await userEvent.click(
+        page.getByRole('menuitem', { name: /^本文ファイルへの自動同期…/ }),
       )
-        throw new Error('The file sync export section did not open')
+    })
+    await waitFor(() => {
+      if (document.querySelector('[role="dialog"]') === null)
+        throw new Error('The file sync dialog did not open from the menu')
     })
 
-    const readExportOutput = () => ({
-      ...readRenderedRoute(),
-      selectedSection: readSelectedExportSection(),
+    const readDialogOutput = () => ({
+      bannerDialog,
+      menuDialog: {
+        path: router?.state.location.pathname,
+        title: document.querySelector(
+          '[role="dialog"] [data-slot="dialog-title"]',
+        )?.textContent,
+        editorVisible:
+          host?.querySelector('.cm-editor')?.closest('[hidden]') === null,
+      },
     })
-    expect(readExportOutput()).toEqual({
-      path: '/articles/article-a/export',
-      screen: 'export',
-      selectedSection: '本文ファイルへ自動同期',
+
+    expect(readDialogOutput()).toEqual({
+      bannerDialog: {
+        path: '/articles/article-a',
+        title: '本文ファイルへの自動同期',
+        editorVisible: true,
+      },
+      menuDialog: {
+        path: '/articles/article-a',
+        title: '本文ファイルへの自動同期',
+        editorVisible: true,
+      },
     })
   })
 
-  it('shows the configured sync folder in the export section', async () => {
+  it('opens the file sync dialog from the banner path change action', async () => {
+    const missingFile = {
+      content: null,
+      content_hash: null,
+      path: 'notes/sample.md',
+      status: 'external_changed' as const,
+    }
+    installFetch(
+      (url) =>
+        url.endsWith('/file-sync')
+          ? Response.json(missingFile)
+          : new Response('{}'),
+      true,
+    )
+    const syncArticle: Article = {
+      ...article,
+      syncFilePath: missingFile.path,
+      syncFileStatus: missingFile.status,
+    }
+    await renderApp(doc, '/articles/article-a', true, {
+      articles: [syncArticle],
+    })
+    await waitFor(() => {
+      if (
+        host?.querySelector('[aria-label="ファイル同期"]') === null ||
+        ![...document.querySelectorAll('button')].some(
+          ({ textContent }) => textContent === 'パスを指定し直す',
+        )
+      )
+        throw new Error('The path change action did not render')
+    })
+    await act(async () => {
+      await userEvent.click(
+        page.getByRole('button', { name: 'パスを指定し直す' }),
+      )
+    })
+    await waitFor(() => {
+      if (
+        document.querySelector('[role="dialog"] [data-slot="dialog-title"]')
+          ?.textContent !== '本文ファイルへの自動同期'
+      )
+        throw new Error('The file sync dialog did not open')
+    })
+
+    const readPathChangeOutput = () => ({
+      dialogOpen: document.querySelector('[role="dialog"]') !== null,
+      pathInput: document.querySelector<HTMLInputElement>(
+        '[role="dialog"] input',
+      )?.value,
+      route: router?.state.location.pathname,
+    })
+    expect(readPathChangeOutput()).toEqual({
+      dialogOpen: true,
+      pathInput: 'notes/sample.md',
+      route: '/articles/article-a',
+    })
+  })
+
+  it('hides file sync status when the server disables file sync', async () => {
+    installFetch(() => new Response('{}'), false)
+    const syncArticle: Article = {
+      ...article,
+      syncFilePath: 'notes/sample.md',
+      syncFileStatus: 'synced',
+    }
+    await renderApp(doc, '/articles/article-a', true, {
+      articles: [syncArticle],
+    })
+    await waitFor(() => {
+      if (host?.querySelector('[aria-label="記事の操作"]') === null)
+        throw new Error('The editor action menu did not render')
+    })
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: '記事の操作' }))
+    })
+
+    const readDisabledSyncOutput = () => ({
+      fileStatus:
+        [...(host?.querySelectorAll('header span') ?? [])].find(
+          ({ textContent }) => textContent.startsWith('ファイル '),
+        )?.textContent ?? null,
+      syncMenuItem:
+        [
+          ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+        ].find(({ textContent }) =>
+          textContent.startsWith('本文ファイルへの自動同期'),
+        )?.textContent ?? null,
+    })
+    expect(readDisabledSyncOutput()).toEqual({
+      fileStatus: null,
+      syncMenuItem: null,
+    })
+  })
+
+  it.each([
+    { name: 'not configured', directory: undefined },
+    { name: 'empty', directory: '' },
+  ] as const)(
+    'omits the sync folder row when its directory is $name',
+    async ({ directory }) => {
+      const configuration = {
+        enabled: true,
+        ...(directory === undefined ? {} : { directory }),
+      }
+      installFetch(
+        () => Response.json({ status: 'unset', path: null }),
+        false,
+        { payload: configuration },
+      )
+      await renderApp(doc, '/articles/article-a', true)
+      await waitFor(() => {
+        if (host?.querySelector('[aria-label="記事の操作"]') === null)
+          throw new Error('The editor action menu did not render')
+      })
+      await act(async () => {
+        await userEvent.click(page.getByRole('button', { name: '記事の操作' }))
+        await userEvent.click(
+          page.getByRole('menuitem', { name: /^本文ファイルへの自動同期…/ }),
+        )
+      })
+      await waitFor(() => {
+        if (document.querySelector('[role="dialog"]') === null)
+          throw new Error('The file sync dialog did not open')
+      })
+
+      const readDirectoryOutput = () => ({
+        directoryRows: [...document.querySelectorAll('dt')].filter(
+          (item) => item.textContent === '同期フォルダー',
+        ).length,
+      })
+      expect(readDirectoryOutput()).toEqual({ directoryRows: 0 })
+    },
+  )
+
+  it('shows the configured sync folder in the file sync dialog', async () => {
     const directory = `/vault/${'unbreakabledirectoryname'.repeat(10)}`
     await page.viewport(320, 812)
     installFetch(() => Response.json({ status: 'unset', path: null }), false, {
       payload: { enabled: true, directory },
     })
-    await renderApp(doc, '/articles/article-a/export', true)
+    await renderApp(doc, '/articles/article-a', true)
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: '記事の操作' }))
+    })
     await waitFor(() => {
-      const label = [...(host?.querySelectorAll('span') ?? [])].find(
+      if (fileSyncActionItem() === undefined)
+        throw new Error('The file sync action did not render')
+    })
+    await act(async () => {
+      await userEvent.click(
+        page.getByRole('menuitem', { name: /^本文ファイルへの自動同期…/ }),
+      )
+    })
+    await waitFor(() => {
+      const label = [...document.querySelectorAll('dt')].find(
         (item) => item.textContent === '同期フォルダー',
       )
       if (label?.nextElementSibling?.textContent !== directory)
@@ -425,7 +650,7 @@ describe('browser history navigation', () => {
     })
 
     const readDirectory = () => {
-      const label = [...(host?.querySelectorAll('span') ?? [])].find(
+      const label = [...document.querySelectorAll('dt')].find(
         (item) => item.textContent === '同期フォルダー',
       )
       const path = label?.nextElementSibling
@@ -442,38 +667,285 @@ describe('browser history navigation', () => {
     })
   })
 
-  it('keeps the file sync option and shows the configuration error when it cannot load', async () => {
+  it('keeps the file sync option disabled when its configuration cannot load', async () => {
     installFetch(() => Response.json({ status: 'unset', path: null }), false, {
       status: 503,
       payload: { error: 'The sync service is unavailable' },
     })
-    await renderApp(doc, '/articles/article-a/export', true)
+    await renderApp(doc, '/articles/article-a', true)
     await waitFor(() => {
-      if (!host?.querySelector('[role="alert"]'))
+      if (host?.querySelector('[aria-label="記事の操作"]') === null)
+        throw new Error('The editor action menu did not render')
+    })
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: '記事の操作' }))
+    })
+    await waitFor(() => {
+      const item = document.querySelector<HTMLButtonElement>(
+        '[role="menuitem"]:last-of-type',
+      )
+      if (item === null || !item.disabled)
         throw new Error('The sync configuration error did not render')
     })
 
-    const readFailure = () => ({
-      sections: [
-        ...(host?.querySelectorAll('nav[aria-label="書き出しの形"] button') ??
-          []),
-      ].map((button) =>
-        [...button.querySelectorAll('span')].map((span) => span.textContent),
-      ),
-      heading: host?.querySelector('main h1')?.textContent ?? null,
-      alert: host?.querySelector('[role="alert"]')?.textContent ?? null,
-      pathInputCount: [...(host?.querySelectorAll('main input') ?? [])].filter(
-        (input) => input.closest('[hidden]') === null,
+    const readConfigurationOutput = () => ({
+      menuItems: [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      ].map((item) => ({
+        disabled: item.disabled,
+        text: item.textContent,
+      })),
+      fileStatus: [...(host?.querySelectorAll('span') ?? [])].find(
+        ({ textContent }) => textContent.startsWith('ファイル '),
+      )?.textContent,
+      dialogOpen: document.querySelector('[role="dialog"]') !== null,
+    })
+
+    expect(readConfigurationOutput()).toEqual({
+      menuItems: [
+        { disabled: false, text: 'Markdown で保存' },
+        { disabled: false, text: 'MDX で保存' },
+        {
+          disabled: true,
+          text: '本文ファイルへの自動同期…! 同期設定を読み込めませんでした',
+        },
+      ],
+      fileStatus: 'ファイル ! 読み込めません',
+      dialogOpen: false,
+    })
+  })
+
+  it('hides publishing while destinations are loading', async () => {
+    const destination: ExportDestination = {
+      id: 'sample-site',
+      repository: 'example/site',
+      base_branch: 'main',
+      path_template: 'posts/{slug}.md',
+      article_url_template: null,
+      format: 'markdown',
+      frontmatter_template: 'title: {{ title }}',
+    }
+    let resolveDestinations: ((response: Response) => void) | undefined
+    const pendingResponse = new Promise<Response>((resolve) => {
+      resolveDestinations = resolve
+    })
+    installFetch(() => new Response('{}'), false, undefined, [pendingResponse])
+    await renderApp(doc, '/articles/article-a', true)
+    await waitFor(() => {
+      if (host?.querySelector('[aria-label="記事の操作"]') === null)
+        throw new Error('The editor action menu did not render')
+    })
+
+    const whileLoading = hasPublishAction()
+    resolveDestinations?.(Response.json({ destinations: [destination] }))
+    await act(async () => {
+      await pendingResponse
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    await waitFor(() => {
+      if (!hasPublishAction())
+        throw new Error('The publish action did not appear after loading')
+    })
+
+    const readDestinationLoadingOutput = () => ({
+      whileLoading,
+      afterResponse: hasPublishAction(),
+      destinationRequests: fetchMock.mock.calls.filter(([input]) =>
+        String(input).includes('/api/export/destinations'),
       ).length,
     })
-    expect(readFailure()).toEqual({
-      sections: [
-        ['本文ファイルへ自動同期', '同期設定を読み込めませんでした'],
-        ['ファイルに保存', '.md / .mdx · frontmatter なし'],
-      ],
-      heading: '本文ファイルへ自動同期',
-      alert: '同期設定を読み込めませんでした: The sync service is unavailable',
-      pathInputCount: 0,
+
+    expect(readDestinationLoadingOutput()).toEqual({
+      whileLoading: false,
+      afterResponse: true,
+      destinationRequests: 1,
+    })
+  })
+
+  it('keeps publishing hidden when destinations are unavailable', async () => {
+    let resolveDestinations: ((response: Response) => void) | undefined
+    const pendingResponse = new Promise<Response>((resolve) => {
+      resolveDestinations = resolve
+    })
+    installFetch(() => new Response('{}'), false, undefined, [pendingResponse])
+    await renderApp(doc, '/articles/article-a', true)
+    await waitFor(() => {
+      if (host?.querySelector('[aria-label="記事の操作"]') === null)
+        throw new Error('The editor action menu did not render')
+    })
+    resolveDestinations?.(
+      Response.json({ error: 'unavailable' }, { status: 503 }),
+    )
+    await act(async () => {
+      await pendingResponse
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const readUnavailableOutput = () => ({
+      destinationRequests: fetchMock.mock.calls.filter(([input]) =>
+        String(input).includes('/api/export/destinations'),
+      ).length,
+      publishAction: hasPublishAction(),
+    })
+    expect(readUnavailableOutput()).toEqual({
+      destinationRequests: 1,
+      publishAction: false,
+    })
+  })
+
+  it('reloads pull request status when publishing opens', async () => {
+    const destination: ExportDestination = {
+      id: 'sample-site',
+      repository: 'example/site',
+      base_branch: 'main',
+      path_template: 'posts/{slug}.md',
+      article_url_template: null,
+      format: 'markdown',
+      frontmatter_template: 'title: {{ title }}',
+    }
+    installFetch(
+      (url) =>
+        url.endsWith('/pulls')
+          ? Response.json({ pulls: [] })
+          : new Response('{}'),
+      false,
+      undefined,
+      [Response.json({ destinations: [destination] })],
+    )
+    await renderApp(doc, '/articles/article-a', true)
+    await waitFor(() => {
+      if (!hasPublishAction())
+        throw new Error('The publish action did not appear after loading')
+    })
+    await waitFor(() => {
+      const pullRequests = fetchMock.mock.calls.filter(([input]) =>
+        String(input).includes('/api/export/sample-site/pulls'),
+      )
+      if (pullRequests.length !== 1)
+        throw new Error('The initial pull request status did not load')
+    })
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: '公開' }))
+    })
+    await waitFor(() => {
+      const pullRequests = fetchMock.mock.calls.filter(([input]) =>
+        String(input).includes('/api/export/sample-site/pulls'),
+      )
+      if (pullRequests.length !== 2)
+        throw new Error('The pull request status did not reload')
+    })
+
+    const readPullStatusOutput = () => ({
+      pullRequests: fetchMock.mock.calls.filter(([input]) =>
+        String(input).includes('/api/export/sample-site/pulls'),
+      ).length,
+      heading: host?.querySelector('main h1')?.textContent,
+    })
+    expect(readPullStatusOutput()).toEqual({
+      pullRequests: 2,
+      heading: '公開',
+    })
+  })
+
+  it('shows only the publish header and heading for a direct URL with no destinations', async () => {
+    installAppFetch()
+    await renderApp(doc, '/articles/article-a/export', true)
+    await waitFor(() => {
+      if (host?.querySelector('main h1')?.textContent !== '公開')
+        throw new Error('The publish heading did not render')
+    })
+
+    const visibleMain = [...(host?.querySelectorAll('main') ?? [])].find(
+      (main) => main.closest('[hidden]') === null,
+    )
+    const readDirectPublishOutput = () => ({
+      route: router?.state.location.pathname,
+      backLabel: [...(host?.querySelectorAll('header button') ?? [])].find(
+        (button) => button.textContent === '← 本文に戻る',
+      )?.textContent,
+      heading: visibleMain?.querySelector('h1')?.textContent,
+      mainChildren: [...(visibleMain?.children ?? [])].map((child) =>
+        child.tagName.toLowerCase(),
+      ),
+      formVisible: host?.querySelector('[aria-label="PR を作成"]') !== null,
+      publishAction: hasPublishAction(),
+    })
+
+    expect(readDirectPublishOutput()).toEqual({
+      route: '/articles/article-a/export',
+      backLabel: '← 本文に戻る',
+      heading: '公開',
+      mainChildren: ['h1'],
+      formVisible: false,
+      publishAction: false,
+    })
+  })
+
+  it('retries loading destinations and restores the publish form after success', async () => {
+    const destination: ExportDestination = {
+      id: 'sample-site',
+      repository: 'example/site',
+      base_branch: 'main',
+      path_template: 'posts/{slug}.md',
+      article_url_template: null,
+      format: 'markdown',
+      frontmatter_template: 'title: {{ title }}',
+    }
+    installFetch(() => new Response('{}'), false, undefined, [
+      Response.json({ error: 'Temporary failure' }, { status: 500 }),
+      Response.json({ destinations: [destination] }),
+    ])
+    await renderApp(doc, '/articles/article-a', true)
+    await waitFor(() => {
+      if (!hasPublishAction())
+        throw new Error(
+          'The publish action did not appear after the load error',
+        )
+    })
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: '公開' }))
+    })
+    await waitFor(() => {
+      if (router?.state.location.pathname !== '/articles/article-a/export')
+        throw new Error('The publish route did not open after the load error')
+    })
+    await waitFor(() => {
+      if (
+        document.querySelector('[role="alert"]')?.textContent !==
+        '! 公開先を読み込めませんでした。'
+      )
+        throw new Error('The destination error did not render')
+    })
+    await act(async () => {
+      await userEvent.click(
+        page.getByRole('button', { name: 'もう一度読み込む' }),
+      )
+    })
+    await waitFor(() => {
+      if (host?.querySelector('[aria-label="PR を作成"]') === null)
+        throw new Error('The publish form did not render after retry')
+    })
+
+    const readDestinationRetryOutput = () => ({
+      destinationRequests: fetchMock.mock.calls.filter(([input]) =>
+        String(input).includes('/api/export/destinations'),
+      ).length,
+      destinationErrorVisible:
+        document.querySelector('[role="alert"]')?.textContent ===
+        '! 公開先を読み込めませんでした。',
+      heading: host?.querySelector('main h1')?.textContent,
+      formVisible: host?.querySelector('[aria-label="PR を作成"]') !== null,
+      publishAction: hasPublishAction(),
+    })
+
+    expect(readDestinationRetryOutput()).toEqual({
+      destinationRequests: 2,
+      destinationErrorVisible: false,
+      heading: '公開',
+      formVisible: true,
+      publishAction: true,
     })
   })
 
@@ -509,7 +981,7 @@ describe('browser history navigation', () => {
 
   it.each([
     ['/articles/article-a', '/articles/article-a', 'article'],
-    ['/articles/article-a/export', '/articles/article-a/export', 'export'],
+    ['/articles/article-a/export', '/articles/article-a/export', 'publish'],
     ['/settings', '/settings', 'list'],
     ['/unknown-page', '/unknown-page', 'list'],
     ['/articles/missing', '/', 'list'],

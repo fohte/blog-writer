@@ -16,7 +16,16 @@ const meta = {
   args: {
     title: 'A practical guide to writing focused articles on a phone',
     status: <SyncStatus state="synced" />,
-    onExport: () => {},
+    actions: (
+      <div className="flex items-center gap-1">
+        <button className="h-11 px-2 text-sm font-bold" type="button">
+          公開
+        </button>
+        <button className="size-11 text-base" type="button">
+          ⋯
+        </button>
+      </div>
+    ),
     onBack: () => {},
   },
 } satisfies Meta<typeof MobileEditorHeader>
@@ -25,11 +34,11 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Default: Story = {
-  name: 'the header truncates a long title beside the sync status and export action.',
+  name: 'the header truncates a long title beside the sync status and publishing actions.',
 }
 
 export const Narrow: Story = {
-  name: 'the header keeps its back and export actions at 320px wide.',
+  name: 'the header keeps its back and publishing actions at 320px wide.',
   decorators: [
     (Story) => (
       <div className="w-80">

@@ -30,11 +30,8 @@ export function ArticleEditorPage({
   onLoginAgain,
   editorExtensions,
   articleNotice,
-  exportScreen,
-  exportActive,
-  exportSection,
-  onOpenExport,
-  onCloseExport,
+  fileSync,
+  publish,
   onViewChange,
   sourcesPanel,
 }: ArticleEditorPageProps) {
@@ -63,11 +60,10 @@ export function ArticleEditorPage({
       editorExtensions={editorExtensions}
       fetchOgp={getOgp}
       articleNotice={articleNotice}
-      exportScreen={exportScreen}
-      exportActive={exportActive}
-      exportSection={exportSection}
-      onOpenExport={onOpenExport}
-      onCloseExport={onCloseExport}
+      fileSync={fileSync}
+      syncFilePath={article.syncFilePath}
+      syncFileStatus={article.syncFileStatus ?? 'unset'}
+      publish={publish}
       onBack={onBack}
       onViewChange={onViewChange}
       onLoginAgain={onLoginAgain}
