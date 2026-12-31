@@ -356,6 +356,7 @@ export function ArticlePublishContainer({
       }
       destinations={destinations}
       frontmatter={frontmatterWithLockedDateLine(frontmatter, lockedDateLine)}
+      lockedDateLine={lockedDateLine}
       initialCheck={remote.isInitialCheck}
       onContentOpenChange={setContentOpen}
       onDestinationChange={handleDestinationChange}

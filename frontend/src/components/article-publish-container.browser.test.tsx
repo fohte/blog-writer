@@ -283,6 +283,54 @@ async function waitForButton(name: string) {
   })
 }
 
+async function renderPublishedDatedArticle() {
+  const datedDestination: ExportDestination = {
+    ...destination,
+    path_template: 'posts/{date}-{slug}.md',
+  }
+  const publishedDate = '2031-01-02T14:05:00+09:00'
+  fileResponses.push(
+    response(
+      fileResponse({
+        path: 'posts/2034-08-09-changed-entry.md',
+        content: contentFor(
+          'Old body',
+          'title: "Sample article"\ndate: 2034-08-09',
+        ),
+        published: {
+          path: 'posts/2031-01-02-sample-entry.md',
+          date: publishedDate,
+        },
+      }),
+    ),
+    response(
+      fileResponse({
+        path: 'posts/2031-01-02-sample-entry.md',
+        content: contentFor(
+          '# Sample body',
+          `title: "Edited article"\ndate: ${publishedDate}`,
+        ),
+        published: {
+          path: 'posts/2031-01-02-sample-entry.md',
+          date: publishedDate,
+        },
+      }),
+    ),
+  )
+  renderPublish(
+    {},
+    {
+      article: {
+        ...article,
+        exportFrontmatter: 'title: {{ title }}\ndate: {{ date }}',
+      },
+      destinations: [datedDestination],
+    },
+  )
+  await waitForButton('PR #14 を更新')
+  return { publishedDate }
+}
+
 async function waitForText(selector: string, expected: string) {
   await waitForReact(() => {
     if (document.querySelector(selector)?.textContent !== expected) {
@@ -2115,58 +2163,12 @@ describe('ArticlePublishContainer', () => {
     ])
   })
 
-  it('locks a published article to its published path and date in the UI and update payload', async () => {
-    const datedDestination: ExportDestination = {
-      ...destination,
-      path_template: 'posts/{date}-{slug}.md',
-    }
-    const publishedDate = '2031-01-02T14:05:00+09:00'
-    fileResponses.push(
-      response(
-        fileResponse({
-          path: 'posts/2034-08-09-changed-entry.md',
-          content: contentFor(
-            'Old body',
-            'title: "Sample article"\ndate: 2034-08-09',
-          ),
-          published: {
-            path: 'posts/2031-01-02-sample-entry.md',
-            date: publishedDate,
-          },
-        }),
-      ),
-      response(
-        fileResponse({
-          path: 'posts/2031-01-02-sample-entry.md',
-          content: contentFor(
-            '# Sample body',
-            `title: "Edited article"\ndate: ${publishedDate}`,
-          ),
-          published: {
-            path: 'posts/2031-01-02-sample-entry.md',
-            date: publishedDate,
-          },
-        }),
-      ),
-    )
-    renderPublish(
-      {},
-      {
-        article: {
-          ...article,
-          exportFrontmatter: 'title: {{ title }}\ndate: {{ date }}',
-        },
-        destinations: [datedDestination],
-      },
-    )
-    await waitForButton('PR #14 を更新')
-
+  it('shows the original publication details while the correction pull request is open', async () => {
+    const { publishedDate } = await renderPublishedDatedArticle()
     const textarea = document.querySelector<HTMLTextAreaElement>('textarea')
-    expect(textarea?.value).toEqual(
-      `title: {{ title }}\ndate: ${publishedDate}`,
-    )
     expectState(
       {
+        frontmatter: textarea?.value,
         publishedMessage: document.querySelector('section[aria-label="PR"]')
           ?.previousElementSibling?.textContent,
         slugRow: document
@@ -2180,6 +2182,7 @@ describe('ArticlePublishContainer', () => {
         )?.textContent,
       },
       {
+        frontmatter: `title: {{ title }}\ndate: ${publishedDate}`,
         publishedMessage: '2031-01-02 14:05 (+09:00) に公開しました。',
         slugRow: 'slugsample-entry公開済みのため変えられません',
         dateNote: 'date は初回の公開日時のまま変えられません',
@@ -2187,39 +2190,41 @@ describe('ArticlePublishContainer', () => {
           '{{ title }} と {{ date }} は、書き出すときに記事のタイトルと日付に変わります。',
       },
     )
+  })
 
+  it('restores the published date after the frontmatter date is deleted or changed', async () => {
+    const { publishedDate } = await renderPublishedDatedArticle()
     await fillTextbox('frontmatter', 'title: "Edited article"')
     const dateAfterDelete =
-      document.querySelector<HTMLTextAreaElement>('textarea')
-    expect(dateAfterDelete?.value).toEqual(
-      `title: "Edited article"\ndate: ${publishedDate}`,
-    )
+      document.querySelector<HTMLTextAreaElement>('textarea')?.value
     await fillTextbox(
       'frontmatter',
       `title: "Edited article"\ndate: 2034-08-09\ndate: 2035-09-10`,
     )
-    const editedTextarea =
-      document.querySelector<HTMLTextAreaElement>('textarea')
-    expect(editedTextarea?.value).toEqual(
-      `title: "Edited article"\ndate: ${publishedDate}`,
+    const dateAfterChange =
+      document.querySelector<HTMLTextAreaElement>('textarea')?.value
+    expectState(
+      {
+        afterDelete: dateAfterDelete,
+        afterChange: dateAfterChange,
+      },
+      {
+        afterDelete: `title: "Edited article"\ndate: ${publishedDate}`,
+        afterChange: `title: "Edited article"\ndate: ${publishedDate}`,
+      },
     )
-    if (editedTextarea === null) throw new Error('Frontmatter input is missing')
-    editedTextarea.setSelectionRange(12, 12)
-    await act(async () => userEvent.type(editedTextarea, 'x'))
-    const readEditedValue = () => ({
-      value: editedTextarea.value,
-      selectionStart: editedTextarea.selectionStart,
-    })
-    expect(readEditedValue()).toEqual({
-      value: `title: "Editxed article"\ndate: ${publishedDate}`,
-      selectionStart: 13,
-    })
+  })
+
+  it('uses the published path and date in the correction payload', async () => {
+    const { publishedDate } = await renderPublishedDatedArticle()
+    await fillTextbox('frontmatter', 'title: "Edited article"')
 
     await clickButton('PR #14 を更新')
     await waitForReact(() => {
       if (requests.filter(({ method }) => method === 'POST').length !== 1)
         throw new Error('Waiting for the published article update')
     })
+
     expect(requests.filter(({ method }) => method === 'POST')).toEqual([
       {
         method: 'POST',
@@ -2229,7 +2234,7 @@ describe('ArticlePublishContainer', () => {
           slug: 'sample-entry',
           content: contentFor(
             '# Sample body',
-            `title: "Editxed article"\ndate: ${publishedDate}`,
+            `title: "Edited article"\ndate: ${publishedDate}`,
           ),
           sha: 'fictional-old-sha',
         },

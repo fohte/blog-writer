@@ -6,19 +6,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@fohte/ui/select'
-import { Textarea } from '@fohte/ui/textarea'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import {
   formatArticleFileUpdatedAt,
   formatPublishedArticleDate,
-  frontmatterWithLockedDateLine,
 } from '#article/article-publish-content'
-import {
-  getArticleExportTargetState,
-  hasArticleFrontmatterTemplateValue,
-} from '#article/export'
+import { getArticleExportTargetState } from '#article/export'
 import { ArticlePublishDiffView } from '#components/article-publish-diff-view'
+import { ArticlePublishFrontmatter } from '#components/article-publish-frontmatter'
 import { ArticlePublishPreviewAction } from '#components/article-publish-preview-action'
 import { ArticlePublishSlug } from '#components/article-publish-slug'
 import type {
@@ -35,6 +31,7 @@ export type ArticlePublishViewProps = {
   destinationUnavailable?: boolean | undefined
   slug: string
   publishedSlug?: boolean | undefined
+  lockedDateLine?: string | undefined
   frontmatter: string
   templateFrontmatter?: string | undefined
   targetFrontmatter: string
@@ -65,6 +62,7 @@ export function ArticlePublishView({
   destinationUnavailable = false,
   slug,
   publishedSlug = false,
+  lockedDateLine,
   frontmatter,
   templateFrontmatter,
   targetFrontmatter,
@@ -93,9 +91,6 @@ export function ArticlePublishView({
   )
   const restoreDestinationFocus = useRef(false)
   const destinationChangeButtonRef = useRef<HTMLButtonElement>(null)
-  const frontmatterInputId = useId()
-  const dateErrorId = `${frontmatterInputId}-date-error`
-  const templateNoteId = `${frontmatterInputId}-template-note`
   const selectedDestination = destinations.find(
     ({ id }) => id === selectedDestinationId,
   )
@@ -106,25 +101,7 @@ export function ArticlePublishView({
   )
   const dateUnavailable = exportTargetState.dateIssue === 'missing'
   const slugUnavailable = exportTargetState.slugIssue !== undefined
-  const hasTitleTemplate = hasArticleFrontmatterTemplateValue(
-    templateFrontmatter ?? frontmatter,
-    'title',
-  )
-  const hasDateTemplate = hasArticleFrontmatterTemplateValue(
-    templateFrontmatter ?? frontmatter,
-    'date',
-  )
-  const frontmatterDescription = [
-    hasTitleTemplate || hasDateTemplate ? templateNoteId : undefined,
-    dateUnavailable ? dateErrorId : undefined,
-  ]
-    .filter((id) => id !== undefined)
-    .join(' ')
   const pull = response?.pull_request ?? undefined
-  const publishedDate =
-    response?.published === null || response?.published === undefined
-      ? undefined
-      : response.published.date
   const publishedMessage =
     remoteStatus !== 'ready' || response === undefined
       ? undefined
@@ -133,10 +110,6 @@ export function ArticlePublishView({
         : response.published.date === null
           ? undefined
           : formatPublishedArticleDate(response.published.date)
-  const lockedDateLine =
-    publishedDate === null || publishedDate === undefined
-      ? undefined
-      : `date: ${publishedDate}`
   const pullLabel =
     pull?.state === 'open' ? `PR #${String(pull.number)}` : undefined
   const updatedAt = formatArticleFileUpdatedAt(response?.updated_at ?? null)
@@ -334,84 +307,14 @@ export function ArticlePublishView({
                   slug={slug}
                 />
 
-                <dt className="pt-1">
-                  <label htmlFor={frontmatterInputId}>frontmatter</label>
-                </dt>
-                <dd className="min-w-0">
-                  <Textarea
-                    aria-describedby={
-                      frontmatterDescription.length > 0
-                        ? frontmatterDescription
-                        : undefined
-                    }
-                    aria-invalid={dateUnavailable}
-                    className="min-h-25 resize-y border-border bg-card px-2.5 py-1.5 font-mono text-xs leading-relaxed font-normal text-foreground not-focus-visible:aria-invalid:ring-0"
-                    disabled={actionBusy}
-                    id={frontmatterInputId}
-                    onChange={(event) => {
-                      const textarea = event.currentTarget
-                      const proposed = textarea.value
-                      const next = frontmatterWithLockedDateLine(
-                        proposed,
-                        lockedDateLine,
-                      )
-                      const selection =
-                        lockedDateLine !== undefined
-                          ? lockedDateSelection(
-                              proposed,
-                              next,
-                              textarea.selectionStart,
-                              lockedDateLine,
-                            )
-                          : textarea.selectionStart
-                      onFrontmatterChange(next)
-                      if (next !== proposed) {
-                        requestAnimationFrame(() => {
-                          textarea.setSelectionRange(selection, selection)
-                        })
-                      }
-                    }}
-                    rows={4}
-                    style={
-                      dateUnavailable ? { borderColor: '#ef4444' } : undefined
-                    }
-                    value={frontmatter}
-                  />
-                  {lockedDateLine !== undefined ? (
-                    <p className="mt-1 text-xs leading-relaxed font-normal text-muted-foreground-strong">
-                      date は初回の公開日時のまま変えられません
-                    </p>
-                  ) : null}
-                  {hasDateTemplate ? (
-                    <p
-                      className="text-xs leading-relaxed font-normal text-muted-foreground-strong"
-                      id={templateNoteId}
-                    >
-                      <span className="font-mono">{'{{ title }}'}</span> と{' '}
-                      <span className="font-mono">{'{{ date }}'}</span>{' '}
-                      は、書き出すときに記事のタイトルと日付に変わります。
-                    </p>
-                  ) : hasTitleTemplate ? (
-                    <p
-                      className="text-xs leading-relaxed font-normal text-muted-foreground-strong"
-                      id={templateNoteId}
-                    >
-                      <span className="font-mono">{'{{ title }}'}</span>{' '}
-                      は、書き出すときに記事のタイトルに変わります。
-                    </p>
-                  ) : null}
-                  {dateUnavailable ? (
-                    <p
-                      className="mt-1 text-xs leading-relaxed text-foreground"
-                      id={dateErrorId}
-                      role="alert"
-                    >
-                      <span className="font-mono text-destructive">!</span> date
-                      を 2026-11-06
-                      の形にしてください。ファイル名の日付に使います。
-                    </p>
-                  ) : null}
-                </dd>
+                <ArticlePublishFrontmatter
+                  dateUnavailable={dateUnavailable}
+                  disabled={actionBusy}
+                  frontmatter={frontmatter}
+                  lockedDateLine={lockedDateLine}
+                  onChange={onFrontmatterChange}
+                  templateFrontmatter={templateFrontmatter}
+                />
               </dl>
             ) : null}
 
@@ -533,29 +436,4 @@ function CheckFailure({
       </Button>
     </>
   )
-}
-
-function lockedDateSelection(
-  proposed: string,
-  restored: string,
-  selectionStart: number,
-  dateLine: string,
-): number {
-  const proposedLines = proposed.split('\n')
-  const restoredLines = restored.split('\n')
-  const proposedIndex = proposedLines.findIndex((line) => /^date:/.test(line))
-  const restoredIndex = restoredLines.findIndex((line) => /^date:/.test(line))
-  if (proposedIndex < 0 || restoredIndex < 0) return selectionStart
-  const lineStart = proposedLines
-    .slice(0, proposedIndex)
-    .reduce((length, line) => length + line.length + 1, 0)
-  const proposedLine = proposedLines[proposedIndex] ?? ''
-  if (
-    selectionStart >= lineStart &&
-    selectionStart <= lineStart + proposedLine.length
-  )
-    return lineStart + dateLine.length
-  if (lineStart < selectionStart)
-    return Math.max(0, selectionStart + dateLine.length - proposedLine.length)
-  return selectionStart
 }

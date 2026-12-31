@@ -279,7 +279,7 @@ export function useArticleMetadataProposals({
         if (doc && titleDecision)
           settleTitleProposal(doc, item.id, titleDecision)
         if (doc && slugDecision) settleSlugProposal(doc, item.id, slugDecision)
-        else if (doc && published && item.title)
+        else if (doc && published && item.title && titleDecision !== undefined)
           settleSlugProposal(doc, item.id, 'rejected')
         if (titleDecision !== undefined || slugDecision !== undefined) {
           setOpenId(undefined)
@@ -288,7 +288,8 @@ export function useArticleMetadataProposals({
       },
       onReject: () => {
         if (doc && item.title) settleTitleProposal(doc, item.id, 'rejected')
-        if (doc && item.slug) settleSlugProposal(doc, item.id, 'rejected')
+        if (doc && (item.slug || (published && item.title)))
+          settleSlugProposal(doc, item.id, 'rejected')
         const adjacent = proposals[openIndex + 1] ?? proposals[openIndex - 1]
         if (adjacent) openProposal(adjacent.id)
         else {

@@ -125,9 +125,17 @@ function articleDateFromPathTemplate(
   pathTemplate: string,
   path: string,
 ): string | undefined {
+  return parseArticlePath(pathTemplate, path)?.pathDate
+}
+
+function parseArticlePath(
+  pathTemplate: string,
+  path: string,
+): { pathDate: string | undefined; slug: string | undefined } | undefined {
   let pattern = '^'
   let index = 0
   let dateGroup: number | undefined
+  let slugGroup: number | undefined
   let group = 0
 
   for (const match of pathTemplate.matchAll(/\{(date|slug)\}/g)) {
@@ -141,17 +149,24 @@ function articleDateFromPathTemplate(
       dateGroup = group
       pattern += '(\\d{4}-\\d{2}-\\d{2})'
     } else {
-      pattern += '[^/]+'
+      group += 1
+      slugGroup = group
+      pattern += '([^/]+)'
     }
     index = placeholderIndex + match[0].length
   }
 
   pattern += `${escapeRegularExpression(pathTemplate.slice(index))}$`
-  if (dateGroup === undefined) return undefined
-  const value = new RegExp(pattern).exec(path)?.[dateGroup]
-  return value !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? value
-    : undefined
+  const match = new RegExp(pattern).exec(path)
+  if (match === null) return undefined
+  const pathDate = dateGroup === undefined ? undefined : match[dateGroup]
+  const slug = slugGroup === undefined ? undefined : match[slugGroup]
+  if (
+    (dateGroup !== undefined && pathDate === undefined) ||
+    (slugGroup !== undefined && slug === undefined)
+  )
+    return undefined
+  return { pathDate, slug }
 }
 
 function frontmatterWithRemoteArticleDate(
@@ -204,42 +219,13 @@ function articleTargetFromPublishedPath(
   pathTemplate: string,
   path: string,
 ): { pathDate: string | undefined; slug: string; path: string } | undefined {
-  let pattern = '^'
-  let index = 0
-  let group = 0
-  let dateGroup: number | undefined
-  let slugGroup: number | undefined
-
-  for (const match of pathTemplate.matchAll(/\{(date|slug)\}/g)) {
-    const placeholderIndex = match.index
-    const placeholder = match[1]
-    pattern += escapeRegularExpression(
-      pathTemplate.slice(index, placeholderIndex),
-    )
-    group += 1
-    if (placeholder === 'date') {
-      dateGroup = group
-      pattern += '(\\d{4}-\\d{2}-\\d{2})'
-    } else {
-      slugGroup = group
-      pattern += '([^/]+)'
-    }
-    index = placeholderIndex + match[0].length
-  }
-
-  pattern += `${escapeRegularExpression(pathTemplate.slice(index))}$`
-  const match = new RegExp(pattern).exec(path)
-  const pathDate = dateGroup === undefined ? undefined : match?.[dateGroup]
-  const slug = slugGroup === undefined ? undefined : match?.[slugGroup]
-  if (
-    match === null ||
-    slug === undefined ||
-    (dateGroup !== undefined && pathDate === undefined)
-  )
-    return undefined
+  const parsed = parseArticlePath(pathTemplate, path)
+  if (parsed === undefined) return undefined
+  const slug = parsed.slug
+  if (slug === undefined) return undefined
 
   return {
-    pathDate,
+    pathDate: parsed.pathDate,
     slug,
     path,
   }

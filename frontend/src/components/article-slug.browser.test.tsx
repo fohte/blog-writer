@@ -10,6 +10,7 @@ import { ArticleSlug } from '#components/article-slug'
 let host: HTMLDivElement
 let root: Root
 let setExternalSlug: (slug: string | undefined) => void
+let setExternalPublished: (published: boolean) => void
 let changes: Array<string | undefined>
 let saveSucceeds: boolean
 
@@ -20,11 +21,13 @@ function renderSlug(
 ) {
   function Harness() {
     const [slug, setSlug] = useState(initialSlug)
+    const [isPublished, setIsPublished] = useState(published)
     setExternalSlug = setSlug
+    setExternalPublished = setIsPublished
     return (
       <ArticleSlug
         mobile={mobile}
-        published={published}
+        published={isPublished}
         onSlugChange={(nextSlug) => {
           changes.push(nextSlug)
           if (saveSucceeds) setSlug(nextSlug)
@@ -225,6 +228,24 @@ describe('article slug field', () => {
       row: 'slugsample-entry公開済み',
       editButton: undefined,
       input: undefined,
+    })
+  })
+
+  it('switches to the published slug after publication loads', () => {
+    renderSlug('sample-entry')
+
+    act(() => {
+      setExternalPublished(true)
+    })
+
+    const readPublishedSlugState = () => ({
+      row: readClosedRowText(),
+      editButton: host.querySelector('button[aria-label="slug を変更"]')
+        ?.textContent,
+    })
+    expect(readPublishedSlugState()).toEqual({
+      row: 'slugsample-entry公開済み',
+      editButton: undefined,
     })
   })
 
