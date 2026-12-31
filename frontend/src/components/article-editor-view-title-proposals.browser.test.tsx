@@ -390,80 +390,91 @@ describe('title suggestions in the article editor', () => {
     expect(slugRowAlignsWithTitle()).toBe(true)
   })
 
-  it('aligns body text with the title and keeps its suggestion marker visible at desktop width', async () => {
-    writeBodyProposal('body', 'First paragraph.')
-    writeTitleProposal('title')
-    render()
-    const bodyContent = host.querySelector<HTMLElement>('.cm-content')
-    const bodyView = bodyContent ? EditorView.findFromDOM(bodyContent) : null
-    if (!bodyView) throw new Error('The article body editor did not mount')
-    act(() => {
-      bodyView.dispatch({
-        selection: { anchor: body.indexOf('Second paragraph.') + 1 },
+  it.each([
+    { name: 'tablet width', width: 768 },
+    { name: 'desktop width', width: 1280 },
+  ])(
+    'aligns body text with the title and keeps its suggestion marker visible at $name',
+    async ({ width }) => {
+      await page.viewport(width, 800)
+      writeBodyProposal('body', 'First paragraph.')
+      writeTitleProposal('title')
+      render()
+      const bodyContent = host.querySelector<HTMLElement>('.cm-content')
+      const bodyView = bodyContent ? EditorView.findFromDOM(bodyContent) : null
+      if (!bodyView) throw new Error('The article body editor did not mount')
+      act(() => {
+        bodyView.dispatch({
+          selection: { anchor: body.indexOf('Second paragraph.') + 1 },
+        })
       })
-    })
-    await vi.waitFor(() => {
-      expect(host.querySelector('.cm-suggestion-marker')).not.toBeNull()
-      expect(
-        host.querySelector('button[aria-label="タイトルの提案を開く"]'),
-      ).not.toBeNull()
-    })
+      await vi.waitFor(() => {
+        expect(host.querySelector('.cm-suggestion-marker')).not.toBeNull()
+        expect(
+          host.querySelector('button[aria-label="タイトルの提案を開く"]'),
+        ).not.toBeNull()
+      })
 
-    const title = titleInput()
-    const titleMarker = host.querySelector<HTMLElement>(
-      'button[aria-label="タイトルの提案を開く"]',
-    )
-    const bodyLine = host.querySelector<HTMLElement>('.cm-line')
-    const marker = host.querySelector<HTMLElement>('.cm-suggestion-marker')
-    const scroller = host.querySelector<HTMLElement>('.cm-scroller')
-    if (!title || !titleMarker || !bodyLine || !marker || !scroller)
-      throw new Error('The title or body suggestion marker did not mount')
+      const title = titleInput()
+      const titleMarker = host.querySelector<HTMLElement>(
+        'button[aria-label="タイトルの提案を開く"]',
+      )
+      const bodyLine = host.querySelector<HTMLElement>('.cm-line')
+      const marker = host.querySelector<HTMLElement>('.cm-suggestion-marker')
+      const main = host.querySelector<HTMLElement>('main')
+      if (!title || !titleMarker || !bodyLine || !marker || !main)
+        throw new Error('The title or body suggestion marker did not mount')
 
-    const walker = document.createTreeWalker(bodyLine, NodeFilter.SHOW_TEXT)
-    let textNode = walker.nextNode()
-    while (
-      textNode &&
-      textNode.parentElement?.closest('.cm-suggestion-marker') !== null
-    ) {
-      textNode = walker.nextNode()
-    }
-    if (!(textNode instanceof Text))
-      throw new Error('The body text did not mount')
-    const textRange = document.createRange()
-    textRange.setStart(textNode, 0)
-    textRange.setEnd(textNode, 1)
-
-    const readOutput = () => {
-      const titleTextLeft =
-        title.getBoundingClientRect().left +
-        Number.parseFloat(getComputedStyle(title).paddingLeft)
-      const bodyTextLeft = textRange.getBoundingClientRect().left
-      const titleMarkerRect = titleMarker.getBoundingClientRect()
-      const markerRect = marker.getBoundingClientRect()
-      const scrollerRect = scroller.getBoundingClientRect()
-      const titleMarkerGap = Math.round(titleTextLeft - titleMarkerRect.right)
-      const bodyMarkerGap = Math.round(bodyTextLeft - markerRect.right)
-      return {
-        bodyTextOffset: Math.round(bodyTextLeft - titleTextLeft),
-        bodyTextAlignedWithTitle:
-          Math.round(bodyTextLeft - titleTextLeft) === 0,
-        titleMarkerGap,
-        bodyMarkerGap,
-        markersHaveSameSize:
-          Math.round(titleMarkerRect.width) === Math.round(markerRect.width),
-        bodyMarkerWithinScroller:
-          markerRect.left >= scrollerRect.left + scroller.clientLeft,
+      const walker = document.createTreeWalker(bodyLine, NodeFilter.SHOW_TEXT)
+      let textNode = walker.nextNode()
+      while (
+        textNode &&
+        textNode.parentElement?.closest('.cm-suggestion-marker') !== null
+      ) {
+        textNode = walker.nextNode()
       }
-    }
-    expect(readOutput()).toEqual({
-      bodyTextOffset: 0,
-      bodyTextAlignedWithTitle: true,
-      titleMarkerGap: 2,
-      bodyMarkerGap: 2,
-      markersHaveSameSize: true,
-      bodyMarkerWithinScroller: true,
-    })
-  })
+      if (!(textNode instanceof Text))
+        throw new Error('The body text did not mount')
+      const textRange = document.createRange()
+      textRange.setStart(textNode, 0)
+      textRange.setEnd(textNode, 1)
+
+      const readOutput = () => {
+        const titleTextLeft =
+          title.getBoundingClientRect().left +
+          Number.parseFloat(getComputedStyle(title).paddingLeft)
+        const bodyTextLeft = textRange.getBoundingClientRect().left
+        const titleMarkerRect = titleMarker.getBoundingClientRect()
+        const markerRect = marker.getBoundingClientRect()
+        const mainRect = main.getBoundingClientRect()
+        const titleMarkerGap = Math.round(titleTextLeft - titleMarkerRect.right)
+        const bodyMarkerGap = Math.round(bodyTextLeft - markerRect.right)
+        return {
+          viewportWidth: width,
+          bodyTextOffset: Math.round(bodyTextLeft - titleTextLeft),
+          bodyTextAlignedWithTitle:
+            Math.round(bodyTextLeft - titleTextLeft) === 0,
+          titleMarkerGap,
+          bodyMarkerGap,
+          markersHaveSameSize:
+            Math.round(titleMarkerRect.width) === Math.round(markerRect.width),
+          bodyMarkerWithinMain:
+            markerRect.left >= mainRect.left + main.clientLeft &&
+            markerRect.right <=
+              mainRect.left + main.clientLeft + main.clientWidth,
+        }
+      }
+      expect(readOutput()).toEqual({
+        viewportWidth: width,
+        bodyTextOffset: 0,
+        bodyTextAlignedWithTitle: true,
+        titleMarkerGap: 2,
+        bodyMarkerGap: 2,
+        markersHaveSameSize: true,
+        bodyMarkerWithinMain: true,
+      })
+    },
+  )
 
   it('keeps phone body text 38 pixels from the viewport edge', async () => {
     await page.viewport(375, 667)

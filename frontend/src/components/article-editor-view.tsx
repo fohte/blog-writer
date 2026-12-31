@@ -67,7 +67,6 @@ function isSidePanel(value: ArticleEditorPanel) {
 
 const emptyExtensions: Extension[] = []
 const desktopBodyTheme = EditorView.theme({
-  '.cm-content': { paddingInlineStart: '2.5rem' },
   '.cm-suggestion-marker': {
     right: 'calc(100% + 0.125rem)',
     fontSize: '12px',
@@ -108,7 +107,6 @@ export function ArticleEditorView({
   const viewportIsDesktop = useDesktopViewport()
   const isMobile =
     layout === 'mobile' || (layout === 'responsive' && viewportIsMobile)
-  const isDesktop = viewportIsDesktop && !isMobile
   const visibleArea = useVisualViewportArea()
   const mobileVisibleArea = isMobile ? visibleArea : undefined
   const [panel, setPanel] = useState<ArticleEditorPanel>(initialPanel)
@@ -158,10 +156,10 @@ export function ArticleEditorView({
   const editorViewExtensions = useMemo(
     () => [
       ...extensions,
-      ...(isDesktop ? [desktopBodyTheme] : []),
+      ...(!isMobile ? [desktopBodyTheme] : []),
       metadataProposals.editorExtension,
     ],
-    [extensions, isDesktop, metadataProposals.editorExtension],
+    [extensions, isMobile, metadataProposals.editorExtension],
   )
 
   useEffect(() => {
@@ -273,7 +271,7 @@ export function ArticleEditorView({
             <MarkdownEditor
               ariaLabel="本文"
               // The negative margin offsets the editor's wide start padding, which holds the suggestion markers in the page margin.
-              className={isDesktop ? 'min-h-96 -ms-12' : 'min-h-96 -ms-7'}
+              className={isMobile ? 'min-h-96 -ms-7' : 'min-h-96 -ms-12'}
               extensions={editorViewExtensions}
               fetchOgp={fetchOgp}
               history={history}

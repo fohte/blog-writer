@@ -183,6 +183,77 @@ describe('outline interactions', () => {
     },
   )
 
+  it('drops an outline heading at the end of the body editor', async () => {
+    const markdownText =
+      '# Overview\n\nFirst section.\n\n# Details\n\nSecond section.'
+    const doc = new Y.Doc()
+    setBody(doc, markdownText)
+    const body = getBody(doc)
+    const history = createMoveHistory(doc)
+    const move = vi.spyOn(history, 'move')
+    const editorHost = document.createElement('div')
+    const outlineHost = document.createElement('div')
+    document.body.append(editorHost, outlineHost)
+    const editorRoot = createRoot(editorHost)
+    const outlineRoot = createRoot(outlineHost)
+    const viewRef: { current: EditorView | null } = { current: null }
+    cleanups.push(() => {
+      act(() => {
+        editorRoot.unmount()
+        outlineRoot.unmount()
+      })
+      history.destroy()
+      doc.destroy()
+      editorHost.remove()
+      outlineHost.remove()
+    })
+
+    act(() => {
+      editorRoot.render(
+        createElement(MarkdownEditor, {
+          extensions: [createOutlineEditorExtension(history)],
+          history,
+          onViewChange: (view: EditorView | null) => {
+            viewRef.current = view
+          },
+          text: body,
+        }),
+      )
+    })
+    const view = viewRef.current
+    if (view === null) throw new Error('The markdown editor did not mount')
+    act(() => {
+      outlineRoot.render(createElement(ArticleOutline, { doc, history, view }))
+    })
+
+    const source = outlineHost.querySelector<HTMLButtonElement>(
+      'button[aria-label="Move Overview"]',
+    )
+    const end = view.coordsAtPos(markdownText.length)
+    if (!source || !end)
+      throw new Error('The outline heading or body end is missing')
+    const dropPosition = { x: end.left, y: end.bottom - 1 }
+    await vi.waitUntil(
+      () => view.posAtCoords(dropPosition) === markdownText.length,
+    )
+    act(() => {
+      dispatchDragEvents(source, view.contentDOM, dropPosition)
+    })
+
+    const expectedBody =
+      '# Details\n\nSecond section.\n\n# Overview\n\nFirst section.\n'
+    const readOutput = () => ({
+      body: body.toJSON(),
+      editor: view.state.doc.toString(),
+      moveCalls: move.mock.calls.map(([input]) => input),
+    })
+    expect(readOutput()).toEqual({
+      body: expectedBody,
+      editor: expectedBody,
+      moveCalls: [{ from: 0, destination: markdownText.length }],
+    })
+  })
+
   it('shows move errors and clears them after the next outline action', async () => {
     const markdownText = '# Overview\n\nFirst section.\n'
     const doc = new Y.Doc()
