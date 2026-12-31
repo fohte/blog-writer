@@ -4,6 +4,7 @@ import {
   prependArticleFrontmatter,
 } from '#article/export'
 import { formatLocalDate, formatLocalTime } from '#article/format-local-date'
+import { preserveDestinationSpelling } from '#article/preserve-destination-spelling'
 import type { ArticleFileResponse } from '#lib/article-export-api'
 
 export function getArticlePublishTargetState({
@@ -73,11 +74,13 @@ export function getArticlePublishTargetState({
 export function compareArticlePublish({
   body,
   frontmatter,
+  preservedBody,
   pathTemplate,
   response,
   slug,
 }: {
   body: string | undefined
+  preservedBody?: string | undefined
   frontmatter: string
   pathTemplate: string
   response:
@@ -99,12 +102,20 @@ export function compareArticlePublish({
     response?.content === null || response === undefined
       ? undefined
       : articleDateLine(response.content)
-  const content =
+  const defaultContent =
     body === undefined || target === undefined
       ? undefined
       : prependArticleFrontmatter(targetState.targetFrontmatter, body, {
           verbatimLine: remoteDateLine,
         })
+  const content =
+    defaultContent === undefined || response?.content == null
+      ? defaultContent
+      : preserveDestinationSpelling(
+          defaultContent,
+          response.content,
+          preservedBody,
+        )
 
   return {
     ...targetState,

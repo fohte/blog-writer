@@ -17,6 +17,10 @@ import type { Article, SyncClientApi } from '#lib/sync-client'
 import { SyncClientError } from '#lib/sync-client-errors'
 
 const exportFailure = vi.hoisted(() => ({ active: false }))
+const bodySpellingDelay = vi.hoisted(() => ({
+  promise: undefined as Promise<string> | undefined,
+  started: false,
+}))
 
 vi.mock('#article/export', async (importOriginal) => {
   const original = await importOriginal<typeof import('#article/export')>()
@@ -28,6 +32,25 @@ vi.mock('#article/export', async (importOriginal) => {
       exportFailure.active
         ? errAsync(new Error('MDX 形式に変換できませんでした。'))
         : original.exportArticleBody(...args),
+  }
+})
+
+vi.mock('#article/preserve-destination-spelling', async (importOriginal) => {
+  const original =
+    await importOriginal<
+      typeof import('#article/preserve-destination-spelling')
+    >()
+  return {
+    ...original,
+    preserveMdxBodySpelling: (
+      ...args: Parameters<typeof original.preserveMdxBodySpelling>
+    ) => {
+      if (bodySpellingDelay.promise !== undefined) {
+        bodySpellingDelay.started = true
+        return bodySpellingDelay.promise
+      }
+      return original.preserveMdxBodySpelling(...args)
+    },
   }
 })
 
@@ -414,6 +437,8 @@ async function waitForText(selector: string, expected: string) {
 
 beforeEach(() => {
   exportFailure.active = false
+  bodySpellingDelay.promise = undefined
+  bodySpellingDelay.started = false
   vi.useFakeTimers({
     now: new Date(2026, 0, 15, 9, 5),
     toFake: ['Date', 'setInterval', 'clearInterval'],
@@ -1339,6 +1364,10 @@ describe('ArticlePublishContainer', () => {
   })
 
   it('lets the user select a configured destination after the saved one is unavailable', async () => {
+    let resolveFileResponse: ((response: Response) => void) | undefined
+    pendingFileResponse = new Promise<Response>((resolve) => {
+      resolveFileResponse = resolve
+    })
     renderPublish({ exportDestinationId: 'removed-site' })
     await waitForReact(() => {
       if (
@@ -1379,11 +1408,25 @@ describe('ArticlePublishContainer', () => {
         throw new Error('Waiting for the replacement destination')
       }
     })
+    const initialComparison = {
+      status: document.querySelector('[role="status"]')?.textContent ?? null,
+      destination:
+        document.querySelector('[aria-label="公開先"]')?.textContent ?? null,
+      frontmatterInput: document.querySelector('textarea')?.value ?? null,
+      details:
+        document.querySelector('section[aria-label="PR"] > div')?.textContent ??
+        null,
+      publishButton: buttonState('PR を作成'),
+    }
+    act(() => {
+      resolveFileResponse?.(Response.json(fileResponse()))
+    })
     await waitForButton('PR #14 を更新')
 
     expectState(
       {
         beforeSelection,
+        initialComparison,
         afterSelection: {
           destinationButton: buttonState('変更'),
           focusedDestinationButton: document.activeElement?.textContent ?? null,
@@ -1405,6 +1448,13 @@ describe('ArticlePublishContainer', () => {
           statusMessages: [
             '保存済みの公開先は利用できません。公開先を選び直してください。',
           ],
+        },
+        initialComparison: {
+          status: '公開先と本文を比べています…',
+          destination: null,
+          frontmatterInput: null,
+          details: null,
+          publishButton: null,
         },
         afterSelection: {
           destinationButton: { label: '変更', disabled: false },
@@ -1578,6 +1628,51 @@ describe('ArticlePublishContainer', () => {
         ],
         reloadPulls: [[]],
         settingsUpdates: [],
+      },
+    )
+  })
+
+  it('shows and publishes the MDX spelling preserved from unchanged blocks', async () => {
+    const mdxDestination: ExportDestination = {
+      ...destination,
+      format: 'mdx',
+    }
+    const body = 'Updated body\n\nhttps://example.test/path'
+    const remoteContent = contentFor('Prior body\n\nhttps://example.test/path')
+    const sentContent = contentFor(body)
+    fileResponses.push(
+      response(fileResponse({ content: remoteContent })),
+      response(
+        fileResponse({ content: sentContent, sha: 'fictional-new-sha' }),
+      ),
+    )
+    renderPublish({}, { destinations: [mdxDestination], body })
+    await waitForButton('PR #14 を更新')
+    const difference = readDiffRows()
+    await clickButton('PR #14 を更新')
+    await waitForText(
+      'section[aria-label="PR"] p',
+      'PR #14 は本文と同じ内容です (08:16 に更新)。 内容を見る',
+    )
+
+    expectState(
+      {
+        difference,
+        posts: requests.filter(({ method }) => method === 'POST'),
+      },
+      {
+        difference: ['-Prior body', '+Updated body'],
+        posts: [
+          {
+            method: 'POST',
+            url: '/api/export/sample-site/articles/sample-article',
+            body: {
+              slug: 'sample-entry',
+              content: sentContent,
+              sha: 'fictional-old-sha',
+            },
+          },
+        ],
       },
     )
   })
@@ -2138,6 +2233,57 @@ describe('ArticlePublishContainer', () => {
     )
   })
 
+  it('clears a 409 message when only the MDX URL spelling differs after refresh', async () => {
+    const mdxDestination: ExportDestination = {
+      ...destination,
+      format: 'mdx',
+    }
+    const body = 'Sample body\n\nhttps://example.test/path'
+    const exportedBody = await exportArticleBody(body, 'mdx').match(
+      (content) => content,
+      (error) => {
+        throw error
+      },
+    )
+    fileResponses.push(
+      response(fileResponse({ content: contentFor('Prior body') })),
+      response(fileResponse({ content: contentFor(body) })),
+    )
+    postResponses.push(response({ error: 'The file changed.' }, 409))
+    renderPublish({}, { destinations: [mdxDestination], body })
+    await waitForButton('PR #14 を更新')
+    await clickButton('PR #14 を更新')
+    await waitForText(
+      'section[aria-label="PR"] p',
+      'PR #14 は本文と同じ内容です (08:16 に更新)。 内容を見る',
+    )
+
+    expectState(
+      {
+        alert: document.querySelector('[role="alert"]')?.textContent ?? null,
+        difference: readDiffRows(),
+        fileRequests: getFileRequestCount(),
+        posts: requests.filter(({ method }) => method === 'POST'),
+      },
+      {
+        alert: null,
+        difference: [],
+        fileRequests: 2,
+        posts: [
+          {
+            method: 'POST',
+            url: '/api/export/sample-site/articles/sample-article',
+            body: {
+              slug: 'sample-entry',
+              content: contentFor(exportedBody),
+              sha: 'fictional-old-sha',
+            },
+          },
+        ],
+      },
+    )
+  })
+
   it('preserves the date in the existing path when the slug changes', async () => {
     const datedDestination: ExportDestination = {
       ...destination,
@@ -2489,30 +2635,57 @@ describe('ArticlePublishContainer', () => {
     ).toEqual('title: "Edited article"\ndate: 2034-08-09')
   })
 
-  it('shows the initial server error and retries the article read', async () => {
+  it('keeps the frontmatter editor mounted while retrying a failed initial article read', async () => {
+    const mdxDestination: ExportDestination = {
+      ...destination,
+      format: 'mdx',
+    }
+    const body = '# Sample body'
+    const exportedBody = await exportArticleBody(body, 'mdx').match(
+      (body) => body,
+      (error) => {
+        throw error
+      },
+    )
+    let resolvePreservedBody: ((value: string) => void) | undefined
+    bodySpellingDelay.promise = new Promise((resolve) => {
+      resolvePreservedBody = resolve
+    })
     fileResponses.push(
       response({ error: 'server failed' }, 500),
       response(fileResponse()),
     )
-    renderPublish()
+    renderPublish({}, { destinations: [mdxDestination], body })
     await waitForText(
       '[role="alert"]',
       '! 公開先を確認できませんでした。GitHub に接続できません。',
     )
-    const failed = document.querySelector('[aria-label="PR"]')?.textContent
+    const editorAfterFailure = document.querySelector('textarea') !== null
     await clickButton('もう一度確認する')
+    await waitForReact(() => {
+      if (!bodySpellingDelay.started) {
+        throw new Error('Waiting for destination spelling comparison')
+      }
+    })
+    const editorWhileComparing = document.querySelector('textarea') !== null
+    act(() => {
+      resolvePreservedBody?.(exportedBody)
+    })
     await waitForButton('PR #14 を更新')
 
     expectState(
       {
-        firstFailure: failed,
+        editorAfterFailure,
+        editorWhileComparing,
+        editorAfterRetry: document.querySelector('textarea') !== null,
         fileRequests: getFileRequestCount(),
         finalAlert:
           document.querySelector('[role="alert"]')?.textContent ?? null,
       },
       {
-        firstFailure:
-          '! 公開先を確認できませんでした。GitHub に接続できません。もう一度確認する',
+        editorAfterFailure: false,
+        editorWhileComparing: true,
+        editorAfterRetry: true,
         fileRequests: 2,
         finalAlert: null,
       },

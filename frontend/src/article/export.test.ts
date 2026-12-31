@@ -134,6 +134,53 @@ describe('exportArticleBody', () => {
     )
   })
 
+  it.each([
+    {
+      name: 'an autolink',
+      source:
+        'https://example.test を見る {/* TODO: https://example.test/b */}',
+      expected:
+        '[https://example.test](https://example.test) を見る {/* TODO: https://example.test/b */}\n',
+    },
+    {
+      name: 'emphasis',
+      source: 'Text {/* TODO: *emphasis* */}',
+      expected: 'Text {/* TODO: *emphasis* */}\n',
+    },
+  ])(
+    'restores a comment before parsing when it contains $name',
+    async ({ source, expected }) => {
+      const result = await exportArticleBody(source, 'mdx', {
+        restoreMdxComments: true,
+      }).match(
+        (value) => value,
+        () => undefined,
+      )
+
+      expect(result).toEqual(expected)
+    },
+  )
+
+  it('does not restore comments inside inline or fenced code', async () => {
+    const source = [
+      'Inline `{/* inline */}` remains code.',
+      '',
+      '```md',
+      '{/* fenced */}',
+      '```',
+    ].join('\n')
+    const restoredResult = await exportArticleBody(source, 'mdx', {
+      restoreMdxComments: true,
+    }).match(
+      (value) => value,
+      () => undefined,
+    )
+
+    expect(restoredResult).toEqual(
+      'Inline `{/* inline */}` remains code.\n\n```md\n{/* fenced */}\n```\n',
+    )
+  })
+
   it('produces MDX accepted by the MDX compiler', async () => {
     const source = [
       '# Title <T>',
