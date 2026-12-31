@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
 import { ArticlePublishView } from '#components/article-publish-view'
+import type { ExportDestination } from '#lib/article-export-api'
 
-const destinations = [
+const destinations: ExportDestination[] = [
   {
     id: 'sample-site',
     repository: 'example/blog',
@@ -11,6 +12,7 @@ const destinations = [
     article_url_template: 'https://blog.example.test/posts/{slug}',
     format: 'markdown',
     frontmatter_template: 'title: {{ title }}\ndate: {{ date }}',
+    frontmatter_fields: [],
   },
   {
     id: 'alternate-site',
@@ -20,8 +22,9 @@ const destinations = [
     article_url_template: null,
     format: 'markdown',
     frontmatter_template: 'title: {{ title }}',
+    frontmatter_fields: [],
   },
-] as const
+]
 
 const openFile = {
   path: 'posts/sample-entry.md',
@@ -211,8 +214,14 @@ export const MissingDate: Story = {
   args: {
     destinations: [
       {
-        ...destinations[0],
+        id: 'sample-site',
+        repository: 'example/blog',
+        base_branch: 'main',
         path_template: 'posts/{date}-{slug}.md',
+        article_url_template: 'https://blog.example.test/posts/{slug}',
+        format: 'markdown',
+        frontmatter_template: 'title: {{ title }}\ndate: {{ date }}',
+        frontmatter_fields: [],
       },
     ],
     frontmatter: 'title: "Sample entry"',

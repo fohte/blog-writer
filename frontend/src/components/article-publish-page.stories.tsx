@@ -2,8 +2,9 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 
 import { ArticlePublishPage } from '#components/article-publish-page'
 import { ArticlePublishView } from '#components/article-publish-view'
+import type { ExportDestination } from '#lib/article-export-api'
 
-const destinations = [
+const destinations: ExportDestination[] = [
   {
     id: 'sample-site',
     repository: 'example/blog',
@@ -12,12 +13,13 @@ const destinations = [
     article_url_template: null,
     format: 'markdown',
     frontmatter_template: 'title: {{ title }}',
+    frontmatter_fields: [],
   },
-] as const
+]
 
 const publishForm = (
   <ArticlePublishView
-    destinations={[...destinations]}
+    destinations={destinations}
     frontmatter={'title: "Sample article"'}
     targetFrontmatter={'title: "Sample article"'}
     response={{

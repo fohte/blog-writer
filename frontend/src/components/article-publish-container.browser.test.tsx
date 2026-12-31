@@ -49,6 +49,7 @@ const destination: ExportDestination = {
   article_url_template: null,
   format: 'markdown',
   frontmatter_template: 'title: {{ title }}\ndate: {{ date }}',
+  frontmatter_fields: [],
 }
 
 const destinations: ExportDestination[] = [destination]
@@ -169,6 +170,11 @@ function renderPublish(
     updateBody(value: string) {
       act(() => {
         setBody(currentDoc, value)
+      })
+    },
+    updateArticle(value: Article) {
+      act(() => {
+        setArticleState?.(value)
       })
     },
   }
@@ -340,6 +346,35 @@ describe('ArticlePublishContainer', () => {
     })
   })
 
+  it('keeps the frontmatter editor mounted while MDX conversion is pending', async () => {
+    const mdxDestination: ExportDestination = {
+      ...destination,
+      format: 'mdx',
+    }
+    fileResponses.push(
+      response(fileResponse({ content: contentFor('# Sample body') })),
+    )
+    const rendered = renderPublish({}, { destinations: [mdxDestination] })
+    await waitForButton('PR #14 を更新')
+    const input = document.querySelector<HTMLTextAreaElement>('textarea')
+    if (input === null) throw new Error('The frontmatter input is missing')
+    input.focus()
+    rendered.updateBody('## Updated body')
+    expect(document.activeElement).toBe(input)
+    expect(document.querySelector('textarea')).toBe(input)
+    expect(input.value).toBe(articleFrontmatter)
+    await waitForReact(() => {
+      if (
+        JSON.stringify(readDiffRows()) !==
+        JSON.stringify(['-# Sample body', '+## Updated body', '+'])
+      ) {
+        throw new Error('Waiting for the converted body')
+      }
+    })
+    expect(readDiffRows()).toEqual(['-# Sample body', '+## Updated body', '+'])
+    expect(document.activeElement).toBe(input)
+  })
+
   it('opens matching pull request contents and keeps edited input focus across the state change', async () => {
     fileResponses.push(
       response(fileResponse({ content: contentFor('# Sample body') })),
@@ -393,9 +428,58 @@ describe('ArticlePublishContainer', () => {
     expect(input.value).toBe(expectedFrontmatter)
     expect(readDiffRows()).toEqual(["+summary: 'Local change'"])
     expect(getFileRequestCount()).toBe(1)
-    expect(settingsUpdates.at(-1)?.settings.exportFrontmatter).toBe(
-      expectedFrontmatter,
+    expect(settingsUpdates).toEqual([
+      {
+        id: 'sample-article',
+        settings: { exportFrontmatter: expectedFrontmatter },
+      },
+    ])
+  })
+
+  it('generates frontmatter from the title until the writer edits it', async () => {
+    const articleWithoutFrontmatter = { ...article }
+    delete articleWithoutFrontmatter.exportFrontmatter
+    const rendered = renderPublish({}, { article: articleWithoutFrontmatter })
+    await waitForButton('PR #14 を更新')
+    const input = document.querySelector<HTMLTextAreaElement>('textarea')
+    if (input === null) throw new Error('The frontmatter input is missing')
+    await waitForReact(() => {
+      if (input.value !== 'title: "Sample article"\ndate: "2026-01-15"') {
+        throw new Error('Waiting for generated frontmatter')
+      }
+    })
+    rendered.updateArticle({
+      ...articleWithoutFrontmatter,
+      title: 'Changed title',
+    })
+    await waitForReact(() => {
+      if (input.value !== 'title: "Changed title"\ndate: "2026-01-15"') {
+        throw new Error('Waiting for the updated generated title')
+      }
+    })
+    await fillTextbox(
+      'frontmatter',
+      'title: "Manual title"\ndate: "2026-01-15"',
     )
+    rendered.updateArticle({
+      ...articleWithoutFrontmatter,
+      title: 'Later title',
+      exportFrontmatter: 'title: "Manual title"\ndate: "2026-01-15"',
+    })
+    await waitForReact(() => {
+      if (input.value !== 'title: "Manual title"\ndate: "2026-01-15"') {
+        throw new Error('Waiting for the saved frontmatter')
+      }
+    })
+
+    expect(settingsUpdates).toEqual([
+      {
+        id: 'sample-article',
+        settings: {
+          exportFrontmatter: 'title: "Manual title"\ndate: "2026-01-15"',
+        },
+      },
+    ])
   })
 
   it('treats a date-only difference as the same content', async () => {
@@ -436,6 +520,37 @@ describe('ArticlePublishContainer', () => {
       label: 'PR #14 を更新',
       disabled: false,
     })
+  })
+
+  it('reads the destination after a missing date is entered', async () => {
+    const datedDestination: ExportDestination = {
+      ...destination,
+      path_template: 'posts/{date}-{slug}.md',
+    }
+    renderPublish(
+      { exportFrontmatter: 'title: "Sample article"' },
+      { destinations: [datedDestination] },
+    )
+    await waitForButton('PR を作成')
+    expect(getFileRequestCount()).toBe(0)
+
+    await fillTextbox(
+      'frontmatter',
+      'title: "Sample article"\ndate: "2026-01-15"',
+    )
+    await waitForButton('PR #14 を更新')
+
+    expect(
+      requests.filter(
+        ({ method, url }) => method === 'GET' && !url.includes('/preview?'),
+      ),
+    ).toEqual([
+      {
+        method: 'GET',
+        url: '/api/export/sample-site/articles/sample-article?slug=sample-entry&date=2026-01-15',
+        body: null,
+      },
+    ])
   })
 
   it('does not fetch GitHub again while the article body or frontmatter changes', async () => {
@@ -497,9 +612,12 @@ describe('ArticlePublishContainer', () => {
         body: null,
       },
     ])
-    expect(settingsUpdates.at(-1)?.settings.exportDestinationId).toBe(
-      'alternate-site',
-    )
+    expect(settingsUpdates).toEqual([
+      {
+        id: 'sample-article',
+        settings: { exportDestinationId: 'alternate-site' },
+      },
+    ])
   })
 
   it('sends the same content shown in the diff and refreshes GitHub after publishing', async () => {
@@ -573,6 +691,36 @@ describe('ArticlePublishContainer', () => {
     expect(settingsUpdates.map(({ settings }) => settings)).toEqual([])
   })
 
+  it('shows a retryable error when the pull request update fails', async () => {
+    postResponses.push(response({ error: 'server failed' }, 500))
+    renderPublish()
+    await waitForButton('PR #14 を更新')
+    await clickButton('PR #14 を更新')
+    await waitForText(
+      '[role="alert"]',
+      'PR を作成できませんでした: server failed',
+    )
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      'PR を作成できませんでした: server failed',
+    )
+    expect(buttonState('PR #14 を更新')).toEqual({
+      label: 'PR #14 を更新',
+      disabled: false,
+    })
+    expect(requests.filter(({ method }) => method === 'POST')).toEqual([
+      {
+        method: 'POST',
+        url: '/api/export/sample-site/articles/sample-article',
+        body: {
+          slug: 'sample-entry',
+          content: contentFor('# Sample body'),
+          sha: 'fictional-old-sha',
+        },
+      },
+    ])
+  })
+
   it('refreshes the latest file after a 409 and shows the new difference', async () => {
     fileResponses.push(
       response(fileResponse()),
@@ -588,7 +736,17 @@ describe('ArticlePublishContainer', () => {
     )
 
     expect(getFileRequestCount()).toBe(2)
-    expect(requests.filter(({ method }) => method === 'POST')).toHaveLength(1)
+    expect(requests.filter(({ method }) => method === 'POST')).toEqual([
+      {
+        method: 'POST',
+        url: '/api/export/sample-site/articles/sample-article',
+        body: {
+          slug: 'sample-entry',
+          content: contentFor('# Sample body'),
+          sha: 'fictional-old-sha',
+        },
+      },
+    ])
     expect(readDiffRows()).toEqual(['-Concurrent body', '+# Sample body'])
     expect(buttonState('PR #14 を更新')).toEqual({
       label: 'PR #14 を更新',
@@ -597,6 +755,91 @@ describe('ArticlePublishContainer', () => {
     expect(document.querySelector('[role="alert"]')?.textContent).toBe(
       '公開先のファイルが変更されています。最新の差分を取り直しました。',
     )
+  })
+
+  it('keeps the latest slug response when an older read finishes later', async () => {
+    let resolveFirstSlugResponse: ((response: Response) => void) | undefined
+    fileResponses.push(
+      response(fileResponse()),
+      response(
+        fileResponse({
+          path: 'posts/latest-entry.md',
+          content: contentFor('Latest remote body'),
+          sha: 'fictional-latest-sha',
+        }),
+      ),
+    )
+    renderPublish()
+    await waitForButton('PR #14 を更新')
+
+    pendingFileResponse = new Promise<Response>((resolve) => {
+      resolveFirstSlugResponse = resolve
+    })
+    await clickButton('slug を変更')
+    await fillTextbox('slug', 'earlier-entry')
+    await act(async () => userEvent.keyboard('{Enter}'))
+    await waitForReact(() => {
+      if (getFileRequestCount() !== 2)
+        throw new Error('Waiting for the first slug read')
+    })
+
+    await clickButton('slug を変更')
+    await fillTextbox('slug', 'latest-entry')
+    await act(async () => userEvent.keyboard('{Enter}'))
+    await waitForReact(() => {
+      if (
+        getFileRequestCount() !== 3 ||
+        readDiffRows()[0] !== '-Latest remote body'
+      ) {
+        throw new Error('Waiting for the latest slug read')
+      }
+    })
+    act(() => {
+      resolveFirstSlugResponse?.(
+        Response.json(
+          fileResponse({
+            path: 'posts/earlier-entry.md',
+            content: contentFor('Stale remote body'),
+            sha: 'fictional-stale-sha',
+          }),
+        ),
+      )
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(readDiffRows()).toEqual(['-Latest remote body', '+# Sample body'])
+    fileResponses.push(
+      response(
+        fileResponse({
+          path: 'posts/latest-entry.md',
+          content: contentFor('# Sample body'),
+          sha: 'fictional-published-sha',
+        }),
+      ),
+    )
+    await clickButton('PR #14 を更新')
+    await waitForReact(() => {
+      if (requests.filter(({ method }) => method === 'POST').length !== 1) {
+        throw new Error('Waiting for the pull request update')
+      }
+    })
+
+    expect(requests.filter(({ method }) => method === 'POST')).toEqual([
+      {
+        method: 'POST',
+        url: '/api/export/sample-site/articles/sample-article',
+        body: {
+          slug: 'latest-entry',
+          content: contentFor('# Sample body'),
+          sha: 'fictional-latest-sha',
+        },
+      },
+    ])
+    expect(settingsUpdates).toEqual([
+      { id: 'sample-article', settings: { exportSlug: 'earlier-entry' } },
+      { id: 'sample-article', settings: { exportSlug: 'latest-entry' } },
+    ])
   })
 
   it('clears the 409 message when the refreshed file already matches', async () => {
@@ -675,9 +918,61 @@ describe('ArticlePublishContainer', () => {
         body: null,
       },
     ])
-    expect(settingsUpdates.at(-1)?.settings).toEqual({
-      exportSlug: 'other-entry',
-    })
+    expect(settingsUpdates).toEqual([
+      { id: 'sample-article', settings: { exportSlug: 'other-entry' } },
+    ])
+  })
+
+  it('sends the path date from the existing article file', async () => {
+    const datedDestination: ExportDestination = {
+      ...destination,
+      path_template: 'posts/{date}/{slug}.md',
+    }
+    fileResponses.push(
+      response(
+        fileResponse({
+          path: 'posts/2031-01-02/sample-entry.md',
+          content: contentFor(
+            'Old body',
+            'title: "Sample article"\ndate: 2032-04-09',
+          ),
+          sha: 'fictional-dated-sha',
+        }),
+      ),
+      response(
+        fileResponse({
+          path: 'posts/2031-01-02/sample-entry.md',
+          content: contentFor(
+            '# Sample body',
+            'title: "Sample article"\ndate: 2031-01-02',
+          ),
+          sha: 'fictional-dated-sha',
+        }),
+      ),
+    )
+    renderPublish({}, { destinations: [datedDestination] })
+    await waitForButton('PR #14 を更新')
+    await clickButton('PR #14 を更新')
+    await waitForText(
+      'section[aria-label="PR"] p',
+      'PR #14 は本文と同じ内容です (08:16 に更新)。 内容を見る',
+    )
+
+    expect(requests.filter(({ method }) => method === 'POST')).toEqual([
+      {
+        method: 'POST',
+        url: '/api/export/sample-site/articles/sample-article',
+        body: {
+          date: '2031-01-02',
+          slug: 'sample-entry',
+          content: contentFor(
+            '# Sample body',
+            'title: "Sample article"\ndate: 2031-01-02',
+          ),
+          sha: 'fictional-dated-sha',
+        },
+      },
+    ])
   })
 
   it('shows the initial server error and retries the article read', async () => {
@@ -752,7 +1047,7 @@ describe('ArticlePublishContainer', () => {
     })
   })
 
-  it('polls preview builds every fifteen seconds and stops after the screen closes', async () => {
+  it('stops polling after the preview becomes ready', async () => {
     const previewDestination: ExportDestination = {
       ...destination,
       article_url_template: 'https://blog.example.test/posts/{slug}',
@@ -789,20 +1084,49 @@ describe('ArticlePublishContainer', () => {
       .find((text) =>
         text.includes('preview は、いま PR に入っている内容です。'),
       )
-    const requestsBeforeClose = requests.length
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000)
+    })
+
+    expect(requests.filter(({ url }) => url.includes('/preview?'))).toEqual([
+      {
+        method: 'GET',
+        url: '/api/export/sample-site/articles/sample-article/preview?slug=sample-entry',
+        body: null,
+      },
+      {
+        method: 'GET',
+        url: '/api/export/sample-site/articles/sample-article/preview?slug=sample-entry',
+        body: null,
+      },
+    ])
+    expect(previewLinkTarget).toBe('_blank')
+    expect(successCopy).toBe('preview は、いま PR に入っている内容です。')
+    expect(requests.length).toBe(3)
+  })
+
+  it('stops polling after the publishing screen closes during a preview build', async () => {
+    const previewDestination: ExportDestination = {
+      ...destination,
+      article_url_template: 'https://blog.example.test/posts/{slug}',
+    }
+    previewResponses.push(response({ preview: { status: 'building' } }))
+    renderPublish({}, { destinations: [previewDestination] })
+    await waitForButton('◐ preview を作成中')
     act(() => root?.unmount())
     root = undefined
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000)
     })
 
-    expect(
-      requests.filter(({ url }) => url.includes('/preview?')),
-    ).toHaveLength(2)
-    expect(previewLinkTarget).toBe('_blank')
-    expect(successCopy).toBe('preview は、いま PR に入っている内容です。')
-    expect(requests.length).toBe(requestsBeforeClose)
-    expect(requestsBeforeClose).toBe(3)
+    expect(requests.filter(({ url }) => url.includes('/preview?'))).toEqual([
+      {
+        method: 'GET',
+        url: '/api/export/sample-site/articles/sample-article/preview?slug=sample-entry',
+        body: null,
+      },
+    ])
+    expect(requests.length).toBe(2)
   })
 
   it('shows no preview controls when the preview API returns null', async () => {
@@ -821,9 +1145,13 @@ describe('ArticlePublishContainer', () => {
       }
     })
 
-    expect(
-      requests.filter(({ url }) => url.includes('/preview?')),
-    ).toHaveLength(1)
+    expect(requests.filter(({ url }) => url.includes('/preview?'))).toEqual([
+      {
+        method: 'GET',
+        url: '/api/export/sample-site/articles/sample-article/preview?slug=sample-entry',
+        body: null,
+      },
+    ])
     expect(
       [...document.querySelectorAll('button, a, p')]
         .map(({ textContent }) => textContent)
@@ -853,9 +1181,18 @@ describe('ArticlePublishContainer', () => {
       }
     })
 
-    expect(
-      requests.filter(({ url }) => url.includes('/preview?')),
-    ).toHaveLength(2)
+    expect(requests.filter(({ url }) => url.includes('/preview?'))).toEqual([
+      {
+        method: 'GET',
+        url: '/api/export/sample-site/articles/sample-article/preview?slug=sample-entry',
+        body: null,
+      },
+      {
+        method: 'GET',
+        url: '/api/export/sample-site/articles/sample-article/preview?slug=sample-entry',
+        body: null,
+      },
+    ])
     expect(buttonState('◐ preview を作成中')).toEqual({
       label: '◐ preview を作成中',
       disabled: true,
@@ -892,5 +1229,17 @@ describe('ArticlePublishContainer', () => {
       document.querySelector('section[aria-label="PR"] > div > span')
         ?.textContent,
     ).toBe('✓')
+  })
+
+  it('creates a new pull request when the published pull request is merged', async () => {
+    fileResponses.push(response(fileResponse({ pull_request: mergedPull })))
+    renderPublish()
+    await waitForButton('PR を作成')
+
+    expect(buttonState('PR を作成')).toEqual({
+      label: 'PR を作成',
+      disabled: false,
+    })
+    expect(buttonState('PR #14 を更新')).toBeNull()
   })
 })

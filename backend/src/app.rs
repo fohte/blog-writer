@@ -426,6 +426,18 @@ mod tests {
         path_template: &str,
         article_url_template: Option<&str>,
     ) -> AppState {
+        state_with_export_path_url_and_frontmatter_fields(
+            path_template,
+            article_url_template,
+            Vec::new(),
+        )
+    }
+
+    fn state_with_export_path_url_and_frontmatter_fields(
+        path_template: &str,
+        article_url_template: Option<&str>,
+        frontmatter_fields: Vec<crate::config::FrontmatterField>,
+    ) -> AppState {
         AppState::new(
             Some(ExportConfig {
                 destinations: vec![ExportDestination {
@@ -436,6 +448,7 @@ mod tests {
                     article_url_template: article_url_template.map(str::to_owned),
                     format: ExportFormat::Mdx,
                     frontmatter_template: "title: {{ title }}".to_owned(),
+                    frontmatter_fields,
                     ogp_json_path: None,
                 }],
                 octo_sts_url: "https://sts.example".to_owned(),
@@ -546,18 +559,55 @@ mod tests {
     }
 
     #[rstest]
-    #[case::without_article_url_template(None, Value::Null)]
+    #[case::without_article_url_template(None, Value::Null, Vec::new(), json!([]))]
     #[case::with_article_url_template(
         Some("https://writer.example/posts/{slug}"),
-        json!("https://writer.example/posts/{slug}")
+        json!("https://writer.example/posts/{slug}"),
+        Vec::new(),
+        json!([])
+    )]
+    #[case::with_frontmatter_fields(
+        None,
+        Value::Null,
+        vec![
+            crate::config::FrontmatterField {
+                key: "sample-field-one".to_owned(),
+                label: "Sample field one".to_owned(),
+                field_type: crate::config::FrontmatterFieldType::Text,
+                directory: None,
+            },
+            crate::config::FrontmatterField {
+                key: "sample-field-two".to_owned(),
+                label: "Sample field two".to_owned(),
+                field_type: crate::config::FrontmatterFieldType::List,
+                directory: None,
+            },
+            crate::config::FrontmatterField {
+                key: "sample-image".to_owned(),
+                label: "Sample image".to_owned(),
+                field_type: crate::config::FrontmatterFieldType::Image,
+                directory: Some("sample/media".to_owned()),
+            },
+        ],
+        json!([
+            { "key": "sample-field-one", "label": "Sample field one", "type": "text" },
+            { "key": "sample-field-two", "label": "Sample field two", "type": "list" },
+            { "key": "sample-image", "label": "Sample image", "type": "image" }
+        ])
     )]
     #[tokio::test]
     async fn lists_configured_export_destinations(
         #[case] article_url_template: Option<&str>,
         #[case] expected_article_url_template: Value,
+        #[case] frontmatter_fields: Vec<crate::config::FrontmatterField>,
+        #[case] expected_frontmatter_fields: Value,
     ) {
         let response = router(
-            state_with_export_path_and_url("posts/{slug}.mdx", article_url_template),
+            state_with_export_path_url_and_frontmatter_fields(
+                "posts/{slug}.mdx",
+                article_url_template,
+                frontmatter_fields,
+            ),
             policy(),
         )
         .oneshot(
@@ -587,7 +637,8 @@ mod tests {
                         "path_template": "posts/{slug}.mdx",
                         "article_url_template": expected_article_url_template,
                         "format": "mdx",
-                        "frontmatter_template": "title: {{ title }}"
+                        "frontmatter_template": "title: {{ title }}",
+                        "frontmatter_fields": expected_frontmatter_fields
                     }]
                 })
             )

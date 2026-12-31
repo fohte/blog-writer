@@ -749,6 +749,7 @@ mod tests {
             article_url_template: Some("https://writer.example/posts/{date}/{slug}".to_owned()),
             format: ExportFormat::Mdx,
             frontmatter_template: String::new(),
+            frontmatter_fields: Vec::new(),
             ogp_json_path: None,
         }
     }

@@ -25,6 +25,17 @@ export class ExportConflictError extends ExportApiError {
   }
 }
 
+function isFrontmatterField(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value['key'] === 'string' &&
+    typeof value['label'] === 'string' &&
+    (value['type'] === 'text' ||
+      value['type'] === 'list' ||
+      value['type'] === 'image')
+  )
+}
+
 function isDestinationList(
   value: unknown,
 ): value is components['schemas']['DestinationListResponse'] {
@@ -38,6 +49,8 @@ function isDestinationList(
         typeof destination['repository'] === 'string' &&
         typeof destination['base_branch'] === 'string' &&
         typeof destination['path_template'] === 'string' &&
+        Array.isArray(destination['frontmatter_fields']) &&
+        destination['frontmatter_fields'].every(isFrontmatterField) &&
         (destination['format'] === 'markdown' ||
           destination['format'] === 'mdx') &&
         typeof destination['frontmatter_template'] === 'string',
