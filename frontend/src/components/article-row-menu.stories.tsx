@@ -21,3 +21,8 @@ export const Open: Story = {
   name: 'the open menu offers duplicating and trashing and says how long the trash keeps an article.',
   args: { defaultOpen: true },
 }
+
+export const DuplicateDisabled: Story = {
+  name: 'the open menu of an article that cannot be opened dims duplicating.',
+  args: { defaultOpen: true, duplicateDisabled: true },
+}

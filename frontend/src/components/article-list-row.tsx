@@ -10,6 +10,8 @@ export interface ArticleListRowProps {
   syncLabel?: string | undefined
   /** Replaces the summary while a copy of this article waits for its content. */
   duplicating?: boolean | undefined
+  /** The article cannot be opened: the browser is offline and it is not on this device. */
+  unavailable?: boolean | undefined
   onOpen: () => void
   onDuplicate: () => void
   onTrash: () => void
@@ -29,17 +31,21 @@ export function ArticleListRow({
   publicationLabel,
   syncLabel,
   duplicating = false,
+  unavailable = false,
   onOpen,
   onDuplicate,
   onTrash,
 }: ArticleListRowProps) {
-  const shownSummary = duplicating ? undefined : summary
+  const shownSummary = duplicating || unavailable ? undefined : summary
 
   return (
-    <li className="relative flex flex-wrap items-baseline gap-x-4 gap-y-1.5 border-b border-border px-2 py-4 hover:bg-card">
+    <li
+      className={`relative flex flex-wrap items-baseline gap-x-4 gap-y-1.5 border-b border-border px-2 py-4 ${unavailable ? '' : 'hover:bg-card'}`}
+    >
       {/* The pseudo-element stretches the button over the row so the whole row opens the article. */}
       <button
-        className="min-w-0 grow basis-88 text-left text-base font-bold wrap-anywhere outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:outline-ring"
+        className="min-w-0 grow basis-88 text-left text-base font-bold wrap-anywhere outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:outline-ring disabled:text-muted-foreground"
+        disabled={unavailable}
         onClick={onOpen}
         type="button"
       >
@@ -63,6 +69,11 @@ export function ArticleListRow({
           {syncLabel}
         </span>
       ) : null}
+      {unavailable ? (
+        <span className="font-mono text-xs text-muted-foreground">
+          開けません
+        </span>
+      ) : null}
       {duplicating ? (
         <span className="font-mono text-xs text-muted-foreground-strong">
           ◐ 複製中
@@ -74,7 +85,11 @@ export function ArticleListRow({
           {formatLocalDate(createdAt)}
         </time>
       </span>
-      <ArticleRowMenu onDuplicate={onDuplicate} onTrash={onTrash} />
+      <ArticleRowMenu
+        duplicateDisabled={unavailable}
+        onDuplicate={onDuplicate}
+        onTrash={onTrash}
+      />
     </li>
   )
 }

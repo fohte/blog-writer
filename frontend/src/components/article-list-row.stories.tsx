@@ -32,3 +32,8 @@ export const Duplicating: Story = {
   name: 'the row says a copy is in progress in place of its counts.',
   args: { duplicating: true },
 }
+
+export const Unavailable: Story = {
+  name: 'the row is dimmed and says the article cannot be opened, without its counts.',
+  args: { unavailable: true, publicationLabel: '公開済み' },
+}

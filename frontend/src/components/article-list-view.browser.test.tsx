@@ -34,6 +34,7 @@ function renderList(
       <ArticleListView
         canCreate
         offline={false}
+        isArticleOnDevice={() => true}
         onCreateArticle={() => {}}
         onDuplicateArticle={() => {}}
         onLoginAgain={() => {}}
@@ -306,6 +307,101 @@ describe('article list duplication', () => {
       alert: '! 「First」を複製できませんでした。',
       retry: 'もう一度複製する',
       calls: [['first']],
+    })
+  })
+})
+
+describe('article list while offline', () => {
+  it.each<[string, boolean, string[]]>([
+    [
+      'marks the articles that are not on this device',
+      true,
+      [
+        'Second公開済み開けません作成 2026-01-16⋯',
+        'Firstメモ 3 · 本文なし未同期作成 2026-01-15⋯',
+      ],
+    ],
+    [
+      'shows every row as usual once back online',
+      false,
+      [
+        'Secondメモ 3 · 本文なし公開済み未同期作成 2026-01-16⋯',
+        'Firstメモ 3 · 本文なし未同期作成 2026-01-15⋯',
+      ],
+    ],
+  ])('%s', (_name, offline, expected) => {
+    renderList({
+      articles: [
+        firstArticle,
+        { ...secondArticle, exportDestinationId: 'sample-site' },
+      ],
+      offline,
+      isArticleOnDevice: (id) => id === 'first',
+      statuses: { first: 'unsynced', second: 'unsynced' },
+      readArticleSummary: () => ({
+        memoCount: 3,
+        bodyIsEmpty: true,
+        proposalCount: 0,
+      }),
+      readArticlePull: (destinationId, articleId) =>
+        destinationId === 'sample-site'
+          ? {
+              article_id: articleId,
+              number: 14,
+              state: 'merged',
+              url: 'https://github.com/example/site/pull/14',
+              published: true,
+            }
+          : undefined,
+    })
+
+    expect(readRows()).toEqual(expected)
+  })
+
+  it('opens and duplicates nothing from an unavailable row, but still trashes it', () => {
+    const onOpenArticle = vi.fn<(id: string) => void>()
+    const onDuplicateArticle = vi.fn<(id: string) => void>()
+    const onTrashArticle = vi.fn<(id: string) => void>()
+    renderList({
+      articles: [firstArticle],
+      offline: true,
+      isArticleOnDevice: () => false,
+      onOpenArticle,
+      onDuplicateArticle,
+      onTrashArticle,
+    })
+    const click = (element: Element | null | undefined) => {
+      act(() => {
+        if (element instanceof HTMLElement) element.click()
+      })
+    }
+    const title = host.querySelector('main li button')
+    const readItems = () => [...document.querySelectorAll('[role="menuitem"]')]
+    click(title)
+    click(host.querySelector('[aria-label="記事の操作"]'))
+    const disabledItems = readItems().map((item) => [
+      item.textContent,
+      item.getAttribute('aria-disabled'),
+    ])
+    click(readItems()[0])
+    click(readItems()[1])
+
+    const readResult = () => ({
+      titleDisabled: title instanceof HTMLButtonElement && title.disabled,
+      disabledItems,
+      opened: onOpenArticle.mock.calls,
+      duplicated: onDuplicateArticle.mock.calls,
+      trashed: onTrashArticle.mock.calls,
+    })
+    expect(readResult()).toEqual({
+      titleDisabled: true,
+      disabledItems: [
+        ['複製', 'true'],
+        ['ゴミ箱へ移す', 'false'],
+      ],
+      opened: [],
+      duplicated: [],
+      trashed: [['first']],
     })
   })
 })
