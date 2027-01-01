@@ -89,6 +89,11 @@ const openPull: ArticlePull = {
   state: 'open',
   published: false,
 }
+const publishedPull: ArticlePull = {
+  ...openPull,
+  state: 'merged',
+  published: true,
+}
 
 const synced =
   '---\ntitle: "Sample article"\nsummary: "Old summary"\n---\n\nFirst line'
@@ -374,7 +379,7 @@ describe('the notice of changes on GitHub in the editor', () => {
     { name: 'an open pull request', pull: openPull, reads: 1 },
     {
       name: 'a published article',
-      pull: { ...openPull, state: 'merged' as const, published: true },
+      pull: publishedPull,
       reads: 1,
     },
     {
@@ -618,8 +623,12 @@ describe('the notice of changes on GitHub in the editor', () => {
     })
   })
 
-  async function importAndUndo(destinationFormat: ExportDestination['format']) {
+  async function importAndUndo(
+    destinationFormat: ExportDestination['format'],
+    pull: ArticlePull,
+  ) {
     format = destinationFormat
+    pulls = [pull]
     await renderApp()
     await waitForNotice(githubNotice)
     const before = readArticle()
@@ -633,10 +642,26 @@ describe('the notice of changes on GitHub in the editor', () => {
     return { before, imported, restored: readArticle(), fileReads }
   }
 
-  it.each(['markdown', 'mdx'] as const)(
-    'imports the changes and restores them on undo for %s',
-    async (destinationFormat) => {
-      expect(await importAndUndo(destinationFormat)).toEqual({
+  it.each([
+    {
+      name: 'an open pull request in markdown',
+      destinationFormat: 'markdown' as const,
+      pull: openPull,
+    },
+    {
+      name: 'an open pull request in mdx',
+      destinationFormat: 'mdx' as const,
+      pull: openPull,
+    },
+    {
+      name: 'a published article',
+      destinationFormat: 'markdown' as const,
+      pull: publishedPull,
+    },
+  ])(
+    'imports the changes and restores them on undo for $name',
+    async ({ destinationFormat, pull }) => {
+      expect(await importAndUndo(destinationFormat, pull)).toEqual({
         before: originalArticle,
         imported: importedArticle,
         restored: originalArticle,
