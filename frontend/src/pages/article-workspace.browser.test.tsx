@@ -637,40 +637,39 @@ describe('article counts', () => {
   }
 
   it('prefers the counts of an article open in this tab over the server counts', async () => {
-    const published: Article = {
-      id: 'published',
-      title: 'A published article',
-      createdAt: Date.UTC(2026, 0, 5),
-      exportDestinationId: 'sample-site',
-      exportSlug: 'published-entry',
-    }
     vi.stubGlobal('fetch', () =>
       Promise.resolve(
         Response.json({
-          articles: ['newer', 'older', published.id].map(serverCounts),
+          articles: [serverCounts('newer'), serverCounts('older')],
         }),
       ),
     )
 
-    renderWithCounts([...articles, published], (_destinationId, articleId) =>
-      articleId === published.id
-        ? {
-            article_id: articleId,
-            number: 14,
-            state: 'merged',
-            url: 'https://github.com/example/site/pull/14',
-            published: true,
-          }
-        : undefined,
+    renderWithCounts()
+
+    await vi.waitFor(() => {
+      expect(readCounts()).toEqual([localLabels, serverLabels])
+    })
+  })
+
+  it('leaves slug suggestions out of the server count of a published article', async () => {
+    vi.stubGlobal('fetch', () =>
+      Promise.resolve(Response.json({ articles: [serverCounts('older')] })),
+    )
+
+    renderWithCounts(
+      [{ ...olderArticle, exportDestinationId: 'sample-site' }],
+      () => ({
+        article_id: olderArticle.id,
+        number: 14,
+        state: 'merged',
+        url: 'https://github.com/example/site/pull/14',
+        published: true,
+      }),
     )
 
     await vi.waitFor(() => {
-      expect(readCounts()).toEqual([
-        localLabels,
-        // The slug of a published article is locked, so its slug suggestions are left out.
-        ['提案 3', 'メモ 3 · 本文なし'],
-        serverLabels,
-      ])
+      expect(readCounts()).toEqual([['提案 3', 'メモ 3 · 本文なし']])
     })
   })
 
