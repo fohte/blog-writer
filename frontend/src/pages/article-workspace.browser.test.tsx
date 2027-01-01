@@ -635,6 +635,10 @@ describe('article counts', () => {
     listedArticles = articles,
     readArticlePull?: ArticleWorkspaceProps['readArticlePull'],
   ) => {
+    // Both are on this device, so that going offline only affects the counts.
+    syncedAt = Object.fromEntries(
+      articles.map(({ id }) => [id, Date.UTC(2026, 0, 2)]),
+    )
     renderWorkspace(listedArticles, readArticlePull, undefined, undefined, {
       getArticleSummary: readLocalSummary,
     })

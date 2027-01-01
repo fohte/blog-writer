@@ -317,6 +317,7 @@ describe('article list while offline', () => {
       'marks the articles that are not on this device',
       true,
       [
+        'Third開けません作成 2026-01-17⋯',
         'Second公開済み外部で変更あり開けません作成 2026-01-16⋯',
         'First提案 5メモ 3 · 本文なし未同期作成 2026-01-15⋯',
       ],
@@ -325,6 +326,7 @@ describe('article list while offline', () => {
       'shows every row as usual once back online',
       false,
       [
+        'Third提案 5メモ 3 · 本文なし同期中作成 2026-01-17⋯',
         'Second提案 5メモ 3 · 本文なし公開済み外部で変更あり作成 2026-01-16⋯',
         'First提案 5メモ 3 · 本文なし未同期作成 2026-01-15⋯',
       ],
@@ -338,10 +340,15 @@ describe('article list while offline', () => {
           exportDestinationId: 'sample-site',
           syncFileStatus: 'external_changed',
         },
+        {
+          id: 'third',
+          title: 'Third',
+          createdAt: Date.UTC(2026, 0, 17, 9),
+        },
       ],
       offline,
       isArticleOnDevice: (id) => id === 'first',
-      statuses: { first: 'unsynced', second: 'unsynced' },
+      statuses: { first: 'unsynced', second: 'unsynced', third: 'syncing' },
       readArticleSummary: () => ({
         memoCount: 3,
         bodyIsEmpty: true,
