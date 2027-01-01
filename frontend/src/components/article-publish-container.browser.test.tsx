@@ -4292,20 +4292,58 @@ describe('ArticlePublishContainer', () => {
   })
 
   it('keeps the publication section exclusive when the article changes during a running publication', async () => {
+    const mdxDestination: ExportDestination = {
+      ...destination,
+      format: 'mdx',
+    }
+    const changedBody = '# Changed while CI is running'
+    const exportedChangedBody = await exportArticleBody(
+      changedBody,
+      'mdx',
+    ).match(
+      (body) => body,
+      (error) => {
+        throw error
+      },
+    )
     fileResponses.push(
       response(fileResponse({ content: contentFor('# Sample body') })),
     )
-    const view = renderPublish(
+    renderPublish(
       {},
       {
+        destinations: [mdxDestination],
+        body: '# Sample body',
         article: {
           ...article,
           publication: publicationState({ stage: 'ci_wait' }),
         },
       },
     )
-    await waitForText('section[aria-label="本番公開"] h2', '本番公開しています')
-    view.updateBody('# Changed while CI is running')
+    await waitForText(
+      'section[aria-label="PR"] p',
+      'PR #14 は本文と同じ内容です (08:16 に更新)。公開が終わるまで更新できません。',
+    )
+    let resolvePreservedBody: ((value: string) => void) | undefined
+    bodySpellingDelay.promise = new Promise((resolve) => {
+      resolvePreservedBody = resolve
+    })
+    bodySpellingDelay.started = false
+    const currentDoc = doc
+    if (currentDoc === undefined) throw new Error('Expected the article doc')
+    await act(async () => {
+      setBody(currentDoc, changedBody)
+      await Promise.resolve()
+    })
+    await waitForReact(() => {
+      if (!bodySpellingDelay.started) {
+        throw new Error('Waiting for destination spelling comparison')
+      }
+    })
+    await act(async () => {
+      resolvePreservedBody?.(exportedChangedBody)
+      await bodySpellingDelay.promise
+    })
     await waitForText(
       'section[aria-label="PR"] p',
       'PR #14 は公開が終わるまで更新できません。',
@@ -4427,20 +4465,15 @@ describe('ArticlePublishContainer', () => {
     },
   )
 
-  it('shows only the waiting state when the article comparison is unavailable', async () => {
+  it('shows only the waiting state when the ready article target becomes invalid', async () => {
     fileResponses.push(response(fileResponse()))
-    let resolveFileResponse: ((response: Response) => void) | undefined
     const view = renderPublish()
     await waitForButton('PR #14 を更新')
-    pendingFileResponse = new Promise<Response>((resolve) => {
-      resolveFileResponse = resolve
-    })
-    view.updateArticle({ ...article, exportSlug: 'changed-entry' })
-    await waitForReact(() => {
-      if (getFileRequestCount() !== 2) {
-        throw new Error('Waiting for the second article file check')
-      }
-    })
+    view.updateArticle({ ...article, exportSlug: 'invalid slug' })
+    await waitForText(
+      '[role="alert"]',
+      '! 英数字と . _ - だけを使えます。先頭は英数字にしてください。',
+    )
     await waitForText(
       'section[aria-label="本番公開"] p',
       'PR をマージして、読者が見られるようにします。',
@@ -4462,6 +4495,8 @@ describe('ArticlePublishContainer', () => {
         ].map(({ textContent, disabled }) => ({ text: textContent, disabled })),
         publishButton: buttonState('本番公開する'),
         retryButton: buttonState('もう一度公開する'),
+        fileRequests: getFileRequestCount(),
+        slugError: document.querySelector('[role="alert"]')?.textContent,
       },
       {
         badge: '2',
@@ -4470,12 +4505,11 @@ describe('ArticlePublishContainer', () => {
         buttons: [],
         publishButton: null,
         retryButton: null,
+        fileRequests: 1,
+        slugError:
+          '! 英数字と . _ - だけを使えます。先頭は英数字にしてください。',
       },
     )
-
-    act(() => {
-      resolveFileResponse?.(Response.json(fileResponse()))
-    })
   })
 
   it('does not link to the article URL while a publication is running', async () => {
@@ -4512,6 +4546,14 @@ describe('ArticlePublishContainer', () => {
       },
     )
     await waitForText('section[aria-label="本番公開"] h2', '本番公開しています')
+    await waitForReact(() => {
+      if (
+        readPublicationMessage() !==
+        '2031-01-02 14:05 (+09:00) に公開しました。'
+      ) {
+        throw new Error('Waiting for the published article response')
+      }
+    })
 
     expectState(
       {

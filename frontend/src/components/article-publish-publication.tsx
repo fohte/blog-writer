@@ -163,7 +163,7 @@ export function ArticlePublishPublication({
     <section aria-label="本番公開" className="flex gap-3 md:gap-4">
       <span
         aria-hidden="true"
-        className={`relative z-10 flex size-6 shrink-0 items-center justify-center border font-mono text-xs font-bold ${active ? 'article-publish-active-step border-foreground' : completed ? 'border-muted-foreground-strong bg-background text-foreground' : articleChangedFailure ? 'border-foreground bg-background text-foreground' : unavailable || waiting ? 'border-muted-foreground-strong bg-background text-muted-foreground-ghost' : 'border-foreground bg-foreground text-background'}`}
+        className={`relative z-10 flex size-6 shrink-0 items-center justify-center border font-mono text-xs font-bold ${active ? 'article-publish-active-step border-foreground' : completed ? 'border-muted-foreground-strong bg-background text-foreground' : articleChangedFailure ? 'border-foreground bg-background text-foreground' : unavailable || waiting ? 'border-muted-foreground-ghost bg-background text-muted-foreground-strong' : 'border-foreground bg-foreground text-background'}`}
       >
         {completed ? '✓' : '2'}
       </span>
@@ -377,7 +377,7 @@ function ProgressStep({
   const pending = !complete && !current
   return (
     <li
-      className={`flex gap-2.5 text-sm leading-relaxed ${pending ? 'text-muted-foreground-ghost' : ''}`}
+      className={`flex gap-2.5 text-sm leading-relaxed ${pending ? 'text-muted-foreground-strong' : ''}`}
     >
       <span aria-hidden="true" className="w-3.5 shrink-0 font-mono">
         {complete ? '✓' : current ? '◐' : '○'}
