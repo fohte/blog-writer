@@ -57,6 +57,43 @@
         }
       }
     },
+    "/api/articles/summaries": {
+      "get": {
+        "operationId": "summarize_articles",
+        "responses": {
+          "200": {
+            "description": "Counts for each article, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArticleSummariesResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Reading articles failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Synchronization is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/articles/{article_id}/file-sync": {
       "get": {
         "operationId": "get_article_file",
@@ -1471,6 +1508,39 @@
   },
   "components": {
     "schemas": {
+      "ArticleCounts": {
+        "type": "object",
+        "required": [
+          "id",
+          "memo_count",
+          "body_is_empty",
+          "proposal_count",
+          "slug_only_proposal_count"
+        ],
+        "properties": {
+          "body_is_empty": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "memo_count": {
+            "type": "integer",
+            "description": "Memos that are not dismissed.",
+            "minimum": 0
+          },
+          "proposal_count": {
+            "type": "integer",
+            "description": "Suggestions the editor would offer: pending body, title, and slug suggestions that still\napply and change something.",
+            "minimum": 0
+          },
+          "slug_only_proposal_count": {
+            "type": "integer",
+            "description": "The part of `proposal_count` that disappears while the slug is locked.",
+            "minimum": 0
+          }
+        }
+      },
       "ArticleFilePullRequest": {
         "type": "object",
         "required": ["number", "url", "state"],
@@ -1662,6 +1732,18 @@
       "ArticlePullState": {
         "type": "string",
         "enum": ["open", "closed", "merged"]
+      },
+      "ArticleSummariesResponse": {
+        "type": "object",
+        "required": ["articles"],
+        "properties": {
+          "articles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArticleCounts"
+            }
+          }
+        }
       },
       "DestinationFrontmatterFieldResponse": {
         "type": "object",

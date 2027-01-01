@@ -346,7 +346,10 @@ jobs:
         id: changes-backend
         with:
           base_sha: ${{ steps.branch-base.outputs.sha }}
-          files: backend/**
+          # The backend tests also read these frontend fixtures.
+          files: |
+            backend/**
+            frontend/src/article/*-fixture.json
 
       - name: Check for workflow changes
         uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6

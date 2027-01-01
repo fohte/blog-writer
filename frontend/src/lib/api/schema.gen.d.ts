@@ -20,6 +20,22 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/articles/summaries': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: operations['summarize_articles']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/articles/{article_id}/file-sync': {
     parameters: {
       query?: never
@@ -312,6 +328,19 @@ export interface paths {
 export type webhooks = Record<string, never>
 export interface components {
   schemas: {
+    ArticleCounts: {
+      body_is_empty: boolean
+      id: string
+      /** @description Memos that are not dismissed. */
+      memo_count: number
+      /**
+       * @description Suggestions the editor would offer: pending body, title, and slug suggestions that still
+       *     apply and change something.
+       */
+      proposal_count: number
+      /** @description The part of `proposal_count` that disappears while the slug is locked. */
+      slug_only_proposal_count: number
+    }
     ArticleFilePullRequest: {
       /** Format: int64 */
       number: number
@@ -373,6 +402,9 @@ export interface components {
     }
     /** @enum {string} */
     ArticlePullState: 'open' | 'closed' | 'merged'
+    ArticleSummariesResponse: {
+      articles: components['schemas']['ArticleCounts'][]
+    }
     DestinationFrontmatterFieldResponse: {
       key: string
       label: string
@@ -525,6 +557,44 @@ export interface operations {
         }
       }
       /** @description Search failed */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Synchronization is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  summarize_articles: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Counts for each article, oldest first */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ArticleSummariesResponse']
+        }
+      }
+      /** @description Reading articles failed */
       500: {
         headers: {
           [name: string]: unknown

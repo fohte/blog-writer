@@ -1,0 +1,471 @@
+[
+  {
+    "name": "an article with no content",
+    "body": "",
+    "expected": {
+      "memo_count": 0,
+      "body_is_empty": true,
+      "proposal_count": 0,
+      "slug_only_proposal_count": 0
+    }
+  },
+  {
+    "name": "a body of whitespace only",
+    "body": "  \n\u3000\ufeff\t",
+    "expected": {
+      "memo_count": 0,
+      "body_is_empty": true,
+      "proposal_count": 0,
+      "slug_only_proposal_count": 0
+    }
+  },
+  {
+    "name": "a body of a next-line control character",
+    "body": "\u0085",
+    "expected": {
+      "memo_count": 0,
+      "body_is_empty": false,
+      "proposal_count": 0,
+      "slug_only_proposal_count": 0
+    }
+  },
+  {
+    "name": "kept and dismissed memos",
+    "body": "本文",
+    "memos": {
+      "kept": { "order": 0, "text": "一つ目のメモ" },
+      "dismissed": { "order": 1, "text": "破棄したメモ", "dismissed": true },
+      "restored": { "order": 2, "text": "絵文字 📝", "dismissed": false }
+    },
+    "expected": {
+      "memo_count": 2,
+      "body_is_empty": false,
+      "proposal_count": 0,
+      "slug_only_proposal_count": 0
+    }
+  },
+  {
+    "name": "overlapping, rewritten, and settled body suggestions",
+    "body": "導入 😀 の本文です。\nabcdefghij\nklmnop",
+    "proposals": {
+      "intro-with-emoji": {
+        "original": "導入 😀",
+        "replacement": "はじめに",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 0 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 4 }, "assoc": -1 }
+      },
+      "emoji-inside-intro": {
+        "original": "😀",
+        "replacement": "🎉",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 3 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 4 }, "assoc": -1 }
+      },
+      "particle": {
+        "original": "の",
+        "replacement": "という",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 6 }, "assoc": 1 },
+        "to": { "item": { "client": 2, "clock": 6 }, "assoc": -1 }
+      },
+      "touching-particle": {
+        "original": "本文",
+        "replacement": "内容",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 7 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 8 }, "assoc": -1 }
+      },
+      "insertion-at-start": {
+        "original": "",
+        "replacement": "そう",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 9 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 8 }, "assoc": -1 }
+      },
+      "second-insertion-at-start": {
+        "original": "",
+        "replacement": "まさに",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 9 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 8 }, "assoc": -1 }
+      },
+      "insertion-at-body-start": {
+        "original": "",
+        "replacement": "前置き。",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "tname": "body", "assoc": -1 },
+        "to": { "tname": "body", "assoc": -1 }
+      },
+      "covering-the-insertion": {
+        "original": "です",
+        "replacement": "だ",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 9 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 10 }, "assoc": -1 }
+      },
+      "period": {
+        "original": "。",
+        "replacement": ".",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 11 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 11 }, "assoc": -1 }
+      },
+      "insertion-at-end": {
+        "original": "",
+        "replacement": "!",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 12 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 11 }, "assoc": -1 }
+      },
+      "chain-first": {
+        "original": "abc",
+        "replacement": "ABC",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 13 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 15 }, "assoc": -1 }
+      },
+      "chain-second": {
+        "original": "cde",
+        "replacement": "CDE",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 15 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 17 }, "assoc": -1 }
+      },
+      "chain-third": {
+        "original": "efg",
+        "replacement": "EFG",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 17 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 19 }, "assoc": -1 }
+      },
+      "end-fell-short": {
+        "original": "hij",
+        "replacement": "HIJ",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 20 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 20 }, "assoc": -1 }
+      },
+      "accepted": {
+        "original": "k",
+        "replacement": "K",
+        "note": "A reason.",
+        "status": "accepted",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 24 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 24 }, "assoc": -1 }
+      },
+      "rejected": {
+        "original": "l",
+        "replacement": "L",
+        "note": "A reason.",
+        "status": "rejected",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 25 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 25 }, "assoc": -1 }
+      },
+      "rewritten": {
+        "original": "ZZ",
+        "replacement": "zz",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 26 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 27 }, "assoc": -1 }
+      },
+      "without-note": {
+        "original": "o",
+        "replacement": "O",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 28 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 28 }, "assoc": -1 }
+      },
+      "unknown-position": {
+        "original": "p",
+        "replacement": "P",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 9, "clock": 0 }, "assoc": 0 },
+        "to": { "item": { "client": 9, "clock": 0 }, "assoc": -1 }
+      }
+    },
+    "expected": {
+      "memo_count": 0,
+      "body_is_empty": false,
+      "proposal_count": 8,
+      "slug_only_proposal_count": 0
+    }
+  },
+  {
+    "name": "body suggestions made before the body was edited",
+    "body": "最初 second third😀",
+    "edits": [
+      { "delete": { "index": 3, "length": 6 } },
+      { "insert": { "index": 3, "text": "2nd" } },
+      { "insert": { "index": 7, "text": "new " } },
+      { "insert": { "index": 0, "text": "序文 🌱\n" } }
+    ],
+    "proposals": {
+      "moved": {
+        "original": "third😀",
+        "replacement": "3rd",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 10 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 16 }, "assoc": -1 }
+      },
+      "removed": {
+        "original": "second",
+        "replacement": "2nd",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 3 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 8 }, "assoc": -1 }
+      },
+      "insertion-split-apart": {
+        "original": "",
+        "replacement": "the ",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 10 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 9 }, "assoc": -1 }
+      },
+      "end-fell-short": {
+        "original": "最初",
+        "replacement": "はじめ",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 0 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 0 }, "assoc": -1 }
+      },
+      "inverted-replacement": {
+        "original": "r",
+        "replacement": "R",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 12 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 10 }, "assoc": -1 }
+      },
+      "at-body-end": {
+        "original": "",
+        "replacement": "おわり",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "tname": "body", "assoc": 0 },
+        "to": { "tname": "body", "assoc": 0 }
+      }
+    },
+    "expected": {
+      "memo_count": 0,
+      "body_is_empty": false,
+      "proposal_count": 4,
+      "slug_only_proposal_count": 0
+    }
+  },
+  {
+    "name": "an insertion into an empty body",
+    "body": "",
+    "proposals": {
+      "opening": {
+        "original": "",
+        "replacement": "書き出し",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "tname": "body", "assoc": -1 },
+        "to": { "tname": "body", "assoc": -1 }
+      }
+    },
+    "expected": {
+      "memo_count": 0,
+      "body_is_empty": true,
+      "proposal_count": 1,
+      "slug_only_proposal_count": 0
+    }
+  },
+  {
+    "name": "title and slug suggestions",
+    "title": "今のタイトル",
+    "slug": "current-slug",
+    "body": "",
+    "titleProposals": {
+      "title-only": {
+        "original": "",
+        "replacement": "新しいタイトル 🎉",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z"
+      },
+      "current-title": {
+        "original": "",
+        "replacement": "今のタイトル",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z"
+      },
+      "paired": {
+        "original": "",
+        "replacement": "対のタイトル",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z"
+      },
+      "paired-current-title": {
+        "original": "",
+        "replacement": "今のタイトル",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z"
+      },
+      "paired-current-slug": {
+        "original": "",
+        "replacement": "別のタイトル",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z"
+      },
+      "accepted": {
+        "original": "",
+        "replacement": "採用済み",
+        "note": "A reason.",
+        "status": "accepted",
+        "createdAt": "2027-01-01T00:00:00.000Z"
+      },
+      "unreadable-date": {
+        "original": "",
+        "replacement": "日付の壊れた提案",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027/01/01T00:00:00.000Z"
+      }
+    },
+    "slugProposals": {
+      "paired": {
+        "original": "",
+        "replacement": "paired-slug",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z"
+      },
+      "paired-current-title": {
+        "original": "",
+        "replacement": "slug-beside-current-title",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z"
+      },
+      "paired-current-slug": {
+        "original": "",
+        "replacement": "current-slug",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z"
+      },
+      "slug-only": {
+        "original": "",
+        "replacement": "only-slug",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z"
+      },
+      "current-slug": {
+        "original": "",
+        "replacement": "current-slug",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z"
+      },
+      "rejected": {
+        "original": "",
+        "replacement": "rejected-slug",
+        "note": "A reason.",
+        "status": "rejected",
+        "createdAt": "2027-01-01T00:00:00.000Z"
+      }
+    },
+    "expected": {
+      "memo_count": 0,
+      "body_is_empty": true,
+      "proposal_count": 5,
+      "slug_only_proposal_count": 2
+    }
+  },
+  {
+    "name": "suggestions for an article with no title or slug in the index",
+    "body": "",
+    "titleProposals": {
+      "default-title": {
+        "original": "",
+        "replacement": "Untitled article",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z"
+      },
+      "named": {
+        "original": "",
+        "replacement": "名前",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z"
+      }
+    },
+    "slugProposals": {
+      "empty-slug": {
+        "original": "",
+        "replacement": "",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z"
+      },
+      "first": {
+        "original": "",
+        "replacement": "first-slug",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z"
+      }
+    },
+    "expected": {
+      "memo_count": 0,
+      "body_is_empty": true,
+      "proposal_count": 2,
+      "slug_only_proposal_count": 1
+    }
+  }
+]
