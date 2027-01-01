@@ -440,6 +440,16 @@ describe('mergeFrontmatter', () => {
     })
   })
 
+  it('preserves a GitHub blank line before the closing frontmatter delimiter', () => {
+    const github = 'title: A fictional post\nalpha: v2\n'
+    const body = 'title: A fictional post\nalpha: v1'
+
+    expect(mergeFrontmatter(github, body, body, false, {})).toEqual({
+      frontmatter: 'title: A fictional post\nalpha: v2\n',
+      title: undefined,
+    })
+  })
+
   it("keeps the GitHub line break when replacing the body's final field", () => {
     const github = 'summary: Shared\ndetails: Remote'
     const body = 'summary: Local'

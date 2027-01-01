@@ -70,9 +70,27 @@ export function replaceTitleTemplate(
 export function finishFrontmatter(
   frontmatter: string,
   titleIsTemplate: boolean,
+  githubFrontmatter: string,
 ) {
+  const outputLineEndings = /(?:\r?\n)+$/u.exec(frontmatter)?.[0] ?? ''
+  const githubLineEndings = /(?:\r?\n)+$/u.exec(githubFrontmatter)?.[0] ?? ''
+  const outputLineEndingCount = outputLineEndings.match(/\r?\n/gu)?.length ?? 0
+  const githubLineEndingCount = githubLineEndings.match(/\r?\n/gu)?.length ?? 0
+  const keptLineEndings =
+    outputLineEndings
+      .match(/\r?\n/gu)
+      ?.slice(0, githubLineEndingCount)
+      .join('') ?? ''
+  const content = frontmatter.slice(
+    0,
+    frontmatter.length - outputLineEndings.length,
+  )
+  const trailingLineEndings =
+    outputLineEndingCount > githubLineEndingCount
+      ? keptLineEndings
+      : outputLineEndings
   return replaceTitleTemplate(
-    frontmatter.replace(/(?:\r?\n)+$/u, ''),
+    `${content}${trailingLineEndings}`,
     titleIsTemplate,
   )
 }

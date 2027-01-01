@@ -247,6 +247,36 @@ describe('compareArticlePublishBodies', () => {
         '- a rewritten fictional item\n\nA fictional next paragraph.',
     },
     {
+      name: 'a table stays separate when the article removes its blank line',
+      baselineBody: [
+        '- a fictional first item',
+        '- a fictional second item',
+        '',
+        '## A fictional heading',
+      ].join('\n'),
+      githubBody: [
+        '- a fictional first item',
+        '- a fictional second item',
+        '',
+        '| A fictional column |',
+        '| --- |',
+        '| A fictional value |',
+      ].join('\n'),
+      body: [
+        '- a fictional first item',
+        '- a fictional second item',
+        '## A fictional heading',
+      ].join('\n'),
+      expectedBody: [
+        '- a fictional first item',
+        '- a fictional second item',
+        '',
+        '| A fictional column |',
+        '| --- |',
+        '| A fictional value |',
+      ].join('\n'),
+    },
+    {
       name: 'an article summary stays separate after a GitHub spacing edit',
       baselineBody: [
         'A fictional intro.',

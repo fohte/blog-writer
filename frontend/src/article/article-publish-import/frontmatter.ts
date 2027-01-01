@@ -362,7 +362,11 @@ export function mergeFrontmatter(
     const frontmatter =
       decision.side === 'body' ? bodyFrontmatter : githubFrontmatter
     return {
-      frontmatter: finishFrontmatter(frontmatter, titleIsTemplate),
+      frontmatter: finishFrontmatter(
+        frontmatter,
+        titleIsTemplate,
+        githubFrontmatter,
+      ),
       title:
         titleIsTemplate && decision.side === 'github'
           ? titleFromFrontmatter(frontmatter)
@@ -485,7 +489,11 @@ export function mergeFrontmatter(
   }
 
   return {
-    frontmatter: finishFrontmatter(frontmatter, titleIsTemplate),
+    frontmatter: finishFrontmatter(
+      frontmatter,
+      titleIsTemplate,
+      githubFrontmatter,
+    ),
     title: importedTitle,
   }
 }
