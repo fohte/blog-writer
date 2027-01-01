@@ -88,12 +88,19 @@ export const DateErrorWithYamlClosed: Story = {
 
 export const TextFieldError: Story = {
   name: '項目の値に文字以外が入っています',
-  args: { issue: { kind: 'text', label: 'Summary' } },
+  args: {
+    issue: { kind: 'text', label: 'Summary' },
+    frontmatter:
+      'sample-summary: [sample-one, sample-two]\nsample-tags: [sample-one, sample-two]',
+  },
 }
 
 export const ListFieldError: Story = {
   name: '複数の値を一覧形式に直す必要があります',
-  args: { issue: { kind: 'list', label: 'Topics' } },
+  args: {
+    issue: { kind: 'list', label: 'Topics' },
+    frontmatter: 'sample-summary: sample description\nsample-tags: sample-one',
+  },
 }
 
 export const YamlError: Story = {
@@ -101,7 +108,7 @@ export const YamlError: Story = {
   args: {
     issue: { kind: 'yaml', line: 3 },
     frontmatter:
-      'sample-summary: {{ title }}\nsample-tags: [sample-one, sample-two]\nsample-extra: sample-value',
+      "sample-summary: {{ title }}\nsample-tags: [sample-one, sample-two]\nsample-extra: 'unterminated",
   },
 }
 

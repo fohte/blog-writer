@@ -222,9 +222,7 @@ export function ArticlePublishContainer({
   )
   const frontmatterRead = useMemo(() => {
     const fields = selectedDestination?.frontmatter_fields ?? []
-    return fields.length === 0
-      ? { ok: true as const, values: {} }
-      : readPublishFrontmatterFields(resolvedFrontmatterForView, fields)
+    return readPublishFrontmatterFields(resolvedFrontmatterForView, fields)
   }, [resolvedFrontmatterForView, selectedDestination])
   const frontmatterIssue = frontmatterRead.ok
     ? undefined

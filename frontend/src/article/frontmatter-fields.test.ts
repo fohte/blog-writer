@@ -166,6 +166,21 @@ describe('readFrontmatterFields', () => {
       expected: { kind: 'yaml', reason: 'syntax', line: 2 },
     },
     {
+      name: 'an unclosed quote on the third line',
+      source: `title: 'T'\ndate: 2032-04-09\nsummary: 'foo\n`,
+      expected: { kind: 'yaml', reason: 'syntax', line: 3 },
+    },
+    {
+      name: 'an unclosed flow list on the third line',
+      source: `title: 'T'\ndate: 2032-04-09\ntopics: [a\n`,
+      expected: { kind: 'yaml', reason: 'syntax', line: 3 },
+    },
+    {
+      name: 'an unclosed quote in another field on the third line',
+      source: `title: 'T'\ndate: 2032-04-09\ncover: 'x\n`,
+      expected: { kind: 'yaml', reason: 'syntax', line: 3 },
+    },
+    {
       name: 'a duplicate key at its second occurrence',
       source: 'other: okay\nsample-text: first\nsample-text: second\n',
       expected: { kind: 'yaml', reason: 'duplicate', line: 3 },
@@ -184,6 +199,26 @@ describe('readFrontmatterFields', () => {
       name: 'a quoted scalar followed by another token',
       source: `title: 'T'\ndate: 2032-04-09\nsummary: "abc" def\n`,
       expected: { kind: 'yaml', reason: 'syntax', line: 3 },
+    },
+    {
+      name: 'an apostrophe in a plain scalar before another error',
+      source: `title: 'T'\ndate: 2032-04-09\nsummary: It's fine\nseries: a: b\n`,
+      expected: { kind: 'yaml', reason: 'syntax', line: 4 },
+    },
+    {
+      name: 'an opening bracket in a plain scalar before another error',
+      source: `title: 'T'\ndate: 2032-04-09\nsummary: see [1\nseries: a: b\n`,
+      expected: { kind: 'yaml', reason: 'syntax', line: 4 },
+    },
+    {
+      name: 'a later quote token after an apostrophe in a plain scalar',
+      source: `title: 'T'\ndate: 2032-04-09\nsummary: It's fine\ntopics: ['a]\n`,
+      expected: { kind: 'yaml', reason: 'syntax', line: 4 },
+    },
+    {
+      name: 'a block scalar with brackets before another error',
+      source: `title: 'T'\ndate: 2032-04-09\nsummary: |\n  It's fine\ntopics: [a] b\n`,
+      expected: { kind: 'yaml', reason: 'syntax', line: 5 },
     },
     {
       name: 'tab indentation',

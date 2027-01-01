@@ -51,6 +51,7 @@
 .article-publish-info-card-image-empty {
   min-height: 56px;
   background: transparent;
+  border-bottom: 1px solid #2a2a2a;
   color: #a1a1aa;
   font-size: 12px;
   line-height: 1.7;
@@ -109,6 +110,10 @@
   border-color: #ef4444;
 }
 
+.article-publish-frontmatter-note {
+  line-height: 1.7;
+}
+
 @media (min-width: 48rem) {
   .article-publish-info-card-with-image {
     grid-template-columns: 226px minmax(0, 1fr);
@@ -124,6 +129,8 @@
 
   .article-publish-info-card-image-empty {
     min-height: 119px;
+    border-right: 1px solid #2a2a2a;
+    border-bottom: 0;
   }
 
   .article-publish-info-card-image-preview,
@@ -137,10 +144,6 @@
     justify-content: space-between;
     gap: 12px;
     padding: 14px 16px;
-  }
-
-  .article-publish-info-card-image-column {
-    border-right: 1px solid #2a2a2a;
   }
 
   .article-publish-info-card-image-label {

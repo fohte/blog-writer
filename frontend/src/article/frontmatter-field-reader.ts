@@ -1,5 +1,13 @@
 import { err, ok, type Result } from 'neverthrow'
-import { isMap, isScalar, type Pair, parseDocument, type YAMLMap } from 'yaml'
+import {
+  CST,
+  isMap,
+  isScalar,
+  type Pair,
+  parseDocument,
+  Parser,
+  type YAMLMap,
+} from 'yaml'
 
 import type {
   FrontmatterFieldType,
@@ -40,52 +48,27 @@ function nodeStart(node: unknown) {
     : undefined
 }
 
-function unclosedValueStart(source: string, errorOffset: number) {
-  const stack: Array<{ char: string; index: number }> = []
-  let quote: 'single' | 'double' | undefined
-  let quoteStart = -1
-  let escaped = false
-  let comment = false
+function isCstToken(value: unknown): value is CST.Token {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'type' in value &&
+    typeof value.type === 'string' &&
+    'offset' in value &&
+    typeof value.offset === 'number'
+  )
+}
 
-  for (let index = 0; index < source.length; index += 1) {
-    const char = source[index]
-    if (char === undefined) continue
-    if (comment) {
-      if (char === '\n') comment = false
-      continue
-    }
-    if (quote === 'single') {
-      if (char === "'" && source[index + 1] === "'") index += 1
-      else if (char === "'") quote = undefined
-      continue
-    }
-    if (quote === 'double') {
-      if (escaped) escaped = false
-      else if (char === '\\') escaped = true
-      else if (char === '"') quote = undefined
-      continue
-    }
-    if (char === '#' && (index === 0 || /\s/u.test(source[index - 1] ?? ''))) {
-      comment = true
-      continue
-    }
-    if (char === "'") {
-      quote = 'single'
-      quoteStart = index
-    } else if (char === '"') {
-      quote = 'double'
-      quoteStart = index
-    } else if (char === '[' || char === '{') {
-      stack.push({ char, index })
-    } else if (char === ']' || char === '}') {
-      const opening = char === ']' ? '[' : '{'
-      if (stack.at(-1)?.char === opening) stack.pop()
-    }
+function* walkCstTokens(value: unknown): Generator<CST.Token> {
+  if (Array.isArray(value)) {
+    for (const child of value) yield* walkCstTokens(child)
+    return
   }
-  const unclosedStart = quote !== undefined ? quoteStart : stack[0]?.index
-  return unclosedStart !== undefined && unclosedStart <= errorOffset
-    ? unclosedStart
-    : undefined
+  if (typeof value !== 'object' || value === null) return
+
+  if (isCstToken(value)) yield value
+
+  for (const child of Object.values(value)) yield* walkCstTokens(child)
 }
 
 function getYamlErrorLine(
@@ -96,13 +79,34 @@ function getYamlErrorLine(
     linePos?: [{ line: number }, { line: number }?]
   },
 ) {
-  const unmatchedStart =
-    error.code === 'DUPLICATE_KEY'
-      ? undefined
-      : unclosedValueStart(source, error.pos[0])
-  return unmatchedStart === undefined
-    ? (error.linePos?.[0].line ?? lineAt(source, error.pos[0]))
-    : lineAt(source, unmatchedStart)
+  const parserLine = error.linePos?.[0].line ?? lineAt(source, error.pos[0])
+  if (error.code === 'DUPLICATE_KEY') return parserLine
+
+  const errorOffset = error.pos[0]
+  const errorLine = error.linePos?.[0].line ?? lineAt(source, errorOffset)
+  for (const document of new Parser().parse(source)) {
+    for (const token of walkCstTokens(document)) {
+      if (token.offset > errorOffset) continue
+      if (token.type === 'flow-collection' && token.end.length === 0)
+        return lineAt(source, token.offset)
+      if (
+        token.type === 'single-quoted-scalar' ||
+        token.type === 'double-quoted-scalar'
+      ) {
+        const quote = token.source[0]
+        const isClosed =
+          quote !== undefined &&
+          token.source.length > 1 &&
+          token.source.endsWith(quote)
+        const errorFollowsMultilineQuote =
+          token.source.includes('\n') &&
+          lineAt(source, token.offset + token.source.length) === errorLine
+        if (!isClosed || errorFollowsMultilineQuote)
+          return lineAt(source, token.offset)
+      }
+    }
+  }
+  return parserLine
 }
 
 function yamlError(

@@ -77,31 +77,29 @@ export function ArticlePublishFrontmatter({
         value={frontmatter}
       />
       {lockedDateLine !== undefined || hasTitleTemplate || hasDateTemplate ? (
-        <div className="mt-3.5 flex flex-col gap-3.5">
+        <p
+          className="article-publish-frontmatter-note mt-3.5 text-xs font-normal text-muted-foreground-strong"
+          id={hasTitleTemplate || hasDateTemplate ? templateNoteId : undefined}
+        >
           {hasDateTemplate ? (
-            <p
-              className="text-xs leading-relaxed font-normal text-muted-foreground-strong"
-              id={templateNoteId}
-            >
+            <>
               <span className="font-mono">{'{{ title }}'}</span> と{' '}
               <span className="font-mono">{'{{ date }}'}</span>{' '}
               は、書き出すときに記事のタイトルと日付に変わります。
-            </p>
+            </>
           ) : hasTitleTemplate ? (
-            <p
-              className="text-xs leading-relaxed font-normal text-muted-foreground-strong"
-              id={templateNoteId}
-            >
+            <>
               <span className="font-mono">{'{{ title }}'}</span>{' '}
               は、書き出すときに記事のタイトルに変わります。
-            </p>
+            </>
           ) : null}
           {lockedDateLine !== undefined ? (
-            <p className="text-xs leading-relaxed font-normal text-muted-foreground-strong">
+            <>
+              {hasTitleTemplate ? <br /> : null}
               date は初回の公開日時のまま変えられません。
-            </p>
+            </>
           ) : null}
-        </div>
+        </p>
       ) : null}
     </div>
   )

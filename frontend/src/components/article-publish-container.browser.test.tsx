@@ -3087,21 +3087,16 @@ describe('ArticlePublishContainer', () => {
           .querySelector('section[aria-label="PR"] dl')
           ?.children.item(2)?.textContent,
         destinationChange: buttonState('変更'),
-        dateNote: [...document.querySelectorAll('p')].find((item) =>
-          item.textContent.startsWith('date は初回の公開日時'),
-        )?.textContent,
-        templateNote: [...document.querySelectorAll('p')].find((item) =>
-          item.textContent.startsWith('{{ title }}'),
-        )?.textContent,
+        note: document.querySelector<HTMLElement>(
+          '.article-publish-frontmatter-note',
+        )?.innerText,
       },
       {
         frontmatter: `title: {{ title }}\ndate: ${publishedDate}`,
         publishedMessage: '2031-01-02 14:05 (+09:00) に公開しました。',
         slugRow: 'slugsample-entry公開済みのため変えられません',
         destinationChange: null,
-        dateNote: 'date は初回の公開日時のまま変えられません。',
-        templateNote:
-          '{{ title }} は、書き出すときに記事のタイトルに変わります。',
+        note: '{{ title }} は、書き出すときに記事のタイトルに変わります。\ndate は初回の公開日時のまま変えられません。',
       },
     )
   })
