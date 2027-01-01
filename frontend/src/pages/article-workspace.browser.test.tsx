@@ -611,39 +611,66 @@ describe('article counts', () => {
   const serverCounts = (id: string) => ({
     id,
     memo_count: 3,
-    body_is_empty: false,
-    proposal_count: 0,
-    slug_only_proposal_count: 0,
+    body_is_empty: true,
+    proposal_count: 5,
+    slug_only_proposal_count: 2,
   })
+  const serverLabels = ['提案 5', 'メモ 3 · 本文なし']
+  const localLabels = ['提案 1', 'メモ 7']
   const readCounts = () =>
     [...host.querySelectorAll('main li')].map((row) =>
       [...row.querySelectorAll('span')]
         .map((label) => label.textContent)
-        .filter((text) => text.startsWith('メモ')),
+        .filter((text) => /^(提案|メモ|本文なし)/.test(text)),
     )
   const readLocalSummary = (id: string) =>
     id === 'newer'
-      ? { memoCount: 7, bodyIsEmpty: false, proposalCount: 0 }
+      ? { memoCount: 7, bodyIsEmpty: false, proposalCount: 1 }
       : undefined
-  const renderWithCounts = (listedArticles = articles) => {
-    renderWorkspace(listedArticles, undefined, undefined, undefined, {
+  const renderWithCounts = (
+    listedArticles = articles,
+    readArticlePull?: ArticleWorkspaceProps['readArticlePull'],
+  ) => {
+    renderWorkspace(listedArticles, readArticlePull, undefined, undefined, {
       getArticleSummary: readLocalSummary,
     })
   }
 
-  it('prefers the count of an article open in this tab over the server count', async () => {
+  it('prefers the counts of an article open in this tab over the server counts', async () => {
+    const published: Article = {
+      id: 'published',
+      title: 'A published article',
+      createdAt: Date.UTC(2026, 0, 5),
+      exportDestinationId: 'sample-site',
+      exportSlug: 'published-entry',
+    }
     vi.stubGlobal('fetch', () =>
       Promise.resolve(
         Response.json({
-          articles: [serverCounts('newer'), serverCounts('older')],
+          articles: ['newer', 'older', published.id].map(serverCounts),
         }),
       ),
     )
 
-    renderWithCounts()
+    renderWithCounts([...articles, published], (_destinationId, articleId) =>
+      articleId === published.id
+        ? {
+            article_id: articleId,
+            number: 14,
+            state: 'merged',
+            url: 'https://github.com/example/site/pull/14',
+            published: true,
+          }
+        : undefined,
+    )
 
     await vi.waitFor(() => {
-      expect(readCounts()).toEqual([['メモ 7'], ['メモ 3']])
+      expect(readCounts()).toEqual([
+        localLabels,
+        // The slug of a published article is locked, so its slug suggestions are left out.
+        ['提案 3', 'メモ 3 · 本文なし'],
+        serverLabels,
+      ])
     })
   })
 
@@ -675,10 +702,36 @@ describe('article counts', () => {
       expect(readStates()).toEqual({
         failed: {
           alert: '! メモと提案の数を読み込めませんでした。',
-          counts: [['メモ 7'], []],
+          counts: [localLabels, []],
         },
-        retried: { alert: null, counts: [['メモ 7'], ['メモ 3']] },
+        retried: { alert: null, counts: [localLabels, serverLabels] },
       })
+    })
+  })
+
+  it('hides the failed read notice after going offline', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    vi.stubGlobal('fetch', () =>
+      Promise.resolve(new Response('', { status: 500 })),
+    )
+    const readAlert = () =>
+      host.querySelector('[role="alert"]')?.textContent ?? null
+    renderWithCounts()
+    await vi.waitFor(() => {
+      expect(readAlert()).not.toBeNull()
+    })
+    const whileOnline = readAlert()
+
+    online.mockReturnValue(false)
+    act(() => {
+      window.dispatchEvent(new Event('offline'))
+    })
+
+    const readAlerts = () => ({ whileOnline, whileOffline: readAlert() })
+    expect(readAlerts()).toEqual({
+      whileOnline: '! メモと提案の数を読み込めませんでした。',
+      whileOffline: null,
     })
   })
 
@@ -689,7 +742,7 @@ describe('article counts', () => {
     )
     renderWithCounts()
     await vi.waitFor(() => {
-      expect(readCounts()).toEqual([['メモ 7'], ['メモ 3']])
+      expect(readCounts()).toEqual([localLabels, serverLabels])
     })
 
     online.mockReturnValue(false)
@@ -697,7 +750,7 @@ describe('article counts', () => {
       window.dispatchEvent(new Event('offline'))
     })
 
-    expect(readCounts()).toEqual([['メモ 7'], []])
+    expect(readCounts()).toEqual([localLabels, []])
   })
 
   it('reads nothing when every article is in the trash', () => {
@@ -742,7 +795,7 @@ describe('article counts', () => {
       counts: readCounts(),
       requests: fetch.mock.calls,
     })
-    expect(readOffline()).toEqual({ counts: [['メモ 7'], []], requests: [] })
+    expect(readOffline()).toEqual({ counts: [localLabels, []], requests: [] })
   })
 })
 
