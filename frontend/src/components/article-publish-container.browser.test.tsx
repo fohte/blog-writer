@@ -467,6 +467,26 @@ async function waitForReact(callback: () => void) {
   await vi.waitFor(callback)
 }
 
+function readPublicationMessage() {
+  return (
+    document.querySelector('section[aria-label="PR"]')?.parentElement
+      ?.previousElementSibling?.textContent ?? null
+  )
+}
+
+function readPublicationDetails() {
+  return [
+    ...document.querySelectorAll('section[aria-label="本番公開"] dt'),
+  ].map((label) => ({
+    label: label.textContent,
+    value: label.nextElementSibling?.textContent,
+    href:
+      label.nextElementSibling
+        ?.querySelector<HTMLAnchorElement>('a')
+        ?.getAttribute('href') ?? null,
+  }))
+}
+
 async function waitForButton(name: string) {
   await waitForReact(() => {
     if (buttonState(name) === null) throw new Error(`Waiting for ${name}`)
@@ -3920,6 +3940,56 @@ describe('ArticlePublishContainer', () => {
     })
   })
 
+  it('keeps the connection failure visible while a publication retry is pending', async () => {
+    fileResponses.push(
+      response(fileResponse({ content: contentFor('# Sample body') })),
+    )
+    postResponses.push(response({ error: 'server failed' }, 500))
+    renderPublish()
+    await waitForButton('本番公開する')
+    await clickButton('本番公開する')
+    await waitForButton('もう一度公開する')
+
+    let resolvePublicationResponse: ((response: Response) => void) | undefined
+    pendingPublicationResponse = new Promise<Response>((resolve) => {
+      resolvePublicationResponse = resolve
+    })
+    await clickButton('もう一度公開する')
+    await waitForReact(() => {
+      if (
+        requests.filter(({ url }) => url.endsWith('/publication')).length !== 2
+      ) {
+        throw new Error('Waiting for the retry publication request')
+      }
+    })
+
+    expectState(
+      {
+        paragraphs: [
+          ...document.querySelectorAll('section[aria-label="本番公開"] p'),
+        ].map(({ textContent }) => textContent),
+        retry: buttonState('もう一度公開する'),
+        publish: buttonState('本番公開する'),
+        publicationPosts: requests.filter(({ url }) =>
+          url.endsWith('/publication'),
+        ).length,
+      },
+      {
+        paragraphs: [
+          '! GitHub に接続できませんでした。',
+          '公開は止まり、PR は残っています。そのままもう一度公開できます。',
+        ],
+        retry: { label: 'もう一度公開する', disabled: true },
+        publish: null,
+        publicationPosts: 2,
+      },
+    )
+
+    act(() => {
+      resolvePublicationResponse?.(new Response(null, { status: 202 }))
+    })
+  })
+
   it('refreshes the file after a 400 and leaves the retry available when it is still publishable', async () => {
     fileResponses.push(
       response(fileResponse({ content: contentFor('# Sample body') })),
@@ -4267,147 +4337,95 @@ describe('ArticlePublishContainer', () => {
     )
   })
 
-  it('keeps the unpublished article message visible during and after a failed refresh while publication runs', async () => {
-    fileResponses.push(
-      response(fileResponse({ content: contentFor('# Sample body') })),
-    )
-    let resolveFileResponse: ((response: Response) => void) | undefined
-    const view = renderPublish()
-    await waitForButton('本番公開する')
-    pendingFileResponse = new Promise<Response>((resolve) => {
-      resolveFileResponse = resolve
-    })
-    view.updateArticle({
-      ...article,
+  it.each([
+    {
+      articleState: 'unpublished',
+      file: fileResponse({ content: contentFor('# Sample body') }),
       publication: publicationState({ stage: 'ci_wait' }),
-    })
-    await waitForReact(() => {
-      if (getFileRequestCount() !== 2) {
-        throw new Error('Waiting for the running publication refresh')
-      }
-    })
-
-    expectState(
-      {
-        message:
-          document.querySelector('section[aria-label="PR"]')?.parentElement
-            ?.previousElementSibling?.textContent ?? null,
-        heading: document.querySelector('section[aria-label="本番公開"] h2')
-          ?.textContent,
-        fileRequests: getFileRequestCount(),
-      },
-      {
-        message: 'この記事はまだ公開していません。',
-        heading: '本番公開しています',
-        fileRequests: 2,
-      },
-    )
-
-    await act(async () => {
-      resolveFileResponse?.(
-        Response.json({ error: 'remote unavailable' }, { status: 500 }),
-      )
-      await Promise.resolve()
-      await Promise.resolve()
-    })
-
-    expectState(
-      {
-        message:
-          document.querySelector('section[aria-label="PR"]')?.parentElement
-            ?.previousElementSibling?.textContent ?? null,
-        heading: document.querySelector('section[aria-label="本番公開"] h2')
-          ?.textContent,
-        fileRequests: getFileRequestCount(),
-      },
-      {
-        message: 'この記事はまだ公開していません。',
-        heading: '本番公開しています',
-        fileRequests: 2,
-      },
-    )
-  })
-
-  it('keeps the published article message visible during and after a failed refresh while publication runs', async () => {
-    const published = {
-      path: 'posts/2031-01-02-sample-entry.md',
-      date: '2031-01-02T14:05:00+09:00',
-    }
-    fileResponses.push(
-      response(
-        fileResponse({
-          path: published.path,
-          published,
-        }),
-      ),
-    )
-    let resolveFileResponse: ((response: Response) => void) | undefined
-    const view = renderPublish()
-    await waitForReact(() => {
-      const message = document.querySelector('section[aria-label="PR"]')
-        ?.parentElement?.previousElementSibling?.textContent
-      if (message !== '2031-01-02 14:05 (+09:00) に公開しました。') {
-        throw new Error('Waiting for the published article message')
-      }
-    })
-    pendingFileResponse = new Promise<Response>((resolve) => {
-      resolveFileResponse = resolve
-    })
-    view.updateArticle({
-      ...article,
+      message: 'この記事はまだ公開していません。',
+    },
+    {
+      articleState: 'published',
+      file: fileResponse({
+        path: 'posts/2031-01-02-sample-entry.md',
+        published: {
+          path: 'posts/2031-01-02-sample-entry.md',
+          date: '2031-01-02T14:05:00+09:00',
+        },
+      }),
       publication: publicationState({
-        date_to_apply: published.date,
+        date_to_apply: '2031-01-02T14:05:00+09:00',
         is_update: true,
-        path: published.path,
+        path: 'posts/2031-01-02-sample-entry.md',
         stage: 'ci_wait',
       }),
-    })
-    await waitForReact(() => {
-      if (getFileRequestCount() !== 2) {
-        throw new Error('Waiting for the running publication refresh')
-      }
-    })
+      message: '2031-01-02 14:05 (+09:00) に公開しました。',
+    },
+  ])(
+    'keeps the $articleState article message while publication runs and refresh fails',
+    async ({ file, publication, message }) => {
+      fileResponses.push(response(file))
+      let resolveFileResponse: ((response: Response) => void) | undefined
+      const view = renderPublish()
+      await waitForReact(() => {
+        if (readPublicationMessage() !== message) {
+          throw new Error('Waiting for the article publication message')
+        }
+      })
+      pendingFileResponse = new Promise<Response>((resolve) => {
+        resolveFileResponse = resolve
+      })
+      view.updateArticle({ ...article, publication })
+      await waitForReact(() => {
+        if (getFileRequestCount() !== 2) {
+          throw new Error('Waiting for the running publication refresh')
+        }
+      })
 
-    expectState(
-      {
-        message:
-          document.querySelector('section[aria-label="PR"]')?.parentElement
-            ?.previousElementSibling?.textContent ?? null,
-        heading: document.querySelector('section[aria-label="本番公開"] h2')
-          ?.textContent,
-        fileRequests: getFileRequestCount(),
-      },
-      {
-        message: '2031-01-02 14:05 (+09:00) に公開しました。',
-        heading: '本番公開しています',
-        fileRequests: 2,
-      },
-    )
-
-    await act(async () => {
-      resolveFileResponse?.(
-        Response.json({ error: 'remote unavailable' }, { status: 500 }),
+      expectState(
+        {
+          message: readPublicationMessage(),
+          heading: document.querySelector('section[aria-label="本番公開"] h2')
+            ?.textContent,
+          fileRequests: getFileRequestCount(),
+        },
+        {
+          message,
+          heading: '本番公開しています',
+          fileRequests: 2,
+        },
       )
-      await Promise.resolve()
-      await Promise.resolve()
-    })
 
-    expectState(
-      {
-        message:
-          document.querySelector('section[aria-label="PR"]')?.parentElement
-            ?.previousElementSibling?.textContent ?? null,
-        heading: document.querySelector('section[aria-label="本番公開"] h2')
-          ?.textContent,
-        fileRequests: getFileRequestCount(),
-      },
-      {
-        message: '2031-01-02 14:05 (+09:00) に公開しました。',
-        heading: '本番公開しています',
-        fileRequests: 2,
-      },
-    )
-  })
+      const failedResponse = Response.json(
+        { error: 'remote unavailable' },
+        { status: 500 },
+      )
+      await act(async () => {
+        resolveFileResponse?.(failedResponse)
+        await waitForReact(() => {
+          if (!failedResponse.bodyUsed) {
+            throw new Error(
+              'Waiting for the failed refresh response to be read',
+            )
+          }
+        })
+      })
+
+      expectState(
+        {
+          message: readPublicationMessage(),
+          heading: document.querySelector('section[aria-label="本番公開"] h2')
+            ?.textContent,
+          fileRequests: getFileRequestCount(),
+        },
+        {
+          message,
+          heading: '本番公開しています',
+          fileRequests: 2,
+        },
+      )
+    },
+  )
 
   it('shows only the waiting state when the article comparison is unavailable', async () => {
     fileResponses.push(response(fileResponse()))
@@ -4497,16 +4515,7 @@ describe('ArticlePublishContainer', () => {
 
     expectState(
       {
-        details: [
-          ...document.querySelectorAll('section[aria-label="本番公開"] dt'),
-        ].map((label) => ({
-          label: label.textContent,
-          value: label.nextElementSibling?.textContent,
-          href:
-            label.nextElementSibling
-              ?.querySelector<HTMLAnchorElement>('a')
-              ?.getAttribute('href') ?? null,
-        })),
+        details: readPublicationDetails(),
       },
       {
         details: [
@@ -4566,16 +4575,7 @@ describe('ArticlePublishContainer', () => {
 
     expectState(
       {
-        details: [
-          ...document.querySelectorAll('section[aria-label="本番公開"] dt'),
-        ].map((label) => ({
-          label: label.textContent,
-          value: label.nextElementSibling?.textContent,
-          href:
-            label.nextElementSibling
-              ?.querySelector<HTMLAnchorElement>('a')
-              ?.getAttribute('href') ?? null,
-        })),
+        details: readPublicationDetails(),
       },
       {
         details: [
