@@ -8,6 +8,7 @@ import type {
   EvidenceVerdict,
   EvidenceView,
 } from '#article/types'
+import { AUTOMATIC_TRANSACTION_ORIGIN } from '#article/yjs-internals'
 
 function getEvidenceMap(doc: Y.Doc): Y.Map<EvidenceData> {
   return doc.getMap('evidence')
@@ -150,10 +151,12 @@ export function pruneEvidence(doc: Y.Doc): void {
   if (evidence.size === 0) return
   const markdown = getBody(doc).toJSON()
   const sources = doc.getMap('sources')
-  for (const [id, data] of evidence.entries()) {
-    if (inspectEvidence(doc, id, data, markdown, sources).kind === 'prune')
-      evidence.delete(id)
-  }
+  doc.transact(() => {
+    for (const [id, data] of evidence.entries()) {
+      if (inspectEvidence(doc, id, data, markdown, sources).kind === 'prune')
+        evidence.delete(id)
+    }
+  }, AUTOMATIC_TRANSACTION_ORIGIN)
 }
 
 export function removeEvidence(doc: Y.Doc, id: string): void {

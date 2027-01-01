@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
 
 import fixture from '#article/article-summary-fixture.json'
 import { createSyncClient } from '#lib/sync-client'
+import { markUnsent } from '#lib/sync-client-local-article'
+import { createMemoryStorage } from '#test-support/local-storage.test-support.test'
 
 type Edit =
   | { delete: { index: number; length: number } }
@@ -85,6 +87,16 @@ function openOfflineClient(docs: Record<string, Y.Doc>) {
 
 // The server counts the same fixture in backend/src/articles/tests.rs.
 describe('getArticleSummary', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', createMemoryStorage())
+    // Only an article on this device is counted, even one without any content.
+    markUnsent(ARTICLE_ID)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   it.each(fixture as Case[])('counts $name as the server does', (source) => {
     const client = openOfflineClient({
       'article-index': buildIndex(source),

@@ -14,7 +14,7 @@ const RECEIVED = 'received'
 
 const ignore = () => undefined
 
-const readRecord = (articleId: string) =>
+export const readRecord = (articleId: string) =>
   Result.fromThrowable(() =>
     localStorage.getItem(storageKey(articleId)),
   )().unwrapOr(null)
@@ -38,6 +38,20 @@ export const markUnsent = (articleId: string) => {
 }
 
 const isOnDevice = (articleId: string) => readRecord(articleId) !== null
+
+/**
+ * Whether this device may hold content of the article that the server does not.
+ * Without a record, only a database can hold any; `storedIds` is undefined
+ * where those cannot be listed.
+ */
+export const mayBeUnsent = (
+  articleId: string,
+  storedIds: ReadonlySet<string> | undefined,
+) => {
+  const record = readRecord(articleId)
+  if (record === null) return storedIds?.has(articleId) ?? true
+  return record !== RECEIVED
+}
 
 // What this tab received has no record until the server confirms it.
 export const isAvailableLocally = (

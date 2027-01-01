@@ -85,6 +85,8 @@ function renderWorkspace(
       updateArticleExportSettings: () => ok(undefined),
       recordSharedArticle: () => ok(undefined),
       listArticles: () => articlesRef.current,
+      isLoadingLocalCopy: () => false,
+      readArticleBody: () => '',
       getArticleSummary: () => undefined,
       getStatus: () => syncStatus,
       getSyncedAt: () => syncedAt,
@@ -2620,7 +2622,7 @@ First paragraph.
     })
     expect(readBannerOutput()).toEqual({
       offlineBanner:
-        'オフラインです。すべての記事を開いて編集できます。変更は端末に保存され、つながったら同期します。',
+        'オフラインです。この端末で開いたことのある記事だけ編集できます。変更は端末に保存され、つながったら同期します。',
       onlineBanner: undefined,
     })
   })
@@ -2737,6 +2739,8 @@ First paragraph.
       updateArticleExportSettings: () => ok(undefined),
       recordSharedArticle: () => ok(undefined),
       listArticles: () => [firstArticle, secondArticle],
+      isLoadingLocalCopy: () => false,
+      readArticleBody: () => '',
       getArticleSummary: () => undefined,
       getStatus: () => 'synced',
       getSyncedAt: () => undefined,

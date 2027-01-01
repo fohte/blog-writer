@@ -59,11 +59,6 @@ export interface ArticleListViewProps {
   onLoginAgain: () => void
 }
 
-const rowStatusLabels: Partial<Record<SyncState, string>> = {
-  unsynced: '未同期',
-  syncing: '同期中',
-}
-
 const sortOptions: Array<{ value: ArticleSortOrder; label: string }> = [
   { value: 'edited', label: '最近編集した順' },
   { value: 'created', label: '作成した順' },
@@ -123,12 +118,6 @@ export function ArticleListView({
   const showsBodySection =
     searchQuery.trim() !== '' &&
     (offline || bodySearch.status !== 'done' || bodyMatches.length > 0)
-  const syncedCount = activeArticles.filter(
-    ({ id }) => statuses[id] === 'synced',
-  ).length
-  // A browser that is offline still reports `syncing` until its connection attempt fails.
-  const syncInProgress =
-    !offline && activeArticles.some(({ id }) => statuses[id] === 'syncing')
 
   useEffect(() => {
     const focusSearch = (event: KeyboardEvent) => {
@@ -163,9 +152,9 @@ export function ArticleListView({
           const statusLabel =
             syncFileStatus === 'external_changed'
               ? '外部で変更あり'
-              : unavailable
-                ? undefined
-                : rowStatusLabels[statuses[id] ?? 'saved']
+              : !unavailable && statuses[id] === 'unsynced'
+                ? '未同期'
+                : undefined
           // shortcut: a remote edit arriving while the list stays open appears on the next render, subscribe to document updates if the stale count confuses writers.
           const pull = readArticlePull(exportDestinationId, id)
           const publicationView = getArticlePublicationView(
@@ -319,15 +308,6 @@ export function ArticleListView({
 
         {requiresAuthentication ? (
           <ReauthenticationPrompt onLoginAgain={onLoginAgain} />
-        ) : null}
-
-        {syncInProgress ? (
-          <p className="border border-border px-2.5 py-1.5 font-mono text-xs">
-            ◐ 全記事を同期中 {syncedCount} / {activeArticles.length}{' '}
-            <span className="text-muted-foreground-strong">
-              · 開ける記事から使えます
-            </span>
-          </p>
         ) : null}
 
         {loading ? (
