@@ -111,6 +111,8 @@ class SyncClient implements SyncClientApi {
   ) {
     this.readStoredCopy = createStoredCopyReader(
       options.readStoredUpdates ?? readStoredUpdates,
+      (id) =>
+        index.doc.getMap<Y.Map<unknown>>('articles').get(id)?.get('updatedAt'),
       () => {
         this.emitChange()
       },

@@ -82,7 +82,7 @@ const recordReceived = (id: string) => {
 }
 
 const createClient = (
-  options: { canListDatabases?: boolean } = {},
+  options: { canListDatabases?: boolean; unreadable?: string } = {},
 ): SyncClientApi => {
   const client = createSyncClient({
     createDoc: () => new Y.Doc(),
@@ -158,6 +158,8 @@ const createClient = (
         : okAsync([...databases.keys()]),
     readStoredUpdates: (docId) => {
       reads.push(docId)
+      if (docId === options.unreadable)
+        return errAsync(new SyncClientError('unreadable', new Error()))
       const saved = databases.get(docId)
       return okAsync(saved ? [saved] : [])
     },
@@ -274,6 +276,56 @@ describe('reading the copies on this device', () => {
     })
   })
 
+  it.each<[string, (client: SyncClientApi) => void]>([
+    [
+      'on this device',
+      () => {
+        markUnsent('received')
+      },
+    ],
+    [
+      'elsewhere',
+      (client) => {
+        client
+          .openDocument(INDEX)
+          ._unsafeUnwrap()
+          .getMap<Y.Map<unknown>>('articles')
+          .get('received')
+          ?.set('updatedAt', NOW)
+      },
+    ],
+  ])('reads a copy again once it is edited %s', async (_name, edit) => {
+    const client = createClient()
+    await start(client)
+    await vi.waitFor(() => {
+      expect(client.readArticleBody('received')).not.toBe('')
+    })
+
+    storeArticle('received', 'A paragraph about peas.')
+    edit(client)
+
+    await vi.waitFor(() => {
+      expect(client.readArticleBody('received')).toBe('A paragraph about peas.')
+    })
+  })
+
+  it('tells the list about the other copies when one cannot be read', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    recordReceived('elsewhere')
+    const client = createClient({ unreadable: 'elsewhere' })
+    await start(client)
+    const listener = vi.fn()
+    client.subscribe(listener)
+
+    readAll(client)
+    await vi.waitFor(() => {
+      expect(listener).toHaveBeenCalled()
+    })
+
+    const readBodies = () => readAll(client).map(({ body }) => body)
+    expect(readBodies()).toEqual(['A paragraph about beans.', ''])
+  })
+
   it('has no counts for an article that could not be fetched', async () => {
     const client = createClient()
     await start(client)
@@ -329,6 +381,37 @@ describe('the edit time of an article with a block move record', () => {
     })
 
     expect(readResult()).toEqual({ acks, updatedAt: undefined })
+  })
+
+  it('is left alone when a received move is repaired', async () => {
+    const baseline = new Y.Doc()
+    setBody(baseline, body)
+    const mover = new Y.Doc()
+    Y.applyUpdate(mover, Y.encodeStateAsUpdate(baseline))
+    const other = new Y.Doc()
+    Y.applyUpdate(other, Y.encodeStateAsUpdate(baseline))
+    moveBlock(mover, {
+      from: body.indexOf('## Fjord\n'),
+      destination: body.length,
+    })._unsafeUnwrap()
+    other.getText('body').delete(body.indexOf('maple'), 3)
+    databases.set('moved', Y.encodeStateAsUpdate(other))
+    const client = createClient()
+    await start(client)
+    const doc = client.openDocument('moved')._unsafeUnwrap()
+    await Promise.resolve()
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(mover), 'remote')
+
+    const readResult = () => ({
+      body: doc.getText('body').toJSON(),
+      updatedAt: client.listArticles()[0]?.updatedAt,
+    })
+
+    expect(readResult()).toEqual({
+      body: '## Cedar\na1\n## Vista\nz9\n\n## Fjord\nle\n',
+      updatedAt: undefined,
+    })
+    for (const source of [baseline, mover, other]) source.destroy()
   })
 
   it('moves when the writer settles a move conflict', async () => {

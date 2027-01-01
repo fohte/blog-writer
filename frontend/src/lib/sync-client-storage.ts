@@ -17,7 +17,8 @@ export const listStoredDocumentIds = () =>
 
 /**
  * The updates stored for `docId`, read without creating or changing its
- * database. y-indexeddb would write to it just by opening it.
+ * database. y-indexeddb would write to it just by opening it. Errs if there is
+ * no database.
  */
 export const readStoredUpdates = (docId: string) =>
   ResultAsync.fromPromise(

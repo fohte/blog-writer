@@ -17,13 +17,15 @@ const toDoc = Result.fromThrowable((updates: Uint8Array[]) => {
 
 /**
  * Reads the copies of the articles on this device without opening them. A read
- * takes a moment, so a copy is undefined until `onLoad` is called.
+ * takes a moment: until `onLoad` is called, a copy is what it was before, or
+ * undefined if it has not been read yet.
  */
 export const createStoredCopyReader = (
   readUpdates: (docId: string) => ResultAsync<Uint8Array[], SyncClientError>,
+  readEditTime: (articleId: string) => unknown,
   onLoad: () => void,
 ) => {
-  const copies = new Map<string, { record: string; doc: Y.Doc | undefined }>()
+  const copies = new Map<string, { version: string; doc: Y.Doc | undefined }>()
   let reading = 0
   // Once for the whole batch, as each call renders the whole list again.
   const finish = () => {
@@ -35,9 +37,11 @@ export const createStoredCopyReader = (
     const record = readRecord(articleId)
     if (record === null) return undefined
     const cached = copies.get(articleId)
-    // The record changes with every edit, including one made in another tab.
-    if (cached?.record === record) return cached.doc
-    const copy = { record, doc: cached?.doc }
+    // The record changes with every edit made on this device, in any tab, and
+    // the edit time with one made elsewhere.
+    const version = `${record} ${String(readEditTime(articleId))}`
+    if (cached?.version === version) return cached.doc
+    const copy = { version, doc: cached?.doc }
     copies.set(articleId, copy)
     reading += 1
     void readUpdates(articleId)

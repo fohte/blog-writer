@@ -68,13 +68,17 @@ export interface SyncClientApi {
   /**
    * Counts from the article as open in this tab. With `offline`, an article
    * that is not open is counted from its copy on this device, without connecting.
+   * Undefined while there is no content to count.
    */
   getArticleSummary(
     id: string,
     slugLocked?: boolean,
     offline?: boolean,
   ): ArticleSummary | undefined
-  /** Reads without connecting. Empty while a copy on this device is being read. */
+  /**
+   * Reads without connecting. Empty until a copy has been read, and the previous
+   * body while a changed copy is read again.
+   */
   readArticleBody(id: string): string
   getError(): SyncClientError | undefined
   requiresAuthentication(): boolean
