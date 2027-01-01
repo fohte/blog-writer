@@ -668,6 +668,6 @@ describe('article list while offline', () => {
     const row = host.querySelector<HTMLButtonElement>('main li button')
     onLine.mockRestore()
 
-    expect(row?.disabled).toBe(!opens)
+    expect(row?.getAttribute('aria-disabled')).toBe(String(!opens))
   })
 })

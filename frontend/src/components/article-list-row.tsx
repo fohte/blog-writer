@@ -44,9 +44,10 @@ export function ArticleListRow({
     >
       {/* The pseudo-element stretches the button over the row so the whole row opens the article. */}
       <button
-        className="min-w-0 grow basis-88 text-left text-base font-bold wrap-anywhere outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:outline-ring disabled:text-muted-foreground"
-        disabled={unavailable}
-        onClick={onOpen}
+        className="min-w-0 grow basis-88 text-left text-base font-bold wrap-anywhere outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:outline-ring aria-disabled:cursor-default aria-disabled:text-muted-foreground"
+        // Not `disabled`, so that focus says which article the menu after it acts on.
+        aria-disabled={unavailable}
+        onClick={unavailable ? undefined : onOpen}
         type="button"
       >
         {title}

@@ -317,23 +317,27 @@ describe('article list while offline', () => {
       'marks the articles that are not on this device',
       true,
       [
-        'Second公開済み開けません作成 2026-01-16⋯',
-        'Firstメモ 3 · 本文なし未同期作成 2026-01-15⋯',
+        'Second公開済み外部で変更あり開けません作成 2026-01-16⋯',
+        'First提案 5メモ 3 · 本文なし未同期作成 2026-01-15⋯',
       ],
     ],
     [
       'shows every row as usual once back online',
       false,
       [
-        'Secondメモ 3 · 本文なし公開済み未同期作成 2026-01-16⋯',
-        'Firstメモ 3 · 本文なし未同期作成 2026-01-15⋯',
+        'Second提案 5メモ 3 · 本文なし公開済み外部で変更あり作成 2026-01-16⋯',
+        'First提案 5メモ 3 · 本文なし未同期作成 2026-01-15⋯',
       ],
     ],
   ])('%s', (_name, offline, expected) => {
     renderList({
       articles: [
         firstArticle,
-        { ...secondArticle, exportDestinationId: 'sample-site' },
+        {
+          ...secondArticle,
+          exportDestinationId: 'sample-site',
+          syncFileStatus: 'external_changed',
+        },
       ],
       offline,
       isArticleOnDevice: (id) => id === 'first',
@@ -341,7 +345,7 @@ describe('article list while offline', () => {
       readArticleSummary: () => ({
         memoCount: 3,
         bodyIsEmpty: true,
-        proposalCount: 0,
+        proposalCount: 5,
       }),
       readArticlePull: (destinationId, articleId) =>
         destinationId === 'sample-site'
@@ -377,6 +381,8 @@ describe('article list while offline', () => {
     }
     const title = host.querySelector('main li button')
     const readItems = () => [...document.querySelectorAll('[role="menuitem"]')]
+    if (title instanceof HTMLElement) title.focus()
+    const titleFocused = document.activeElement === title
     click(title)
     click(host.querySelector('[aria-label="記事の操作"]'))
     const disabledItems = readItems().map((item) => [
@@ -387,14 +393,16 @@ describe('article list while offline', () => {
     click(readItems()[1])
 
     const readResult = () => ({
-      titleDisabled: title instanceof HTMLButtonElement && title.disabled,
+      titleFocused,
+      titleDisabled: title?.getAttribute('aria-disabled'),
       disabledItems,
       opened: onOpenArticle.mock.calls,
       duplicated: onDuplicateArticle.mock.calls,
       trashed: onTrashArticle.mock.calls,
     })
     expect(readResult()).toEqual({
-      titleDisabled: true,
+      titleFocused: true,
+      titleDisabled: 'true',
       disabledItems: [
         ['複製', 'true'],
         ['ゴミ箱へ移す', 'false'],
