@@ -120,7 +120,6 @@ export function useArticlePublication({
     requestInFlight.current = true
     setPending(true)
     setRequestSlug(target.slug)
-    setRequestFailureState(undefined)
     const result = await startArticlePublication(
       fetch,
       sentDestinationId,

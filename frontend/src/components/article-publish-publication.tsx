@@ -114,7 +114,7 @@ export function ArticlePublishPublication({
   const dateNote =
     active && publication?.is_update === true
       ? '初回のまま'
-      : !active && published !== null
+      : publishable && published !== null
         ? '初回のまま'
         : undefined
   const filePath =
@@ -137,7 +137,7 @@ export function ArticlePublishPublication({
         ]),
     ...(url === undefined
       ? []
-      : [{ label: 'URL', value: url, link: published !== null }]),
+      : [{ label: 'URL', value: url, link: completed }]),
     ...(filePath === undefined
       ? []
       : [{ label: 'ファイル名', value: filePath }]),
@@ -163,7 +163,7 @@ export function ArticlePublishPublication({
     <section aria-label="本番公開" className="flex gap-3 md:gap-4">
       <span
         aria-hidden="true"
-        className={`relative z-10 flex size-6 shrink-0 items-center justify-center border font-mono text-xs font-bold ${active ? 'article-publish-active-step border-foreground' : completed ? 'border-foreground bg-background text-foreground' : articleChangedFailure ? 'border-foreground bg-transparent text-foreground' : unavailable || waiting ? 'border-muted-foreground bg-background text-muted-foreground' : 'border-foreground bg-foreground text-background'}`}
+        className={`relative z-10 flex size-6 shrink-0 items-center justify-center border font-mono text-xs font-bold ${active ? 'article-publish-active-step border-foreground' : completed ? 'border-muted-foreground-strong bg-background text-foreground' : articleChangedFailure ? 'border-foreground bg-background text-foreground' : unavailable || waiting ? 'border-muted-foreground-strong bg-background text-muted-foreground-ghost' : 'border-foreground bg-foreground text-background'}`}
       >
         {completed ? '✓' : '2'}
       </span>
@@ -183,7 +183,7 @@ export function ArticlePublishPublication({
 
         {active ? (
           <>
-            <ol className="flex flex-col gap-1.5">
+            <ol className="flex flex-col gap-1">
               {publication?.is_update === true ? null : (
                 <ProgressStep
                   complete={publication?.stage !== 'reflection'}
@@ -354,7 +354,7 @@ function Detail({ label, value, note, link = false }: DetailItem) {
           value
         )}
         {note === undefined ? null : (
-          <span className="ml-1 font-sans text-muted-foreground-strong">
+          <span className="ml-1 font-mono whitespace-nowrap text-muted-foreground-strong">
             {note}
           </span>
         )}
@@ -377,7 +377,7 @@ function ProgressStep({
   const pending = !complete && !current
   return (
     <li
-      className={`flex gap-2.5 text-sm leading-relaxed ${pending ? 'text-muted-foreground' : ''}`}
+      className={`flex gap-2.5 text-sm leading-relaxed ${pending ? 'text-muted-foreground-ghost' : ''}`}
     >
       <span aria-hidden="true" className="w-3.5 shrink-0 font-mono">
         {complete ? '✓' : current ? '◐' : '○'}
@@ -388,7 +388,7 @@ function ProgressStep({
         <span className="min-w-0">
           <span>{detail.label}</span>
           {detail.count === undefined ? null : (
-            <span className="ml-2 text-xs text-muted-foreground-strong">
+            <span className="ml-2.5 text-xs text-muted-foreground-strong">
               {detail.count}
             </span>
           )}
@@ -453,7 +453,7 @@ function FailureBox({
         <p>{extra}</p>
         {failure.kind === 'check_failure'
           ? failure.checks.map(({ name, url }) => (
-              <p key={`${name}-${url}`} className="text-xs">
+              <p key={`${name}-${url}`} className="font-mono text-xs">
                 {name}{' '}
                 <a
                   className="ml-2 whitespace-nowrap text-muted-foreground-strong underline underline-offset-4"

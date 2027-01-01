@@ -90,9 +90,8 @@ export function ArticlePublishView({
   )
   const publicationRunning =
     publication?.status === 'running' || publicationAwaitingRefresh
-  const publishedMessage = publicationRunning
-    ? undefined
-    : remoteStatus !== 'ready' || response === undefined
+  const publishedMessage =
+    response === undefined || (!publicationRunning && remoteStatus !== 'ready')
       ? undefined
       : response.published === null
         ? 'この記事はまだ公開していません。'
@@ -227,7 +226,6 @@ export function ArticlePublishView({
                 checkError={checkError}
                 remoteStatus={remoteStatus}
                 publicationRunning={publicationRunning}
-                publicationRequestPending={publicationRequestPending}
                 publication={publication}
                 hasChanges={hasChanges}
                 updatedAt={updatedAt}

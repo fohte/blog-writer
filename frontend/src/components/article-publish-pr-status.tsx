@@ -10,7 +10,6 @@ type Props = {
   checkError?: string | undefined
   remoteStatus: 'idle' | 'checking' | 'ready' | 'failed'
   publicationRunning: boolean
-  publicationRequestPending?: boolean | undefined
   publication?: ArticlePublication | undefined
   hasChanges?: boolean | undefined
   updatedAt?: string | undefined
@@ -28,7 +27,6 @@ export function ArticlePublishPrStatus({
   checkError,
   remoteStatus,
   publicationRunning,
-  publicationRequestPending = false,
   publication,
   hasChanges,
   updatedAt,
@@ -87,7 +85,6 @@ export function ArticlePublishPrStatus({
           {updatedAt === undefined ? '' : ` (${updatedAt} に更新)`}。{' '}
           <button
             className="whitespace-nowrap text-muted-foreground-strong underline underline-offset-4"
-            disabled={publicationRequestPending}
             onClick={() => {
               onContentOpenChange(!contentOpen)
             }}
