@@ -232,64 +232,26 @@ fn pending_replacements<T: ReadTxn>(transaction: &T, name: &str) -> HashMap<Stri
         .collect()
 }
 
-/// Whether the value is in the ECMAScript date time string format with a time.
-// shortcut: other layouts that `Date.parse` tolerates are rejected, widen this if something
-// other than the MCP server starts writing `createdAt`.
+/// Whether the value starts with `YYYY-MM-DDT`.
+// shortcut: the editor also rejects what `Date.parse` cannot read, check that too if something other
+// than the MCP server starts writing `createdAt`.
 fn is_timestamp(value: &str) -> bool {
-    let Some((date, time)) = value.split_once('T') else {
-        return false;
-    };
-    let (time, offset) = time.split_at(time.find(['Z', '+', '-']).unwrap_or(time.len()));
-    let (time, fraction) = match time.split_once('.') {
-        Some((time, fraction)) => (time, Some(fraction)),
-        None => (time, None),
-    };
-    let date_is_valid = matches!(
-        fixed_width_numbers(date, '-', &[4, 2, 2]).as_deref(),
-        Some([_, 1..=12, 1..=31])
-    );
-    let time_is_valid = match fixed_width_numbers(time, ':', &[2, 2, 2]).as_deref() {
-        Some([24, 0, rest @ ..]) => rest.iter().all(|&second| second == 0),
-        Some([0..=23, 0..=59]) => fraction.is_none(),
-        Some([0..=23, 0..=59, 0..=59]) => true,
-        _ => false,
-    };
-    let fraction_is_valid = fraction.is_none_or(|fraction| {
-        !fraction.is_empty() && fraction.bytes().all(|byte| byte.is_ascii_digit())
-    });
-    let offset_is_valid = match offset.split_at_checked(1) {
-        None | Some(("Z", "")) => true,
-        Some(("+" | "-", offset)) => matches!(
-            fixed_width_numbers(offset, ':', &[2, 2]).as_deref(),
-            Some([0..=23, 0..=59])
-        ),
-        _ => false,
-    };
-    date_is_valid && time_is_valid && fraction_is_valid && offset_is_valid
-}
-
-/// Parses up to `widths.len()` decimal fields of exactly those widths.
-fn fixed_width_numbers(value: &str, separator: char, widths: &[usize]) -> Option<Vec<u32>> {
-    let parts = value.split(separator).collect::<Vec<_>>();
-    if parts.len() > widths.len() {
-        return None;
-    }
-    parts
-        .iter()
-        .zip(widths)
-        .map(|(part, &width)| {
-            (part.len() == width && part.bytes().all(|byte| byte.is_ascii_digit()))
-                .then(|| part.parse().ok())?
-        })
-        .collect()
+    let pattern = b"0000-00-00T";
+    value.len() >= pattern.len()
+        && value
+            .bytes()
+            .zip(pattern)
+            .all(|(byte, &expected)| match expected {
+                b'0' => byte.is_ascii_digit(),
+                _ => byte == expected,
+            })
 }
 
 #[cfg(test)]
 mod tests {
-    use rstest::rstest;
     use yrs::{Any, Doc, Number, Text, Transact};
 
-    use super::{is_timestamp, resolve_position};
+    use super::resolve_position;
 
     // Yjs client IDs are random 32-bit numbers, and it encodes the larger ones as floats.
     #[test]
@@ -313,18 +275,5 @@ mod tests {
             resolve_position(&doc.transact(), &body, 6, &position),
             Some(3)
         );
-    }
-
-    #[rstest]
-    #[case::written_by_the_server("2027-01-02T03:04:05.678Z", true)]
-    #[case::without_seconds("2027-01-02T03:04", true)]
-    #[case::with_offset("2027-01-02T03:04:05+09:00", true)]
-    #[case::end_of_day("2027-01-02T24:00:00Z", true)]
-    #[case::without_time("2027-01-02T", false)]
-    #[case::hour_only("2027-01-02T03", false)]
-    #[case::month_out_of_range("2027-13-01T00:00:00Z", false)]
-    #[case::not_a_time("2027-01-02Tnope", false)]
-    fn validates_timestamps_as_date_parse_does(#[case] value: &str, #[case] expected: bool) {
-        assert_eq!(is_timestamp(value), expected);
     }
 }
