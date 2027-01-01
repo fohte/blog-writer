@@ -17,7 +17,7 @@ import {
   renderedValue,
   sameValue,
   topLevelFieldLabel,
-  trailingDocumentCommentKey,
+  trailingDocumentCommentField,
   withFieldValueData,
 } from '#article/article-publish-import/frontmatter'
 import type {
@@ -120,38 +120,6 @@ function compareFrontmatter({
       key === 'date' ? commentsOnlyValue(bodyValue) : bodyValue
     const comparableBaselineValue =
       key === 'date' ? commentsOnlyValue(baselineValue) : baselineValue
-    if (key === trailingDocumentCommentKey) {
-      const change = makeFieldChange(
-        'frontmatter:document-comment',
-        'YAML',
-        'frontmatter',
-        comparableGithubValue,
-        comparableBodyValue,
-        comparableBaselineValue,
-        hasBaseline,
-      )
-      if (change !== undefined) changes.push(change)
-      const decision = getImportDecision(
-        comparableGithubValue,
-        comparableBodyValue,
-        comparableBaselineValue,
-        hasBaseline,
-      )
-      if (
-        decision.bodyChanged &&
-        !sameValue(comparableGithubValue, comparableBodyValue)
-      ) {
-        bodyChanges.push({
-          id: 'body:frontmatter:document-comment',
-          label: 'YAML',
-          kind: 'frontmatter',
-          githubValue: renderedValue(comparableBaselineValue),
-          bodyValue: renderedValue(comparableBodyValue),
-          conflict: decision.conflict,
-        })
-      }
-      continue
-    }
     if (titleIsTemplate && key === 'title') {
       const githubData = fieldValueData(githubValue)
       const githubTitle = typeof githubData === 'string' ? githubData : ''
@@ -198,9 +166,15 @@ function compareFrontmatter({
       continue
     }
 
+    const isTrailingDocumentComment = key === trailingDocumentCommentField.key
+    const fieldLabel = isTrailingDocumentComment
+      ? trailingDocumentCommentField.label
+      : topLevelFieldLabel(key, fields)
     const change = makeFieldChange(
-      `frontmatter:${key}`,
-      topLevelFieldLabel(key, fields),
+      isTrailingDocumentComment
+        ? trailingDocumentCommentField.changeId
+        : `frontmatter:${key}`,
+      fieldLabel,
       'frontmatter',
       comparableGithubValue,
       comparableBodyValue,
@@ -221,8 +195,10 @@ function compareFrontmatter({
       const [renderedBaselineValue, renderedBodyValue] =
         renderedComparisonValues(comparableBaselineValue, comparableBodyValue)
       bodyChanges.push({
-        id: `body:frontmatter:${key}`,
-        label: topLevelFieldLabel(key, fields),
+        id: isTrailingDocumentComment
+          ? trailingDocumentCommentField.bodyChangeId
+          : `body:frontmatter:${key}`,
+        label: fieldLabel,
         kind: 'frontmatter',
         githubValue: renderedBaselineValue,
         bodyValue: renderedBodyValue,

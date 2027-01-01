@@ -361,6 +361,30 @@ describe('mergeFrontmatter', () => {
     })
   })
 
+  it('does not restore a trailing comment removed from the body', () => {
+    const github = 'summary: A shared summary\n# A shared note'
+    const body = 'summary: A shared summary'
+    const baseline = 'summary: A shared summary\n# A shared note'
+
+    expect(mergeFrontmatter(github, body, baseline, false, {})).toEqual({
+      frontmatter: 'summary: A shared summary',
+      title: undefined,
+    })
+  })
+
+  it('preserves blank lines and indentation in the selected trailing comment', () => {
+    const github =
+      'summary: A shared summary\nremote: A GitHub detail\n\n# A GitHub note\n\n  # An indented note\n'
+    const body = 'summary: An article summary\n# An article note'
+    const baseline = 'summary: A shared summary\n# A shared note'
+
+    expect(mergeFrontmatter(github, body, baseline, false, {})).toEqual({
+      frontmatter:
+        'summary: An article summary\nremote: A GitHub detail\n\n# A GitHub note\n\n  # An indented note',
+      title: undefined,
+    })
+  })
+
   it('deletes a final field without leaving a trailing newline', () => {
     const github =
       'summary: A shared summary\nexcerpt: A shared excerpt\n# A shared note'

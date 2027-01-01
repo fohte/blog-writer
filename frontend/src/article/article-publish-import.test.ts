@@ -483,7 +483,7 @@ describe('compareArticlePublishImport', () => {
     })
   })
 
-  it('does not show a GitHub date comment as an article-side change', async () => {
+  it('does not show a shared GitHub date comment as an article-side change', async () => {
     const baselineFrontmatter = [
       'date: 2037-05-08',
       'summary: A shared summary',
@@ -497,7 +497,7 @@ describe('compareArticlePublishImport', () => {
         baselineFrontmatter,
         'A shared paragraph.',
       ),
-      bodyContent: articleContent(baselineFrontmatter, 'A shared paragraph.'),
+      bodyContent: articleContent(githubFrontmatter, 'A shared paragraph.'),
       githubContent: articleContent(
         githubFrontmatter,
         'A GitHub-edited paragraph.',
@@ -510,14 +510,6 @@ describe('compareArticlePublishImport', () => {
 
     expect(comparisonState(comparison)).toEqual({
       changes: [
-        {
-          id: 'frontmatter:date',
-          label: 'date',
-          kind: 'frontmatter',
-          githubValue: '# A fictional remote date note',
-          bodyValue: undefined,
-          conflict: false,
-        },
         {
           id: 'body:0',
           label: '本文',

@@ -399,25 +399,51 @@ function sideIndex(
     : mapping.get(block.baselineIndex)
 }
 
+type SequenceSeparator = {
+  value: string
+  blocksMatch: boolean
+  keepsBlocksSeparate: boolean
+}
+
+function sequenceSeparator(
+  previous: BodyBlock,
+  current: BodyBlock,
+  sequence: BlockSequence,
+  previousIndex: number | undefined,
+  currentIndex: number | undefined,
+): SequenceSeparator | undefined {
+  if (previousIndex === undefined || currentIndex !== previousIndex + 1)
+    return undefined
+  const previousSequenceBlock = sequence.blocks[previousIndex]
+  const currentSequenceBlock = sequence.blocks[currentIndex]
+  if (previousSequenceBlock === undefined || currentSequenceBlock === undefined)
+    return undefined
+  return {
+    value: currentSequenceBlock.leading,
+    blocksMatch:
+      previousSequenceBlock.value === previous.value &&
+      currentSequenceBlock.value === current.value,
+    keepsBlocksSeparate:
+      getArticleContentBlocks(
+        `${previous.content}${currentSequenceBlock.leading}${current.content}`,
+      ).length === 2,
+  }
+}
+
 function sideSeparator(
   previous: BodyBlock,
   current: BodyBlock,
   side: BodyBlock['source'],
   sequence: BlockSequence,
   mapping: Map<number, number>,
-): string | undefined {
-  const previousIndex = sideIndex(previous, side, mapping)
-  const currentIndex = sideIndex(current, side, mapping)
-  if (previousIndex === undefined || currentIndex !== previousIndex + 1)
-    return undefined
-  const previousSideBlock = sequence.blocks[previousIndex]
-  const currentSideBlock = sequence.blocks[currentIndex]
-  if (
-    previousSideBlock?.value !== previous.value ||
-    currentSideBlock?.value !== current.value
+): SequenceSeparator | undefined {
+  return sequenceSeparator(
+    previous,
+    current,
+    sequence,
+    sideIndex(previous, side, mapping),
+    sideIndex(current, side, mapping),
   )
-    return undefined
-  return currentSideBlock.leading
 }
 
 export function joinBlocks(
@@ -448,39 +474,43 @@ export function joinBlocks(
         previous === undefined
           ? undefined
           : sideSeparator(previous, block, 'body', bodySequence, bodyMapping)
-      const previousBaselineIndex = previous?.baselineIndex
-      const currentBaselineIndex = block.baselineIndex
-      const previousBaselineBlock =
-        previousBaselineIndex === undefined
-          ? undefined
-          : baselineSequence.blocks[previousBaselineIndex]
-      const currentBaselineBlock =
-        currentBaselineIndex === undefined
-          ? undefined
-          : baselineSequence.blocks[currentBaselineIndex]
       const baselineSeparator =
-        previousBaselineIndex !== undefined &&
-        currentBaselineIndex === previousBaselineIndex + 1 &&
-        previousBaselineBlock?.value === previous?.value &&
-        currentBaselineBlock?.value === block.value
-          ? currentBaselineBlock.leading
-          : undefined
-      const useBodySeparator =
+        previous === undefined
+          ? undefined
+          : sequenceSeparator(
+              previous,
+              block,
+              baselineSequence,
+              previous.baselineIndex,
+              block.baselineIndex,
+            )
+      const githubChangedBoundary =
         baselineSeparator !== undefined &&
-        githubSeparator === baselineSeparator &&
+        githubSeparator !== undefined &&
+        githubSeparator.value !== baselineSeparator.value &&
+        githubSeparator.keepsBlocksSeparate
+      const bodyChangedBoundary =
+        baselineSeparator !== undefined &&
         bodySeparator !== undefined &&
-        bodySeparator !== baselineSeparator
-      const leading = useBodySeparator
-        ? bodySeparator
-        : (githubSeparator ??
-          bodySeparator ??
-          (previous === undefined
-            ? block.index === 0
-              ? block.leading
-              : block.source === 'body'
-                ? bodySequence.prefix
-                : githubSequence.prefix
-            : '\n\n'))
+        bodySeparator.value !== baselineSeparator.value &&
+        bodySeparator.keepsBlocksSeparate
+      const leading = githubChangedBoundary
+        ? githubSeparator.value
+        : bodyChangedBoundary
+          ? bodySeparator.value
+          : githubSeparator?.blocksMatch === true &&
+              githubSeparator.keepsBlocksSeparate
+            ? githubSeparator.value
+            : bodySeparator?.blocksMatch === true &&
+                bodySeparator.keepsBlocksSeparate
+              ? bodySeparator.value
+              : previous === undefined
+                ? block.index === 0
+                  ? block.leading
+                  : block.source === 'body'
+                    ? bodySequence.prefix
+                    : githubSequence.prefix
+                : '\n\n'
       return `${leading}${block.content}`
     })
     .join('')

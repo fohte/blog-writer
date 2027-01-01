@@ -1,4 +1,4 @@
-import { isAlias, isMap, isScalar, isSeq, parseDocument, stringify } from 'yaml'
+import { isAlias, isMap, isScalar, isSeq, parseDocument } from 'yaml'
 
 import type { SourceEdit } from '#article/article-publish-import/frontmatter/source-edit'
 import {
@@ -10,10 +10,16 @@ import {
   replaceFieldKeepingGithubValue,
   trailingDocumentCommentEdit as getTrailingDocumentCommentEdit,
 } from '#article/article-publish-import/frontmatter/source-edit'
+import {
+  finishFrontmatter,
+  titleFromFrontmatter,
+} from '#article/article-publish-import/frontmatter/title-template'
 import type {
   ArticlePublishImportChange,
   ArticlePublishImportChoice,
 } from '#article/article-publish-import/types'
+
+export { replaceTitleTemplate } from '#article/article-publish-import/frontmatter/title-template'
 
 type FieldValue = {
   readonly marker: typeof fieldValueMarker
@@ -29,9 +35,23 @@ type ParsedEntries = {
   entries: Map<string, FieldValue>
   trailingDocumentComment: string | undefined
   trailingDocumentCommentEdit: SourceEdit | undefined
+  trailingDocumentCommentSuffix: string | undefined
 }
 
-export const trailingDocumentCommentKey = '\0document-comment-after'
+type DocumentCommentValue = {
+  readonly marker: typeof documentCommentMarker
+  readonly value: string
+}
+
+export const trailingDocumentCommentField = {
+  key: '\0document-comment-after',
+  changeId: 'frontmatter:document-comment',
+  bodyChangeId: 'body:frontmatter:document-comment',
+  choiceId: 'frontmatter:document-comment',
+  label: 'YAML',
+} as const
+
+const documentCommentMarker = Symbol('frontmatter-document-comment')
 const fieldValueMarker = Symbol('frontmatter-field-value')
 
 function isFieldValue(value: unknown): value is FieldValue {
@@ -43,8 +63,18 @@ function isFieldValue(value: unknown): value is FieldValue {
   )
 }
 
+function isDocumentCommentValue(value: unknown): value is DocumentCommentValue {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'marker' in value &&
+    value.marker === documentCommentMarker
+  )
+}
+
 function unwrap(value: unknown): unknown {
-  return isFieldValue(value) ? value.value : value
+  if (isFieldValue(value) || isDocumentCommentValue(value)) return value.value
+  return value
 }
 
 export function collectComments(
@@ -107,14 +137,19 @@ function parseEntries(source: string) {
   const entries = new Map<string, FieldValue>()
   const pairs = isMap(document.contents) ? document.contents.items : []
   const trailingDocumentComment =
-    typeof document.comment === 'string'
-      ? renderDocumentComment(document.comment)
-      : undefined
+    typeof document.comment === 'string' ? document.comment : undefined
   const lastPair = pairs.at(-1)
   const trailingDocumentCommentEdit =
     trailingDocumentComment === undefined || lastPair === undefined
       ? undefined
       : getTrailingDocumentCommentEdit(source, lastPair)
+  const trailingDocumentCommentSuffix =
+    trailingDocumentCommentEdit === undefined
+      ? undefined
+      : source.slice(
+          trailingDocumentCommentEdit.start,
+          trailingDocumentCommentEdit.end,
+        )
   for (const [index, pair] of pairs.entries()) {
     if (!isScalar(pair.key) || typeof pair.key.value !== 'string')
       return undefined
@@ -143,6 +178,7 @@ function parseEntries(source: string) {
     entries,
     trailingDocumentComment,
     trailingDocumentCommentEdit,
+    trailingDocumentCommentSuffix,
   } satisfies ParsedEntries
 }
 
@@ -151,7 +187,10 @@ export function mapEntries(source: string): Map<string, unknown> | undefined {
   if (parsed === undefined) return undefined
   const entries = new Map<string, unknown>(parsed.entries)
   if (parsed.trailingDocumentComment !== undefined) {
-    entries.set(trailingDocumentCommentKey, parsed.trailingDocumentComment)
+    entries.set(trailingDocumentCommentField.key, {
+      marker: documentCommentMarker,
+      value: parsed.trailingDocumentComment,
+    } satisfies DocumentCommentValue)
   }
   return entries
 }
@@ -199,6 +238,7 @@ export function sameValue(left: unknown, right: unknown): boolean {
 }
 
 export function renderedValue(value: unknown): string | undefined {
+  if (isDocumentCommentValue(value)) return renderDocumentComment(value.value)
   if (isFieldValue(value)) {
     const rendered = renderedValue(value.value)
     if (value.comments.length === 0) return rendered
@@ -293,92 +333,6 @@ export function makeFieldChange(
   }
 }
 
-export function replaceTitleTemplate(
-  frontmatter: string,
-  titleIsTemplate: boolean,
-): string {
-  if (!titleIsTemplate) return frontmatter
-  const document = parseDocument(frontmatter)
-  if (document.errors.length === 0 && isMap(document.contents)) {
-    if (document.contents.flow === true) {
-      const titleExists = document.contents.items.some(
-        (item) => isScalar(item.key) && item.key.value === 'title',
-      )
-      if (titleExists) {
-        const contents: unknown = document.toJSON()
-        if (
-          typeof contents === 'object' &&
-          contents !== null &&
-          !Array.isArray(contents)
-        ) {
-          const fields = Object.entries(contents).filter(
-            ([key]) => key !== 'title',
-          )
-          const remainder =
-            fields.length === 0
-              ? ''
-              : `\n${stringify(Object.fromEntries(fields)).trimEnd()}`
-          return `title: {{ title }}${remainder}`
-        }
-      }
-    }
-    const pair = document.contents.items.find(
-      (item) => isScalar(item.key) && item.key.value === 'title',
-    )
-    const keyRange = nodeRange(pair?.key)
-    const valueRange = nodeRange(pair?.value)
-    if (keyRange !== undefined) {
-      const lineEndOffset = frontmatter.indexOf('\n', keyRange[1])
-      const colon = frontmatter.indexOf(':', keyRange[1])
-      if (colon !== -1 && (lineEndOffset === -1 || colon < lineEndOffset)) {
-        const replaceStart = colon + 1
-        if (valueRange !== undefined) {
-          const rawValue = frontmatter.slice(replaceStart, valueRange[1])
-          const suffix = frontmatter.slice(valueRange[1])
-          const lineEnding = rawValue.match(/\r?\n$/u)?.[0]
-          const replacement = ` {{ title }}${
-            lineEnding !== undefined && !suffix.startsWith('\n')
-              ? lineEnding
-              : ''
-          }`
-          return `${frontmatter.slice(0, replaceStart)}${replacement}${suffix}`
-        }
-
-        const lineEnd =
-          lineEndOffset === -1 ? frontmatter.length : lineEndOffset
-        const lineTail = frontmatter.slice(replaceStart, lineEnd)
-        const comment = /[ \t]*(#.*)$/u.exec(lineTail)?.[0] ?? ''
-        return `${frontmatter.slice(0, replaceStart)} {{ title }}${comment}${frontmatter.slice(lineEnd)}`
-      }
-    }
-  }
-  return frontmatter.replace(
-    /^(title:[ \t]*)([^\r\n]*?)([ \t]*(?:#.*)?)$/m,
-    '$1{{ title }}$3',
-  )
-}
-
-function finishFrontmatter(frontmatter: string, titleIsTemplate: boolean) {
-  return replaceTitleTemplate(
-    frontmatter.replace(/(?:\r?\n)+$/u, ''),
-    titleIsTemplate,
-  )
-}
-
-function titleFromFrontmatter(frontmatter: string): string | undefined {
-  const document = parseDocument(frontmatter)
-  if (document.errors.length > 0 || !isMap(document.contents)) return undefined
-  const contents: unknown = document.toJSON()
-  if (
-    typeof contents !== 'object' ||
-    contents === null ||
-    Array.isArray(contents)
-  )
-    return undefined
-  const value: unknown = Reflect.get(contents, 'title')
-  return typeof value === 'string' ? value : undefined
-}
-
 export function mergeFrontmatter(
   githubFrontmatter: string,
   bodyFrontmatter: string,
@@ -424,12 +378,12 @@ export function mergeFrontmatter(
     bodyParsed.trailingDocumentComment,
     baselineParsed?.trailingDocumentComment,
     baselineParsed !== undefined,
-    choices['frontmatter:document-comment'],
+    choices[trailingDocumentCommentField.choiceId],
   )
-  const trailingDocumentComment =
+  const trailingDocumentCommentSuffix =
     trailingDocumentCommentDecision.side === 'body'
-      ? bodyParsed.trailingDocumentComment
-      : githubParsed.trailingDocumentComment
+      ? bodyParsed.trailingDocumentCommentSuffix
+      : githubParsed.trailingDocumentCommentSuffix
   const keys = new Set([
     ...github.keys(),
     ...body.keys(),
@@ -520,12 +474,14 @@ export function mergeFrontmatter(
       frontmatter === '' || frontmatter.endsWith('\n') ? '' : '\n'
     frontmatter = `${frontmatter}${separator}${additions.join('')}`
   }
-  if (trailingDocumentComment !== undefined) {
+  if (trailingDocumentCommentSuffix !== undefined) {
     const content = frontmatter.replace(/(?:\r?\n)+$/u, '')
+    const commentSuffix = trailingDocumentCommentSuffix.replace(
+      /(?:\r?\n)+$/u,
+      '',
+    )
     frontmatter =
-      content === ''
-        ? trailingDocumentComment
-        : `${content}\n${trailingDocumentComment}`
+      content === '' ? commentSuffix : `${content}\n${commentSuffix}`
   }
 
   return {

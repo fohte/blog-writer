@@ -225,6 +225,54 @@ describe('compareArticlePublishBodies', () => {
       ].join('\n'),
     },
     {
+      name: 'a GitHub-only blank line survives an article list edit',
+      baselineBody: '## A fictional heading\n- A fictional item',
+      body: '## A fictional heading\n- An edited fictional item',
+      githubBody: '## A fictional heading\n\n- A fictional item',
+      expectedBody: '## A fictional heading\n\n- An edited fictional item',
+    },
+    {
+      name: 'an article summary stays separate after a rewritten introduction',
+      baselineBody: 'A fictional intro.\n- a fictional item',
+      githubBody: 'A rewritten fictional intro.\n- a fictional item',
+      body: 'A fictional intro.\n\nA fictional summary.',
+      expectedBody: 'A rewritten fictional intro.\n\nA fictional summary.',
+    },
+    {
+      name: 'an article paragraph stays separate after a rewritten list',
+      baselineBody: '- a fictional item\n## A fictional next heading',
+      githubBody: '- a rewritten fictional item\n## A fictional next heading',
+      body: '- a fictional item\n\nA fictional next paragraph.',
+      expectedBody:
+        '- a rewritten fictional item\n\nA fictional next paragraph.',
+    },
+    {
+      name: 'an article summary stays separate after a GitHub spacing edit',
+      baselineBody: [
+        'A fictional intro.',
+        '',
+        '```text',
+        'A fictional sample.',
+        '```',
+      ].join('\n'),
+      githubBody: [
+        'A fictional intro.',
+        '```text',
+        'A fictional sample.',
+        '```',
+      ].join('\n'),
+      body: 'A fictional intro.\n\nA fictional summary.',
+      expectedBody: 'A fictional intro.\n\nA fictional summary.',
+    },
+    {
+      name: 'an article-only blank line survives a GitHub list edit',
+      baselineBody: '## A fictional heading\n- A fictional item',
+      body: '## A fictional heading\n\n- A fictional item',
+      githubBody: '## A fictional heading\n- A GitHub-edited fictional item',
+      expectedBody:
+        '## A fictional heading\n\n- A GitHub-edited fictional item',
+    },
+    {
       name: 'an inserted summary keeps blank lines beside a code fence',
       baselineBody: [
         'A fictional introduction.',
