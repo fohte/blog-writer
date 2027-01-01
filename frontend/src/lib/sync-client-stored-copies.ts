@@ -37,11 +37,10 @@ export const createStoredCopyReader = (
     const record = readRecord(articleId)
     if (record === null) return undefined
     const cached = copies.get(articleId)
-    // The record changes with every edit made on this device, in any tab, and
-    // the edit time with one made elsewhere.
-    // shortcut: the edit time can arrive before the content does. A copy read
-    // offline in between stays stale after another tab receives the content,
-    // until a reload. Track received content if that gets noticed.
+    // The record tracks edits made here, the edit time those made elsewhere.
+    // shortcut: the edit time can arrive before the content, leaving a copy read
+    // offline in between stale until the next edit or a reload; track received
+    // content if that gets noticed.
     const version = `${record} ${String(readEditTime(articleId))}`
     if (cached?.version === version) return cached.doc
     const copy = { version, doc: cached?.doc }
