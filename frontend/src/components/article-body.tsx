@@ -10,8 +10,10 @@ import { writeMemoKeyLabel } from '#lib/key-labels'
 type ArticleBodyProps = {
   title: string
   slug?: string | undefined
-  published?: boolean | undefined
+  slugLocked?: boolean | undefined
+  publicationStatus?: 'running' | undefined
   mobile?: boolean | undefined
+  failureBanner?: ReactNode | undefined
   onSlugChange: (slug: string | undefined) => boolean
   titleProposal?: ArticleMetadataProposalView | undefined
   slugProposal?: ArticleMetadataProposalView | undefined
@@ -31,8 +33,10 @@ const skeletonLineWidths = ['w-3/5', 'w-full', 'w-11/12', 'w-4/5', 'w-2/3']
 export function ArticleBody({
   title,
   slug,
-  published = false,
+  slugLocked = false,
+  publicationStatus,
   mobile = false,
+  failureBanner,
   onSlugChange,
   titleProposal,
   slugProposal,
@@ -50,12 +54,14 @@ export function ArticleBody({
     <article
       className={`mx-auto flex w-full max-w-175 flex-col gap-4 ${mobile ? 'px-4' : ''}`}
     >
+      {failureBanner}
       <div className="flex flex-col">
         <ArticleTitle
           belowTitle={
             <ArticleSlug
               mobile={mobile}
-              published={published}
+              locked={slugLocked}
+              publicationStatus={publicationStatus}
               onSlugChange={onSlugChange}
               onNextSuggestion={onNextSlugSuggestion}
               proposal={slugProposal}

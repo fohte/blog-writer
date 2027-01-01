@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import * as Y from 'yjs'
 
+import type { ArticlePublication } from '#article/article-publication'
 import { setBody } from '#article/index'
 import type { Article, SyncClientApi } from '#lib/sync-client'
 import {
@@ -37,10 +38,46 @@ let host: HTMLDivElement
 let root: Root
 let olderDoc: Y.Doc
 let newerDoc: Y.Doc
+let setExternalPublication: (value: ArticlePublication | undefined) => void
+
+function makePublication(
+  status: ArticlePublication['status'],
+): ArticlePublication {
+  return {
+    destination_id: 'sample-site',
+    pull_number: 14,
+    pull_url: 'https://github.com/example/site/pull/14',
+    slug: 'published-entry',
+    date_to_apply: '2032-04-09T05:16:00+09:00',
+    path: 'posts/2032-04-09-published-entry.md',
+    article_paths: ['posts/2032-04-09-published-entry.md'],
+    is_update: false,
+    source_sha: 'fictional-source-sha',
+    desired_content_sha256: 'fictional-content-sha256',
+    started_at: Date.UTC(2032, 3, 9, 5, 16),
+    confirmed_commit: null,
+    status,
+    stage: 'ci_wait',
+    checks_done: 2,
+    checks_total: 4,
+    waiting_for_generated_commits: false,
+    failure:
+      status === 'failed'
+        ? {
+            kind: 'article_changed',
+            details: '',
+            paths: [],
+            checks: [],
+          }
+        : null,
+  }
+}
 
 function renderWorkspace(
   listedArticles = articles,
   readArticlePull: ArticleWorkspaceProps['readArticlePull'] = () => undefined,
+  publish?: ArticleWorkspaceProps['publish'],
+  initialPublication?: ArticlePublication,
 ) {
   const handlers = {
     onDuplicateArticle: vi.fn<(id: string) => void>(),
@@ -72,10 +109,17 @@ function renderWorkspace(
     const [selectedArticleId, setSelectedArticleId] = useState<string | null>(
       null,
     )
+    const [publication, setPublication] = useState(initialPublication)
+    setExternalPublication = setPublication
+    const workspaceArticles = listedArticles.map((article) =>
+      article.id === olderArticle.id && publication !== undefined
+        ? { ...article, publication }
+        : article,
+    )
     return (
       <ArticleWorkspace
         readArticlePull={readArticlePull}
-        articles={listedArticles}
+        articles={workspaceArticles}
         client={client}
         onCreateArticle={() => olderArticle}
         onDuplicateArticle={handlers.onDuplicateArticle}
@@ -84,6 +128,7 @@ function renderWorkspace(
         }}
         onRestoreArticle={handlers.onRestoreArticle}
         onTrashArticle={handlers.onTrashArticle}
+        publish={publish}
         ready
         requiresAuthentication={false}
         selectedArticleId={selectedArticleId}
@@ -109,6 +154,24 @@ function readList() {
     sort: host.querySelector('[aria-pressed="true"]')?.textContent,
     query: search?.value,
     searchFocused: search !== null && document.activeElement === search,
+  }
+}
+
+function readPublicationEditorState() {
+  return {
+    button:
+      host.querySelector('button[aria-label="公開に失敗"]')?.textContent ??
+      host.querySelector('button[aria-label="公開中"]')?.textContent,
+    slug: host.querySelector('.editor-slug-text')?.textContent,
+    editButton: host.querySelector('button[aria-label="slug を変更"]') !== null,
+    banner: host.querySelector('[role="alert"]')?.textContent,
+  }
+}
+
+function readPhoneFailureBannerState() {
+  return {
+    banner: host.querySelector('[role="alert"]')?.textContent ?? null,
+    panel: host.querySelector('header h2')?.textContent ?? null,
   }
 }
 
@@ -163,6 +226,202 @@ describe('article list', () => {
         slug: 'slugpublished-entry公開済み',
         editButton: false,
       })
+    })
+  })
+
+  it('opens the publication screen from the failure banner', async () => {
+    const article: Article = {
+      ...olderArticle,
+      exportDestinationId: 'sample-site',
+      exportSlug: 'published-entry',
+    }
+    const onOpenPublish = vi.fn()
+    renderWorkspace(
+      [article],
+      () => undefined,
+      {
+        active: false,
+        available: true,
+        onClose: () => {},
+        onOpen: onOpenPublish,
+        screen: () => null,
+      },
+      makePublication('failed'),
+    )
+
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: OLDER_TITLE }))
+    })
+    await vi.waitFor(() => {
+      expect(host.querySelector('[role="alert"]')?.textContent).toEqual(
+        '! 本番公開に失敗しました。公開の途中で PR の記事が変わったため、公開を止めました。',
+      )
+    })
+
+    await act(async () => {
+      await userEvent.click(
+        page.getByRole('button', { name: '公開の画面を開く' }),
+      )
+    })
+    expect(readPublicationEditorState()).toEqual({
+      button: '! 公開に失敗',
+      slug: 'slugpublished-entry',
+      editButton: true,
+      banner:
+        '! 本番公開に失敗しました。公開の途中で PR の記事が変わったため、公開を止めました。',
+    })
+    expect(onOpenPublish.mock.calls.length).toEqual(1)
+  })
+
+  it('updates the editor when publication status changes', async () => {
+    const article: Article = {
+      ...olderArticle,
+      exportDestinationId: 'sample-site',
+      exportSlug: 'published-entry',
+    }
+    renderWorkspace(
+      [article],
+      () => undefined,
+      {
+        active: false,
+        available: true,
+        onClose: () => {},
+        onOpen: () => {},
+        screen: () => null,
+      },
+      makePublication('failed'),
+    )
+
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: OLDER_TITLE }))
+    })
+    await vi.waitFor(() => {
+      expect(host.querySelector('[role="alert"]')?.textContent).toEqual(
+        '! 本番公開に失敗しました。公開の途中で PR の記事が変わったため、公開を止めました。',
+      )
+    })
+    expect(readPublicationEditorState()).toEqual({
+      button: '! 公開に失敗',
+      slug: 'slugpublished-entry',
+      editButton: true,
+      banner:
+        '! 本番公開に失敗しました。公開の途中で PR の記事が変わったため、公開を止めました。',
+    })
+
+    act(() => {
+      setExternalPublication(makePublication('running'))
+    })
+    await vi.waitFor(() => {
+      expect(host.querySelector('.editor-slug-text')?.textContent).toEqual(
+        'slugpublished-entry公開中',
+      )
+    })
+    expect(readPublicationEditorState()).toEqual({
+      button: '◐ 公開中',
+      slug: 'slugpublished-entry公開中',
+      editButton: false,
+      banner: undefined,
+    })
+
+    act(() => {
+      setExternalPublication(makePublication('published'))
+    })
+    await vi.waitFor(() => {
+      expect(host.querySelector('.editor-slug-text')?.textContent).toEqual(
+        'slugpublished-entry公開済み',
+      )
+    })
+    expect(readPublicationEditorState()).toEqual({
+      button: undefined,
+      slug: 'slugpublished-entry公開済み',
+      editButton: false,
+      banner: undefined,
+    })
+  })
+
+  it('places the desktop failure banner at the start of the article column', async () => {
+    const article: Article = {
+      ...olderArticle,
+      exportDestinationId: 'sample-site',
+      exportSlug: 'published-entry',
+    }
+    renderWorkspace(
+      [article],
+      () => undefined,
+      {
+        active: false,
+        available: true,
+        onClose: () => {},
+        onOpen: () => {},
+        screen: () => null,
+      },
+      makePublication('failed'),
+    )
+
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: OLDER_TITLE }))
+    })
+    await vi.waitFor(() => {
+      expect(host.querySelector('[role="alert"]')).not.toBeNull()
+    })
+
+    const readBannerPlacement = () => {
+      const articleElement = host.querySelector('article')
+      const banner =
+        articleElement?.querySelector('[role="alert"]')?.parentElement
+      return {
+        isFirstChild: articleElement?.firstElementChild === banner,
+        fillsArticleWidth:
+          articleElement !== null &&
+          banner !== undefined &&
+          banner !== null &&
+          articleElement.getBoundingClientRect().width ===
+            banner.getBoundingClientRect().width,
+      }
+    }
+    const expectedPlacement = { isFirstChild: true, fillsArticleWidth: true }
+    expect(readBannerPlacement()).toEqual(expectedPlacement)
+  })
+
+  it('shows the failure banner on the phone only while the body panel is open', async () => {
+    await page.viewport(375, 812)
+    const article: Article = {
+      ...olderArticle,
+      exportDestinationId: 'sample-site',
+      exportSlug: 'published-entry',
+    }
+    renderWorkspace(
+      [article],
+      () => undefined,
+      {
+        active: false,
+        available: true,
+        onClose: () => {},
+        onOpen: () => {},
+        screen: () => null,
+      },
+      makePublication('failed'),
+    )
+
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: OLDER_TITLE }))
+    })
+    await vi.waitFor(() => {
+      expect(host.querySelector('[role="alert"]')?.textContent).toEqual(
+        '! 本番公開に失敗しました。公開の途中で PR の記事が変わったため、公開を止めました。',
+      )
+    })
+    await act(async () => {
+      await userEvent.click(
+        page
+          .getByRole('toolbar', { name: '入力補助' })
+          .getByRole('button', { name: 'メモ' }),
+      )
+    })
+
+    expect(readPhoneFailureBannerState()).toEqual({
+      banner: null,
+      panel: 'メモ',
     })
   })
 

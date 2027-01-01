@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 
 import { parseArticlePath } from '#article/article-publish-content'
+import type { ArticlePull } from '#lib/article-export-api'
 import { isRecord } from '#lib/guards'
 
 export type PublicationFailureKind =
@@ -39,6 +40,15 @@ export type ArticlePublication = {
   checks_total: number
   waiting_for_generated_commits: boolean
   failure: PublicationFailure | null
+}
+
+export type ArticlePublicationViewStatus = 'running' | 'failed' | undefined
+
+type ArticlePublicationView = {
+  status: ArticlePublicationViewStatus
+  published: boolean
+  slugLocked: boolean
+  failure: PublicationFailure | undefined
 }
 
 const failureKinds: PublicationFailureKind[] = [
@@ -153,6 +163,54 @@ export function publicationFailure(
   details = '',
 ): PublicationFailure {
   return { kind, details, paths: [], checks: [] }
+}
+
+export function getArticlePublicationView(
+  publication: ArticlePublication | undefined,
+  destinationId: string | undefined,
+  pull: Pick<ArticlePull, 'number' | 'state' | 'published'> | undefined,
+): ArticlePublicationView {
+  if (publication?.status === 'running')
+    return {
+      status: 'running',
+      published: pull?.published === true,
+      slugLocked: true,
+      failure: undefined,
+    }
+
+  const failure = publication?.failure ?? undefined
+  const failed =
+    publication?.status === 'failed' &&
+    publication.destination_id === destinationId &&
+    (pull === undefined ||
+      pull.number < publication.pull_number ||
+      (pull.number === publication.pull_number &&
+        (pull.state === 'open' ||
+          (failure?.kind === 'pull_closed' && pull.state === 'closed'))))
+  const published =
+    pull?.published === true ||
+    (publication?.status === 'published' &&
+      publication.destination_id === destinationId)
+
+  return {
+    status: failed ? 'failed' : undefined,
+    published,
+    slugLocked: published,
+    failure: failed ? failure : undefined,
+  }
+}
+
+export function publicationFailureHeading(kind: PublicationFailureKind) {
+  return {
+    check_failure: 'CI の check が失敗しました。',
+    unexpected_changes: 'PR に、この記事以外の変更が入っています。',
+    article_changed: '公開の途中で PR の記事が変わったため、公開を止めました。',
+    conflict: 'PR が公開先の変更とぶつかっています。',
+    pull_closed: 'PR が閉じられています。',
+    merge_rejected: 'GitHub がマージを受け付けませんでした。',
+    timeout: 'CI が 60 分以内に終わりませんでした。',
+    git_hub_connection: 'GitHub に接続できませんでした。',
+  }[kind]
 }
 
 export function articlePathTarget(pathTemplate: string, path: string) {

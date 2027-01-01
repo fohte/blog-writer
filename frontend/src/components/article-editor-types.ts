@@ -4,6 +4,10 @@ import type { Result } from 'neverthrow'
 import type { ReactNode } from 'react'
 import type * as Y from 'yjs'
 
+import type {
+  ArticlePublicationViewStatus,
+  PublicationFailure,
+} from '#article/article-publication'
 import type { ExportDestination } from '#lib/article-export-api'
 import type { ArticleFileSyncStatus } from '#lib/file-sync-api'
 import type { OgpFetcher } from '#lib/ogp-api'
@@ -58,6 +62,9 @@ export interface ArticleEditorViewProps {
   articleId: string
   title: string
   published?: boolean | undefined
+  slugLocked?: boolean | undefined
+  publicationStatus?: ArticlePublicationViewStatus
+  publicationFailure?: PublicationFailure | undefined
   doc?: Y.Doc | undefined
   status?: { kind: 'loading' } | { kind: 'error'; message: string } | undefined
   layout?: ArticleEditorLayout

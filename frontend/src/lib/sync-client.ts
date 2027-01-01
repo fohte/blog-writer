@@ -103,7 +103,10 @@ export interface SyncClientApi {
   listArticles(): Article[]
   getStatus(docId: string): SyncState | undefined
   getSyncedAt(docId: string): number | undefined
-  getArticleSummary(id: string, published?: boolean): ArticleSummary | undefined
+  getArticleSummary(
+    id: string,
+    slugLocked?: boolean,
+  ): ArticleSummary | undefined
   getError(): SyncClientError | undefined
   requiresAuthentication(): boolean
   subscribe(listener: () => void): () => void
@@ -295,7 +298,7 @@ class SyncClient implements SyncClientApi {
     return this.documents.get(docId)?.syncedAt
   }
 
-  getArticleSummary(id: string, published = false) {
+  getArticleSummary(id: string, slugLocked = false) {
     const document = this.loadedDocument(id)
     if (!document) return undefined
     const articleData = this.index.doc
@@ -309,7 +312,7 @@ class SyncClient implements SyncClientApi {
           document.doc,
           typeof title === 'string' ? title : DEFAULT_ARTICLE_TITLE,
           typeof slug === 'string' ? slug : undefined,
-          published,
+          slugLocked,
         ).length +
         withoutOverlaps(listPendingProposalSuggestions(document.doc)).length,
       memoCount: listMemos(document.doc).filter(
