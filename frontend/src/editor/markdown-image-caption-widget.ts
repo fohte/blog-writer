@@ -1,4 +1,4 @@
-import { syntaxTree } from '@codemirror/language'
+import { forceParsing, syntaxTree } from '@codemirror/language'
 import { type EditorState, Transaction } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
 
@@ -228,25 +228,28 @@ function focusCaption(
   bodyMouseDownCleanupByView.get(view)?.()
   bodyMouseDownCleanupByView.delete(view)
   const active = view.state.field(markdownImageCaptionStateField)
-  const resolved = currentImageForCaption(view, id, image.src, occurrence)
+  let resolved = currentImageForCaption(view, id, image.src, occurrence)
+  if (resolved === null && active?.id !== id) {
+    forceParsing(view, view.state.doc.length, Infinity)
+    resolved = currentImageForCaption(view, id, image.src, occurrence)
+  }
   const input = document.activeElement
   rememberMarkdownImageCaptionDraft(
     view,
     id,
     input instanceof HTMLTextAreaElement ? input : undefined,
   )
-  if (active?.id === id && resolved === null) return
-  const current = resolved ?? image
-  const selected = selectionTouches(view.state, current.from, current.lineTo)
+  if (resolved === null) return
+  const selected = selectionTouches(view.state, resolved.from, resolved.lineTo)
   view.dispatch({
     effects: markdownImageCaptionEffect.of({
       action: 'open',
-      altRange: { from: current.altFrom, to: current.altTo },
+      altRange: { from: resolved.altFrom, to: resolved.altTo },
       id,
-      initialAlt: active?.id === id ? active.initialAlt : current.alt,
-      range: { from: current.nodeFrom, to: current.lineTo },
+      initialAlt: active?.id === id ? active.initialAlt : resolved.alt,
+      range: { from: resolved.nodeFrom, to: resolved.lineTo },
     }),
-    ...(selected ? {} : { selection: { anchor: current.lineTo } }),
+    ...(selected ? {} : { selection: { anchor: resolved.lineTo } }),
     scrollIntoView: false,
   })
 }
