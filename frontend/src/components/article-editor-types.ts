@@ -8,6 +8,7 @@ import type {
   ArticlePublicationViewStatus,
   PublicationFailure,
 } from '#article/article-publication'
+import type { ArticleOpeningState } from '#components/article-opening'
 import type { ExportDestination } from '#lib/article-export-api'
 import type { ArticleFileSyncStatus } from '#lib/file-sync-api'
 import type { OgpFetcher } from '#lib/ogp-api'
@@ -75,6 +76,8 @@ export interface ArticleEditorViewProps {
   publicationFailure?: PublicationFailure | undefined
   doc?: Y.Doc | undefined
   status?: { kind: 'loading' } | { kind: 'error'; message: string } | undefined
+  /** Replaces the title and body while the content is not on this device. Pass no `doc` with it. */
+  opening?: { state: ArticleOpeningState; onRetry: () => void } | undefined
   layout?: ArticleEditorLayout
   initialPanel?: ArticleEditorPanel
   initialOutlineMode?: boolean

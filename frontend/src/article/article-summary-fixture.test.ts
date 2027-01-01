@@ -76,6 +76,7 @@ function openOfflineClient(docs: Record<string, Y.Doc>) {
       onConnectionClose: () => {},
       onStatus: () => {},
       onSync: () => {},
+      connect: () => {},
       destroy: () => {},
     }),
     createArticleId: () => ARTICLE_ID,

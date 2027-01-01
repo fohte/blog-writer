@@ -201,6 +201,12 @@ class FakeWebsocketProvider {
     }
   }
 
+  connectCount = 0
+
+  connect() {
+    this.connectCount += 1
+  }
+
   destroy() {}
 }
 

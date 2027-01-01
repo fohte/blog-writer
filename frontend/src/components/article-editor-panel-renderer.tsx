@@ -9,6 +9,7 @@ import type {
   ArticleEditorPanel,
   ArticleEditorViewProps,
 } from '#components/article-editor-types'
+import { ArticleOpening } from '#components/article-opening'
 import type { MarkdownEditorHandle } from '#components/markdown-editor'
 import { MarkdownEditor } from '#components/markdown-editor'
 import { OutlineModeIntro } from '#components/outline-mode-intro'
@@ -32,6 +33,7 @@ type BodyPanelProps = {
   loading: boolean
   metadataProposals: MetadataProposals
   mobile: boolean
+  opening: ArticleEditorViewProps['opening']
   onSlugChange: ArticleEditorViewProps['onSlugChange']
   onTitleChange: ArticleEditorViewProps['onTitleChange']
   onViewChange: (view: EditorView | null) => void
@@ -55,6 +57,7 @@ export function renderArticleEditorBodyPanel({
   loading,
   metadataProposals,
   mobile,
+  opening,
   onSlugChange,
   onTitleChange,
   onViewChange,
@@ -64,6 +67,15 @@ export function renderArticleEditorBodyPanel({
   slug,
   title,
 }: BodyPanelProps): ReactNode {
+  if (opening)
+    return (
+      <ArticleOpening
+        banners={banners}
+        mobile={mobile}
+        title={title}
+        {...opening}
+      />
+    )
   return (
     <ArticleBody
       empty={isEmpty}

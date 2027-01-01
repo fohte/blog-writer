@@ -8,7 +8,6 @@ import { ArticlePublishScreen } from '#components/article-publish-screen'
 import { UnapplicableProposalsNotice } from '#components/unapplicable-proposals-notice'
 import { storedProposalExtension } from '#editor/index'
 import { useArticlePulls } from '#hooks/use-article-pulls'
-import { useOnline } from '#hooks/use-online'
 import {
   ExportApiError,
   type ExportDestination,
@@ -28,7 +27,6 @@ export function App() {
     select: (state) => state.matches.at(-1)?.routeId,
   })
   const { articleId } = useParams({ strict: false })
-  const online = useOnline()
   const publishHistoryArticleId = useRef<string | undefined>(undefined)
   const [fileSyncConfiguration, setFileSyncConfiguration] =
     useState<FileSyncConfiguration>()
@@ -59,13 +57,11 @@ export function App() {
     restoreArticle,
   } = useSyncClient()
   const articlePulls = useArticlePulls(exportDestinations)
-  const articleIndexState = client?.getArticleIndexState()
   const articleExists = articles.some(({ id }) => id === articleId)
+  // Only the server's index can tell that an article does not exist.
   const articleIndexReady =
     ready &&
-    (client === undefined ||
-      articleIndexState === 'synced' ||
-      (articleIndexState === 'local' && !online))
+    (client === undefined || client.getArticleIndexState() === 'synced')
   const loadingArticle =
     articleId !== undefined && !articleExists && !articleIndexReady
 

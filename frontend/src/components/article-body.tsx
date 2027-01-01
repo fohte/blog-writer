@@ -2,6 +2,7 @@ import { Button } from '@fohte/ui/button'
 import { Kbd } from '@fohte/ui/kbd'
 import type { ReactNode } from 'react'
 
+import { ArticleBodySkeleton } from '#components/article-body-skeleton'
 import type { ArticleMetadataProposalView } from '#components/article-proposal-types'
 import { ArticleSlug } from '#components/article-slug'
 import { ArticleTitle } from '#components/article-title'
@@ -27,8 +28,6 @@ type ArticleBodyProps = {
   onTitleChange: (title: string) => void
   onWriteMemo: () => void
 }
-
-const skeletonLineWidths = ['w-3/5', 'w-full', 'w-11/12', 'w-4/5', 'w-2/3']
 
 export function ArticleBody({
   title,
@@ -77,18 +76,7 @@ export function ArticleBody({
         />
         {belowSlug}
       </div>
-      {loading ? (
-        <div aria-busy="true" className="flex flex-col gap-3" role="status">
-          <span className="sr-only">記事を開いています</span>
-          {skeletonLineWidths.map((width) => (
-            <span
-              aria-hidden="true"
-              className={`block h-4 bg-muted ${width}`}
-              key={width}
-            />
-          ))}
-        </div>
-      ) : null}
+      {loading ? <ArticleBodySkeleton /> : null}
       {empty ? (
         <div className="flex flex-col gap-2.5">
           <p className="text-sm leading-relaxed text-muted-foreground-strong">
