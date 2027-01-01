@@ -216,9 +216,9 @@ export const PublicationRunning: Story = {
   name: 'the pull request stays locked while production publication runs',
   args: {
     publication: runningPublication,
-    response: undefined,
-    hasChanges: undefined,
-    remoteStatus: 'failed',
+    response: openFile,
+    hasChanges: false,
+    remoteStatus: 'ready',
     preview: {
       status: 'ready',
       url: 'https://preview.example.test/sample-entry',
@@ -232,6 +232,8 @@ export const PublicationRunningDuringInitialCheck: Story = {
   args: {
     ...PublicationRunning.args,
     initialCheck: true,
+    response: undefined,
+    hasChanges: undefined,
     remoteStatus: 'checking',
   },
 }
