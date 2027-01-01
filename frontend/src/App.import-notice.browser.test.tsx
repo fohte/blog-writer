@@ -144,6 +144,7 @@ let remoteFailure: boolean
 let settingsFailure: boolean
 let fileReads: number
 let indexState: ReturnType<SyncClientApi['getArticleIndexState']>
+let format: ExportDestination['format']
 
 const client: SyncClientApi = {
   start: () => okAsync(undefined),
@@ -219,7 +220,7 @@ function handleFetch(input: RequestInfo | URL) {
         ? input.href
         : input.url
   if (url === '/api/export/destinations')
-    return Response.json({ destinations: [destination] })
+    return Response.json({ destinations: [{ ...destination, format }] })
   if (url === '/api/export/sample-site/pulls') return Response.json({ pulls })
   if (url.startsWith('/api/export/sample-site/articles/sample-article?')) {
     fileReads += 1
@@ -350,6 +351,7 @@ beforeEach(async () => {
   remoteFailure = false
   settingsFailure = false
   indexState = 'synced'
+  format = 'markdown'
   fileReads = 0
   comparisons.started = 0
   comparisons.finished = 0
@@ -412,7 +414,7 @@ describe('the notice of changes on GitHub in the editor', () => {
         setBody(doc, 'First line\n\nWritten here')
         doc.getMap('lastSharedArticles').clear()
       },
-      expected: { notice: githubNotice, fileReads: 1, comparisons: 1 },
+      expected: { notice: bothNotice, fileReads: 1, comparisons: 1 },
     },
     {
       name: 'only the body changed',
@@ -517,9 +519,15 @@ describe('the notice of changes on GitHub in the editor', () => {
     {
       name: 'the article',
       delay: () => {
+        setBody(doc, 'Outdated line')
+        doc.getMap('lastSharedArticles').clear()
         publishState({ syncStatus: 'syncing' })
       },
       finish: () => {
+        setBody(doc, 'First line')
+        doc
+          .getMap<string>('lastSharedArticles')
+          .set(JSON.stringify(['sample-site', pullUrl]), synced)
         publishState({ syncStatus: 'synced' })
       },
     },
@@ -610,7 +618,8 @@ describe('the notice of changes on GitHub in the editor', () => {
     })
   })
 
-  async function importAndUndo() {
+  async function importAndUndo(destinationFormat: ExportDestination['format']) {
+    format = destinationFormat
     await renderApp()
     await waitForNotice(githubNotice)
     const before = readArticle()
@@ -624,24 +633,46 @@ describe('the notice of changes on GitHub in the editor', () => {
     return { before, imported, restored: readArticle(), fileReads }
   }
 
-  it('imports the changes and restores them on undo', async () => {
-    expect(await importAndUndo()).toEqual({
-      before: originalArticle,
-      imported: importedArticle,
-      restored: originalArticle,
-      fileReads: 1,
-    })
-  })
+  it.each(['markdown', 'mdx'] as const)(
+    'imports the changes and restores them on undo for %s',
+    async (destinationFormat) => {
+      expect(await importAndUndo(destinationFormat)).toEqual({
+        before: originalArticle,
+        imported: importedArticle,
+        restored: originalArticle,
+        fileReads: 1,
+      })
+    },
+  )
 
-  it('drops the undo after an edit', async () => {
+  it.each([
+    {
+      name: 'body',
+      edit: () => {
+        setBody(doc, 'Changed line, extended')
+      },
+    },
+    {
+      name: 'title',
+      edit: () => {
+        client.updateArticleTitle(article.id, 'Typed title')
+      },
+    },
+    {
+      name: 'frontmatter',
+      edit: () => {
+        client.updateArticleExportSettings(article.id, {
+          exportFrontmatter: 'title: {{ title }}\nsummary: "Typed summary"',
+        })
+      },
+    },
+  ])('drops the undo after the $name is edited', async ({ edit }) => {
     await renderApp()
     await waitForNotice(githubNotice)
     await click('本文に取り込む')
     await waitForNotice(importedNotice)
 
-    await change(() => {
-      setBody(doc, 'Changed line, extended')
-    })
+    await change(edit)
 
     expect(readNotice()).toEqual(null)
   })

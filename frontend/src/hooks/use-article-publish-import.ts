@@ -398,6 +398,7 @@ export function useArticlePublishImport({
     bodyChanges: comparison?.bodyChanges ?? [],
     hasGithubChanges: comparison?.hasGithubChanges ?? false,
     hasBodyChanges: comparison?.hasBodyChanges ?? false,
+    hasBaseline: baselineContent !== undefined,
     checking: isReady && bodyComparison === undefined,
     imported,
     undoAvailable: undoState !== undefined,

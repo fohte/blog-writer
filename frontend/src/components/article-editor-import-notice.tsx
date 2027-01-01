@@ -167,12 +167,20 @@ function Comparison({
     comparison.content !== undefined &&
     remote.response?.content != null &&
     !publishImport.checking
-  const { hasGithubChanges, hasBodyChanges } = publishImport
+  const { hasBaseline, hasGithubChanges, hasBodyChanges } = publishImport
   // The first result is kept, so that later edits cannot raise a notice.
   useEffect(() => {
     if (!settled || found !== undefined) return
-    setFound(!hasGithubChanges ? 'none' : hasBodyChanges ? 'both' : 'github')
-  }, [found, hasBodyChanges, hasGithubChanges, settled])
+    setFound(
+      !hasGithubChanges
+        ? 'none'
+        : // Without a record, edits of the body cannot be told apart, and a
+          // one-click import would discard them.
+          !hasBaseline || hasBodyChanges
+          ? 'both'
+          : 'github',
+    )
+  }, [found, hasBaseline, hasBodyChanges, hasGithubChanges, settled])
 
   const kind = imported
     ? publishImport.undoAvailable
