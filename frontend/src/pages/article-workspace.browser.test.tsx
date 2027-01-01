@@ -81,6 +81,7 @@ function renderWorkspace(
   duplication: Partial<
     Pick<ArticleWorkspaceProps, 'duplicatingIds' | 'duplicateFailure'>
   > = {},
+  getArticleSummary: SyncClientApi['getArticleSummary'] = () => undefined,
 ) {
   const handlers = {
     onDuplicateArticle: vi.fn<(id: string) => void>(),
@@ -99,7 +100,7 @@ function renderWorkspace(
     updateArticleExportSettings: () => ok(undefined),
     recordSharedArticle: () => ok(undefined),
     listArticles: () => articles,
-    getArticleSummary: () => undefined,
+    getArticleSummary,
     getStatus: () => 'synced',
     getSyncedAt: () => undefined,
     getError: () => undefined,
@@ -190,6 +191,7 @@ beforeEach(async () => {
   newerDoc = new Y.Doc()
   setBody(olderDoc, 'A paragraph about compost.\n')
   setBody(newerDoc, 'A paragraph about beans.\n')
+  vi.stubGlobal('fetch', () => Promise.resolve(Response.json({ articles: [] })))
 })
 
 afterEach(() => {
@@ -199,6 +201,7 @@ afterEach(() => {
   host.remove()
   olderDoc.destroy()
   newerDoc.destroy()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -601,6 +604,101 @@ describe('article list', () => {
       query: 'article',
       searchFocused: false,
     })
+  })
+})
+
+describe('article counts', () => {
+  const serverCounts = (id: string) => ({
+    id,
+    memo_count: 3,
+    body_is_empty: false,
+    proposal_count: 0,
+    slug_only_proposal_count: 0,
+  })
+  const readCounts = () =>
+    [...host.querySelectorAll('main li')].map((row) =>
+      [...row.querySelectorAll('span')]
+        .map((label) => label.textContent)
+        .filter((text) => text.startsWith('メモ')),
+    )
+  const readLocalSummary = (id: string) =>
+    id === 'newer'
+      ? { memoCount: 7, bodyIsEmpty: false, proposalCount: 0 }
+      : undefined
+  const renderWithCounts = () => {
+    renderWorkspace(
+      articles,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      readLocalSummary,
+    )
+  }
+
+  it('prefers the count of an article open in this tab over the server count', async () => {
+    vi.stubGlobal('fetch', () =>
+      Promise.resolve(
+        Response.json({
+          articles: [serverCounts('newer'), serverCounts('older')],
+        }),
+      ),
+    )
+
+    renderWithCounts()
+
+    await vi.waitFor(() => {
+      expect(readCounts()).toEqual([['メモ 7'], ['メモ 3']])
+    })
+  })
+
+  it('reports a failed read and reads again on request', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const responses = [
+      new Response('', { status: 500 }),
+      Response.json({ articles: [serverCounts('older')] }),
+    ]
+    vi.stubGlobal('fetch', () => Promise.resolve(responses.shift()))
+    const readList = () => ({
+      alert: host.querySelector('[role="alert"]')?.textContent ?? null,
+      counts: readCounts(),
+    })
+    renderWithCounts()
+    await vi.waitFor(() => {
+      expect(host.querySelector('[role="alert"]')).not.toBeNull()
+    })
+    const failed = readList()
+
+    await act(async () => {
+      await userEvent.click(
+        page.getByRole('button', { name: 'もう一度読み込む' }),
+      )
+    })
+
+    await vi.waitFor(() => {
+      const readStates = () => ({ failed, retried: readList() })
+      expect(readStates()).toEqual({
+        failed: {
+          alert: '! メモと提案の数を読み込めませんでした。',
+          counts: [['メモ 7'], []],
+        },
+        retried: { alert: null, counts: [['メモ 7'], ['メモ 3']] },
+      })
+    })
+  })
+
+  it('counts only the articles on this device while offline', () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+
+    renderWithCounts()
+
+    const readOffline = () => ({
+      counts: readCounts(),
+      requests: fetch.mock.calls,
+    })
+    expect(readOffline()).toEqual({ counts: [['メモ 7'], []], requests: [] })
   })
 })
 
