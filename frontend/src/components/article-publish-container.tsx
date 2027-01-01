@@ -11,6 +11,7 @@ import {
   createArticleFrontmatterForPublish,
 } from '#article/export'
 import { preserveMdxBodySpelling } from '#article/preserve-destination-spelling'
+import { readPublishFrontmatterFields } from '#article/publish-frontmatter-fields'
 import type { BodySpellingState } from '#components/article-publish-container-types'
 import { ArticlePublishView } from '#components/article-publish-view'
 import { useArticlePreviewOgp } from '#hooks/use-article-preview-ogp'
@@ -33,6 +34,7 @@ type ArticlePublishContainerProps = {
   doc: Y.Doc
   destinations: ExportDestination[]
   client: SyncClientApi
+  onBackToArticle?: (() => void) | undefined
 }
 
 type PublishComparisonInput = Parameters<typeof compareArticlePublish>[0]
@@ -43,6 +45,7 @@ export function ArticlePublishContainer({
   doc,
   destinations,
   client,
+  onBackToArticle = () => {},
 }: ArticlePublishContainerProps) {
   const savedDestinationExists = destinations.some(
     ({ id }) => id === article.exportDestinationId,
@@ -89,6 +92,16 @@ export function ArticlePublishContainer({
     ({ id }) => id === destinationId,
   )
   const selectedDestinationId = selectedDestination?.id
+  const frontmatterRead = useMemo(() => {
+    const fields = selectedDestination?.frontmatter_fields ?? []
+    return fields.length === 0
+      ? { ok: true as const, values: {} }
+      : readPublishFrontmatterFields(resolvedFrontmatter, fields)
+  }, [resolvedFrontmatter, selectedDestination])
+  const frontmatterIssue = frontmatterRead.ok
+    ? undefined
+    : frontmatterRead.issue
+  const frontmatterValues = frontmatterRead.ok ? frontmatterRead.values : {}
   const destinationUnavailable =
     article.exportDestinationId !== undefined && !savedDestinationExists
   const destinationFormat = selectedDestination?.format
@@ -324,7 +337,8 @@ export function ArticlePublishContainer({
       content === undefined ||
       target === undefined ||
       selectedDestinationId === undefined ||
-      remote.response === undefined
+      remote.response === undefined ||
+      frontmatterIssue !== undefined
     ) {
       return
     }
@@ -433,6 +447,8 @@ export function ArticlePublishContainer({
       }
       destinations={destinations}
       frontmatter={frontmatterWithLockedDateLine(frontmatter, lockedDateLine)}
+      frontmatterValues={frontmatterValues}
+      frontmatterIssue={frontmatterIssue}
       lockedDateLine={lockedDateLine}
       initialCheck={initialCheck}
       onContentOpenChange={setContentOpen}
@@ -446,6 +462,7 @@ export function ArticlePublishContainer({
       }}
       onPublish={() => void handlePublish()}
       onStartPublication={() => void publication.start()}
+      onBackToArticle={onBackToArticle}
       onRetry={() => void remote.refresh()}
       onSlugChange={(value) => {
         setContentOpen(true)

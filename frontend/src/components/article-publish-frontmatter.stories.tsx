@@ -4,43 +4,30 @@ import { ArticlePublishFrontmatter } from '#components/article-publish-frontmatt
 
 const meta = {
   component: ArticlePublishFrontmatter,
-  decorators: [
-    (Story) => (
-      <dl
-        className="grid gap-x-4 gap-y-1.5"
-        style={{ gridTemplateColumns: 'max-content minmax(0, 1fr)' }}
-      >
-        <Story />
-      </dl>
-    ),
-  ],
   args: {
-    dateUnavailable: false,
     frontmatter: 'title: {{ title }}\ndate: {{ date }}',
+    templateFrontmatter: 'title: {{ title }}\ndate: {{ date }}',
     onChange: () => {},
   },
+  render: (args) => (
+    <div className="mx-auto w-full max-w-175 p-4">
+      <ArticlePublishFrontmatter {...args} />
+    </div>
+  ),
 } satisfies Meta<typeof ArticlePublishFrontmatter>
 
 export default meta
 type Story = StoryObj<typeof meta>
 
-export const Template: Story = {
-  name: 'the frontmatter explains its title and date markers',
+export const Editable: Story = {
+  name: 'テンプレートの YAML を編集できます',
 }
 
-export const Published: Story = {
-  name: 'the first publication date stays locked while editing frontmatter',
+export const PublishedDateLocked: Story = {
+  name: '公開日時を固定して YAML を編集できます',
   args: {
-    frontmatter: 'title: {{ title }}\ndate: 2031-01-02T14:05:00+09:00',
-    lockedDateLine: 'date: 2031-01-02T14:05:00+09:00',
-  },
-}
-
-export const InvalidDate: Story = {
-  name: 'the frontmatter explains the required date for a dated path',
-  args: {
-    dateUnavailable: true,
-    frontmatter: 'title: {{ title }}\ndate: invalid',
-    templateFrontmatter: 'title: {{ title }}\ndate: invalid',
+    frontmatter: 'title: Sample article\ndate: 2032-04-09',
+    lockedDateLine: 'date: 2032-04-09',
+    templateFrontmatter: 'title: {{ title }}\ndate: {{ date }}',
   },
 }

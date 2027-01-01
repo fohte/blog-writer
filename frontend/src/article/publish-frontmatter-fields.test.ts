@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest'
+
+import { readPublishFrontmatterFields } from '#article/publish-frontmatter-fields'
+import type { ExportDestination } from '#lib/article-export-api'
+
+type Field = ExportDestination['frontmatter_fields'][number]
+
+const fields: Field[] = [
+  { key: 'sample-summary', label: '説明', type: 'text' },
+  { key: 'sample-tags', label: 'タグ', type: 'list' },
+  { key: 'sample-cover', label: '画像', type: 'image' },
+]
+
+describe('readPublishFrontmatterFields', () => {
+  it('reads resolved values in the configured fields', () => {
+    expect(
+      readPublishFrontmatterFields(
+        'sample-summary: Sample article\nsample-tags:\n  - sample-one\nsample-cover: sample-image.svg\n',
+        fields,
+      ),
+    ).toEqual({
+      ok: true,
+      values: {
+        'sample-summary': 'Sample article',
+        'sample-tags': ['sample-one'],
+        'sample-cover': 'sample-image.svg',
+      },
+    })
+  })
+
+  it.each([
+    {
+      name: 'an unclosed quote',
+      source: "title: Sample\ndate: 2032-04-09\nsample-summary: 'unfinished\n",
+      expected: { ok: false, issue: { kind: 'yaml', line: 3 } },
+    },
+    {
+      name: 'an unclosed list',
+      source: 'sample-tags: [sample-one, sample-two\nother: value\n',
+      expected: { ok: false, issue: { kind: 'yaml', line: 1 } },
+    },
+    {
+      name: 'an unclosed list after another field',
+      source: 'sample-summary: value\nsample-tags: [sample-one\nother: value\n',
+      expected: { ok: false, issue: { kind: 'yaml', line: 2 } },
+    },
+    {
+      name: 'a duplicate key',
+      source: 'sample-summary: first\nsample-summary: second\n',
+      expected: { ok: false, issue: { kind: 'yaml', line: 2 } },
+    },
+    {
+      name: 'a root scalar',
+      source: 'hello\n',
+      expected: { ok: false, issue: { kind: 'yaml', line: 1 } },
+    },
+    {
+      name: 'a flow root map',
+      source: '{ sample-summary: value }\n',
+      expected: { ok: false, issue: { kind: 'yaml', line: 1 } },
+    },
+    {
+      name: 'a non-text value in a text field',
+      source: 'sample-summary: [one, two]\n',
+      expected: { ok: false, issue: { kind: 'text', label: '説明' } },
+    },
+    {
+      name: 'a non-list value in a list field',
+      source: 'sample-tags: sample-one\n',
+      expected: { ok: false, issue: { kind: 'list', label: 'タグ' } },
+    },
+    {
+      name: 'a nested list item',
+      source: 'sample-tags:\n  - [sample-one]\n',
+      expected: { ok: false, issue: { kind: 'list', label: 'タグ' } },
+    },
+    {
+      name: 'a referenced field value',
+      source: 'sample-summary: &shared value\nother: *shared\n',
+      expected: { ok: false, issue: { kind: 'yaml', line: 1 } },
+    },
+  ])('reports $name', ({ source, expected }) => {
+    expect(readPublishFrontmatterFields(source, fields)).toEqual(expected)
+  })
+
+  it('does not require configured fields to parse empty YAML', () => {
+    expect(readPublishFrontmatterFields('hello\n', [])).toEqual({
+      ok: true,
+      values: {},
+    })
+  })
+})

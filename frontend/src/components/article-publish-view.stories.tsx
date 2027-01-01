@@ -14,7 +14,11 @@ const destinations: ExportDestination[] = [
     article_url_template: 'https://blog.example.test/posts/{slug}',
     format: 'markdown',
     frontmatter_template: 'title: {{ title }}\ndate: {{ date }}',
-    frontmatter_fields: [],
+    frontmatter_fields: [
+      { key: 'sample-summary', label: '説明', type: 'text' },
+      { key: 'sample-tags', label: 'タグ', type: 'list' },
+      { key: 'sample-cover', label: '画像', type: 'image' },
+    ],
   },
   {
     id: 'alternate-site',
@@ -48,6 +52,11 @@ const meta = {
     selectedDestinationId: 'sample-site',
     slug: 'sample-entry',
     frontmatter: 'title: {{ title }}\ndate: {{ date }}',
+    frontmatterValues: {
+      'sample-summary': 'A sample description',
+      'sample-tags': ['sample-one', 'sample-two'],
+      'sample-cover': undefined,
+    },
     targetFrontmatter: 'title: "Sample entry"\ndate: 2032-04-09',
     response: openFile,
     changeLines: [
@@ -64,6 +73,7 @@ const meta = {
     onContentOpenChange: () => {},
     onPublish: () => {},
     onStartPublication: () => {},
+    onBackToArticle: () => {},
     onPreviewOgpRetry: () => {},
     onPreviewOgpImageLoad: () => {},
     onPreviewOgpImageError: () => {},

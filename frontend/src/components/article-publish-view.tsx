@@ -16,7 +16,7 @@ import {
 import { getArticleExportTargetState } from '#article/export'
 import { ArticlePublishCheckFailure } from '#components/article-publish-check-failure'
 import { ArticlePublishDiffView } from '#components/article-publish-diff-view'
-import { ArticlePublishFrontmatter } from '#components/article-publish-frontmatter'
+import { ArticlePublishMetadata } from '#components/article-publish-metadata'
 import { ArticlePublishOgpImage } from '#components/article-publish-ogp-image'
 import { ArticlePublishPrStatus } from '#components/article-publish-pr-status'
 import { ArticlePublishPreviewAction } from '#components/article-publish-preview-action'
@@ -36,6 +36,8 @@ export function ArticlePublishView({
   lockedDateLine,
   frontmatter,
   templateFrontmatter,
+  frontmatterValues,
+  frontmatterIssue,
   targetFrontmatter,
   response,
   publication,
@@ -65,6 +67,7 @@ export function ArticlePublishView({
   onContentOpenChange,
   onPublish,
   onStartPublication,
+  onBackToArticle,
 }: ArticlePublishViewProps) {
   const [slugEditing, setSlugEditing] = useState(slug === '')
   const isSlugEditing = slugEditing && !publishedSlug
@@ -82,6 +85,7 @@ export function ArticlePublishView({
     targetFrontmatter,
   )
   const dateUnavailable = exportTargetState.dateIssue === 'missing'
+  const metadataInvalid = frontmatterIssue !== undefined
   const slugUnavailable = exportTargetState.slugIssue !== undefined
   const pull = response?.pull_request ?? undefined
   const publicationAwaitingRefresh = isAwaitingPublishedRefresh(
@@ -316,16 +320,24 @@ export function ArticlePublishView({
                     pathTemplate={selectedDestination?.path_template ?? ''}
                     slug={slug}
                   />
-
-                  <ArticlePublishFrontmatter
-                    dateUnavailable={dateUnavailable}
-                    disabled={actionBusy}
-                    frontmatter={frontmatter}
-                    lockedDateLine={lockedDateLine}
-                    onChange={onFrontmatterChange}
-                    templateFrontmatter={templateFrontmatter}
-                  />
                 </dl>
+              ) : null}
+
+              {showDetails ? (
+                <ArticlePublishMetadata
+                  actionBusy={actionBusy}
+                  dateUnavailable={dateUnavailable}
+                  destinationId={selectedDestinationId}
+                  disabled={actionBusy}
+                  fields={selectedDestination?.frontmatter_fields ?? []}
+                  frontmatter={frontmatter}
+                  issue={frontmatterIssue}
+                  lockedDateLine={lockedDateLine}
+                  onBackToArticle={onBackToArticle}
+                  onChange={onFrontmatterChange}
+                  templateFrontmatter={templateFrontmatter}
+                  values={frontmatterValues}
+                />
               ) : null}
 
               {!publicationRunning &&
@@ -358,15 +370,12 @@ export function ArticlePublishView({
                 </p>
               ) : null}
 
-              {isDifferent && changeLines.length > 0 ? (
+              {isDifferent && !metadataInvalid && changeLines.length > 0 ? (
                 <ArticlePublishDiffView lines={changeLines} />
               ) : null}
 
               {actionBusy ? (
-                <p
-                  className="text-sm text-muted-foreground-strong"
-                  role="status"
-                >
+                <p className="sr-only" role="status">
                   {pullLabel === undefined
                     ? 'PR を作成しています…'
                     : `${pullLabel} を更新しています…`}
@@ -395,6 +404,7 @@ export function ArticlePublishView({
                         isSlugEditing ||
                         slugUnavailable ||
                         dateUnavailable ||
+                        metadataInvalid ||
                         !canPublish
                       }
                       className="article-publish-action-text h-12 w-full md:article-publish-action-text-desktop md:h-9 md:w-auto"
@@ -402,9 +412,13 @@ export function ArticlePublishView({
                       type="button"
                       variant="solid"
                     >
-                      {pullLabel === undefined
-                        ? 'PR を作成'
-                        : `${pullLabel} を更新`}
+                      {actionBusy
+                        ? pullLabel === undefined
+                          ? '作成しています…'
+                          : '更新しています…'
+                        : pullLabel === undefined
+                          ? 'PR を作成'
+                          : `${pullLabel} を更新`}
                     </Button>
                   ) : null}
                   <ArticlePublishPreviewAction preview={preview} />

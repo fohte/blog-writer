@@ -239,6 +239,7 @@ function renderPublish(
     article?: Article
     destinations?: ExportDestination[]
     body?: string
+    onBack?: () => void
   } = {},
 ) {
   const host = document.createElement('div')
@@ -304,6 +305,7 @@ function renderPublish(
         client={client}
         destinations={currentDestinations}
         doc={currentDoc}
+        onBackToArticle={options.onBack}
       />
     )
   }
@@ -671,6 +673,208 @@ afterEach(() => {
 })
 
 describe('ArticlePublishContainer', () => {
+  it('shows resolved article info and keeps YAML invalidity from publishing', async () => {
+    const onBack = vi.fn<() => void>()
+    const frontmatter =
+      'title: {{ title }}\ndate: {{ date }}\nsample-summary: {{ title }}\nsample-tags:\n  - sample-one\n'
+    const infoArticle: Article = { ...article, exportFrontmatter: frontmatter }
+    const infoDestination: ExportDestination = {
+      ...destination,
+      frontmatter_fields: [
+        { key: 'sample-summary', label: '説明', type: 'text' },
+        { key: 'sample-tags', label: 'タグ', type: 'list' },
+      ],
+    }
+    fileResponses.push(
+      response(
+        fileResponse({ content: contentFor('# Sample body', frontmatter) }),
+      ),
+    )
+    renderPublish(
+      {},
+      {
+        article: infoArticle,
+        destinations: [infoDestination],
+        onBack,
+      },
+    )
+    await waitForButton('YAML を開く')
+
+    const initialCard = document.querySelector(
+      'section[aria-label="記事の情報"]',
+    )?.textContent
+    expectState(
+      {
+        card: initialCard,
+        textarea: document.querySelector('textarea'),
+        openButton: buttonState('YAML を開く'),
+      },
+      {
+        card: 'Sample articlesample-one',
+        textarea: null,
+        openButton: { label: 'YAML を開く', disabled: false },
+      },
+    )
+
+    await clickButton('YAML を開く')
+    const input = document.querySelector<HTMLTextAreaElement>('textarea')
+    if (input === null) throw new Error('The frontmatter input is missing')
+    const invalidFrontmatter = frontmatter.replace(
+      'sample-summary: {{ title }}',
+      'sample-summary: [sample-one]',
+    )
+    await fillTextbox('frontmatter', invalidFrontmatter)
+    const caretAfterInput = input.selectionStart
+    await waitForText(
+      '[role="alert"]',
+      '! 「説明」に文字以外の値が入っています。直すと、カードの表示に戻ります。',
+    )
+
+    expectState(
+      {
+        focused: document.activeElement === input,
+        mounted: document.querySelector('textarea') === input,
+        caret: input.selectionStart,
+        card: document.querySelector('section[aria-label="記事の情報"]'),
+        yamlClose: buttonState('YAML を閉じる'),
+        publish: buttonState('PR #14 を更新'),
+        difference: readDiffRows(),
+        posts: requests.filter(({ method }) => method === 'POST').length,
+      },
+      {
+        focused: true,
+        mounted: true,
+        caret: caretAfterInput,
+        card: null,
+        yamlClose: null,
+        publish: { label: 'PR #14 を更新', disabled: true },
+        difference: [],
+        posts: 0,
+      },
+    )
+
+    await fillTextbox('frontmatter', frontmatter)
+    expectState(
+      {
+        focused: document.activeElement === input,
+        mounted: document.querySelector('textarea') === input,
+        card: document.querySelector('section[aria-label="記事の情報"]')
+          ?.textContent,
+        yamlClose: buttonState('YAML を閉じる'),
+      },
+      {
+        focused: true,
+        mounted: true,
+        card: 'Sample articlesample-one',
+        yamlClose: { label: 'YAML を閉じる', disabled: false },
+      },
+    )
+    await clickButton('本文の画面で直す')
+    expect(onBack).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not restrict malformed YAML when the destination has no configured fields', async () => {
+    const noFieldDestination = { ...destination, frontmatter_fields: [] }
+    const malformedArticle = {
+      ...article,
+      exportFrontmatter:
+        'title: {{ title }}\ndate: {{ date }}\nsample-summary: [unfinished',
+    }
+    fileResponses.push(
+      response(
+        fileResponse({
+          content: contentFor(
+            '# Sample body',
+            malformedArticle.exportFrontmatter,
+          ),
+        }),
+      ),
+    )
+    renderPublish(
+      {},
+      {
+        article: malformedArticle,
+        destinations: [noFieldDestination],
+      },
+    )
+    await waitForButton('PR #14 を更新')
+
+    expectState(
+      {
+        textarea: document.querySelector('textarea')?.value,
+        fieldError:
+          document.querySelector('section[aria-label="PR"] [role="alert"]')
+            ?.textContent ?? null,
+        publish: buttonState('PR #14 を更新'),
+      },
+      {
+        textarea: malformedArticle.exportFrontmatter,
+        fieldError: null,
+        publish: { label: 'PR #14 を更新', disabled: false },
+      },
+    )
+  })
+
+  it('keeps the date error visible after closing YAML while retaining the card', async () => {
+    const dateDestination: ExportDestination = {
+      ...destination,
+      path_template: 'posts/{date}-{slug}.md',
+      frontmatter_fields: [
+        { key: 'sample-summary', label: '説明', type: 'text' },
+      ],
+    }
+    const invalidDateFrontmatter =
+      'title: {{ title }}\ndate: invalid\nsample-summary: Sample summary'
+    const datedArticle = {
+      ...article,
+      exportFrontmatter: invalidDateFrontmatter,
+    }
+    fileResponses.push(response(fileResponse()))
+    renderPublish(
+      {},
+      {
+        article: datedArticle,
+        destinations: [dateDestination],
+      },
+    )
+    await waitForButton('YAML を閉じる')
+
+    expectState(
+      {
+        card: document.querySelector('section[aria-label="記事の情報"]')
+          ?.textContent,
+        dateError: document.querySelector(
+          'section[aria-label="PR"] [role="alert"]',
+        )?.textContent,
+      },
+      {
+        card: 'Sample summary',
+        dateError:
+          '! date を 2026-11-06 の形にしてください。ファイル名の日付に使います。',
+      },
+    )
+
+    await clickButton('YAML を閉じる')
+    expectState(
+      {
+        card: document.querySelector('section[aria-label="記事の情報"]')
+          ?.textContent,
+        textarea: document.querySelector('textarea'),
+        dateError: document.querySelector(
+          'section[aria-label="PR"] [role="alert"]',
+        )?.textContent,
+        yamlOpenButton: buttonState('YAML を開く'),
+      },
+      {
+        card: 'Sample summary',
+        textarea: null,
+        dateError:
+          '! date を 2026-11-06 の形にしてください。ファイル名の日付に使います。',
+        yamlOpenButton: { label: 'YAML を開く', disabled: false },
+      },
+    )
+  })
+
   it('keeps template markers in the editor and explains their exported values', async () => {
     const articleWithoutFrontmatter = { ...article }
     delete articleWithoutFrontmatter.exportFrontmatter
@@ -2742,7 +2946,7 @@ describe('ArticlePublishContainer', () => {
         publishedMessage: '2031-01-02 14:05 (+09:00) に公開しました。',
         slugRow: 'slugsample-entry公開済みのため変えられません',
         destinationChange: null,
-        dateNote: 'date は初回の公開日時のまま変えられません',
+        dateNote: 'date は初回の公開日時のまま変えられません。',
         templateNote:
           '{{ title }} は、書き出すときに記事のタイトルに変わります。',
       },
