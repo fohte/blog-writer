@@ -60,7 +60,7 @@ async function renderEditorAndPublish(
       getArticleIndexState: () => 'synced',
       openDocument: () => ok(doc),
       createArticle: () => ok(articleRef.current),
-      duplicateArticle: () => ok(articleRef.current),
+      duplicateArticle: () => okAsync(articleRef.current),
       trashArticle: () => ok(undefined),
       restoreArticle: () => ok(undefined),
       updateArticleTitle: (id, title) => {

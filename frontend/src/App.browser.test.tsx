@@ -44,6 +44,7 @@ type MockSyncClientState = {
   canCreate: boolean
   ready: boolean
   error: string | undefined
+  actionError?: string | undefined
   requiresAuthentication: boolean
   createArticle: () => Article | undefined
   duplicateArticle: (id: string) => void
@@ -139,6 +140,8 @@ async function renderApp(
     articles: Article[]
     indexState: 'loading' | 'local' | 'synced'
     ready: boolean
+    error: string
+    actionError: string
   }> = {},
 ) {
   host = document.createElement('div')
@@ -154,6 +157,8 @@ async function renderApp(
     articles: Article[]
     indexState: 'loading' | 'local' | 'synced'
     ready: boolean
+    error?: string
+    actionError?: string
   } = {
     articles: [article],
     indexState: 'synced',
@@ -165,7 +170,7 @@ async function renderApp(
     getArticleIndexState: () => syncState.indexState,
     openDocument: () => ok(articleDoc),
     createArticle: () => ok(article),
-    duplicateArticle: () => ok(article),
+    duplicateArticle: () => okAsync(article),
     trashArticle: () => ok(undefined),
     restoreArticle: () => ok(undefined),
     updateArticleTitle: () => ok(undefined),
@@ -188,7 +193,8 @@ async function renderApp(
     client,
     canCreate: syncState.ready,
     ready: syncState.ready,
-    error: undefined,
+    error: syncState.error,
+    actionError: syncState.actionError,
     requiresAuthentication: false,
     createArticle: () => undefined,
     duplicateArticle: () => {},
@@ -294,6 +300,40 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.useRealTimers()
+})
+
+describe('sync and action errors', () => {
+  const readAlerts = () =>
+    [...(host?.querySelectorAll('[role="alert"]') ?? [])].map(
+      (alert) => alert.textContent,
+    )
+
+  it.each([
+    {
+      name: 'a failed list action on the list and not on the article screen',
+      errors: { error: 'A sync error', actionError: 'An action error' },
+      expectedOnList: ['An action error'],
+    },
+    {
+      name: 'a sync error on both the list and the article screen',
+      errors: { error: 'A sync error' },
+      expectedOnList: ['A sync error'],
+    },
+  ])('shows $name', async ({ errors, expectedOnList }) => {
+    installAppFetch()
+    await renderApp(doc, '/', false, errors)
+    const onList = readAlerts()
+
+    await openArticle()
+
+    await waitFor(() => {
+      const readOutput = () => ({ onList, onArticle: readAlerts() })
+      expect(readOutput()).toEqual({
+        onList: expectedOnList,
+        onArticle: ['A sync error'],
+      })
+    })
+  })
 })
 
 describe('browser history navigation', () => {

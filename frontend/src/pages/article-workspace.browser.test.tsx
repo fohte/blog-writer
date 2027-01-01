@@ -89,7 +89,7 @@ function renderWorkspace(
     getArticleIndexState: () => 'synced',
     openDocument: (id) => ok(id === 'older' ? olderDoc : newerDoc),
     createArticle: () => ok(olderArticle),
-    duplicateArticle: () => ok(olderArticle),
+    duplicateArticle: () => okAsync(olderArticle),
     trashArticle: () => ok(undefined),
     restoreArticle: () => ok(undefined),
     updateArticleTitle: () => ok(undefined),

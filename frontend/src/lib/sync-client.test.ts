@@ -708,7 +708,7 @@ describe('createSyncClient', () => {
     setArticleId(copyId)
     setNow(1_800_000_100_000)
 
-    const copy = client.duplicateArticle(sourceId)._unsafeUnwrap()
+    const copy = (await client.duplicateArticle(sourceId))._unsafeUnwrap()
     const copyDoc = client.openDocument(copyId)._unsafeUnwrap()
     const articles = client.listArticles()
     const copiedBody = readBody(copyDoc)
@@ -772,24 +772,115 @@ describe('createSyncClient', () => {
     client.destroy()
   })
 
+  const indexedSource = {
+    id: '018f0000-0000-7000-8000-000000000002',
+    createdAt: 1_800_000_000_000,
+    title: 'Sample article',
+  }
+  const indexedCopyId = '018f0000-0000-7000-8000-000000000003'
+
+  /** A client knowing an article from the index, holding at most `localBody` of it. */
+  const createIndexedSource = ({
+    localBody,
+    unavailableDocIds,
+  }: {
+    localBody?: string | undefined
+    unavailableDocIds?: Set<string>
+  } = {}) => {
+    const index = new Y.Doc()
+    index.getMap<Y.Map<unknown>>('articles').set(
+      indexedSource.id,
+      new Y.Map<unknown>([
+        ['createdAt', indexedSource.createdAt],
+        ['title', indexedSource.title],
+      ]),
+    )
+    const saved = new Map([['article-index', Y.encodeStateAsUpdate(index)]])
+    index.destroy()
+    if (localBody !== undefined) {
+      const local = new Y.Doc()
+      setBody(local, localBody)
+      saved.set(indexedSource.id, Y.encodeStateAsUpdate(local))
+      local.destroy()
+    }
+    const fixture = createFixture(saved, unavailableDocIds)
+    fixture.setArticleId(indexedCopyId)
+    return fixture
+  }
+
+  const receiveFromServer = (doc: Y.Doc, body: string) => {
+    const server = new Y.Doc()
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(doc))
+    setBody(server, body)
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(server), 'server')
+    server.destroy()
+  }
+
+  /** Runs every pending continuation, so a duplication that does not wait is over. */
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
   it.each([
-    ['its local copy has not loaded', false],
-    ['it is still arriving from the server', true],
+    ['nothing of it is on this device', undefined, 'A paragraph.\n'],
+    ['an older body is on this device', 'An old one.\n', 'A paragraph.\n'],
+    ['it is empty on the server', undefined, ''],
   ])(
-    'refuses to duplicate an article while %s',
-    async (_name, localCopyLoaded) => {
-      const { client, setArticleId } = createFixture()
-      const article = client.createArticle()._unsafeUnwrap()
-      if (localCopyLoaded) await Promise.resolve()
-      setArticleId('018f0000-0000-7000-8000-000000000003')
+    'duplicates an article after receiving it from the server when %s',
+    async (_name, localBody, serverBody) => {
+      const { client, providers } = createIndexedSource({ localBody })
+
+      const result = client.duplicateArticle(indexedSource.id)
+      await flush()
+      const provider = providers.find(({ docId }) => docId === indexedSource.id)
+      provider?.emitStatus('connected')
+      await flush()
+      const articlesWhileArriving = client.listArticles()
+      receiveFromServer(
+        client.openDocument(indexedSource.id)._unsafeUnwrap(),
+        serverBody,
+      )
+      provider?.emitSync(true)
+      const copy = (await result)._unsafeUnwrap()
 
       const readOutput = () => ({
-        error: client.duplicateArticle(article.id)._unsafeUnwrapErr().message,
+        articlesWhileArriving,
         articles: client.listArticles(),
+        copiedBody: readBody(client.openDocument(copy.id)._unsafeUnwrap()),
       })
       expect(readOutput()).toEqual({
+        articlesWhileArriving: [indexedSource],
+        articles: [
+          indexedSource,
+          {
+            id: indexedCopyId,
+            createdAt: 1_800_000_000_000,
+            title: 'Sample article のコピー',
+          },
+        ],
+        copiedBody: serverBody,
+      })
+      client.destroy()
+    },
+  )
+
+  it.each([
+    ['the connection closes while waiting', new Set<string>()],
+    ['the connection cannot be set up', new Set([indexedSource.id])],
+  ])(
+    'does not duplicate an article missing from this device when %s',
+    async (_name, unavailableDocIds) => {
+      const { client, providers } = createIndexedSource({ unavailableDocIds })
+
+      const result = client.duplicateArticle(indexedSource.id)
+      await flush()
+      providers
+        .find(({ docId }) => docId === indexedSource.id)
+        ?.emitConnectionClose()
+      const error = (await result)._unsafeUnwrapErr().message
+
+      const readOutput = () => ({ error, articles: client.listArticles() })
+      expect(readOutput()).toEqual({
         error: 'The article is not ready to copy',
-        articles: [article],
+        articles: [indexedSource],
       })
       client.destroy()
     },
@@ -798,15 +889,25 @@ describe('createSyncClient', () => {
   it('duplicates an article from its local copy while offline', async () => {
     const { client, providers, setArticleId } = createFixture()
     const article = client.createArticle()._unsafeUnwrap()
+    setBody(client.openDocument(article.id)._unsafeUnwrap(), 'A paragraph.\n')
     await Promise.resolve()
     providers.at(-1)?.emitConnectionClose()
     const copyId = '018f0000-0000-7000-8000-000000000003'
     setArticleId(copyId)
 
-    expect(client.duplicateArticle(article.id)._unsafeUnwrap()).toEqual({
-      id: copyId,
-      createdAt: article.createdAt,
-      title: 'Untitled article のコピー',
+    const copy = (await client.duplicateArticle(article.id))._unsafeUnwrap()
+
+    const readOutput = () => ({
+      copy,
+      copiedBody: readBody(client.openDocument(copyId)._unsafeUnwrap()),
+    })
+    expect(readOutput()).toEqual({
+      copy: {
+        id: copyId,
+        createdAt: article.createdAt,
+        title: 'Untitled article のコピー',
+      },
+      copiedBody: 'A paragraph.\n',
     })
     client.destroy()
   })

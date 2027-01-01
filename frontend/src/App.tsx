@@ -49,6 +49,7 @@ export function App() {
     ready,
     canCreate,
     error,
+    actionError,
     requiresAuthentication,
     createArticle,
     duplicateArticle,
@@ -148,6 +149,7 @@ export function App() {
       articles={articles}
       client={client}
       error={error}
+      actionError={actionError}
       loadingArticle={loadingArticle}
       editorExtensions={({ doc }) => [storedProposalExtension(doc)]}
       articleNotice={(context) => {

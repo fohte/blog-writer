@@ -15,6 +15,8 @@ export type ArticleWorkspaceProps = {
   statuses: Record<string, SyncState>
   client?: SyncClientApi | undefined
   error?: string | undefined
+  /** A failed list action, shown on the list only. */
+  actionError?: string | undefined
   ready: boolean
   loadingArticle?: boolean | undefined
   requiresAuthentication: boolean
@@ -32,6 +34,7 @@ export function ArticleWorkspace({
   statuses,
   client,
   error,
+  actionError,
   ready,
   loadingArticle = false,
   requiresAuthentication,
@@ -100,7 +103,7 @@ export function ArticleWorkspace({
       articles={articles}
       loading={loadingArticle}
       canCreate={ready && client !== undefined}
-      error={error}
+      error={actionError ?? error}
       onCreateArticle={() => {
         const createdArticle = onCreateArticle()
         if (createdArticle) selectArticle(createdArticle.id)
