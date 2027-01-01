@@ -64,8 +64,7 @@ export const trackLocalArticle = (
     const atConnect = readRecord(articleId)
     return () => {
       // shortcut: an edit another tab recorded just before `atConnect` but has
-      // not delivered yet is counted as saved; compare with the stored copy if
-      // that ever happens.
+      // not delivered yet is counted as saved.
       if (readRecord(articleId) === atConnect) writeRecord(articleId, RECEIVED)
     }
   }
