@@ -13,6 +13,7 @@ export class ExportApiError extends Error {
     message: string,
     readonly status: number,
     options?: ErrorOptions,
+    readonly reason?: string,
   ) {
     super(message, options)
     this.name = 'ExportApiError'
@@ -292,6 +293,8 @@ export function startArticlePublication(
           : new ExportApiError(
               `公開を開始できませんでした: ${message}`,
               response.status,
+              undefined,
+              message,
             ),
       )
     })

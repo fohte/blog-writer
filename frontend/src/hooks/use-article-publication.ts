@@ -15,6 +15,26 @@ import {
 } from '#lib/article-export-api'
 
 type Remote = ReturnType<typeof useArticlePublishRemote>
+type RejectedRequest = ArticlePublishStartRejection & {
+  destinationId: string
+  pullNumber: number
+  path: string | null
+  sha: string
+}
+
+function matchesRejectedRequest(
+  rejectedRequest: RejectedRequest,
+  destinationId: string | undefined,
+  response: Remote['response'],
+) {
+  return (
+    rejectedRequest.destinationId === destinationId &&
+    response?.pull_request?.state === 'open' &&
+    rejectedRequest.pullNumber === response.pull_request.number &&
+    rejectedRequest.path === response.path &&
+    rejectedRequest.sha === response.sha
+  )
+}
 
 export function useArticlePublication({
   articleId,
@@ -45,15 +65,8 @@ export function useArticlePublication({
       }
     | undefined
   >()
-  const [rejectedRequestState, setRejectedRequestState] = useState<
-    | (ArticlePublishStartRejection & {
-        destinationId: string
-        pullNumber: number
-        path: string | null
-        sha: string
-      })
-    | undefined
-  >()
+  const [rejectedRequestState, setRejectedRequestState] =
+    useState<RejectedRequest>()
   const requestId = useRef(0)
   const requestInFlight = useRef(false)
   const reloadPulls = articlePulls.reload
@@ -87,19 +100,17 @@ export function useArticlePublication({
   }, [finishRequest, publicationKey])
 
   useEffect(() => {
-    if (rejectedRequestState === undefined) return
-    const response = remote.response
-    const pull = response?.pull_request
     if (
-      response === undefined ||
-      rejectedRequestState.destinationId !== destinationId ||
-      pull?.state !== 'open' ||
-      rejectedRequestState.pullNumber !== pull.number ||
-      rejectedRequestState.path !== response.path ||
-      rejectedRequestState.sha !== response.sha
+      rejectedRequestState === undefined ||
+      matchesRejectedRequest(
+        rejectedRequestState,
+        destinationId,
+        remote.response,
+      )
     ) {
-      setRejectedRequestState(undefined)
+      return
     }
+    setRejectedRequestState(undefined)
   }, [
     destinationId,
     remote.response?.path,
@@ -180,31 +191,20 @@ export function useArticlePublication({
     }
     if (result.error.status === 400) {
       setRequestFailureState(undefined)
-      const refreshed = await remote.refresh()
+      await remote.refresh()
       if (requestId.current === currentRequestId) {
-        const prefix = '公開を開始できませんでした: '
-        const message = result.error.message.startsWith(prefix)
-          ? result.error.message.slice(prefix.length)
-          : result.error.message
+        const message = result.error.reason ?? result.error.message
         const rejection: ArticlePublishStartRejection =
           message === 'The requested article path already contains another file'
             ? { kind: 'article_path_exists' }
             : { kind: 'invalid_request', message }
-        if (
-          !refreshed.ok ||
-          (refreshed.response.path === sentPath &&
-            refreshed.response.sha === sentSha &&
-            refreshed.response.pull_request?.state === 'open' &&
-            refreshed.response.pull_request.number === sentPullNumber)
-        ) {
-          setRejectedRequestState({
-            ...rejection,
-            destinationId: sentDestinationId,
-            pullNumber: sentPullNumber,
-            path: sentPath,
-            sha: sentSha,
-          })
-        }
+        setRejectedRequestState({
+          ...rejection,
+          destinationId: sentDestinationId,
+          pullNumber: sentPullNumber,
+          path: sentPath,
+          sha: sentSha,
+        })
         finishRequest()
       }
       return
@@ -228,11 +228,7 @@ export function useArticlePublication({
       : undefined
   const requestRejection =
     rejectedRequestState !== undefined &&
-    rejectedRequestState.destinationId === destinationId &&
-    remote.response?.pull_request?.state === 'open' &&
-    rejectedRequestState.pullNumber === remote.response.pull_request.number &&
-    rejectedRequestState.path === remote.response.path &&
-    rejectedRequestState.sha === remote.response.sha
+    matchesRejectedRequest(rejectedRequestState, destinationId, remote.response)
       ? rejectedRequestState
       : undefined
 

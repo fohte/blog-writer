@@ -4081,7 +4081,6 @@ describe('ArticlePublishContainer', () => {
     fileResponses.push(
       response(fileResponse({ content: contentFor('# Sample body') })),
       response(fileResponse({ content: contentFor('# Sample body') })),
-      response(fileResponse({ content: contentFor('# Sample body') })),
     )
     postResponses.push(
       response(
@@ -4100,11 +4099,25 @@ describe('ArticlePublishContainer', () => {
       }
     })
 
+    let resolveLocalRefresh: ((response: Response) => void) | undefined
+    pendingFileResponse = new Promise<Response>((resolve) => {
+      resolveLocalRefresh = resolve
+    })
     rendered.updateBody('# Updated local body')
     rendered.updateArticle({ ...article, exportSlug: 'updated-entry' })
+    await waitForText(
+      'section[aria-label="PR"] p[role="status"]',
+      '公開先と本文を比べています…',
+    )
+    act(() => {
+      resolveLocalRefresh?.(
+        Response.json(fileResponse({ content: contentFor('# Sample body') })),
+      )
+    })
     await waitForReact(() => {
       if (
-        getFileRequestCount() !== 3 ||
+        document.querySelector('section[aria-label="PR"] p[role="status"]') !==
+          null ||
         document.querySelector('[role="alert"]')?.textContent !==
           '! 記事の slug か YAML に、使えない内容があります。'
       ) {
@@ -4206,6 +4219,48 @@ describe('ArticlePublishContainer', () => {
       })
     },
   )
+
+  it('shows the rejection when refreshing the file after a 400 fails', async () => {
+    fileResponses.push(
+      response(fileResponse({ content: contentFor('# Sample body') })),
+      response({ error: 'file unavailable' }, 500),
+    )
+    postResponses.push(
+      response(
+        {
+          error: 'Invalid publication slug, date, article file, or frontmatter',
+        },
+        400,
+      ),
+    )
+    renderPublish()
+    await waitForButton('本番公開する')
+    await clickButton('本番公開する')
+    await waitForReact(() => {
+      if (
+        document.querySelector('section[aria-label="本番公開"] [role="alert"]')
+          ?.textContent !== '! 記事の slug か YAML に、使えない内容があります。'
+      ) {
+        throw new Error('Waiting for the publication rejection')
+      }
+    })
+
+    expect(readRejectedPublicationState()).toEqual({
+      step: '2',
+      heading: '本番公開',
+      paragraphs: [
+        '! 記事の slug か YAML に、使えない内容があります。',
+        '公開は始まっていません。PR は残っています。',
+        'Invalid publication slug, date, article file, or frontmatter',
+        'slug か YAML を直して PR を更新してから、もう一度公開してください。',
+      ],
+      details: [],
+      buttons: [],
+      publish: null,
+      retry: null,
+      files: 2,
+    })
+  })
 
   it('does not show the rejection when the open pull request disappears during refresh', async () => {
     fileResponses.push(
