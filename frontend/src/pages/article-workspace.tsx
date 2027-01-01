@@ -4,6 +4,7 @@ import { getArticlePublicationView } from '#article/article-publication'
 import { readBody } from '#article/index'
 import type { ArticleEditorIntegrationProps } from '#components/article-editor-view'
 import { ArticleListView } from '#components/article-list-view'
+import { useArticleBodySearch } from '#hooks/use-article-body-search'
 import { useArticleCounts } from '#hooks/use-article-counts'
 import type { ArticlePulls } from '#hooks/use-article-pulls'
 import { useOnline } from '#hooks/use-online'
@@ -74,6 +75,16 @@ export function ArticleWorkspace({
     onOpenArticle(id)
   }
   const article = articles.find(({ id }) => id === selectedArticleId)
+  const editorShown = article !== undefined && client !== undefined
+  const serverQuery = searchQuery.trim()
+  // Dropping the query while an article is open makes the return to the list search again.
+  // shortcut: right after reconnecting, the search can run before offline edits reach the server, search again once they are synced if writers miss matches.
+  const bodySearch = useArticleBodySearch(
+    editorShown || !online || serverQuery === '' ? undefined : serverQuery,
+    articles.flatMap(({ id, trashedAt }) =>
+      trashedAt === undefined ? [id] : [],
+    ),
+  )
 
   if (article && client) {
     const publicationView = getArticlePublicationView(
@@ -131,6 +142,8 @@ export function ArticleWorkspace({
       onRestoreArticle={onRestoreArticle}
       onTrashArticle={onTrashArticle}
       onSearchQueryChange={setSearchQuery}
+      onRetryBodySearch={bodySearch.retry}
+      bodySearch={bodySearch.search}
       onSortOrderChange={setSortOrder}
       offline={!online}
       readArticleBody={(id) =>

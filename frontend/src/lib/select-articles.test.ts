@@ -24,31 +24,46 @@ const third: Article = {
 const bodies: Record<string, string> = {
   first: 'A short walk before breakfast.',
   second: '',
-  third: 'Planting a Short row of beans.',
+  third: 'Planting a Short row of beans for autumn.',
 }
 
 describe('selectArticles', () => {
-  it.each<[string, string, ArticleSortOrder, Article[]]>([
+  it.each<[string, string, ArticleSortOrder, Article[], Article[]]>([
     [
       'puts recent edits first, using the creation time of an unedited article',
       '',
       'edited',
       [third, second, first],
+      [],
     ],
-    ['lists the oldest article first', '', 'created', [first, third, second]],
-    ['finds a title ignoring case', 'ROUTINE', 'edited', [first]],
-    ['finds body text ignoring case', 'short', 'edited', [third, first]],
-    ['ignores surrounding spaces', '  beans ', 'edited', [third]],
-    ['keeps the sort order of matches', 'short', 'created', [first, third]],
-    ['returns nothing without a match', 'absent', 'edited', []],
-  ])('%s', (_name, query, sortOrder, expected) => {
+    [
+      'lists the oldest article first',
+      '',
+      'created',
+      [first, third, second],
+      [],
+    ],
+    ['finds a title ignoring case', 'ROUTINE', 'edited', [first], []],
+    ['finds body text ignoring case', 'short', 'edited', [], [third, first]],
+    ['ignores surrounding spaces', '  beans ', 'edited', [], [third]],
+    ['keeps the sort order of matches', 'short', 'created', [], [first, third]],
+    [
+      'leaves an article matching by title out of the body matches',
+      'or',
+      'edited',
+      [first],
+      [third],
+    ],
+    ['returns nothing without a match', 'absent', 'edited', [], []],
+  ])('%s', (_name, query, sortOrder, titleMatches, bodyMatches) => {
     expect(
       selectArticles(
         [first, second, third],
         query,
         sortOrder,
-        (id) => bodies[id] ?? '',
+        (id, normalizedQuery) =>
+          (bodies[id] ?? '').toLocaleLowerCase().includes(normalizedQuery),
       ),
-    ).toEqual(expected)
+    ).toEqual({ titleMatches, bodyMatches })
   })
 })
