@@ -1855,7 +1855,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
     { decision: 'accepted', action: 'accepts' },
     { decision: 'rejected', action: 'rejects' },
   ] as const)(
-    'shows the hidden slug proposal again after the first publication unlocks it when the title is $action',
+    'shows the hidden slug proposal again after the first publication unlocks it when the writer $action the title',
     async ({ decision }) => {
       writeTitleProposal('pair', { replacement: 'new-title' })
       writeSlugProposal('pair', { replacement: 'new-slug' })
