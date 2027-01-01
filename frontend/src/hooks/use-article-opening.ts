@@ -9,7 +9,7 @@ import type { ArticleOpeningState } from '#components/article-opening'
 import { useOnline } from '#hooks/use-online'
 import type { SyncClientApi } from '#lib/sync-client'
 
-function useClientValue<T>(client: SyncClientApi, read: () => T): T {
+export function useClientValue<T>(client: SyncClientApi, read: () => T): T {
   const subscribe = useCallback(
     (onChange: () => void) => client.subscribe(onChange),
     [client],
@@ -25,7 +25,11 @@ export function useArticleContent(client: SyncClientApi, articleId: string) {
   return present || shownId === articleId
 }
 
-/** `docId` is the document whose connection brings what is missing: the article, or the index. */
+/**
+ * While `missing`, reconnects `docId` right away, and again each time the device
+ * comes back online. `docId` is the document whose connection brings what is
+ * missing: the article, or the index.
+ */
 export function useArticleOpening(
   client: SyncClientApi,
   docId: string,

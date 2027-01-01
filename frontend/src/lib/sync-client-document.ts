@@ -224,6 +224,8 @@ const makeSyncDocument = (
   persistence.on('synced', () => {
     localReady = true
     refreshStatus()
+    // The status can stay the same, and subscribers still have to see the load.
+    emit('status')
   })
 
   doc.on('update', () => {

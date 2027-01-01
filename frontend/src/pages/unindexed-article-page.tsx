@@ -2,7 +2,7 @@ import {
   type ArticleEditorIntegrationProps,
   ArticleEditorView,
 } from '#components/article-editor-view'
-import { useArticleOpening } from '#hooks/use-article-opening'
+import { useArticleOpening, useClientValue } from '#hooks/use-article-opening'
 import type { SyncClientApi } from '#lib/sync-client'
 import { ARTICLE_INDEX_DOC_ID } from '#lib/sync-client-document'
 
@@ -28,7 +28,10 @@ export function UnindexedArticlePage({
 }: UnindexedArticlePageProps) {
   const opening = useArticleOpening(client, ARTICLE_INDEX_DOC_ID, true)
   // The local index may still list it, so nothing is known before it loads.
-  const indexLoading = client.getArticleIndexState() === 'loading'
+  const indexLoading = useClientValue(
+    client,
+    () => client.getArticleIndexState() === 'loading',
+  )
 
   return (
     <ArticleEditorView
