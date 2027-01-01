@@ -4395,10 +4395,10 @@ describe('ArticlePublishContainer', () => {
     )
     await waitForButton('もう一度公開する')
 
-    expectState(readPublicationActionsState(), {
-      rejection: '! CI が 60 分以内に終わりませんでした。',
-      publish: null,
+    expectState(readPublicationRetryState(), {
+      message: '! CI が 60 分以内に終わりませんでした。',
       retry: { label: 'もう一度公開する', disabled: false },
+      publicationPosts: 1,
     })
   })
 
