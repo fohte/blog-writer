@@ -81,17 +81,6 @@ export const Empty: Story = {
   },
 }
 
-export const EmptyWithSavedImage: Story = {
-  name: 'フォルダーが空でも保存済み画像を削除できます',
-  args: {
-    state: {
-      kind: 'loaded',
-      result: { directory: 'sample/assets', images: [] },
-    },
-    selectedFilename: 'sample-file.svg',
-  },
-}
-
 export const ImagesAvailableWithoutSelection: Story = {
   name: '一覧から初めて画像を選べます',
   args: {

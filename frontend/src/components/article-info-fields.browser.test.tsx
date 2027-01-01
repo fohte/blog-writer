@@ -878,6 +878,11 @@ describe('ArticleInfoFields', () => {
       'missing',
       '画像を選ぶ閉じるother-file画像を使わない',
     ],
+    [
+      'the folder is empty',
+      'empty',
+      '画像を選ぶ閉じる画像がまだありません。example/site の sample/assets に足すと、ここに出ます。',
+    ],
   ] as const)(
     'keeps the saved filename when %s',
     async (_name, outcome, dialogText) => {
@@ -889,12 +894,15 @@ describe('ArticleInfoFields', () => {
               ? Response.json({ error: 'unavailable' }, { status: 500 })
               : Response.json({
                   directory: 'sample/assets',
-                  images: [
-                    {
-                      name: 'other-file.svg',
-                      url: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E',
-                    },
-                  ],
+                  images:
+                    outcome === 'empty'
+                      ? []
+                      : [
+                          {
+                            name: 'other-file.svg',
+                            url: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E',
+                          },
+                        ],
                 }),
           ),
         ),

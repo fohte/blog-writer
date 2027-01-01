@@ -145,7 +145,9 @@ export function ArticleInfoImageDialog({
               </div>
             </>
           ) : null}
-          {state?.kind === 'loaded' && selectedFilename !== undefined ? (
+          {state?.kind === 'loaded' &&
+          state.result.images.length > 0 &&
+          selectedFilename !== undefined ? (
             <button
               className="article-info-text-small self-start justify-self-start text-muted-foreground-strong underline underline-offset-3"
               onClick={onClear}
