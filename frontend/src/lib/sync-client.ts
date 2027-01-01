@@ -22,7 +22,7 @@ import {
 } from '#lib/sync-client-document'
 import { notReadyToCopy, prepareArticleCopy } from '#lib/sync-client-duplicate'
 import { SyncClientError, toSyncClientError } from '#lib/sync-client-errors'
-import { isOnDevice, markUnsent } from '#lib/sync-client-local-article'
+import { isAvailableLocally, markUnsent } from '#lib/sync-client-local-article'
 import type { BeginSaveCheck } from '#lib/sync-client-save-check'
 import {
   lastSharedArticleOrigin,
@@ -295,7 +295,7 @@ class SyncClient implements SyncClientApi {
   }
 
   hasContent(docId: string) {
-    return isOnDevice(docId) || this.getSyncedAt(docId) !== undefined
+    return isAvailableLocally(docId, this.getSyncedAt(docId))
   }
 
   reconnect(docId: string) {

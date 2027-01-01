@@ -7,7 +7,7 @@ import { clearResearch } from '#article/sources'
 import { clearTitleProposals } from '#article/title-proposals'
 import type { SyncDocument } from '#lib/sync-client-document'
 import { SyncClientError } from '#lib/sync-client-errors'
-import { isOnDevice } from '#lib/sync-client-local-article'
+import { isAvailableLocally } from '#lib/sync-client-local-article'
 
 export const notReadyToCopy = (id: string) =>
   new SyncClientError('The article is not ready to copy', new Error(id))
@@ -32,9 +32,7 @@ const settle = (document: SyncDocument) =>
  */
 export const prepareArticleCopy = (id: string, source: SyncDocument) =>
   ResultAsync.fromSafePromise(settle(source)).andThen(() => {
-    // What this tab received has no record until the server confirms it.
-    if (source.syncedAt === undefined && !isOnDevice(id))
-      return err(notReadyToCopy(id))
+    if (!isAvailableLocally(id, source.syncedAt)) return err(notReadyToCopy(id))
     return ok((copy: Y.Doc) => {
       Y.applyUpdate(copy, Y.encodeStateAsUpdate(source.doc))
       clearResearch(copy)

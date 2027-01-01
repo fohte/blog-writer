@@ -7,6 +7,7 @@ import type { Article, ArticleSummary } from '#lib/sync-client'
 const emptyBody: (id: string) => string = () => ''
 const noSummary: (id: string) => ArticleSummary | undefined = () => undefined
 const noPull: ArticlePulls['read'] = () => undefined
+const allOnDevice: (id: string) => boolean = () => true
 
 const meta = {
   component: ArticleListView,
@@ -17,6 +18,7 @@ const meta = {
     bodySearch: { status: 'done', articleIds: [] },
     sortOrder: 'edited',
     offline: false,
+    isArticleOnDevice: allOnDevice,
     requiresAuthentication: false,
     canCreate: true,
     readArticleBody: emptyBody,
@@ -320,5 +322,16 @@ export const DuplicateFailed: Story = {
   args: {
     articles,
     duplicateFailure: { id: 'article-a', title: 'A useful article' },
+  },
+}
+
+export const OfflineWithUnavailableArticles: Story = {
+  name: 'the offline list marks the articles that are not on this device.',
+  args: {
+    offline: true,
+    articles,
+    statuses,
+    readArticleSummary: (id) => summaries[id],
+    isArticleOnDevice: (id) => id === 'article-a',
   },
 }

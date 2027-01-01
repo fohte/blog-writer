@@ -166,6 +166,7 @@ export function ArticleWorkspace({
       bodySearch={bodySearch.search}
       onSortOrderChange={setSortOrder}
       offline={!online}
+      isArticleOnDevice={(id) => client?.hasContent(id) ?? false}
       readArticleBody={(id) =>
         client?.openDocument(id).map(readBody).unwrapOr('') ?? ''
       }

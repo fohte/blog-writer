@@ -33,6 +33,8 @@ export interface ArticleListViewProps {
   sortOrder: ArticleSortOrder
   error?: string | undefined
   offline: boolean
+  /** Whether the article can be opened without a connection. */
+  isArticleOnDevice: (id: string) => boolean
   requiresAuthentication: boolean
   loading?: boolean | undefined
   duplicatingIds?: readonly string[] | undefined
@@ -75,6 +77,7 @@ export function ArticleListView({
   sortOrder,
   error,
   offline,
+  isArticleOnDevice,
   requiresAuthentication,
   loading = false,
   duplicatingIds = [],
@@ -156,10 +159,13 @@ export function ArticleListView({
           exportDestinationId,
           publication,
         }) => {
+          const unavailable = offline && !isArticleOnDevice(id)
           const statusLabel =
             syncFileStatus === 'external_changed'
               ? '外部で変更あり'
-              : rowStatusLabels[statuses[id] ?? 'saved']
+              : unavailable
+                ? undefined
+                : rowStatusLabels[statuses[id] ?? 'saved']
           // shortcut: a remote edit arriving while the list stays open appears on the next render, subscribe to document updates if the stale count confuses writers.
           const pull = readArticlePull(exportDestinationId, id)
           const publicationView = getArticlePublicationView(
@@ -195,6 +201,7 @@ export function ArticleListView({
               summary={summary}
               syncLabel={statusLabel}
               title={title}
+              unavailable={unavailable}
             />
           )
         },

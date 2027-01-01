@@ -6,19 +6,21 @@ import { TRASH_RETENTION_DAYS } from '#article/constants'
 
 export interface ArticleRowMenuProps {
   defaultOpen?: boolean | undefined
+  duplicateDisabled?: boolean | undefined
   onDuplicate: () => void
   onTrash: () => void
 }
 
 export function ArticleRowMenu({
   defaultOpen = false,
+  duplicateDisabled = false,
   onDuplicate,
   onTrash,
 }: ArticleRowMenuProps) {
   const [open, setOpen] = useState(defaultOpen)
   const items = [
-    { label: '複製', onSelect: onDuplicate },
-    { label: 'ゴミ箱へ移す', onSelect: onTrash },
+    { label: '複製', onSelect: onDuplicate, disabled: duplicateDisabled },
+    { label: 'ゴミ箱へ移す', onSelect: onTrash, disabled: false },
   ]
 
   return (
@@ -36,11 +38,14 @@ export function ArticleRowMenu({
         className="flex w-55 flex-col gap-1 p-1"
         role="menu"
       >
-        {items.map(({ label, onSelect }) => (
+        {items.map(({ label, onSelect, disabled }) => (
           <Button
-            className="w-full justify-start font-sans text-sm pointer-coarse:h-11"
+            // Not `disabled`, which would drop the item from focus.
+            aria-disabled={disabled}
+            className="w-full justify-start font-sans text-sm aria-disabled:cursor-default aria-disabled:text-muted-foreground aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground aria-disabled:active:translate-y-0 pointer-coarse:h-11"
             key={label}
             onClick={() => {
+              if (disabled) return
               setOpen(false)
               onSelect()
             }}

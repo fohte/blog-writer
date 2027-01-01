@@ -81,7 +81,7 @@ function renderWorkspace(
   initialPublication?: ArticlePublication,
   options: Partial<
     Pick<ArticleWorkspaceProps, 'duplicatingIds' | 'duplicateFailure'> &
-      Pick<SyncClientApi, 'getArticleSummary'>
+      Pick<SyncClientApi, 'getArticleSummary' | 'hasContent'>
   > = {},
   onOpenDocument: (id: string) => void = () => {},
 ) {
@@ -108,7 +108,7 @@ function renderWorkspace(
     getArticleSummary: options.getArticleSummary ?? (() => undefined),
     getStatus: () => 'synced',
     getSyncedAt: () => undefined,
-    hasContent: () => true,
+    hasContent: options.hasContent ?? (() => true),
     reconnect: () => {},
     getConnectionFailureCount: () => 0,
     getError: () => undefined,
@@ -929,5 +929,22 @@ describe('article duplication status', () => {
       onArticle: { alert: null, progress: [] },
       after: onList,
     })
+  })
+})
+
+describe('article list while offline', () => {
+  it.each([
+    ['opens an article the client has the content of', true],
+    ['does not open an article the client has no content of', false],
+  ])('%s', (_name, opens) => {
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderWorkspace([olderArticle], undefined, undefined, undefined, {
+      hasContent: () => opens,
+    })
+
+    const row = host.querySelector<HTMLButtonElement>('main li button')
+    onLine.mockRestore()
+
+    expect(row?.getAttribute('aria-disabled')).toBe(String(!opens))
   })
 })

@@ -15,6 +15,7 @@ import {
 } from '#article/index'
 import type { Article, SyncClientOptions } from '#lib/sync-client'
 import { createSyncClient } from '#lib/sync-client'
+import { markUnsent } from '#lib/sync-client-local-article'
 import { createMemoryStorage } from '#test-support/local-storage.test-support.test'
 
 function seedEvidence(
@@ -1238,6 +1239,38 @@ describe('createSyncClient', () => {
     mover.destroy()
     offlineEditor.destroy()
   })
+
+  it.each<
+    [string, (provider: FakeWebsocketProvider | undefined) => void, boolean]
+  >([
+    [
+      'recorded on this device',
+      () => {
+        markUnsent('sample-article')
+      },
+      true,
+    ],
+    [
+      'received by this tab but not recorded yet',
+      (provider) => {
+        provider?.emitStatus('connected')
+        provider?.emitSync(true)
+      },
+      true,
+    ],
+    ['neither recorded nor received', () => {}, false],
+  ])(
+    'decides whether an article %s has content',
+    async (_name, arrange, expected) => {
+      const { client, providers } = createFixture()
+      client.openDocument('sample-article')
+      await Promise.resolve()
+      arrange(providers.at(-1))
+
+      expect(client.hasContent('sample-article')).toEqual(expected)
+      client.destroy()
+    },
+  )
 
   it('updates document status across a connection and failed reconnect', async () => {
     const { client, providers } = createFixture()
