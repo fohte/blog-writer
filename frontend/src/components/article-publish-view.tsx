@@ -1,30 +1,32 @@
 import { Button } from '@fohte/ui/button'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@fohte/ui/select'
 import { useEffect, useRef, useState } from 'react'
 
 import { isAwaitingPublishedRefresh } from '#article/article-publication'
+import {
+  getArticlePublishActionLabel,
+  getArticlePublishBusyLabel,
+} from '#article/article-publish-action-label'
 import {
   formatArticleFileUpdatedAt,
   formatPublishedArticleDate,
 } from '#article/article-publish-content'
 import { getArticleExportTargetState } from '#article/export'
 import { ArticlePublishCheckFailure } from '#components/article-publish-check-failure'
+import { ArticlePublishDestinationDetails } from '#components/article-publish-destination-details'
 import { ArticlePublishDiffView } from '#components/article-publish-diff-view'
+import { ArticlePublishImportNotice } from '#components/article-publish-import-notice'
 import { ArticlePublishMetadata } from '#components/article-publish-metadata'
 import { ArticlePublishOgpImage } from '#components/article-publish-ogp-image'
 import { ArticlePublishPrStatus } from '#components/article-publish-pr-status'
 import { ArticlePublishPreviewAction } from '#components/article-publish-preview-action'
 import { ArticlePublishPublication } from '#components/article-publish-publication'
-import { ArticlePublishSlug } from '#components/article-publish-slug'
 import type { ArticlePublishViewProps } from '#components/article-publish-view.types'
 
 export type { ArticlePublishViewProps }
+
+const noopImportChoice = () => undefined
+const noopImport = () => undefined
+const noopImportToggle = () => undefined
 
 export function ArticlePublishView({
   destinations,
@@ -55,6 +57,16 @@ export function ArticlePublishView({
   actionError,
   bodyError,
   canPublish = false,
+  importChecking = false,
+  importChanges = [],
+  importBodyChanges = [],
+  importChoices = {},
+  importBodyChanged = false,
+  importCompleted = false,
+  importUndoAvailable = false,
+  importCanApply = false,
+  hasGithubImportChanges = false,
+  importExpandedIds = [],
   contentOpen = false,
   preview,
   previewOgpState,
@@ -68,15 +80,19 @@ export function ArticlePublishView({
   onContentOpenChange,
   onPublish,
   onStartPublication,
+  onImportChoice = noopImportChoice,
+  onImport = noopImport,
+  onImportUndo = noopImport,
+  onImportToggleExpanded = noopImportToggle,
   onBackToArticle,
 }: ArticlePublishViewProps) {
   const [slugEditing, setSlugEditing] = useState(slug === '')
-  const isSlugEditing = slugEditing && !publishedSlug
   const [destinationSelectorOpen, setDestinationSelectorOpen] = useState(
     destinationSelectionOpen,
   )
   const restoreDestinationFocus = useRef(false)
   const destinationChangeButtonRef = useRef<HTMLButtonElement>(null)
+  const isSlugEditing = slugEditing && !publishedSlug
   const selectedDestination = destinations.find(
     ({ id }) => id === selectedDestinationId,
   )
@@ -134,8 +150,25 @@ export function ArticlePublishView({
     remoteStatus === 'ready' && hasChanges === false && pull === undefined
   const isDifferent =
     !publicationRunning && remoteStatus === 'ready' && hasChanges === true
+  const publishActionDisabled =
+    actionBusy ||
+    publicationRequestPending ||
+    isSlugEditing ||
+    slugUnavailable ||
+    dateUnavailable ||
+    metadataInvalid ||
+    !canPublish
+  const importNeedsDecision =
+    !publicationRunning &&
+    remoteStatus === 'ready' &&
+    (importChecking || importChanges.length > 0)
+  const importNoticeVisible =
+    !publicationRunning && (importNeedsDecision || importCompleted)
+  const pendingImport = importNoticeVisible && !importCompleted
   const showPrIntroduction =
     !publicationRunning &&
+    !pendingImport &&
+    !(importCompleted && !isDifferent) &&
     sameOpenPull === undefined &&
     sameMergedPull === undefined
   const showInvalidPublishAction =
@@ -144,14 +177,16 @@ export function ArticlePublishView({
     (slugUnavailable || dateUnavailable)
   const showDetails =
     !publicationRunning &&
-    (isDifferent ||
-      (contentOpen &&
-        (sameOpenPull !== undefined || sameMergedPull !== undefined)) ||
-      noPullAndNoChanges ||
-      (remoteStatus === 'ready' && hasChanges === undefined) ||
-      ((remoteStatus === 'checking' || remoteStatus === 'failed') &&
-        !initialCheck) ||
-      remoteStatus === 'idle')
+    (pendingImport
+      ? contentOpen
+      : isDifferent ||
+        (contentOpen &&
+          (sameOpenPull !== undefined || sameMergedPull !== undefined)) ||
+        noPullAndNoChanges ||
+        (remoteStatus === 'ready' && hasChanges === undefined) ||
+        ((remoteStatus === 'checking' || remoteStatus === 'failed') &&
+          !initialCheck) ||
+        remoteStatus === 'idle')
 
   useEffect(() => {
     if (publishedSlug) setSlugEditing(false)
@@ -164,7 +199,39 @@ export function ArticlePublishView({
       restoreDestinationFocus.current = false
       button.focus()
     }
-  }, [destinationSelectorOpen, remoteStatus, selectedDestinationId])
+  }, [
+    destinationSelectorOpen,
+    initialCheck,
+    remoteStatus,
+    selectedDestinationId,
+    showDetails,
+  ])
+
+  const importNoticeProps: Parameters<typeof ArticlePublishImportNotice>[0] = {
+    bodyChanged: importBodyChanged,
+    bodyChanges: importBodyChanges,
+    contentOpen,
+    canImport: importCanApply,
+    canSkip: !publishActionDisabled,
+    actionBusy,
+    changes: importChanges,
+    checking: importChecking,
+    choices: importChoices,
+    expandedIds: importExpandedIds,
+    frontmatterFields: selectedDestination?.frontmatter_fields ?? [],
+    imported: importCompleted,
+    onChoose: onImportChoice,
+    onContentOpenChange,
+    onImport,
+    onSkip: onPublish,
+    onToggleExpanded: onImportToggleExpanded,
+    onUndo: onImportUndo,
+    publishedArticle: articleIsPublished && pull?.state !== 'open',
+    pull,
+    showSkipWarning: !importCompleted,
+    skipAction: pullLabel === undefined ? 'create' : 'update',
+    undoAvailable: importUndoAvailable,
+  }
 
   if (
     initialCheck &&
@@ -241,87 +308,32 @@ export function ArticlePublishView({
                 onRetry={onRetry}
               />
 
-              {showDetails ? (
-                <dl
-                  className="grid min-w-0 gap-x-4 gap-y-2 text-xs leading-relaxed text-muted-foreground-strong md:gap-x-4"
-                  style={{ gridTemplateColumns: 'max-content minmax(0, 1fr)' }}
-                >
-                  <dt className="pt-1">公開先</dt>
-                  <dd className="min-w-0 font-mono text-foreground">
-                    {selectedDestination !== undefined &&
-                    !destinationSelectorOpen ? (
-                      <div className="flex min-h-7 min-w-0 items-center gap-3">
-                        <span className="min-w-0 wrap-anywhere">
-                          {selectedDestination.repository} ·{' '}
-                          {selectedDestination.base_branch}
-                        </span>
-                        {articleIsPublished ? null : (
-                          <button
-                            className="shrink-0 cursor-pointer whitespace-nowrap text-xs text-muted-foreground-strong underline underline-offset-4 disabled:cursor-not-allowed"
-                            disabled={actionBusy}
-                            onClick={() => {
-                              setDestinationSelectorOpen(true)
-                            }}
-                            ref={destinationChangeButtonRef}
-                            type="button"
-                          >
-                            変更
-                          </button>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="flex flex-col gap-1">
-                        <Select
-                          disabled={actionBusy || destinations.length === 0}
-                          onOpenChange={(open) => {
-                            if (!open && selectedDestinationId !== undefined) {
-                              restoreDestinationFocus.current = true
-                            }
-                            setDestinationSelectorOpen(open)
-                          }}
-                          onValueChange={(value) => {
-                            if (value === null) return
-                            restoreDestinationFocus.current = true
-                            setDestinationSelectorOpen(false)
-                            onDestinationChange(value)
-                          }}
-                          open={destinationSelectorOpen}
-                          value={selectedDestinationId ?? null}
-                        >
-                          <SelectTrigger
-                            aria-label="公開先"
-                            className="h-8 w-fit min-w-48"
-                          >
-                            <SelectValue placeholder="公開先を選択" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {destinations.map(({ id }) => (
-                              <SelectItem key={id} value={id}>
-                                {id}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        {destinationUnavailable ? (
-                          <p className="text-xs text-foreground" role="status">
-                            保存済みの公開先は利用できません。公開先を選び直してください。
-                          </p>
-                        ) : null}
-                      </div>
-                    )}
-                  </dd>
+              {importNoticeVisible ? (
+                <ArticlePublishImportNotice {...importNoticeProps} />
+              ) : null}
 
-                  <ArticlePublishSlug
-                    disabled={actionBusy}
-                    editing={isSlugEditing}
-                    frontmatter={targetFrontmatter}
-                    published={publishedSlug}
-                    onEditingChange={setSlugEditing}
-                    onSlugChange={onSlugChange}
-                    pathTemplate={selectedDestination?.path_template ?? ''}
-                    slug={slug}
-                  />
-                </dl>
+              {showDetails ? (
+                <ArticlePublishDestinationDetails
+                  actionBusy={actionBusy}
+                  destinationChangeButtonRef={destinationChangeButtonRef}
+                  destinationSelectorOpen={destinationSelectorOpen}
+                  destinationUnavailable={destinationUnavailable}
+                  destinations={destinations}
+                  articleIsPublished={articleIsPublished}
+                  onDestinationSelectorOpenChange={setDestinationSelectorOpen}
+                  onRestoreDestinationFocus={() => {
+                    restoreDestinationFocus.current = true
+                  }}
+                  onDestinationChange={onDestinationChange}
+                  onSlugChange={onSlugChange}
+                  onSlugEditingChange={setSlugEditing}
+                  publishedSlug={publishedSlug}
+                  selectedDestination={selectedDestination}
+                  selectedDestinationId={selectedDestinationId}
+                  slug={slug}
+                  slugEditing={isSlugEditing}
+                  targetFrontmatter={targetFrontmatter}
+                />
               ) : null}
 
               {showDetails ? (
@@ -370,7 +382,10 @@ export function ArticlePublishView({
                 </p>
               ) : null}
 
-              {isDifferent && !metadataInvalid && changeLines.length > 0 ? (
+              {isDifferent &&
+              !importNeedsDecision &&
+              !metadataInvalid &&
+              changeLines.length > 0 ? (
                 <ArticlePublishDiffView lines={changeLines} />
               ) : null}
 
@@ -396,36 +411,27 @@ export function ArticlePublishView({
               sameOpenPull !== undefined ? (
                 <div className="flex w-full flex-col items-stretch gap-3 md:w-auto md:flex-row md:flex-wrap md:items-start">
                   {!publicationRunning &&
-                  (isDifferent || showInvalidPublishAction) ? (
+                  (isDifferent || showInvalidPublishAction) &&
+                  !importNeedsDecision ? (
                     <Button
-                      disabled={
-                        actionBusy ||
-                        publicationRequestPending ||
-                        isSlugEditing ||
-                        slugUnavailable ||
-                        dateUnavailable ||
-                        metadataInvalid ||
-                        !canPublish
-                      }
+                      disabled={publishActionDisabled}
                       className="article-publish-action-text h-12 w-full md:article-publish-action-text-desktop md:h-9 md:w-auto"
                       onClick={onPublish}
                       type="button"
                       variant="solid"
                     >
                       {actionBusy
-                        ? pullLabel === undefined
-                          ? '作成しています…'
-                          : '更新しています…'
-                        : pullLabel === undefined
-                          ? 'PR を作成'
-                          : `${pullLabel} を更新`}
+                        ? getArticlePublishBusyLabel(pullLabel !== undefined)
+                        : getArticlePublishActionLabel(pullLabel)}
                     </Button>
                   ) : null}
                   <ArticlePublishPreviewAction preview={preview} />
                 </div>
               ) : null}
 
-              {isDifferent && preview?.status === 'ready' ? (
+              {isDifferent &&
+              !importNeedsDecision &&
+              preview?.status === 'ready' ? (
                 <p className="text-sm leading-relaxed text-muted-foreground-strong">
                   preview と OG 画像は、いま PR に入っている内容です。
                 </p>
@@ -448,7 +454,8 @@ export function ArticlePublishView({
             pull?.state === 'open' &&
             response?.sha !== null &&
             response?.sha !== undefined &&
-            !actionBusy
+            !actionBusy &&
+            !importNeedsDecision
           }
           destinationId={selectedDestinationId}
           hasChanges={hasChanges}
@@ -464,6 +471,7 @@ export function ArticlePublishView({
           response={response}
           remoteStatus={remoteStatus}
           slug={exportTargetState.target?.slug ?? slug}
+          hasGithubImportChanges={hasGithubImportChanges}
         />
       </div>
     </>

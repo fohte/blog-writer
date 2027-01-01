@@ -38,6 +38,7 @@ type Props = {
   initialCheck: boolean
   hasChanges?: boolean | undefined
   canPublish: boolean
+  hasGithubImportChanges?: boolean | undefined
   onPublish: () => void
 }
 
@@ -67,6 +68,7 @@ export function ArticlePublishPublication({
   initialCheck,
   hasChanges,
   canPublish,
+  hasGithubImportChanges = false,
   onPublish,
 }: Props) {
   const active =
@@ -242,9 +244,15 @@ export function ArticlePublishPublication({
 
         {unavailable && !articleChangedFailure ? (
           <p className="text-sm leading-relaxed text-muted-foreground-strong">
-            {openPull
-              ? 'PR を更新すると、公開できるようになります。'
-              : 'PR を作ると、公開できるようになります。'}
+            {published !== null && !openPull
+              ? 'PR を作ると、公開できるようになります。'
+              : openPull
+                ? hasGithubImportChanges
+                  ? 'GitHub での変更を取り込むか、PR を更新すると、公開できるようになります。'
+                  : 'PR を更新すると、公開できるようになります。'
+                : hasGithubImportChanges
+                  ? 'GitHub での変更を取り込むか、PR を作ると、公開できるようになります。'
+                  : 'PR を作ると、公開できるようになります。'}
             {published !== null
               ? '公開日時と URL は初回のまま変わりません。'
               : ''}
@@ -257,6 +265,7 @@ export function ArticlePublishPublication({
             retryable={publishable}
             retryPending={requestPending}
             isUpdate={published !== null || publication?.is_update === true}
+            hasGithubImportChanges={hasGithubImportChanges}
             onRetry={onPublish}
           />
         )}
@@ -376,12 +385,14 @@ function FailureBox({
   retryable,
   retryPending,
   isUpdate,
+  hasGithubImportChanges,
   onRetry,
 }: {
   failure: PublicationFailure
   retryable: boolean
   retryPending: boolean
   isUpdate: boolean
+  hasGithubImportChanges: boolean
   onRetry: () => void
 }) {
   const heading = publicationFailureHeading(failure.kind)
@@ -406,7 +417,9 @@ function FailureBox({
         ? '原因を直してから、もう一度公開してください。公開日時と URL は変わりません。'
         : '原因を直してから、もう一度公開してください。公開日時とファイル名は、押した時刻で決め直します。'
       : failure.kind === 'article_changed'
-        ? 'PR を更新してから、もう一度公開してください。'
+        ? hasGithubImportChanges
+          ? '取り込むか、PR を更新してから、もう一度公開してください。'
+          : 'PR を更新してから、もう一度公開してください。'
         : undefined
   return (
     <>

@@ -1,5 +1,9 @@
 import { okAsync, ResultAsync } from 'neverthrow'
 
+import {
+  type ArticleSourceRange,
+  restoreMdxCommentsInSource,
+} from '#article/article-mdx-comments'
 import { DEFAULT_ARTICLE_TITLE } from '#article/constants'
 import { formatLocalDate } from '#article/format-local-date'
 
@@ -77,6 +81,7 @@ export function prependArticleFrontmatter(
 }
 
 function normalizeFrontmatterLine(line: string): string {
+  if (/^-[ \t]/u.test(line)) return line
   const match =
     /^([^#\s][^:]*:[ \t]*)("(?:\\.|[^"\\])*")([ \t]*(?:#.*)?)$/.exec(line)
   const prefix = match?.[1]
@@ -135,15 +140,17 @@ function replaceFrontmatterTemplateValue(
 ): string {
   return template.replace(
     articleFrontmatterTemplateValuePattern(name),
-    (_match, prefix: string) => `${prefix}${value}`,
+    (_match, prefix: string, suffix: string) => `${prefix}${value}${suffix}`,
   )
 }
 
 function articleFrontmatterTemplateValuePattern(
   name: 'title' | 'date',
 ): RegExp {
+  const suffix =
+    name === 'title' ? String.raw`([ \t]*(?:#.*)?)` : String.raw`([ \t]*)`
   return new RegExp(
-    String.raw`^((?!-[ \t])[^#\s][^:\n]*:[ \t]*)\{\{ ${name} \}\}[ \t]*$`,
+    String.raw`^((?!-[ \t])[^#\s][^:\n]*:[ \t]*)\{\{ ${name} \}\}${suffix}$`,
     'gm',
   )
 }
@@ -306,12 +313,10 @@ function rewriteTree(node: ExportNode): void {
   }
 }
 
-type SourceRange = { from: number; to: number }
-
 function getCodeRanges(
   node: ExportNode,
-  ranges: SourceRange[] = [],
-): SourceRange[] {
+  ranges: ArticleSourceRange[] = [],
+): ArticleSourceRange[] {
   if (node.type === 'code' || node.type === 'inlineCode') {
     const from = node.position?.start?.offset
     const to = node.position?.end?.offset
@@ -321,26 +326,6 @@ function getCodeRanges(
     if (isExportNode(child)) getCodeRanges(child, ranges)
   }
   return ranges
-}
-
-function restoreMdxComments(body: string, tree: ExportNode): string {
-  const codeRanges = getCodeRanges(tree)
-  let restored = ''
-  let previousEnd = 0
-  for (const match of body.matchAll(/\{\/\*([\s\S]*?)\*\/\}/g)) {
-    const from = match.index
-    const to = from + match[0].length
-    const intersectsCode = codeRanges.some(
-      (range) =>
-        range.from < to &&
-        from < range.to &&
-        !(from <= range.from && range.to <= to),
-    )
-    restored += body.slice(previousEnd, from)
-    restored += intersectsCode ? match[0] : `<!--${match[1] ?? ''}-->`
-    previousEnd = to
-  }
-  return previousEnd === 0 ? body : `${restored}${body.slice(previousEnd)}`
 }
 
 async function convertMdx(
@@ -357,7 +342,7 @@ async function convertMdx(
   const parsed = markdown.parse(body)
   const source =
     options.restoreMdxComments === true
-      ? restoreMdxComments(body, parsed)
+      ? restoreMdxCommentsInSource(body, getCodeRanges(parsed))
       : body
   const tree = source === body ? parsed : markdown.parse(source)
   rewriteTree(tree)

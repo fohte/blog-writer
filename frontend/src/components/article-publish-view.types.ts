@@ -2,6 +2,10 @@ import type {
   ArticlePublication,
   PublicationFailure,
 } from '#article/article-publication'
+import type {
+  ArticlePublishImportChange,
+  ArticlePublishImportChoice,
+} from '#article/article-publish-import'
 import type { FrontmatterFieldValue } from '#article/frontmatter-fields'
 import type { PublishFrontmatterIssue } from '#article/publish-frontmatter-fields'
 import type { ArticlePublishStartRejection } from '#components/article-publish-start-rejection'
@@ -42,6 +46,17 @@ export type ArticlePublishViewProps = {
   actionError?: string | undefined
   bodyError?: string | undefined
   canPublish?: boolean | undefined
+  importChecking?: boolean | undefined
+  importChanges?: ArticlePublishImportChange[] | undefined
+  importBodyChanges?: ArticlePublishImportChange[] | undefined
+  importChoices?:
+    Record<string, ArticlePublishImportChoice | undefined> | undefined
+  importBodyChanged?: boolean | undefined
+  importCompleted?: boolean | undefined
+  importUndoAvailable?: boolean | undefined
+  importCanApply?: boolean | undefined
+  hasGithubImportChanges?: boolean | undefined
+  importExpandedIds?: string[] | undefined
   contentOpen?: boolean | undefined
   preview?: ArticlePreview | undefined
   previewOgpState?: ArticlePreviewOgpState | undefined
@@ -55,5 +70,10 @@ export type ArticlePublishViewProps = {
   onContentOpenChange: (open: boolean) => void
   onPublish: () => void
   onStartPublication: () => void
+  onImportChoice?:
+    ((id: string, choice: ArticlePublishImportChoice) => void) | undefined
+  onImport?: (() => void) | undefined
+  onImportUndo?: (() => void) | undefined
+  onImportToggleExpanded?: ((id: string) => void) | undefined
   onBackToArticle: () => void
 }

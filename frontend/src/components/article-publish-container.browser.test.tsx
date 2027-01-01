@@ -1,3 +1,5 @@
+import '#index.css'
+
 import { err, errAsync, ok, okAsync } from 'neverthrow'
 import { act, type Dispatch, type SetStateAction, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -10,19 +12,30 @@ import {
   publicationDateTime,
 } from '#article/article-publication'
 import { setBody } from '#article/body'
+import { listEvidence } from '#article/evidence'
 import { exportArticleBody, prependArticleFrontmatter } from '#article/export'
+import { addMemo, listMemos } from '#article/memos'
+import { listPendingProposalSuggestions } from '#article/proposals'
 import { ArticlePublishContainer } from '#components/article-publish-container'
+import { ArticlePublishView } from '#components/article-publish-view'
+import type { ArticlePublishViewProps } from '#components/article-publish-view.types'
 import type { ArticlePulls } from '#hooks/use-article-pulls'
 import type {
   ArticleFileResponse,
   ExportDestination,
 } from '#lib/article-export-api'
+import { isRecord } from '#lib/guards'
 import type { Article, SyncClientApi } from '#lib/sync-client'
 import { SyncClientError } from '#lib/sync-client-errors'
 
 const exportFailure = vi.hoisted(() => ({ active: false }))
 const bodySpellingDelay = vi.hoisted(() => ({
   promise: undefined as Promise<string> | undefined,
+  started: false,
+}))
+const bodyCompareDelay = vi.hoisted(() => ({
+  promise: undefined as Promise<void> | undefined,
+  resolve: undefined as (() => void) | undefined,
   started: false,
 }))
 
@@ -58,6 +71,24 @@ vi.mock('#article/preserve-destination-spelling', async (importOriginal) => {
   }
 })
 
+vi.mock('#article/article-publish-import/body', async (importOriginal) => {
+  const original =
+    await importOriginal<
+      typeof import('#article/article-publish-import/body')
+    >()
+  return {
+    ...original,
+    compareArticlePublishBodies: (
+      ...args: Parameters<typeof original.compareArticlePublishBodies>
+    ) => {
+      const comparison = original.compareArticlePublishBodies(...args)
+      if (bodyCompareDelay.promise === undefined) return comparison
+      bodyCompareDelay.started = true
+      return bodyCompareDelay.promise.then(() => comparison)
+    },
+  }
+})
+
 type ArticleExportSettings = Parameters<
   SyncClientApi['updateArticleExportSettings']
 >[1]
@@ -76,6 +107,7 @@ let previewResponses: MockResponse[] = []
 let postResponses: MockResponse[] = []
 let ogpResponses: MockResponse[] = []
 let settingsUpdates: Array<{ id: string; settings: ArticleExportSettings }> = []
+let titleUpdates: Array<{ id: string; title: string }> = []
 let sharedArticleRecords: Array<{
   id: string
   destinationId: string
@@ -239,6 +271,7 @@ function renderPublish(
     article?: Article
     destinations?: ExportDestination[]
     body?: string
+    baselineContent?: string | null | undefined
     onBack?: () => void
   } = {},
 ) {
@@ -250,6 +283,43 @@ function renderPublish(
   const currentDestinations = options.destinations ?? destinations
   const initialArticle = options.article ?? { ...article, ...settings }
   setBody(currentDoc, options.body ?? '# Sample body')
+  const firstFileResponse = fileResponses[0]
+  const firstRemoteArticle =
+    firstFileResponse !== undefined &&
+    'payload' in firstFileResponse &&
+    isRecord(firstFileResponse.payload)
+      ? firstFileResponse.payload
+      : undefined
+  const firstPullRequest = firstRemoteArticle?.['pull_request']
+  const initialPullRequestUrl =
+    firstPullRequest === null
+      ? null
+      : isRecord(firstPullRequest) &&
+          typeof firstPullRequest['url'] === 'string'
+        ? firstPullRequest['url']
+        : openPull.url
+  const firstRemoteContent = firstRemoteArticle?.['content']
+  const initialBaselineContent =
+    'baselineContent' in options
+      ? options.baselineContent
+      : typeof firstRemoteContent === 'string'
+        ? firstRemoteContent
+        : contentFor('Old body')
+  if (initialBaselineContent !== undefined && initialBaselineContent !== null) {
+    const destinationIds = new Set([
+      ...currentDestinations.map(({ id }) => id),
+      ...(initialArticle.exportDestinationId === undefined
+        ? []
+        : [initialArticle.exportDestinationId]),
+    ])
+    const records = currentDoc.getMap<string>('lastSharedArticles')
+    for (const destinationId of destinationIds) {
+      records.set(
+        JSON.stringify([destinationId, initialPullRequestUrl]),
+        initialBaselineContent,
+      )
+    }
+  }
   const client: SyncClientApi = {
     start: () => okAsync(undefined),
     getArticleIndexState: () => 'synced',
@@ -258,7 +328,11 @@ function renderPublish(
     duplicateArticle: () => ok(article),
     trashArticle: () => ok(undefined),
     restoreArticle: () => ok(undefined),
-    updateArticleTitle: () => ok(undefined),
+    updateArticleTitle: (_id, title) => {
+      titleUpdates.push({ id: _id, title })
+      setArticleState?.((currentArticle) => ({ ...currentArticle, title }))
+      return ok(undefined)
+    },
     updateArticleExportSettings: (id, nextSettings) => {
       settingsUpdates.push({ id, settings: nextSettings })
       if (settingsUpdateError !== undefined) return err(settingsUpdateError)
@@ -274,8 +348,12 @@ function renderPublish(
             nextArticle.exportSlug = nextSettings.exportSlug
           }
         }
-        if (nextSettings.exportFrontmatter !== undefined) {
-          nextArticle.exportFrontmatter = nextSettings.exportFrontmatter
+        if ('exportFrontmatter' in nextSettings) {
+          if (nextSettings.exportFrontmatter === undefined) {
+            delete nextArticle.exportFrontmatter
+          } else {
+            nextArticle.exportFrontmatter = nextSettings.exportFrontmatter
+          }
         }
         return nextArticle
       })
@@ -356,6 +434,68 @@ function readDiffRows() {
   ].map(({ textContent }) => textContent)
 }
 
+function readImportNoticeState() {
+  const notice = document.querySelector<HTMLElement>(
+    'section[aria-label="公開先からの変更"]',
+  )
+  if (notice === null) return null
+  return {
+    labels: [...notice.querySelectorAll('h4')].map(
+      ({ textContent }) => textContent,
+    ),
+    choices: [
+      ...notice.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+    ].map((button) => ({
+      label: button.getAttribute('aria-label'),
+      checked: button.getAttribute('aria-checked'),
+    })),
+    importButton: buttonState('本文に取り込む'),
+  }
+}
+
+function readImportExpansionState() {
+  const notice = document.querySelector<HTMLElement>(
+    'section[aria-label="公開先からの変更"]',
+  )
+  const githubChoice = notice?.querySelector(
+    '[aria-label="GitHub の内容を残す"]',
+  )
+  const expansionButton =
+    githubChoice?.parentElement?.querySelector<HTMLButtonElement>(
+      'button[aria-expanded]',
+    )
+  const buttonText = expansionButton?.textContent ?? null
+  return {
+    buttonLabel:
+      buttonText === null
+        ? null
+        : buttonText.replace(/残りの \d+ 行を見る/u, '残りの N 行を見る'),
+    expanded: expansionButton?.getAttribute('aria-expanded') ?? null,
+    clamped: githubChoice?.querySelector('.line-clamp-6') !== null,
+    expansionInsideCard:
+      githubChoice?.parentElement?.contains(expansionButton ?? null) ?? false,
+  }
+}
+
+function readImportDiffState(title: string) {
+  const section = document.querySelector<HTMLElement>(
+    `section[aria-label="${title}"]`,
+  )
+  if (section === null) return null
+  return {
+    summary: section.querySelector(':scope > div > span')?.textContent ?? null,
+    rows: [...section.querySelectorAll(':scope > div:last-child > div')].map(
+      (row) => ({
+        marker:
+          row.querySelector('span[aria-hidden="true"]')?.textContent ?? null,
+        text:
+          row.querySelector('span:not([aria-hidden="true"])')?.textContent ??
+          null,
+      }),
+    ),
+  }
+}
+
 function readPublishedSlugState() {
   return {
     button: buttonState('PR #14 を更新'),
@@ -371,6 +511,11 @@ function buttonState(label: string) {
   return button === undefined ? null : { label, disabled: button.disabled }
 }
 
+function buttonBorderColor(label: string) {
+  const button = buttonElement(label)
+  return button === undefined ? null : getComputedStyle(button).borderTopColor
+}
+
 function readArticleChangedPublicationState() {
   const section = document.querySelector('section[aria-label="本番公開"]')
   return {
@@ -379,8 +524,7 @@ function readArticleChangedPublicationState() {
       ({ textContent }) => textContent === 'PR は残っています。',
     )?.textContent,
     instruction: [...(section?.querySelectorAll('p') ?? [])].find(
-      ({ textContent }) =>
-        textContent === 'PR を更新してから、もう一度公開してください。',
+      ({ textContent }) => textContent.endsWith('もう一度公開してください。'),
     )?.textContent,
     publishButton: buttonState('本番公開する'),
     retryButton: buttonState('もう一度公開する'),
@@ -448,7 +592,9 @@ function readRunningPublicationState() {
 
 function buttonElement(label: string) {
   return [...document.querySelectorAll<HTMLButtonElement>('button')].find(
-    ({ textContent }) => textContent === label,
+    (button) =>
+      button.textContent === label ||
+      button.getAttribute('aria-label') === label,
   )
 }
 
@@ -487,14 +633,20 @@ async function clickButton(name: string) {
   })
 }
 
+async function clickRadio(name: string) {
+  await act(async () => {
+    await page.getByRole('radio', { exact: true, name }).click()
+  })
+}
+
 async function fillTextbox(name: string, value: string) {
   await act(async () => {
     await userEvent.fill(page.getByRole('textbox', { name }), value)
   })
 }
 
-async function waitForReact(callback: () => void) {
-  await vi.waitFor(callback)
+async function waitForReact(callback: () => void, timeout = 1000) {
+  await vi.waitFor(callback, { timeout })
 }
 
 function readPublicationMessage() {
@@ -517,10 +669,10 @@ function readPublicationDetails() {
   }))
 }
 
-async function waitForButton(name: string) {
+async function waitForButton(name: string, timeout?: number) {
   await waitForReact(() => {
     if (buttonState(name) === null) throw new Error(`Waiting for ${name}`)
-  })
+  }, timeout)
 }
 
 async function waitForButtonFocus(name: string) {
@@ -609,9 +761,13 @@ async function waitForText(selector: string, expected: string) {
 }
 
 beforeEach(() => {
+  document.documentElement.classList.add('dark')
   exportFailure.active = false
   bodySpellingDelay.promise = undefined
   bodySpellingDelay.started = false
+  bodyCompareDelay.promise = undefined
+  bodyCompareDelay.resolve = undefined
+  bodyCompareDelay.started = false
   vi.useFakeTimers({
     now: new Date(2026, 0, 15, 9, 5),
     toFake: ['Date', 'setInterval', 'clearInterval'],
@@ -623,6 +779,7 @@ beforeEach(() => {
   postResponses = []
   ogpResponses = []
   settingsUpdates = []
+  titleUpdates = []
   sharedArticleRecords = []
   pendingFileResponse = undefined
   pendingPublicationResponse = undefined
@@ -699,6 +856,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  document.documentElement.classList.remove('dark')
   for (const observer of ogpImageObservers) observer.disconnect()
   ogpImageObservers.length = 0
   act(() => root?.unmount())
@@ -1036,6 +1194,1431 @@ describe('ArticlePublishContainer', () => {
         difference: ['-Old body', '+# Sample body'],
         publishButton: { label: 'PR #14 を更新', disabled: false },
         pullsReads: [],
+      },
+    )
+  })
+
+  it('blocks PR updates while the GitHub changes are being compared', async () => {
+    const baselineContent = contentFor('A shared fictional paragraph.')
+    const githubContent = contentFor('A GitHub fictional paragraph.')
+    fileResponses.push(response(fileResponse({ content: githubContent })))
+    bodyCompareDelay.promise = new Promise<void>((resolve) => {
+      bodyCompareDelay.resolve = resolve
+    })
+    renderPublish(
+      {},
+      {
+        body: 'A shared fictional paragraph.',
+        baselineContent,
+      },
+    )
+    await waitForReact(() => {
+      if (!bodyCompareDelay.started) {
+        throw new Error('Waiting for the GitHub change comparison')
+      }
+    })
+    await waitForText('[role="status"]', '公開先と本文を比べています…')
+
+    expectState(
+      {
+        importButton: buttonState('本文に取り込む'),
+        updateButton: buttonState('取り込まずに PR を更新'),
+        requests: getPublishRequestCount(),
+      },
+      {
+        importButton: null,
+        updateButton: null,
+        requests: 0,
+      },
+    )
+
+    bodyCompareDelay.resolve?.()
+    await waitForButton('取り込まずに PR を更新')
+    await waitForReact(() => {
+      if (buttonState('本文に取り込む')?.disabled !== false) {
+        throw new Error('Waiting for the completed GitHub change comparison')
+      }
+    })
+  })
+
+  it('treats a missing baseline as a GitHub change', async () => {
+    fileResponses.push(response(fileResponse()))
+    renderPublish({}, { baselineContent: null })
+    await waitForButton('本文に取り込む')
+
+    expectState(
+      {
+        notice: readImportNoticeState(),
+        publishButton: buttonState('取り込まずに PR を更新'),
+      },
+      {
+        notice: {
+          labels: [],
+          choices: [],
+          importButton: { label: '本文に取り込む', disabled: false },
+        },
+        publishButton: { label: '取り込まずに PR を更新', disabled: false },
+      },
+    )
+  })
+
+  it('opens destination details from the GitHub change notice', async () => {
+    const baselineContent = contentFor('An earlier fictional paragraph.')
+    fileResponses.push(
+      response(
+        fileResponse({ content: contentFor('A GitHub fictional paragraph.') }),
+      ),
+    )
+    renderPublish(
+      {},
+      { baselineContent, body: 'An earlier fictional paragraph.' },
+    )
+    await waitForButton('本文に取り込む')
+
+    expectState(
+      {
+        notice: readImportNoticeState() !== null,
+        detailsVisible:
+          document.querySelector('section[aria-label="PR"] dl') !== null,
+        contentToggle: buttonState('内容を見る'),
+      },
+      {
+        notice: true,
+        detailsVisible: false,
+        contentToggle: { label: '内容を見る', disabled: false },
+      },
+    )
+
+    await clickButton('内容を見る')
+    await waitForReact(() => {
+      if (document.querySelector('section[aria-label="PR"] dl') === null) {
+        throw new Error('Waiting for publish details')
+      }
+    })
+
+    expectState(
+      {
+        notice: readImportNoticeState() !== null,
+        detailsVisible:
+          document.querySelector('section[aria-label="PR"] dl') !== null,
+        contentToggle: buttonState('内容を閉じる'),
+      },
+      {
+        notice: true,
+        detailsVisible: true,
+        contentToggle: { label: '内容を閉じる', disabled: false },
+      },
+    )
+  })
+
+  it('offers to expand a long wrapped choice without source line breaks', async () => {
+    const baselineContent = contentFor('A shared fictional paragraph.')
+    const longGithubParagraph = '公開先で更新した架空の説明です。'.repeat(32)
+    fileResponses.push(
+      response(fileResponse({ content: contentFor(longGithubParagraph) })),
+    )
+    renderPublish(
+      {},
+      {
+        baselineContent,
+        body: '本文側で更新した別の架空の段落です。',
+      },
+    )
+    await waitForButton('本文に取り込む')
+    await waitForReact(() => {
+      if (readImportExpansionState().buttonLabel === null) {
+        throw new Error('Waiting for the long choice expansion button')
+      }
+    })
+
+    expectState(readImportExpansionState(), {
+      buttonLabel: '残りの N 行を見る',
+      expanded: 'false',
+      clamped: true,
+      expansionInsideCard: true,
+    })
+
+    const githubChoice = document.querySelector<HTMLButtonElement>(
+      '[aria-label="GitHub の内容を残す"]',
+    )
+    const expansionButton =
+      githubChoice?.parentElement?.querySelector<HTMLButtonElement>(
+        'button[aria-expanded]',
+      )
+    if (expansionButton === null || expansionButton === undefined) {
+      throw new Error('Missing the long choice expansion button')
+    }
+    act(() => {
+      expansionButton.click()
+    })
+
+    expectState(readImportExpansionState(), {
+      buttonLabel: '折りたたむ',
+      expanded: 'true',
+      clamped: false,
+      expansionInsideCard: true,
+    })
+  })
+
+  it('shows only added frontmatter lines in the GitHub diff', async () => {
+    const baselineContent = contentFor('A shared fictional paragraph.')
+    const githubContent = contentFor(
+      'A shared fictional paragraph.',
+      `${articleFrontmatter}\nsummary: A newly added fictional summary`,
+    )
+    fileResponses.push(response(fileResponse({ content: githubContent })))
+    renderPublish(
+      {},
+      { baselineContent, body: 'A shared fictional paragraph.' },
+    )
+    await waitForButton('本文に取り込む')
+
+    expectState(
+      {
+        github: readImportDiffState('GitHub での変更'),
+        body: readImportDiffState('本文での変更'),
+      },
+      {
+        github: {
+          summary: '+1 −0',
+          rows: [{ marker: '+', text: 'A newly added fictional summary' }],
+        },
+        body: null,
+      },
+    )
+  })
+
+  it('shows list item comments in the GitHub frontmatter diff', async () => {
+    const body = 'A shared fictional paragraph.'
+    const baselineFrontmatter = [
+      'title: "Sample article"',
+      'date: "2032-04-09"',
+      'tags:',
+      '  - shared-tag',
+    ].join('\n')
+    const githubFrontmatter = [
+      'title: "Sample article"',
+      'date: "2032-04-09"',
+      'tags:',
+      '  - shared-tag # Keep this tag note',
+    ].join('\n')
+    const tagDestination: ExportDestination = {
+      ...destination,
+      frontmatter_fields: [{ key: 'tags', label: 'Tags', type: 'list' }],
+    }
+    fileResponses.push(
+      response(fileResponse({ content: contentFor(body, githubFrontmatter) })),
+    )
+    renderPublish(
+      {},
+      {
+        article: { ...article, exportFrontmatter: baselineFrontmatter },
+        baselineContent: contentFor(body, baselineFrontmatter),
+        body,
+        destinations: [tagDestination],
+      },
+    )
+    await waitForButton('本文に取り込む')
+
+    expectState(readImportDiffState('GitHub での変更'), {
+      summary: '+1 −0',
+      rows: [{ marker: '+', text: '# Keep this tag note' }],
+    })
+  })
+
+  it('keeps a list item comment visible when the GitHub list also grows', async () => {
+    const body = 'A shared fictional paragraph.'
+    const baselineFrontmatter = [
+      'title: "Sample article"',
+      'date: "2032-04-09"',
+      'tags:',
+      '  - shared-tag',
+    ].join('\n')
+    const githubFrontmatter = [
+      'title: "Sample article"',
+      'date: "2032-04-09"',
+      'tags:',
+      '  - shared-tag # Keep this tag note',
+      '  - github-only-tag',
+    ].join('\n')
+    const tagDestination: ExportDestination = {
+      ...destination,
+      frontmatter_fields: [{ key: 'tags', label: 'Tags', type: 'list' }],
+    }
+    fileResponses.push(
+      response(fileResponse({ content: contentFor(body, githubFrontmatter) })),
+    )
+    renderPublish(
+      {},
+      {
+        article: { ...article, exportFrontmatter: baselineFrontmatter },
+        baselineContent: contentFor(body, baselineFrontmatter),
+        body,
+        destinations: [tagDestination],
+      },
+    )
+    await waitForButton('本文に取り込む')
+
+    expectState(readImportDiffState('GitHub での変更'), {
+      summary: '+3 −1',
+      rows: [
+        { marker: '-', text: '  "shared-tag"' },
+        { marker: '+', text: '  "shared-tag",' },
+        { marker: '+', text: '  "github-only-tag"' },
+        { marker: '+', text: '# Keep this tag note' },
+      ],
+    })
+  })
+
+  it('shows list item comments in the conflict choices', async () => {
+    const body = 'A shared fictional paragraph.'
+    const baselineFrontmatter = [
+      'title: "Sample article"',
+      'date: "2032-04-09"',
+      'tags:',
+      '  - shared-tag',
+    ].join('\n')
+    const githubFrontmatter = [
+      'title: "Sample article"',
+      'date: "2032-04-09"',
+      'tags:',
+      '  - shared-tag # Keep this tag note',
+    ].join('\n')
+    const articleFrontmatter = [
+      'title: "Sample article"',
+      'date: "2032-04-09"',
+      'tags:',
+      '  - shared-tag',
+      '  - article-only-tag',
+    ].join('\n')
+    const tagDestination: ExportDestination = {
+      ...destination,
+      frontmatter_fields: [{ key: 'tags', label: 'Tags', type: 'list' }],
+    }
+    fileResponses.push(
+      response(fileResponse({ content: contentFor(body, githubFrontmatter) })),
+    )
+    renderPublish(
+      {},
+      {
+        article: { ...article, exportFrontmatter: articleFrontmatter },
+        baselineContent: contentFor(body, baselineFrontmatter),
+        body,
+        destinations: [tagDestination],
+      },
+    )
+    await waitForButton('取り込まずに PR を更新')
+
+    expectState(
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          'section[aria-label="公開先からの変更"] [role="radio"]',
+        ),
+      ].map((radio) => ({
+        label: radio.getAttribute('aria-label'),
+        text: radio.querySelector('.whitespace-pre-wrap')?.textContent ?? null,
+        tags: [...radio.querySelectorAll('.bg-article-info-tag')].map(
+          ({ textContent }) => textContent,
+        ),
+      })),
+      [
+        {
+          label: 'GitHub の内容を残す',
+          text: ['[', '  "shared-tag"', ']', '# Keep this tag note'].join('\n'),
+          tags: [],
+        },
+        {
+          label: '本文の内容を残す',
+          text: null,
+          tags: ['shared-tag', 'article-only-tag'],
+        },
+      ],
+    )
+  })
+
+  it('keeps conflicts out of both diff boxes and combines the import guidance', async () => {
+    const baselineContent = contentFor('A shared fictional paragraph.')
+    const githubContent = contentFor('A GitHub-only fictional edit.')
+    fileResponses.push(response(fileResponse({ content: githubContent })))
+    renderPublish(
+      {},
+      {
+        baselineContent,
+        body: 'An article-only fictional edit.',
+      },
+    )
+    await waitForButton('取り込まずに PR を更新')
+    const notice = document.querySelector(
+      'section[aria-label="公開先からの変更"]',
+    )
+    const paragraphs = [...(notice?.querySelectorAll('p') ?? [])].map(
+      ({ textContent }) => textContent,
+    )
+
+    expectState(
+      {
+        githubDiff: readImportDiffState('GitHub での変更'),
+        bodyDiff: readImportDiffState('本文での変更'),
+        headings: [...(notice?.querySelectorAll('h4') ?? [])].map(
+          ({ textContent }) => textContent,
+        ),
+        choices: [...(notice?.querySelectorAll('[role="radio"]') ?? [])].length,
+        skipBorderColor: buttonBorderColor('取り込まずに PR を更新'),
+        guidance: paragraphs.at(-1),
+      },
+      {
+        githubDiff: null,
+        bodyDiff: null,
+        headings: [],
+        choices: 2,
+        skipBorderColor: 'rgb(161, 161, 170)',
+        guidance:
+          'あと 1 件選ぶと、取り込めます。取り込むと、ほかの変更はどちらも残ります。取り込まずに更新すると、GitHub での変更は PR から消えます。',
+      },
+    )
+  })
+
+  it('omits the empty added line when GitHub removed a body paragraph', async () => {
+    const baselineContent = contentFor('A shared fictional paragraph.')
+    const githubContent = contentFor('')
+    fileResponses.push(response(fileResponse({ content: githubContent })))
+    renderPublish(
+      {},
+      {
+        baselineContent,
+        body: 'A shared fictional paragraph.',
+      },
+    )
+    await waitForButton('本文に取り込む')
+
+    expectState(
+      {
+        github: readImportDiffState('GitHub での変更'),
+        body: readImportDiffState('本文での変更'),
+      },
+      {
+        github: {
+          summary: '+0 −1',
+          rows: [{ marker: '-', text: 'A shared fictional paragraph.' }],
+        },
+        body: null,
+      },
+    )
+  })
+
+  it('shows only the added article paragraph in the body diff', async () => {
+    const baselineBody = 'A shared fictional paragraph.'
+    const articleBody = `${baselineBody}\n\nAn article-only fictional addition.`
+    const baselineFrontmatter = articleFrontmatter
+    const githubFrontmatter = `${baselineFrontmatter}\nsummary: A GitHub-only fictional summary`
+    const summaryDestination: ExportDestination = {
+      ...destination,
+      frontmatter_fields: [{ key: 'summary', label: 'Summary', type: 'text' }],
+    }
+    fileResponses.push(
+      response(
+        fileResponse({
+          content: contentFor(baselineBody, githubFrontmatter),
+        }),
+      ),
+    )
+    renderPublish(
+      {},
+      {
+        baselineContent: contentFor(baselineBody, baselineFrontmatter),
+        body: articleBody,
+        destinations: [summaryDestination],
+      },
+    )
+    await waitForButton('本文に取り込む')
+
+    expectState(
+      {
+        github: readImportDiffState('GitHub での変更'),
+        body: readImportDiffState('本文での変更'),
+      },
+      {
+        github: {
+          summary: '+1 −0',
+          rows: [{ marker: '+', text: 'A GitHub-only fictional summary' }],
+        },
+        body: {
+          summary: '+1 −0',
+          rows: [{ marker: '+', text: 'An article-only fictional addition.' }],
+        },
+      },
+    )
+  })
+
+  it.each([
+    {
+      case: 'an open pull request',
+      pullRequest: openPull,
+      initialLabel: '取り込まずに PR を更新',
+      busyLabel: '更新しています…',
+    },
+    {
+      case: 'a merged pull request',
+      pullRequest: mergedPull,
+      initialLabel: '取り込まずに PR を作成',
+      busyLabel: '作成しています…',
+    },
+  ])(
+    'shows a disabled progress label while skipping import to $case',
+    async ({ pullRequest, initialLabel, busyLabel }) => {
+      const baselineContent = contentFor('A shared fictional paragraph.')
+      const githubContent = contentFor('A GitHub fictional paragraph.')
+      fileResponses.push(
+        response(
+          fileResponse({ content: githubContent, pull_request: pullRequest }),
+        ),
+      )
+      pendingPostResponse = new Promise<Response>((resolve) => {
+        resolvePostResponse = resolve
+      })
+      renderPublish(
+        {},
+        {
+          baselineContent,
+          body: 'A shared fictional paragraph.',
+        },
+      )
+      await waitForButton(initialLabel)
+      await clickButton(initialLabel)
+      await waitForReact(() => {
+        if (requests.filter(({ method }) => method === 'POST').length !== 1) {
+          throw new Error('Waiting for the pull request update')
+        }
+      })
+
+      expectState(buttonState(busyLabel), {
+        label: busyLabel,
+        disabled: true,
+      })
+    },
+  )
+
+  it('renders code block conflict choices in a monospace face', async () => {
+    const baselineContent = contentFor('```ts\nconst version = 1\n```')
+    const githubContent = contentFor('```ts\nconst version = 2\n```')
+    fileResponses.push(response(fileResponse({ content: githubContent })))
+    renderPublish(
+      {},
+      {
+        baselineContent,
+        body: '```ts\nconst version = 3\n```',
+      },
+    )
+    await waitForButton('取り込まずに PR を更新')
+
+    const monospaceFontFamily = getComputedStyle(document.documentElement)
+      .getPropertyValue('--font-mono')
+      .replaceAll(/["']/gu, '')
+      .trim()
+
+    expectState(
+      [...document.querySelectorAll<HTMLElement>('[role="radio"]')].map(
+        (choice) => {
+          const expectedCode =
+            choice.getAttribute('aria-label') === 'GitHub の内容を残す'
+              ? '```ts\nconst version = 2\n```'
+              : '```ts\nconst version = 3\n```'
+          const value = [...choice.querySelectorAll<HTMLElement>('span')].find(
+            ({ textContent }) => textContent === expectedCode,
+          )
+          return value === undefined
+            ? null
+            : getComputedStyle(value).fontFamily.replaceAll(/["']/gu, '')
+        },
+      ),
+      [monospaceFontFamily, monospaceFontFamily],
+    )
+  })
+
+  it('hides preview copy while import choices are unresolved', async () => {
+    const baselineContent = contentFor('A shared fictional paragraph.')
+    const githubContent = contentFor('A GitHub fictional paragraph.')
+    const previewUrl = 'https://preview.example.test/sample-entry'
+    previewResponses.push(
+      response({ preview: { status: 'ready', url: previewUrl } }),
+    )
+    fileResponses.push(response(fileResponse({ content: githubContent })))
+    renderPublish(
+      {},
+      {
+        baselineContent,
+        body: 'An article-only fictional paragraph.',
+        destinations: [
+          {
+            ...destination,
+            article_url_template: 'https://blog.example.test/posts/{slug}',
+          },
+        ],
+      },
+    )
+    await waitForButton('本文に取り込む')
+    await waitForReact(() => {
+      if (document.querySelector(`a[href="${previewUrl}"]`) === null) {
+        throw new Error('Waiting for the ready preview link')
+      }
+    })
+    await waitForReact(() => {
+      if (
+        ![...document.querySelectorAll('p')].some(
+          ({ textContent }) =>
+            textContent === 'この記事には OG 画像がありません。',
+        )
+      ) {
+        throw new Error('Waiting for the missing OG image notice')
+      }
+    })
+
+    expectState(
+      [...document.querySelectorAll('section[aria-label="PR"] p')].map(
+        ({ textContent }) => textContent,
+      ),
+      [
+        '! PR #14 と本文の両方に変更があります。 内容を見る',
+        '同じ所の変更が 1 件あります。残す方を選んでください。',
+        'あと 1 件選ぶと、取り込めます。取り込むと、ほかの変更はどちらも残ります。取り込まずに更新すると、GitHub での変更は PR から消えます。',
+        'この記事には OG 画像がありません。',
+      ],
+    )
+  })
+
+  it('shows the preview copy, link and OG image for a ready preview', () => {
+    const previewUrl = 'https://preview.example.test/sample-entry'
+    const ogpImageUrl = 'https://preview.example.test/sample-image.png'
+    const props: ArticlePublishViewProps = {
+      destinations: [
+        {
+          ...destination,
+          article_url_template: 'https://blog.example.test/posts/{slug}',
+        },
+      ],
+      selectedDestinationId: destination.id,
+      slug: 'sample-entry',
+      frontmatter: articleFrontmatter,
+      frontmatterValues: {},
+      targetFrontmatter: articleFrontmatter,
+      changeLines: [],
+      hasChanges: true,
+      remoteStatus: 'ready',
+      canPublish: true,
+      response: fileResponse({ pull_request: null }),
+      preview: { status: 'ready', url: previewUrl },
+      previewOgpState: { status: 'ready', imageUrl: ogpImageUrl },
+      onPreviewOgpRetry: () => {},
+      onPreviewOgpImageLoad: () => {},
+      onPreviewOgpImageError: () => {},
+      onDestinationChange: () => {},
+      onSlugChange: () => true,
+      onFrontmatterChange: () => {},
+      onRetry: () => {},
+      onContentOpenChange: () => {},
+      onPublish: () => {},
+      onStartPublication: () => {},
+      onBackToArticle: () => {},
+    }
+    const host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    act(() => root?.render(<ArticlePublishView {...props} />))
+
+    expectState(
+      {
+        prParagraphs: [
+          ...document.querySelectorAll('section[aria-label="PR"] p'),
+        ].map(({ textContent }) => textContent),
+        previewLink:
+          document.querySelector(`a[href="${previewUrl}"]`)?.textContent ??
+          null,
+        ogpImage:
+          document
+            .querySelector<HTMLImageElement>('img[alt="記事の OG 画像"]')
+            ?.getAttribute('src') ?? null,
+        ogpImageLink:
+          document
+            .querySelector('a[aria-label="OG 画像を原寸で開く"]')
+            ?.getAttribute('href') ?? null,
+      },
+      {
+        prParagraphs: [
+          '記事の PR を GitHub に作り、更新します。読者にはまだ見えません。',
+          'preview と OG 画像は、いま PR に入っている内容です。',
+        ],
+        previewLink: 'preview を開く ↗',
+        ogpImage: ogpImageUrl,
+        ogpImageLink: ogpImageUrl,
+      },
+    )
+  })
+
+  it('clears a preview when the open pull request is merged', async () => {
+    const previewDestination: ExportDestination = {
+      ...destination,
+      article_url_template: 'https://blog.example.test/posts/{slug}',
+    }
+    const previewUrl = 'https://preview.example.test/sample-entry'
+    const ogpImageUrl = 'https://blog.example.test/images/sample.png'
+    fileResponses.push(
+      response(fileResponse()),
+      response(
+        fileResponse({
+          content: contentFor('A revised remote fictional paragraph.'),
+          pull_request: mergedPull,
+        }),
+      ),
+    )
+    previewResponses.push(
+      response({ preview: { status: 'ready', url: previewUrl } }),
+    )
+    ogpResponses.push(ogpResponse(ogpImageUrl))
+    const imageLoad = dispatchOgpImageEventOnInsert('load')
+    renderPublish({}, { destinations: [previewDestination] })
+    await waitForButton('PR #14 を更新')
+    await waitForReact(() => {
+      if (
+        document.querySelector(`a[href="${previewUrl}"]`) === null ||
+        imageLoad.imageUrls.length !== 1 ||
+        document.querySelector('img[alt="記事の OG 画像"]') === null
+      ) {
+        throw new Error('Waiting for the ready pull request preview')
+      }
+    })
+    await clickButton('PR #14 を更新')
+    await waitForReact(() => {
+      if (
+        getFileRequestCount() !== 2 ||
+        document.querySelector(`a[href="${previewUrl}"]`) !== null ||
+        document.querySelector('img[alt="記事の OG 画像"]') !== null
+      ) {
+        throw new Error('Waiting for the merged pull request refresh')
+      }
+    })
+
+    expectState(
+      {
+        previewCopy: [
+          ...document.querySelectorAll('section[aria-label="PR"] p'),
+        ]
+          .map(({ textContent }) => textContent)
+          .filter(
+            (text) =>
+              text === 'preview と OG 画像は、いま PR に入っている内容です。',
+          ),
+        previewLink:
+          document.querySelector(`a[href="${previewUrl}"]`)?.textContent ??
+          null,
+        ogpImage:
+          document
+            .querySelector<HTMLImageElement>('img[alt="記事の OG 画像"]')
+            ?.getAttribute('src') ?? null,
+      },
+      {
+        previewCopy: [],
+        previewLink: null,
+        ogpImage: null,
+      },
+    )
+  })
+
+  it('gives list values the dark tag background in both conflict choices', async () => {
+    const sharedFrontmatter =
+      'title: "Sample article"\ndate: "2032-04-09"\ntags: [shared-tag]'
+    const articleFrontmatter =
+      'title: "Sample article"\ndate: "2032-04-09"\ntags: [article-tag]'
+    const githubFrontmatter =
+      'title: "Sample article"\ndate: "2032-04-09"\ntags: [github-tag]'
+    const tagDestination: ExportDestination = {
+      ...destination,
+      frontmatter_fields: [{ key: 'tags', label: 'Tags', type: 'list' }],
+    }
+    fileResponses.push(
+      response(
+        fileResponse({
+          content: contentFor(
+            'A shared fictional paragraph.',
+            githubFrontmatter,
+          ),
+        }),
+      ),
+    )
+    renderPublish(
+      {},
+      {
+        article: { ...article, exportFrontmatter: articleFrontmatter },
+        baselineContent: contentFor(
+          'A shared fictional paragraph.',
+          sharedFrontmatter,
+        ),
+        body: 'A shared fictional paragraph.',
+        destinations: [tagDestination],
+      },
+    )
+    await waitForButton('取り込まずに PR を更新')
+
+    expectState(
+      [...document.querySelectorAll('[role="radio"] .bg-article-info-tag')].map(
+        (tag) => getComputedStyle(tag).backgroundColor,
+      ),
+      ['rgb(38, 38, 38)', 'rgb(38, 38, 38)'],
+    )
+    await clickRadio('GitHub の内容を残す')
+
+    expectState(
+      [...document.querySelectorAll('[role="radio"] .bg-article-info-tag')].map(
+        (tag) => ({
+          background: getComputedStyle(tag).backgroundColor,
+          color: getComputedStyle(tag).color,
+        }),
+      ),
+      [
+        { background: 'rgb(38, 38, 38)', color: 'rgb(250, 250, 250)' },
+        { background: 'rgb(38, 38, 38)', color: 'rgb(161, 161, 170)' },
+      ],
+    )
+  })
+
+  it('renders deleted conflict values in muted text', async () => {
+    const baselineContent = contentFor(
+      'A shared fictional paragraph.\n\nA stable fictional paragraph.',
+    )
+    const githubContent = contentFor('A stable fictional paragraph.')
+    fileResponses.push(response(fileResponse({ content: githubContent })))
+    renderPublish(
+      {},
+      {
+        baselineContent,
+        body: 'A locally edited fictional paragraph.\n\nA stable fictional paragraph.',
+      },
+    )
+    await waitForButton('取り込まずに PR を更新')
+
+    expectState(
+      [...document.querySelectorAll<HTMLElement>('[role="radio"] span')]
+        .filter(({ textContent }) => textContent === '消しました')
+        .map((value) => ({
+          text: value.textContent,
+          color: getComputedStyle(value).color,
+        })),
+      [{ text: '消しました', color: 'rgb(161, 161, 170)' }],
+    )
+  })
+
+  it('imports a selected GitHub change and restores the same notice with undo', async () => {
+    const baselineContent = contentFor('A shared fictional paragraph.')
+    const githubContent = contentFor('A GitHub fictional paragraph.')
+    fileResponses.push(
+      response(fileResponse({ content: githubContent })),
+      response(fileResponse({ content: githubContent })),
+    )
+    renderPublish(
+      {},
+      {
+        body: 'A body fictional paragraph.',
+        baselineContent,
+      },
+    )
+    await waitForButton('取り込まずに PR を更新')
+    await waitForButton('本文に取り込む')
+
+    expectState(
+      {
+        importButton: buttonState('本文に取り込む'),
+        githubOption: buttonState('GitHub の内容を残す'),
+        bodyOption: buttonState('本文の内容を残す'),
+        choiceStates: [
+          ...document.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+        ].map((button) => ({
+          label: button.getAttribute('aria-label'),
+          checked: button.getAttribute('aria-checked'),
+        })),
+      },
+      {
+        importButton: { label: '本文に取り込む', disabled: true },
+        githubOption: { label: 'GitHub の内容を残す', disabled: false },
+        bodyOption: { label: '本文の内容を残す', disabled: false },
+        choiceStates: [
+          { label: 'GitHub の内容を残す', checked: 'false' },
+          { label: '本文の内容を残す', checked: 'false' },
+        ],
+      },
+    )
+    await clickRadio('GitHub の内容を残す')
+    expectState(
+      [...document.querySelectorAll<HTMLButtonElement>('[role="radio"]')].map(
+        (button) => ({
+          label: button.getAttribute('aria-label'),
+          checked: button.getAttribute('aria-checked'),
+        }),
+      ),
+      [
+        { label: 'GitHub の内容を残す', checked: 'true' },
+        { label: '本文の内容を残す', checked: 'false' },
+      ],
+    )
+    await clickButton('本文に取り込む')
+    await waitForButton('元に戻す')
+    await waitForText(
+      'section[aria-label="PR"] p',
+      'PR #14 は本文と同じ内容です (08:16 に更新)。 内容を見る',
+    )
+
+    expectState(
+      {
+        body: doc?.getText('body').toJSON(),
+        recordedContent: doc
+          ?.getMap<string>('lastSharedArticles')
+          .get(JSON.stringify(['sample-site', openPull.url])),
+        notice: document.querySelector('section[aria-label="取り込み結果"] p')
+          ?.textContent,
+        undoBorderColor: buttonBorderColor('元に戻す'),
+        prParagraphs: [
+          ...document.querySelectorAll('section[aria-label="PR"] p'),
+        ].map(({ textContent }) => textContent),
+        detailsVisible:
+          document.querySelector('section[aria-label="PR"] dl') !== null,
+      },
+      {
+        body: 'A GitHub fictional paragraph.',
+        recordedContent: githubContent,
+        notice: 'GitHub での変更を本文に取り込みました。',
+        undoBorderColor: 'rgb(161, 161, 170)',
+        prParagraphs: [
+          'PR #14 は本文と同じ内容です (08:16 に更新)。 内容を見る',
+          'GitHub での変更を本文に取り込みました。',
+        ],
+        detailsVisible: false,
+      },
+    )
+
+    await clickButton('元に戻す')
+    await waitForButton('本文に取り込む')
+    expectState(
+      {
+        body: doc?.getText('body').toJSON(),
+        recordedContent: doc
+          ?.getMap<string>('lastSharedArticles')
+          .get(JSON.stringify(['sample-site', openPull.url])),
+        importButton: buttonState('本文に取り込む'),
+      },
+      {
+        body: 'A body fictional paragraph.',
+        recordedContent: baselineContent,
+        importButton: { label: '本文に取り込む', disabled: true },
+      },
+    )
+  })
+
+  it('hides undo after the article body changes following an import', async () => {
+    const baselineContent = contentFor('A shared fictional paragraph.')
+    const githubContent = contentFor('A GitHub fictional paragraph.')
+    fileResponses.push(
+      response(fileResponse({ content: githubContent })),
+      response(fileResponse({ content: githubContent })),
+    )
+    const rendered = renderPublish(
+      {},
+      {
+        body: 'A body fictional paragraph.',
+        baselineContent,
+      },
+    )
+    await waitForButton('本文に取り込む')
+    await clickRadio('GitHub の内容を残す')
+    await clickButton('本文に取り込む')
+    await waitForButton('元に戻す')
+    await waitForReact(() => {
+      if (getFileRequestCount() !== 2) {
+        throw new Error('Waiting for the imported content refresh')
+      }
+    })
+
+    rendered.updateBody('A later article edit.')
+    await waitForReact(() => {
+      if (buttonState('元に戻す') !== null) {
+        throw new Error('Waiting for undo to be cleared')
+      }
+    })
+
+    expectState(
+      {
+        body: doc?.getText('body').toJSON(),
+        undo: buttonState('元に戻す'),
+      },
+      {
+        body: 'A later article edit.',
+        undo: null,
+      },
+    )
+  })
+
+  it('clears undo when title or frontmatter changes after an unchanged metadata import', async () => {
+    const baselineContent = contentFor('A shared fictional paragraph.')
+    const githubContent = contentFor('A GitHub fictional paragraph.')
+    fileResponses.push(
+      response(fileResponse({ content: githubContent })),
+      response(fileResponse({ content: githubContent })),
+    )
+    const rendered = renderPublish(
+      {},
+      {
+        body: 'A shared fictional paragraph.',
+        baselineContent,
+      },
+    )
+    await waitForButton('本文に取り込む')
+    await clickButton('本文に取り込む')
+    await waitForButton('元に戻す')
+
+    rendered.updateArticle({
+      ...article,
+      title: 'An external title edit',
+      exportFrontmatter: 'title: "An external title edit"\ndate: "2032-04-09"',
+    })
+    await waitForReact(() => {
+      if (buttonState('元に戻す') !== null) {
+        throw new Error('Waiting for stale undo to be cleared')
+      }
+    })
+
+    expectState(
+      {
+        body: doc?.getText('body').toJSON(),
+        undo: buttonState('元に戻す'),
+      },
+      {
+        body: 'A GitHub fictional paragraph.',
+        undo: null,
+      },
+    )
+  })
+
+  it('keeps memo, evidence and pending proposal positions on unchanged body text', async () => {
+    const baselineBody = [
+      'An earlier opening.',
+      '',
+      'A retained paragraph.',
+      '',
+      'An earlier ending.',
+    ].join('\n')
+    const body = [
+      'An earlier opening.',
+      '',
+      'A retained paragraph.',
+      '',
+      'An article-only ending.',
+    ].join('\n')
+    const githubBody = [
+      'A longer GitHub opening.',
+      '',
+      'A retained paragraph.',
+      '',
+      'An earlier ending.',
+    ].join('\n')
+    const baselineContent = contentFor(baselineBody)
+    const githubContent = contentFor(githubBody)
+    fileResponses.push(
+      response(fileResponse({ content: githubContent })),
+      response(fileResponse({ content: githubContent })),
+    )
+    renderPublish({}, { body, baselineContent })
+    const currentDoc = doc
+    if (currentDoc === undefined) throw new Error('Expected the article doc')
+    const currentBody = currentDoc.getText('body')
+    const retainedStart = body.indexOf('A retained paragraph.')
+    const retainedEnd = retainedStart + 'A retained paragraph.'.length
+    const memoResult = addMemo(currentDoc, {
+      id: 'memo-anchor',
+      text: 'A research note\nKeep the supporting details.',
+      order: 2,
+    })
+    memoResult.match(
+      () => undefined,
+      (error) => {
+        throw error
+      },
+    )
+    const evidence = new Y.Map<unknown>()
+    evidence.set(
+      'from',
+      Y.relativePositionToJSON(
+        Y.createRelativePositionFromTypeIndex(currentBody, retainedStart, 1),
+      ),
+    )
+    evidence.set(
+      'to',
+      Y.relativePositionToJSON(
+        Y.createRelativePositionFromTypeIndex(currentBody, retainedEnd, -1),
+      ),
+    )
+    evidence.set('claim', 'A retained paragraph.')
+    evidence.set('sourceId', null)
+    evidence.set('quote', 'A retained paragraph.')
+    evidence.set('verdict', 'supported')
+    evidence.set('checkedAt', '2032-04-09T00:00:00.000Z')
+    currentDoc
+      .getMap<Y.Map<unknown>>('evidence')
+      .set('evidence-anchor', evidence)
+    const proposal = new Y.Map<unknown>()
+    const proposalStart = body.indexOf('retained')
+    const proposalEnd = proposalStart + 'retained'.length
+    proposal.set(
+      'from',
+      Y.relativePositionToJSON(
+        Y.createRelativePositionFromTypeIndex(currentBody, proposalStart, 1),
+      ),
+    )
+    proposal.set(
+      'to',
+      Y.relativePositionToJSON(
+        Y.createRelativePositionFromTypeIndex(currentBody, proposalEnd, -1),
+      ),
+    )
+    proposal.set('original', 'retained')
+    proposal.set('replacement', 'preserved')
+    proposal.set('note', 'Keep the pending suggestion.')
+    proposal.set('status', 'pending')
+    proposal.set('createdAt', '2032-04-09T00:00:00.000Z')
+    currentDoc
+      .getMap<Y.Map<unknown>>('proposals')
+      .set('proposal-anchor', proposal)
+
+    await waitForButton('本文に取り込む')
+    await clickButton('本文に取り込む')
+    await waitForButton('元に戻す')
+
+    const expectedBody = [
+      'A longer GitHub opening.',
+      '',
+      'A retained paragraph.',
+      '',
+      'An article-only ending.',
+    ].join('\n')
+    const expectedRetainedStart = expectedBody.indexOf('A retained paragraph.')
+    const expectedProposalStart = expectedBody.indexOf('retained')
+    expectState(
+      {
+        body: currentBody.toJSON(),
+        memos: listMemos(currentDoc).map(
+          ({ contentText, id, order, state, title }) => ({
+            contentText,
+            id,
+            order,
+            state,
+            title,
+          }),
+        ),
+        evidence: listEvidence(currentDoc).map((item) => {
+          const from = Y.createAbsolutePositionFromRelativePosition(
+            item.from,
+            currentDoc,
+          )
+          const to = Y.createAbsolutePositionFromRelativePosition(
+            item.to,
+            currentDoc,
+          )
+          if (from === null || to === null)
+            throw new Error('Expected evidence anchors to resolve')
+          return {
+            claim: item.currentClaim,
+            edited: item.edited,
+            from: from.index,
+            id: item.id,
+            to: to.index,
+          }
+        }),
+        proposals: listPendingProposalSuggestions(currentDoc),
+      },
+      {
+        body: expectedBody,
+        memos: [
+          {
+            contentText: 'Keep the supporting details.',
+            id: 'memo-anchor',
+            order: 2,
+            state: { kind: 'unorganized' },
+            title: 'A research note',
+          },
+        ],
+        evidence: [
+          {
+            claim: 'A retained paragraph.',
+            edited: false,
+            from: expectedRetainedStart,
+            id: 'evidence-anchor',
+            to: expectedRetainedStart + 'A retained paragraph.'.length,
+          },
+        ],
+        proposals: [
+          {
+            from: expectedProposalStart,
+            id: 'proposal-anchor',
+            note: 'Keep the pending suggestion.',
+            replacement: 'preserved',
+            to: expectedProposalStart + 'retained'.length,
+          },
+        ],
+      },
+    )
+  })
+
+  it('publishes byte-identical MDX after importing frontmatter additions and deletions', async () => {
+    const mdxDestination: ExportDestination = {
+      ...destination,
+      format: 'mdx',
+      frontmatter_fields: [
+        { key: 'summary', label: '概要', type: 'text' },
+        { key: 'tags', label: 'タグ', type: 'list' },
+      ],
+    }
+    const body = [
+      'An unchanged line<br>',
+      '',
+      '* one',
+      '* two',
+      '',
+      '{x}',
+      '',
+      'A {/* a fictional note */} paragraph.',
+    ].join('\n')
+    const githubFrontmatter = [
+      'title: "Sample article"',
+      'date: "2032-04-09"',
+      'summary: "A remote summary" # Keep the remote note',
+      'tags: [one, two] # Keep the flow list',
+    ].join('\n')
+    const articleFrontmatterWithOldField = [
+      'title: "Sample article"',
+      'date: "2032-04-09"',
+      'summary: "An earlier summary"',
+      'obsolete: "Remove this field"',
+    ].join('\n')
+    const articleWithOldFrontmatter = {
+      ...article,
+      exportFrontmatter: articleFrontmatterWithOldField,
+    }
+    const githubContent = contentFor(body, githubFrontmatter)
+    const baselineContent = contentFor(body, articleFrontmatterWithOldField)
+    fileResponses.push(
+      response(fileResponse({ content: githubContent })),
+      response(fileResponse({ content: baselineContent })),
+    )
+    renderPublish(
+      {},
+      {
+        article: articleWithOldFrontmatter,
+        baselineContent,
+        body,
+        destinations: [mdxDestination],
+      },
+    )
+    await waitForButton('本文に取り込む', 10_000)
+    await clickButton('本文に取り込む')
+    await waitForButton('取り込まずに PR を更新')
+    await clickButton('取り込まずに PR を更新')
+    await waitForReact(() => {
+      if (requests.filter(({ method }) => method === 'POST').length !== 1) {
+        throw new Error('Waiting for the imported MDX update')
+      }
+    })
+
+    expectState(
+      {
+        posts: requests.filter(({ method }) => method === 'POST'),
+      },
+      {
+        posts: [
+          {
+            method: 'POST',
+            url: '/api/export/sample-site/articles/sample-article',
+            body: {
+              slug: 'sample-entry',
+              content: githubContent,
+              sha: 'fictional-old-sha',
+            },
+          },
+        ],
+      },
+    )
+  })
+
+  it('restores the original title and unsaved frontmatter template after undo', async () => {
+    const articleWithoutFrontmatter = { ...article }
+    delete articleWithoutFrontmatter.exportFrontmatter
+    const summaryDestination: ExportDestination = {
+      ...destination,
+      frontmatter_fields: [{ key: 'summary', label: '概要', type: 'text' }],
+    }
+    const baselineContent = contentFor(
+      'A shared fictional paragraph.',
+      'title: "Sample article"\ndate: "2032-04-09"\nsummary: "An earlier summary"',
+    )
+    const githubContent = contentFor(
+      'A shared fictional paragraph.',
+      'title: "Remote article"\ndate: "2032-04-09"\nsummary: "A GitHub summary"',
+    )
+    fileResponses.push(
+      response(fileResponse({ content: githubContent })),
+      response(fileResponse({ content: githubContent })),
+    )
+    renderPublish(
+      {},
+      {
+        article: articleWithoutFrontmatter,
+        destinations: [summaryDestination],
+        body: 'A shared fictional paragraph.',
+        baselineContent,
+      },
+    )
+    await waitForButton('本文に取り込む')
+    await clickRadio('GitHub の内容を残す')
+    await clickButton('本文に取り込む')
+    await waitForButton('元に戻す')
+    await clickButton('元に戻す')
+    await waitForButton('本文に取り込む')
+    await clickButton('内容を見る')
+    await waitForButton('YAML を開く')
+    await clickButton('YAML を開く')
+
+    expectState(
+      {
+        titleUpdates,
+        settingsUpdates,
+        frontmatter:
+          document.querySelector<HTMLTextAreaElement>('textarea')?.value,
+      },
+      {
+        titleUpdates: [
+          { id: 'sample-article', title: 'Remote article' },
+          { id: 'sample-article', title: 'Sample article' },
+        ],
+        settingsUpdates: [
+          {
+            id: 'sample-article',
+            settings: {
+              exportFrontmatter:
+                "title: {{ title }}\ndate: '2032-04-09'\nsummary: 'A GitHub summary'",
+            },
+          },
+          {
+            id: 'sample-article',
+            settings: { exportFrontmatter: undefined },
+          },
+        ],
+        frontmatter: 'title: {{ title }}\ndate: {{ date }}',
+      },
+    )
+  })
+
+  it('imports malformed GitHub YAML as one frontmatter change', async () => {
+    const baselineContent = contentFor(
+      '# Sample body',
+      'title: "Sample article"\ndate: "2032-04-09"',
+    )
+    const githubContent = contentFor(
+      '# Sample body',
+      'title: [invalid\ndate: "2032-04-09"',
+    )
+    fileResponses.push(response(fileResponse({ content: githubContent })))
+    renderPublish({}, { baselineContent })
+    await waitForButton('本文に取り込む')
+    const importNotice = readImportNoticeState()
+    await clickButton('本文に取り込む')
+
+    expectState(
+      {
+        body: doc?.getText('body').toJSON(),
+        alert: document.querySelector('[role="alert"]')?.textContent ?? null,
+        importNotice,
+        settingsUpdates,
+      },
+      {
+        body: '# Sample body',
+        alert: null,
+        importNotice: {
+          labels: [],
+          choices: [],
+          importButton: { label: '本文に取り込む', disabled: false },
+        },
+        settingsUpdates: [
+          {
+            id: 'sample-article',
+            settings: {
+              exportFrontmatter: "title: [invalid\ndate: '2032-04-09'",
+            },
+          },
+        ],
+      },
+    )
+  })
+
+  it('shows new GitHub changes after the imported file changes', async () => {
+    const baselineContent = contentFor('An earlier fictional paragraph.')
+    const importedContent = contentFor('A GitHub fictional paragraph.')
+    const latestBody = 'A newer GitHub fictional paragraph.'
+    const latestContent = contentFor(latestBody)
+    fileResponses.push(
+      response(fileResponse({ content: importedContent })),
+      response(fileResponse({ content: importedContent })),
+    )
+    const rendered = renderPublish(
+      {},
+      {
+        body: 'A body fictional paragraph.',
+        baselineContent,
+      },
+    )
+    await waitForButton('本文に取り込む')
+    await clickRadio('GitHub の内容を残す')
+    await clickButton('本文に取り込む')
+    await waitForButton('元に戻す')
+    await waitForReact(() => {
+      if (getFileRequestCount() !== 2) {
+        throw new Error('Waiting for the imported content refresh')
+      }
+    })
+    fileResponses.push(response(fileResponse({ content: latestContent })))
+    rendered.updateArticle({ ...article, exportSlug: 'another-entry' })
+    await waitForReact(() => {
+      const currentChange = document.querySelector(
+        '[aria-label="公開先からの変更"] [aria-label="GitHub での変更"]',
+      )
+      if (
+        getFileRequestCount() !== 3 ||
+        currentChange === null ||
+        !currentChange.textContent.includes(latestBody)
+      ) {
+        throw new Error('Waiting for the changed destination file')
+      }
+    })
+    await waitForButton('本文に取り込む')
+
+    expectState(
+      {
+        importedNotice: document.querySelector(
+          'section[aria-label="取り込み結果"]',
+        ),
+        labels: readImportNoticeState()?.labels,
+        changes: [
+          ...document.querySelectorAll(
+            '[aria-label="公開先からの変更"] [aria-label="GitHub での変更"]',
+          ),
+        ].map((change) => ({
+          label: change.querySelector('h3')?.textContent,
+          text: change.textContent,
+        })),
+      },
+      {
+        importedNotice: null,
+        labels: [],
+        changes: [
+          {
+            label: 'GitHub での変更',
+            text: 'GitHub での変更+1 −1-A GitHub fictional paragraph.+A newer GitHub fictional paragraph.',
+          },
+        ],
       },
     )
   })
@@ -1937,6 +3520,82 @@ describe('ArticlePublishContainer', () => {
     )
   })
 
+  it('restores destination focus after checking an existing MDX article', async () => {
+    const mdxDestination: ExportDestination = {
+      ...destination,
+      id: 'alternate-site',
+      repository: 'example/notes',
+      format: 'mdx',
+    }
+    const body = 'An existing article.\n\nhttps://example.test/path'
+    const exportedBody = await exportArticleBody(body, 'mdx').match(
+      (content) => content,
+      (error) => {
+        throw error
+      },
+    )
+    const existingMdxContent = prependArticleFrontmatter(
+      articleFrontmatter,
+      exportedBody,
+    )
+    fileResponses.push(
+      response(fileResponse({ content: contentFor(body) })),
+      response(fileResponse({ content: existingMdxContent })),
+    )
+    renderPublish({}, { body, destinations: [destination, mdxDestination] })
+    await waitForText(
+      'section[aria-label="PR"] p',
+      'PR #14 は本文と同じ内容です (08:16 に更新)。 内容を見る',
+    )
+    await clickButton('内容を見る')
+    await waitForButton('変更')
+    await clickButton('変更')
+    await act(async () => {
+      await page.getByRole('option', { name: 'alternate-site' }).click()
+    })
+    await waitForReact(() => {
+      if (getFileRequestCount() !== 2) {
+        throw new Error('Waiting for the existing MDX article check')
+      }
+    })
+    await waitForText(
+      'section[aria-label="PR"] p',
+      'PR #14 は本文と同じ内容です (08:16 に更新)。 内容を閉じる',
+    )
+    await waitForButtonFocus('変更')
+
+    expectState(
+      {
+        focusedButton: document.activeElement?.textContent ?? null,
+        fileRequests: requests.filter(
+          ({ method, url }) => method === 'GET' && !url.includes('/preview?'),
+        ),
+        settingsUpdates,
+      },
+      {
+        focusedButton: '変更',
+        fileRequests: [
+          {
+            method: 'GET',
+            url: '/api/export/sample-site/articles/sample-article?slug=sample-entry',
+            body: null,
+          },
+          {
+            method: 'GET',
+            url: '/api/export/alternate-site/articles/sample-article?slug=sample-entry',
+            body: null,
+          },
+        ],
+        settingsUpdates: [
+          {
+            id: 'sample-article',
+            settings: { exportDestinationId: 'alternate-site' },
+          },
+        ],
+      },
+    )
+  })
+
   it('keeps YAML closed after switching from a destination without fields', async () => {
     const articleWithoutFrontmatter = { ...article }
     delete articleWithoutFrontmatter.exportFrontmatter
@@ -2629,7 +4288,7 @@ describe('ArticlePublishContainer', () => {
     )
   })
 
-  it('refreshes the latest file after a 409 and shows the new difference', async () => {
+  it('refreshes after a 409 and asks how to handle the GitHub change', async () => {
     fileResponses.push(
       response(fileResponse()),
       response(fileResponse({ content: contentFor('Concurrent body') })),
@@ -2648,7 +4307,8 @@ describe('ArticlePublishContainer', () => {
         fileRequests: getFileRequestCount(),
         posts: requests.filter(({ method }) => method === 'POST'),
         difference: readDiffRows(),
-        publishButton: buttonState('PR #14 を更新'),
+        importNotice: readImportNoticeState(),
+        publishButton: buttonState('取り込まずに PR を更新'),
         alert: document.querySelector('[role="alert"]')?.textContent,
       },
       {
@@ -2664,8 +4324,16 @@ describe('ArticlePublishContainer', () => {
             },
           },
         ],
-        difference: ['-Concurrent body', '+# Sample body'],
-        publishButton: { label: 'PR #14 を更新', disabled: false },
+        difference: [],
+        importNotice: {
+          labels: [],
+          choices: [
+            { label: 'GitHub の内容を残す', checked: 'false' },
+            { label: '本文の内容を残す', checked: 'false' },
+          ],
+          importButton: { label: '本文に取り込む', disabled: true },
+        },
+        publishButton: { label: '取り込まずに PR を更新', disabled: false },
         alert:
           '公開先のファイルが変更されています。最新の差分を取り直しました。',
       },
@@ -2810,7 +4478,7 @@ describe('ArticlePublishContainer', () => {
     await waitForReact(() => {
       if (
         getFileRequestCount() !== 3 ||
-        readDiffRows()[0] !== '-Latest remote body'
+        readImportNoticeState()?.choices.length !== 2
       ) {
         throw new Error('Waiting for the latest slug read')
       }
@@ -2829,7 +4497,7 @@ describe('ArticlePublishContainer', () => {
     await act(async () => {
       await Promise.resolve()
     })
-    const latestDifference = readDiffRows()
+    const latestImportNotice = readImportNoticeState()
     fileResponses.push(
       response(
         fileResponse({
@@ -2839,7 +4507,7 @@ describe('ArticlePublishContainer', () => {
         }),
       ),
     )
-    await clickButton('PR #14 を更新')
+    await clickButton('取り込まずに PR を更新')
     await waitForReact(() => {
       if (requests.filter(({ method }) => method === 'POST').length !== 1) {
         throw new Error('Waiting for the pull request update')
@@ -2848,12 +4516,19 @@ describe('ArticlePublishContainer', () => {
 
     expectState(
       {
-        difference: latestDifference,
+        importNotice: latestImportNotice,
         posts: requests.filter(({ method }) => method === 'POST'),
         settingsUpdates,
       },
       {
-        difference: ['-Latest remote body', '+# Sample body'],
+        importNotice: {
+          labels: [],
+          choices: [
+            { label: 'GitHub の内容を残す', checked: 'false' },
+            { label: '本文の内容を残す', checked: 'false' },
+          ],
+          importButton: { label: '本文に取り込む', disabled: true },
+        },
         posts: [
           {
             method: 'POST',
@@ -3188,6 +4863,83 @@ describe('ArticlePublishContainer', () => {
       {
         destinationRow: 'example/blog · main',
         slugChange: true,
+      },
+    )
+  })
+
+  it('keeps the first publication details when a published article has no open pull request', async () => {
+    fileResponses.push(
+      response(
+        fileResponse({
+          pull_request: null,
+          published: {
+            path: 'posts/sample-entry.md',
+            date: '2032-04-09T05:16:00+09:00',
+          },
+        }),
+      ),
+    )
+    renderPublish()
+    const expected =
+      'PR を作ると、公開できるようになります。公開日時と URL は初回のまま変わりません。'
+    await waitForReact(() => {
+      const section = document.querySelector('section[aria-label="本番公開"]')
+      const message = [...(section?.querySelectorAll('p') ?? [])].find(
+        ({ textContent }) => textContent === expected,
+      )?.textContent
+      if (message !== expected) {
+        throw new Error('Waiting for the published article publication copy')
+      }
+    })
+
+    expectState(
+      {
+        message: [
+          ...document.querySelectorAll('section[aria-label="本番公開"] p'),
+        ].find(({ textContent }) => textContent === expected)?.textContent,
+      },
+      { message: expected },
+    )
+  })
+
+  it('explains the two retained edits when a published article and its body changed', async () => {
+    const baselineContent = contentFor('An earlier fictional paragraph.')
+    const githubContent = contentFor('A GitHub fictional paragraph.')
+    fileResponses.push(
+      response(
+        fileResponse({
+          content: githubContent,
+          pull_request: null,
+          published: {
+            path: 'posts/sample-entry.md',
+            date: '2032-04-09T05:16:00+09:00',
+          },
+        }),
+      ),
+    )
+    renderPublish(
+      {},
+      {
+        body: 'An article-only fictional paragraph.',
+        baselineContent,
+      },
+    )
+    await waitForButton('取り込まずに PR を作成')
+    const summary = document.querySelector(
+      'section[aria-label="公開先からの変更"] > p',
+    )?.textContent
+    const warning = [
+      ...document.querySelectorAll('section[aria-label="公開先からの変更"] p'),
+    ].find(({ textContent }) =>
+      textContent.startsWith('あと 1 件選ぶと、取り込めます。'),
+    )?.textContent
+
+    expectState(
+      { summary, warning },
+      {
+        summary: '! 公開済みの記事と本文の両方に変更があります。 内容を見る',
+        warning:
+          'あと 1 件選ぶと、取り込めます。取り込むと、どちらの変更も残ります。取り込まずに公開すると、GitHub での変更は消えます。',
       },
     )
   })
@@ -3794,6 +5546,7 @@ describe('ArticlePublishContainer', () => {
       '.article-publish-ogp-image-state',
       'preview ができると表示します。',
     )
+    await waitForButton('PR #14 を更新')
     const publishButtonBeforeClick = buttonState('PR #14 を更新')
     await clickButton('PR #14 を更新')
 
@@ -3824,6 +5577,7 @@ describe('ArticlePublishContainer', () => {
     )
     renderPublish({}, { destinations: [previewDestination] })
     await waitForText('[role="status"]', '! preview を作れませんでした。')
+    await waitForButton('PR #14 を更新')
     const publishButtonBeforeClick = buttonState('PR #14 を更新')
     const hasOgpHeading = [...document.querySelectorAll('span')].some(
       ({ textContent }) => textContent === 'OG 画像',
@@ -3863,6 +5617,7 @@ describe('ArticlePublishContainer', () => {
     ogpResponses.push(ogpResponse(null, false))
     renderPublish({}, { destinations: [previewDestination] })
     await waitForButton('もう一度読み込む')
+    await waitForButton('PR #14 を更新')
     const publishButtonBeforeClick = buttonState('PR #14 を更新')
     const retryButtonBeforeClick = buttonState('もう一度読み込む')
     await clickButton('PR #14 を更新')
@@ -3906,6 +5661,7 @@ describe('ArticlePublishContainer', () => {
     dispatchOgpImageEventOnInsert('error')
     renderPublish({}, { destinations: [previewDestination] })
     await waitForButton('もう一度読み込む')
+    await waitForButton('PR #14 を更新')
     const publishButtonBeforeClick = buttonState('PR #14 を更新')
     const retryButtonBeforeClick = buttonState('もう一度読み込む')
     await clickButton('PR #14 を更新')
@@ -3952,6 +5708,7 @@ describe('ArticlePublishContainer', () => {
         throw new Error('Waiting for the OG image retry')
       }
     })
+    await waitForButton('PR #14 を更新')
 
     expectState(
       {
@@ -4327,7 +6084,7 @@ describe('ArticlePublishContainer', () => {
       articleChanged:
         '! 公開の途中で PR の記事が変わったため、公開を止めました。',
       box: 'PR は残っています。',
-      instruction: 'PR を更新してから、もう一度公開してください。',
+      instruction: '取り込むか、PR を更新してから、もう一度公開してください。',
       publishButton: null,
       retryButton: null,
       postCount: 1,
@@ -4657,7 +6414,6 @@ describe('ArticlePublishContainer', () => {
     renderPublish()
     await waitForButton('本番公開する')
     await clickButton('本番公開する')
-    await waitForButton('PR を作成')
     await waitForReact(() => {
       if (
         document.querySelector('[role="alert"]') !== null ||
@@ -4904,6 +6660,9 @@ describe('ArticlePublishContainer', () => {
           '! PR が閉じられています。',
         )
       }
+      if (publishButton !== null) {
+        await waitForButton(publishButton.label)
+      }
 
       expectState(
         {
@@ -5064,6 +6823,40 @@ describe('ArticlePublishContainer', () => {
         '2本番公開しています◐公開日時とファイル名を PR に反映○CI の完了待ち○マージ公開日時2026-01-15 09:05 (+00:00)ファイル名posts/sample-entry.md画面を閉じても続きます。本文はそのまま書けますが、公開されるのは PR に入っている内容です。',
       posts: 1,
     })
+  })
+
+  it('hides GitHub import actions while a publication is running', async () => {
+    const baselineContent = contentFor('# Sample body')
+    fileResponses.push(
+      response(
+        fileResponse({
+          content: contentFor('A GitHub edit to the article.'),
+        }),
+      ),
+    )
+    renderPublish(
+      {},
+      {
+        article: { ...article, publication: publicationState() },
+        baselineContent,
+      },
+    )
+    await waitForText('section[aria-label="本番公開"] h2', '本番公開しています')
+
+    expectState(
+      {
+        notice: document.querySelector(
+          'section[aria-label="公開先からの変更"]',
+        ),
+        importButton: buttonState('本文に取り込む'),
+        updateButton: buttonState('取り込まずに PR を更新'),
+      },
+      {
+        notice: null,
+        importButton: null,
+        updateButton: null,
+      },
+    )
   })
 
   it('keeps the publication section exclusive when the article changes during a running publication', async () => {
