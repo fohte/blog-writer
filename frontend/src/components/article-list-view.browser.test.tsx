@@ -336,6 +336,15 @@ describe('article list search', () => {
       },
       ['本文に一致', offlineNote, secondRow, '1 件'],
     ],
+    [
+      'marks a title match that is not on this device while offline',
+      {
+        searchQuery: 'second',
+        offline: true,
+        isArticleOnDevice: () => false,
+      },
+      ['Second開けません作成 2026-01-16⋯', '本文に一致', offlineNote, '1 件'],
+    ],
   ])('%s', (_name, props, expected) => {
     renderList({
       articles: [firstArticle, secondArticle, trashedArticle],
