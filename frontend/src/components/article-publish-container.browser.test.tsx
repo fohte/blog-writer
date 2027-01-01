@@ -2364,85 +2364,102 @@ describe('ArticlePublishContainer', () => {
     )
   })
 
-  it('publishes byte-identical MDX after importing frontmatter additions and deletions', async () => {
-    const mdxDestination: ExportDestination = {
-      ...destination,
-      format: 'mdx',
-      frontmatter_fields: [
-        { key: 'summary', label: '概要', type: 'text' },
-        { key: 'tags', label: 'タグ', type: 'list' },
-      ],
-    }
-    const body = [
-      'An unchanged line<br>',
-      '',
-      '* one',
-      '* two',
-      '',
-      '{x}',
-      '',
-      'A {/* a fictional note */} paragraph.',
-    ].join('\n')
-    const githubFrontmatter = [
-      'title: "Sample article"',
-      'date: "2032-04-09"',
-      'summary: "A remote summary" # Keep the remote note',
-      'tags: [one, two] # Keep the flow list',
-    ].join('\n')
-    const articleFrontmatterWithOldField = [
-      'title: "Sample article"',
-      'date: "2032-04-09"',
-      'summary: "An earlier summary"',
-      'obsolete: "Remove this field"',
-    ].join('\n')
-    const articleWithOldFrontmatter = {
-      ...article,
-      exportFrontmatter: articleFrontmatterWithOldField,
-    }
-    const githubContent = contentFor(body, githubFrontmatter)
-    const baselineContent = contentFor(body, articleFrontmatterWithOldField)
-    fileResponses.push(
-      response(fileResponse({ content: githubContent })),
-      response(fileResponse({ content: baselineContent })),
-    )
-    renderPublish(
-      {},
-      {
-        article: articleWithOldFrontmatter,
-        baselineContent,
-        body,
-        destinations: [mdxDestination],
+  it.each([
+    {
+      case: 'an open pull request',
+      remote: { pull_request: openPull },
+      publishLabel: '取り込まずに PR を更新',
+    },
+    {
+      case: 'a published article',
+      remote: {
+        pull_request: mergedPull,
+        published: { path: 'posts/sample-entry.md', date: '2032-04-09' },
       },
-    )
-    await waitForButton('本文に取り込む', 10_000)
-    await clickButton('本文に取り込む')
-    await waitForButton('取り込まずに PR を更新')
-    await clickButton('取り込まずに PR を更新')
-    await waitForReact(() => {
-      if (requests.filter(({ method }) => method === 'POST').length !== 1) {
-        throw new Error('Waiting for the imported MDX update')
-      }
-    })
-
-    expectState(
-      {
-        posts: requests.filter(({ method }) => method === 'POST'),
-      },
-      {
-        posts: [
-          {
-            method: 'POST',
-            url: '/api/export/sample-site/articles/sample-article',
-            body: {
-              slug: 'sample-entry',
-              content: githubContent,
-              sha: 'fictional-old-sha',
-            },
-          },
+      publishLabel: '取り込まずに PR を作成',
+    },
+  ])(
+    'publishes byte-identical MDX after importing frontmatter additions and deletions for $case',
+    async ({ remote, publishLabel }) => {
+      const mdxDestination: ExportDestination = {
+        ...destination,
+        format: 'mdx',
+        frontmatter_fields: [
+          { key: 'summary', label: '概要', type: 'text' },
+          { key: 'tags', label: 'タグ', type: 'list' },
         ],
-      },
-    )
-  })
+      }
+      const body = [
+        'An unchanged line<br>',
+        '',
+        '* one',
+        '* two',
+        '',
+        '{x}',
+        '',
+        'A {/* a fictional note */} paragraph.',
+      ].join('\n')
+      const githubFrontmatter = [
+        'title: "Sample article"',
+        'date: "2032-04-09"',
+        'summary: "A remote summary" # Keep the remote note',
+        'tags: [one, two] # Keep the flow list',
+      ].join('\n')
+      const articleFrontmatterWithOldField = [
+        'title: "Sample article"',
+        'date: "2032-04-09"',
+        'summary: "An earlier summary"',
+        'obsolete: "Remove this field"',
+      ].join('\n')
+      const articleWithOldFrontmatter = {
+        ...article,
+        exportFrontmatter: articleFrontmatterWithOldField,
+      }
+      const githubContent = contentFor(body, githubFrontmatter)
+      const baselineContent = contentFor(body, articleFrontmatterWithOldField)
+      fileResponses.push(
+        response(fileResponse({ ...remote, content: githubContent })),
+        response(fileResponse({ ...remote, content: baselineContent })),
+      )
+      renderPublish(
+        {},
+        {
+          article: articleWithOldFrontmatter,
+          baselineContent,
+          body,
+          destinations: [mdxDestination],
+        },
+      )
+      await waitForButton('本文に取り込む', 10_000)
+      await clickButton('本文に取り込む')
+      await waitForButton(publishLabel)
+      await clickButton(publishLabel)
+      await waitForReact(() => {
+        if (requests.filter(({ method }) => method === 'POST').length !== 1) {
+          throw new Error('Waiting for the imported MDX update')
+        }
+      })
+
+      expectState(
+        {
+          posts: requests.filter(({ method }) => method === 'POST'),
+        },
+        {
+          posts: [
+            {
+              method: 'POST',
+              url: '/api/export/sample-site/articles/sample-article',
+              body: {
+                slug: 'sample-entry',
+                content: githubContent,
+                sha: 'fictional-old-sha',
+              },
+            },
+          ],
+        },
+      )
+    },
+  )
 
   it('restores the original title and unsaved frontmatter template after undo', async () => {
     const articleWithoutFrontmatter = { ...article }
