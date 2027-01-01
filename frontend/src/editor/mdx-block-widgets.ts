@@ -12,7 +12,10 @@ import {
   type MarkdownSyntaxNode,
   selectionTouches,
 } from '#editor/markdown-block-widget-utils'
-import { markdownImageCaptionStateField } from '#editor/markdown-image-caption-state'
+import {
+  hasMarkdownImageCaptionTarget,
+  markdownImageCaptionStateField,
+} from '#editor/markdown-image-caption-state'
 import { cardLinkEditorStateField } from '#editor/mdx-card-link-editor-state'
 import {
   createMdxCardLinkEditorTrigger,
@@ -218,8 +221,7 @@ export function buildMdxBlockWidgetDecorations(
     gridOccurrences.set(gridSignature, gridOccurrence + 1)
     const activeCaption = state.field(markdownImageCaptionStateField)
     const editingCaptionInGrid =
-      activeCaption !== null &&
-      activeCaption.range.to > activeCaption.range.from &&
+      hasMarkdownImageCaptionTarget(activeCaption) &&
       activeCaption.range.from > range.from &&
       activeCaption.range.from < range.to
     const imageExclusions = exclusions.filter(

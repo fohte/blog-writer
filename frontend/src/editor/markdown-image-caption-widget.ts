@@ -16,6 +16,13 @@ import {
   rememberMarkdownImageCaptionBodyMouseDown as rememberBodyMouseDown,
 } from '#editor/markdown-image-caption-body-mousedown'
 import {
+  forgetMarkdownImageCaptionDraft,
+  markdownImageCaptionDraft,
+  rememberMarkdownImageCaptionDraft,
+  updateMarkdownImageCaptionDraftFocus,
+} from '#editor/markdown-image-caption-draft'
+import {
+  hasMarkdownImageCaptionTarget,
   markdownImageCaptionEffect,
   markdownImageCaptionStateField,
 } from '#editor/markdown-image-caption-state'
@@ -25,47 +32,11 @@ import {
 } from '#markdown/image-caption'
 import { type MarkdownImageData, markdownImageData } from '#markdown/image-data'
 
-type CaptionDraft = {
-  direction: 'forward' | 'backward' | 'none'
-  end: number
-  focused: boolean
-  start: number
-}
-
 type CaptionFinishPosition = (
   view: EditorView,
   activeRangeTo: number,
   externalBlur: boolean,
 ) => number
-
-const captionDraftByView = new WeakMap<EditorView, Map<string, CaptionDraft>>()
-
-function rememberCaptionDraft(
-  view: EditorView,
-  id: string,
-  input?: HTMLTextAreaElement,
-  focused = input ? document.activeElement === input : false,
-) {
-  const drafts = captionDraftByView.get(view) ?? new Map<string, CaptionDraft>()
-  const previous = drafts.get(id)
-  drafts.set(id, {
-    direction: input?.selectionDirection ?? previous?.direction ?? 'none',
-    end: input?.selectionEnd ?? previous?.end ?? 0,
-    focused,
-    start: input?.selectionStart ?? previous?.start ?? 0,
-  })
-  captionDraftByView.set(view, drafts)
-}
-
-function updateCaptionDraftFocus(
-  view: EditorView,
-  id: string,
-  focused: boolean,
-) {
-  const drafts = captionDraftByView.get(view)
-  const draft = drafts?.get(id)
-  if (draft) drafts?.set(id, { ...draft, focused })
-}
 
 export function rememberMarkdownImageCaptionBodyMouseDown(view: EditorView) {
   rememberBodyMouseDown(view, (currentView, id) => {
@@ -110,7 +81,7 @@ function currentImageForCaption(
 ): MarkdownImageData | null {
   const active = view.state.field(markdownImageCaptionStateField)
   if (active?.id === id)
-    return active.range.to > active.range.from
+    return hasMarkdownImageCaptionTarget(active)
       ? currentImage(view, active.range.from)
       : null
   return imageBySrcAndOccurrence(view, src, occurrence)
@@ -159,7 +130,7 @@ export function syncMarkdownImageCaptionInput(
 
 function updateCaption(view: EditorView, id: string, value: string) {
   const active = view.state.field(markdownImageCaptionStateField)
-  if (active?.id !== id || active.range.to <= active.range.from) return
+  if (active?.id !== id || !hasMarkdownImageCaptionTarget(active)) return
   const image = currentImage(view, active.range.from)
   const escaped = escapeMarkdownImageCaption(value)
   if (
@@ -171,7 +142,7 @@ function updateCaption(view: EditorView, id: string, value: string) {
     document.activeElement instanceof HTMLTextAreaElement
       ? document.activeElement
       : null
-  rememberCaptionDraft(view, id, captionInput ?? undefined)
+  rememberMarkdownImageCaptionDraft(view, id, captionInput ?? undefined)
   const figure = captionInput?.closest('figure')
   view.dispatch({
     annotations: Transaction.userEvent.of('input.type'),
@@ -201,10 +172,9 @@ function finishCaption(
 ) {
   const active = view.state.field(markdownImageCaptionStateField)
   if (active?.id !== id) return
-  const image =
-    active.range.to > active.range.from
-      ? currentImage(view, active.range.from)
-      : null
+  const image = hasMarkdownImageCaptionTarget(active)
+    ? currentImage(view, active.range.from)
+    : null
   const changes =
     cancel &&
     image !== null &&
@@ -229,9 +199,11 @@ function finishCaption(
   const lineTo = (image?.lineTo ?? active.range.to) + changeDelta
   const nextLine = finishPosition
     ? finishPosition(view, active.range.to, externalBlur) + changeDelta
-    : lineTo < view.state.doc.length + changeDelta
-      ? lineTo + 1
-      : lineTo
+    : image === null
+      ? active.range.to
+      : lineTo < view.state.doc.length + changeDelta
+        ? lineTo + 1
+        : lineTo
   view.dispatch({
     ...(changes ? { changes } : {}),
     effects: markdownImageCaptionEffect.of({ action: 'close', id }),
@@ -240,7 +212,7 @@ function finishCaption(
   })
   if (cancel && input)
     input.value = unescapeMarkdownImageCaption(active.initialAlt)
-  captionDraftByView.get(view)?.delete(id)
+  forgetMarkdownImageCaptionDraft(view, id)
   if (cancel || returnFocus) view.focus()
 }
 
@@ -255,7 +227,7 @@ function focusCaption(
   const active = view.state.field(markdownImageCaptionStateField)
   const resolved = currentImageForCaption(view, id, image.src, occurrence)
   const input = document.activeElement
-  rememberCaptionDraft(
+  rememberMarkdownImageCaptionDraft(
     view,
     id,
     input instanceof HTMLTextAreaElement ? input : undefined,
@@ -299,7 +271,7 @@ function history(view: EditorView, action: 'redo' | 'undo') {
           id: active.id,
         }),
       })
-      captionDraftByView.get(view)?.delete(active.id)
+      forgetMarkdownImageCaptionDraft(view, active.id)
     }
     view.focus()
     return
@@ -312,7 +284,7 @@ function history(view: EditorView, action: 'redo' | 'undo') {
     Math.min(selection.end, input.value.length),
     selection.direction,
   )
-  if (active) rememberCaptionDraft(view, active.id, input)
+  if (active) rememberMarkdownImageCaptionDraft(view, active.id, input)
 }
 
 function captionProps(
@@ -334,7 +306,7 @@ function captionProps(
       updateCaption(view, id, value)
     },
     onBlur: (input: HTMLTextAreaElement) => {
-      rememberCaptionDraft(view, id, input, true)
+      rememberMarkdownImageCaptionDraft(view, id, input, true)
       return bodyMouseDownCleanupByView.has(view)
     },
     onDetached: () => {
@@ -344,7 +316,7 @@ function captionProps(
         ...view.dom.querySelectorAll<HTMLElement>('figcaption'),
       ].some((element) => element.dataset['imageCaptionId'] === id)
       const imageStillExists =
-        active.range.to > active.range.from &&
+        hasMarkdownImageCaptionTarget(active) &&
         currentImage(view, active.range.from) !== null
       if (
         !captionIsMounted &&
@@ -355,9 +327,6 @@ function captionProps(
         view.contentDOM.blur()
         // Safari can route the next keystroke through the editor's retained DOM selection.
         view.dom.ownerDocument.getSelection()?.removeAllRanges()
-        requestAnimationFrame(() => {
-          view.contentDOM.blur()
-        })
       }
     },
     onFinish: (returnFocus?: boolean, preserveSelection?: boolean) => {
@@ -377,7 +346,7 @@ function captionProps(
       history(view, action)
     },
     onSelectionChange: (input: HTMLTextAreaElement) => {
-      rememberCaptionDraft(view, id, input)
+      rememberMarkdownImageCaptionDraft(view, id, input)
     },
   }
 }
@@ -390,7 +359,7 @@ function captionPropsWithDraft(
   finishPosition?: CaptionFinishPosition,
 ) {
   return {
-    draft: captionDraftByView.get(view)?.get(id),
+    draft: markdownImageCaptionDraft(view, id),
     props: captionProps(view, image, id, occurrence, finishPosition),
   }
 }
@@ -424,7 +393,7 @@ export function createMarkdownImageCaptionFigure(
       Math.min(draft.end, input.value.length),
       draft.direction,
     )
-    captionDraftByView.get(view)?.delete(id)
+    forgetMarkdownImageCaptionDraft(view, id)
   }
   if (props.editing && draft?.focused === true) {
     requestAnimationFrame(() => {
@@ -450,11 +419,11 @@ export function updateMarkdownImageCaptionFigure(
   const active = view.state.field(markdownImageCaptionStateField)
   const input = figure.querySelector<HTMLTextAreaElement>('figcaption textarea')
   if (input && document.activeElement === input) {
-    rememberCaptionDraft(view, id, input)
+    rememberMarkdownImageCaptionDraft(view, id, input)
   } else if (active?.id === id) {
-    updateCaptionDraftFocus(view, id, false)
+    updateMarkdownImageCaptionDraftFocus(view, id, false)
   } else {
-    captionDraftByView.get(view)?.delete(id)
+    forgetMarkdownImageCaptionDraft(view, id)
   }
   const { props } = captionPropsWithDraft(
     view,

@@ -12,7 +12,10 @@ import {
   imageData,
   selectionTouches,
 } from '#editor/markdown-block-widget-utils'
-import { markdownImageCaptionStateField } from '#editor/markdown-image-caption-state'
+import {
+  hasMarkdownImageCaptionTarget,
+  markdownImageCaptionStateField,
+} from '#editor/markdown-image-caption-state'
 import { createMarkdownImageCaptionWidget } from '#editor/markdown-image-caption-widget'
 import {
   markdownImageCaptionId,
@@ -49,8 +52,7 @@ export function createMarkdownImageCaptionBlockWidget(
 
   const active = state.field(markdownImageCaptionStateField)
   const activeForImage =
-    active &&
-    active.range.to > active.range.from &&
+    hasMarkdownImageCaptionTarget(active) &&
     active.range.from === image.nodeFrom
       ? active
       : null

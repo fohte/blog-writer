@@ -8,14 +8,16 @@ import {
 import { createMdxImageGridPreview } from '#components/mdx-image-grid-preview'
 import { createBlockWidget } from '#editor/block-widget'
 import type { MarkdownSyntaxNode } from '#editor/markdown-block-widget-utils'
-import type { ActiveMarkdownImageCaption } from '#editor/markdown-image-caption-state'
+import {
+  type ActiveMarkdownImageCaption,
+  hasMarkdownImageCaptionTarget,
+} from '#editor/markdown-image-caption-state'
 import {
   createMarkdownImageCaptionFigure,
   updateMarkdownImageCaptionFigure,
 } from '#editor/markdown-image-caption-widget'
 import type { MarkdownImageCaptionOccurrence } from '#markdown/image-caption-identity'
-import { imageGridImageData } from '#markdown/image-grid-pairs'
-import { parseMdxComponentTag } from '#markdown/mdx-component-tag'
+import { imageGridImageData, pairImageGrids } from '#markdown/image-grid-pairs'
 
 type BlockRange = Readonly<{ from: number; to: number }>
 
@@ -30,8 +32,7 @@ function activeIdForImage(
   activeCaption: ActiveMarkdownImageCaption | null,
 ) {
   if (
-    activeCaption &&
-    activeCaption.range.to > activeCaption.range.from &&
+    hasMarkdownImageCaptionTarget(activeCaption) &&
     activeCaption.range.from === node.from
   )
     return activeCaption.id
@@ -61,28 +62,26 @@ function finishGridCaption(
   externalBlur: boolean,
 ): number {
   const { doc } = view.state
-  let openingFrom = -1
-  let closingFrom = -1
+  const markdown = doc.toString()
+  const tags: Array<{ from: number; source: string; to: number }> = []
   const cursor = syntaxTree(view.state).cursor()
   while (cursor.next()) {
-    if (
-      cursor.name !== 'MdxComponentTag' ||
-      cursor.from !== doc.lineAt(cursor.from).from
-    )
-      continue
-    const tag = parseMdxComponentTag(doc.sliceString(cursor.from, cursor.to))
-    if (tag?.name !== 'ImageGrid') continue
-    if (!tag.closing && cursor.from <= activeRangeTo) openingFrom = cursor.from
-    if (tag.closing && cursor.from >= activeRangeTo) {
-      closingFrom = cursor.from
-      break
-    }
+    if (cursor.name === 'MdxComponentTag')
+      tags.push({
+        from: cursor.from,
+        source: doc.sliceString(cursor.from, cursor.to),
+        to: cursor.to,
+      })
   }
-  if (closingFrom === -1) return activeRangeTo
-  const closingLine = doc.lineAt(closingFrom)
+  const grid = pairImageGrids(markdown, tags, []).find(
+    ({ range }) => range.from <= activeRangeTo && activeRangeTo <= range.to,
+  )
+  if (!grid) return activeRangeTo
+  const closingLine = doc.lineAt(grid.closing.from)
   if (closingLine.number < doc.lines)
     return doc.line(closingLine.number + 1).from
-  if (externalBlur && openingFrom > 0) return doc.lineAt(openingFrom - 1).to
+  if (externalBlur && grid.opening.from > 0)
+    return doc.lineAt(grid.opening.from - 1).to
   return closingLine.to
 }
 

@@ -116,6 +116,7 @@ export function createMarkdownImageCaption(
     states.get(element)?.props.onSelectionChange?.(input)
   input.addEventListener('select', rememberSelection)
   input.addEventListener('keyup', rememberSelection)
+  input.addEventListener('pointerup', rememberSelection)
   input.addEventListener('blur', () => {
     const deferFinish = states.get(element)?.props.onBlur(input) === true
     if (deferFinish) return

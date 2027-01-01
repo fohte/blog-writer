@@ -9,6 +9,12 @@ export type ActiveMarkdownImageCaption = Readonly<{
   range: MarkdownImageCaptionRange
 }>
 
+export function hasMarkdownImageCaptionTarget(
+  active: ActiveMarkdownImageCaption | null,
+): active is ActiveMarkdownImageCaption {
+  return active !== null && active.range.to > active.range.from
+}
+
 type MarkdownImageCaptionEffect =
   | Readonly<{
       action: 'close'

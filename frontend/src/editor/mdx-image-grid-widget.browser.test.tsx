@@ -1,6 +1,6 @@
 import { syntaxTree } from '@codemirror/language'
 import { EditorView } from '@codemirror/view'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 
 import { mountMarkdownEditor } from '#editor/__tests__/markdown-editor-setup.test'
@@ -481,6 +481,11 @@ describe('ImageGrid image captions', () => {
   })
 
   it('keeps a focused grid caption visible without scrolling', async () => {
+    const style = document.createElement('style')
+    onTestFinished(async () => {
+      style.remove()
+      await page.viewport(1280, 800)
+    })
     await page.viewport(390, 420)
     const source = [
       'intro',
@@ -503,7 +508,6 @@ describe('ImageGrid image captions', () => {
       '.cm-markdown-block-widget .grid figcaption textarea',
     )[1]
     if (!input) throw new Error('The grid caption input did not mount')
-    const style = document.createElement('style')
     style.textContent =
       '.cm-markdown-block-widget .grid { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px } .cm-markdown-block-widget .grid figure > div { height: 260px } .cm-markdown-block-widget .grid figure { margin: 0 }'
     document.head.append(style)
@@ -525,27 +529,37 @@ describe('ImageGrid image captions', () => {
     }
     await userEvent.click(input)
     await nextFrame()
-    style.remove()
+    const after = {
+      editorScroll: view.scrollDOM.scrollTop,
+      focused: document.activeElement === input,
+      scroll: Math.round(window.scrollY),
+      visible:
+        input.getBoundingClientRect().top >= 0 &&
+        input.getBoundingClientRect().bottom <= window.innerHeight,
+    }
 
     const readOutput = () => ({
-      after: {
-        editorScroll: view.scrollDOM.scrollTop,
-        focused: document.activeElement === input,
-        scroll: Math.round(window.scrollY),
-        visible:
-          input.getBoundingClientRect().top >= 0 &&
-          input.getBoundingClientRect().bottom <= window.innerHeight,
-      },
-      before,
+      editorScrollDelta: after.editorScroll - before.editorScroll,
+      focused: after.focused,
+      pageScrollDelta: after.scroll - before.scroll,
+      visibleAfter: after.visible,
+      visibleBefore: before.visible,
     })
     expect(readOutput()).toEqual({
-      after: { ...before, focused: true },
-      before,
+      editorScrollDelta: 0,
+      focused: true,
+      pageScrollDelta: 0,
+      visibleAfter: true,
+      visibleBefore: true,
     })
-    await page.viewport(1280, 800)
   })
 
   it('keeps the page scroll position when Enter finishes editing a tall grid', async () => {
+    const style = document.createElement('style')
+    onTestFinished(async () => {
+      style.remove()
+      await page.viewport(1280, 800)
+    })
     await page.viewport(390, 420)
     const image =
       'data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%22240%22%20height=%22160%22/%3E'
@@ -570,7 +584,6 @@ describe('ImageGrid image captions', () => {
       '.cm-markdown-block-widget .grid figcaption textarea',
     )[1]
     if (!input) throw new Error('The grid caption input did not mount')
-    const style = document.createElement('style')
     style.textContent =
       '.cm-markdown-block-widget .grid { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px } .cm-markdown-block-widget .grid figure > div { height: 260px } .cm-markdown-block-widget .grid figure { margin: 0 } .cm-markdown-block-widget .grid figcaption textarea { display: block; field-sizing: content }'
     document.head.append(style)
@@ -582,14 +595,13 @@ describe('ImageGrid image captions', () => {
     const beforeFinish = Math.round(window.scrollY)
     await userEvent.keyboard('{Enter}')
     await nextFrame()
-    style.remove()
+    const afterFinish = Math.round(window.scrollY)
 
     const readOutput = () => ({
       active: view.state.field(markdownImageCaptionStateField)?.id ?? null,
-      scroll: Math.round(window.scrollY),
+      scrollDelta: afterFinish - beforeFinish,
     })
-    expect(readOutput()).toEqual({ active: null, scroll: beforeFinish })
-    await page.viewport(1280, 800)
+    expect(readOutput()).toEqual({ active: null, scrollDelta: 0 })
   })
 
   it.each([
@@ -640,6 +652,8 @@ describe('ImageGrid image captions', () => {
         activeElement: document.activeElement?.tagName ?? null,
         focused: document.activeElement === view.contentDOM,
         inputConnected: input.isConnected,
+        selectionLine: view.state.doc.lineAt(view.state.selection.main.head)
+          .text,
       }
       await userEvent.keyboard('Z')
 
@@ -663,6 +677,9 @@ describe('ImageGrid image captions', () => {
           activeElement: 'BODY',
           focused: false,
           inputConnected: false,
+          selectionLine: source.startsWith('<ImageGrid>')
+            ? ''
+            : '![third](https://image.example.test/third.png)',
         },
         body: expectedBody,
         captions: ['first', 'third'],
@@ -672,11 +689,24 @@ describe('ImageGrid image captions', () => {
   )
 
   it.each([
-    ['same grid inserted above', 'above'],
-    ['image inserted before the active image', 'image'],
+    {
+      change: 'above',
+      label: 'the same grid inserted above',
+      moveCaretByClick: false,
+    },
+    {
+      change: 'image',
+      label: 'an image inserted before the active image',
+      moveCaretByClick: false,
+    },
+    {
+      change: 'image',
+      label: 'the caret moved by a click before an image is inserted',
+      moveCaretByClick: true,
+    },
   ] as const)(
-    'preserves the active caption selection when an %s',
-    async (_, change) => {
+    'preserves the active caption selection when $label',
+    async ({ change, moveCaretByClick }) => {
       const first = '![first](https://image.example.test/first.png)'
       const second = '![second](https://image.example.test/second.png)'
       const grid = ['<ImageGrid>', first, second, '</ImageGrid>'].join('\n')
@@ -693,6 +723,14 @@ describe('ImageGrid image captions', () => {
       if (!input) throw new Error('The grid caption input did not mount')
       await userEvent.fill(input, 'edit')
       await userEvent.keyboard('{ArrowLeft}{ArrowLeft}')
+      if (moveCaretByClick) {
+        await userEvent.click(input, {
+          position: {
+            x: input.clientWidth - 2,
+            y: input.clientHeight / 2,
+          },
+        })
+      }
       if (change === 'above') body.insert(0, `${grid}\n\n`)
       else body.insert(body.toJSON().indexOf(first), `${second}\n`)
       await nextFrame()
