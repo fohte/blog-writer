@@ -4288,10 +4288,26 @@ describe('ArticlePublishContainer', () => {
     })
   })
 
-  it('replaces an earlier publication failure when retrying returns a 400', async () => {
+  it('restores an earlier publication failure after a rejected retry and pull request update', async () => {
+    const failedPublication = publicationState({
+      status: 'failed',
+      failure: {
+        kind: 'timeout',
+        details: '',
+        paths: [],
+        checks: [],
+      },
+    })
     fileResponses.push(
       response(fileResponse({ content: contentFor('# Sample body') })),
       response(fileResponse({ content: contentFor('# Sample body') })),
+      response(fileResponse({ content: contentFor('# Sample body') })),
+      response(
+        fileResponse({
+          content: contentFor('# Sample body'),
+          path: 'posts/updated-entry.md',
+        }),
+      ),
     )
     postResponses.push(
       response(
@@ -4299,17 +4315,7 @@ describe('ArticlePublishContainer', () => {
         400,
       ),
     )
-    renderPublish({
-      publication: publicationState({
-        status: 'failed',
-        failure: {
-          kind: 'timeout',
-          details: '',
-          paths: [],
-          checks: [],
-        },
-      }),
-    })
+    const rendered = renderPublish({ publication: failedPublication })
     await waitForButton('もう一度公開する')
     await clickButton('もう一度公開する')
     await waitForReact(() => {
@@ -4335,10 +4341,26 @@ describe('ArticlePublishContainer', () => {
       retry: null,
       files: 2,
     })
+
+    rendered.updateArticle({
+      ...article,
+      exportSlug: 'updated-entry',
+      publication: failedPublication,
+    })
+    await waitForButton('PR #14 を更新')
+    await clickButton('PR #14 を更新')
+    await waitForButton('もう一度公開する')
+
+    expectState(readPublicationRetryState(), {
+      retry: { label: 'もう一度公開する', disabled: false },
+      message: '! CI が 60 分以内に終わりませんでした。',
+      publicationPosts: 1,
+    })
   })
 
-  it('clears the rejection when another device starts the publication', async () => {
+  it('does not restore the rejection when another device publication fails', async () => {
     fileResponses.push(
+      response(fileResponse({ content: contentFor('# Sample body') })),
       response(fileResponse({ content: contentFor('# Sample body') })),
       response(fileResponse({ content: contentFor('# Sample body') })),
     )
@@ -4355,10 +4377,28 @@ describe('ArticlePublishContainer', () => {
     rendered.updateArticle({ ...article, publication: publicationState() })
     await waitForText('section[aria-label="本番公開"] h2', '本番公開しています')
 
-    expect(readPublicationActionsState()).toEqual({
-      rejection: null,
+    rendered.updateArticle({
+      ...article,
+      publication: publicationState({
+        status: 'failed',
+        failure: {
+          kind: 'timeout',
+          details: '',
+          paths: [],
+          checks: [],
+        },
+      }),
+    })
+    await waitForText(
+      'section[aria-label="本番公開"] [role="alert"]',
+      '! CI が 60 分以内に終わりませんでした。',
+    )
+    await waitForButton('もう一度公開する')
+
+    expectState(readPublicationActionsState(), {
+      rejection: '! CI が 60 分以内に終わりませんでした。',
       publish: null,
-      retry: null,
+      retry: { label: 'もう一度公開する', disabled: false },
     })
   })
 
