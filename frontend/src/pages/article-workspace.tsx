@@ -12,6 +12,7 @@ import type { ArticleSortOrder } from '#lib/select-articles'
 import type { Article, SyncClientApi, SyncState } from '#lib/sync-client'
 import type { DuplicateFailure } from '#lib/use-sync-client'
 import { ArticleEditorPage } from '#pages/article-editor-page'
+import { UnindexedArticlePage } from '#pages/unindexed-article-page'
 
 export type ArticleWorkspaceProps = {
   articles: Article[]
@@ -118,6 +119,25 @@ export function ArticleWorkspace({
         sourcesPanel={sourcesPanel}
         syncStatus={statuses[article.id] ?? client.getStatus(article.id)}
         syncedAt={client.getSyncedAt(article.id)}
+      />
+    )
+  }
+
+  if (loadingArticle && selectedArticleId !== null && client) {
+    return (
+      <UnindexedArticlePage
+        key={selectedArticleId}
+        articleId={selectedArticleId}
+        client={client}
+        error={error}
+        onBack={() => {
+          selectArticle(undefined)
+        }}
+        onLoginAgain={() => {
+          window.location.reload()
+        }}
+        requiresAuthentication={requiresAuthentication}
+        sourcesPanel={sourcesPanel}
       />
     )
   }

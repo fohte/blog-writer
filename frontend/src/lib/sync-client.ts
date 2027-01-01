@@ -12,6 +12,7 @@ import { withoutOverlaps } from '#editor/suggestion-layer-range'
 import type { ArticleFileSyncStatus } from '#lib/file-sync-api'
 import { listIndexedArticles } from '#lib/sync-client-article-index'
 import {
+  ARTICLE_INDEX_DOC_ID,
   buildSyncDocument,
   createLocalPersistence,
   createWebsocketConnection,
@@ -21,14 +22,13 @@ import {
 } from '#lib/sync-client-document'
 import { notReadyToCopy, prepareArticleCopy } from '#lib/sync-client-duplicate'
 import { SyncClientError, toSyncClientError } from '#lib/sync-client-errors'
-import { markUnsent } from '#lib/sync-client-local-article'
+import { isOnDevice, markUnsent } from '#lib/sync-client-local-article'
 import type { BeginSaveCheck } from '#lib/sync-client-save-check'
 import {
   lastSharedArticleOrigin,
   recordSharedArticle as recordSharedArticleInDocument,
 } from '#lib/sync-client-shared-article'
 
-const ARTICLE_INDEX_DOC_ID = 'article-index'
 const EDIT_TIME_RESOLUTION_MS = 60_000
 
 export type SyncState = 'saved' | 'unsynced' | 'syncing' | 'synced'
@@ -101,6 +101,10 @@ export interface SyncClientApi {
   listArticles(): Article[]
   getStatus(docId: string): SyncState | undefined
   getSyncedAt(docId: string): number | undefined
+  /** False while showing the article would show a blank one in its place. */
+  hasContent(docId: string): boolean
+  reconnect(docId: string): void
+  getConnectionFailureCount(docId: string): number
   getArticleSummary(
     id: string,
     slugLocked?: boolean,
@@ -288,6 +292,18 @@ class SyncClient implements SyncClientApi {
 
   getSyncedAt(docId: string) {
     return this.documents.get(docId)?.syncedAt
+  }
+
+  hasContent(docId: string) {
+    return isOnDevice(docId) || this.getSyncedAt(docId) !== undefined
+  }
+
+  reconnect(docId: string) {
+    this.documents.get(docId)?.reconnect()
+  }
+
+  getConnectionFailureCount(docId: string) {
+    return this.documents.get(docId)?.connectionFailureCount ?? 0
   }
 
   getArticleSummary(id: string, slugLocked = false) {

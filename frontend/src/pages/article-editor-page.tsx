@@ -11,6 +11,10 @@ import {
   ArticleEditorView,
 } from '#components/article-editor-view'
 import { ArticleInfoFields } from '#components/article-info-fields'
+import {
+  useArticleContent,
+  useArticleOpening,
+} from '#hooks/use-article-opening'
 import { fetchOgp } from '#lib/ogp-api'
 import type { Article, SyncClientApi, SyncState } from '#lib/sync-client'
 
@@ -53,6 +57,9 @@ export function ArticleEditorPage({
   const [doc, setDoc] = useState<Y.Doc>()
   const [error, setError] = useState<string>()
   const getOgp = useCallback((url: string) => fetchOgp(fetch, url), [])
+  const hasContent = useArticleContent(client, article.id)
+  const waiting = !hasContent && error === undefined
+  const opening = useArticleOpening(client, article.id, waiting)
 
   useEffect(() => {
     setDoc(undefined)
@@ -75,7 +82,8 @@ export function ArticleEditorPage({
       slugLocked={slugLocked}
       publicationStatus={publicationStatus}
       publicationFailure={publicationFailure}
-      doc={doc}
+      doc={hasContent ? doc : undefined}
+      opening={waiting ? opening : undefined}
       editorExtensions={editorExtensions}
       fetchOgp={getOgp}
       articleNotice={articleNotice}
