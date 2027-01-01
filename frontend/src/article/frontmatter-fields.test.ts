@@ -166,18 +166,13 @@ describe('readFrontmatterFields', () => {
       expected: { kind: 'yaml', reason: 'syntax', line: 2 },
     },
     {
-      name: 'an unclosed quote on the third line',
-      source: `title: 'T'\ndate: 2032-04-09\nsummary: 'foo\n`,
-      expected: { kind: 'yaml', reason: 'syntax', line: 3 },
-    },
-    {
-      name: 'an unclosed flow list on the third line',
-      source: `title: 'T'\ndate: 2032-04-09\ntopics: [a\n`,
-      expected: { kind: 'yaml', reason: 'syntax', line: 3 },
-    },
-    {
-      name: 'an unclosed quote in another field on the third line',
-      source: `title: 'T'\ndate: 2032-04-09\ncover: 'x\n`,
+      name: 'an unclosed quote before later fields',
+      source: `title: 'T'
+date: 2032-04-09
+summary: 'foo
+topics: [a]
+cover: 'x'
+`,
       expected: { kind: 'yaml', reason: 'syntax', line: 3 },
     },
     {

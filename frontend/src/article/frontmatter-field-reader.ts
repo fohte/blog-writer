@@ -83,7 +83,6 @@ function getYamlErrorLine(
   if (error.code === 'DUPLICATE_KEY') return parserLine
 
   const errorOffset = error.pos[0]
-  const errorLine = error.linePos?.[0].line ?? lineAt(source, errorOffset)
   for (const document of new Parser().parse(source)) {
     for (const token of walkCstTokens(document)) {
       if (token.offset > errorOffset) continue
@@ -98,11 +97,7 @@ function getYamlErrorLine(
           quote !== undefined &&
           token.source.length > 1 &&
           token.source.endsWith(quote)
-        const errorFollowsMultilineQuote =
-          token.source.includes('\n') &&
-          lineAt(source, token.offset + token.source.length) === errorLine
-        if (!isClosed || errorFollowsMultilineQuote)
-          return lineAt(source, token.offset)
+        if (!isClosed) return lineAt(source, token.offset)
       }
     }
   }
