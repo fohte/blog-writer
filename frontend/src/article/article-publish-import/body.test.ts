@@ -277,6 +277,22 @@ describe('compareArticlePublishBodies', () => {
       ].join('\n'),
     },
     {
+      name: 'a changed paragraph keeps its blank line after a GitHub spacing edit',
+      baselineBody: '## A fictional heading\n\nA fictional paragraph.',
+      githubBody: '## A fictional heading\nA fictional paragraph.',
+      body: '## A fictional heading\n\nA rewritten fictional paragraph.',
+      expectedBody:
+        '## A fictional heading\n\nA rewritten fictional paragraph.',
+    },
+    {
+      name: 'a GitHub paragraph edit keeps its blank line after an article spacing edit',
+      baselineBody: '## A fictional heading\n\nA fictional paragraph.',
+      githubBody: '## A fictional heading\n\nA rewritten fictional paragraph.',
+      body: '## A fictional heading\nA fictional paragraph.',
+      expectedBody:
+        '## A fictional heading\n\nA rewritten fictional paragraph.',
+    },
+    {
       name: 'an article summary stays separate after a GitHub spacing edit',
       baselineBody: [
         'A fictional intro.',

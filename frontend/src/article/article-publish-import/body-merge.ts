@@ -22,7 +22,7 @@ export type BodyBlock = {
   baselineIndex?: number
 }
 
-type BlockSequence = {
+export type BlockSequence = {
   blocks: BodyBlock[]
   prefix: string
   suffix: string

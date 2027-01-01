@@ -1,10 +1,7 @@
-import type { BodyBlock } from '#article/article-publish-import/body-merge'
-
-type BlockSequence = {
-  blocks: BodyBlock[]
-  prefix: string
-  suffix: string
-}
+import type {
+  BlockSequence,
+  BodyBlock,
+} from '#article/article-publish-import/body-merge'
 
 function sideIndex(
   block: BodyBlock,
@@ -17,13 +14,15 @@ function sideIndex(
     : mapping.get(block.baselineIndex)
 }
 
-function sequenceSeparator(
+function sideSeparator(
   previous: BodyBlock,
   current: BodyBlock,
+  side: BodyBlock['source'],
   sequence: BlockSequence,
-  previousIndex: number | undefined,
-  currentIndex: number | undefined,
+  mapping: Map<number, number>,
 ): string | undefined {
+  const previousIndex = sideIndex(previous, side, mapping)
+  const currentIndex = sideIndex(current, side, mapping)
   if (previousIndex === undefined || currentIndex !== previousIndex + 1)
     return undefined
   const previousSequenceBlock = sequence.blocks[previousIndex]
@@ -35,22 +34,6 @@ function sequenceSeparator(
     currentSequenceBlock.value === current.value
   const hasBlankLine = /\n[ \t]*\r?\n/u.test(currentSequenceBlock.leading)
   return blocksMatch || hasBlankLine ? currentSequenceBlock.leading : undefined
-}
-
-function sideSeparator(
-  previous: BodyBlock,
-  current: BodyBlock,
-  side: BodyBlock['source'],
-  sequence: BlockSequence,
-  mapping: Map<number, number>,
-): string | undefined {
-  return sequenceSeparator(
-    previous,
-    current,
-    sequence,
-    sideIndex(previous, side, mapping),
-    sideIndex(current, side, mapping),
-  )
 }
 
 export function joinBlocks(
