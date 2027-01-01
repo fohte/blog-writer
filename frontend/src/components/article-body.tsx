@@ -11,6 +11,7 @@ type ArticleBodyProps = {
   title: string
   slug?: string | undefined
   published?: boolean | undefined
+  publicationStatus?: 'running' | undefined
   mobile?: boolean | undefined
   onSlugChange: (slug: string | undefined) => boolean
   titleProposal?: ArticleMetadataProposalView | undefined
@@ -31,6 +32,7 @@ export function ArticleBody({
   title,
   slug,
   published = false,
+  publicationStatus,
   mobile = false,
   onSlugChange,
   titleProposal,
@@ -53,6 +55,7 @@ export function ArticleBody({
           <ArticleSlug
             mobile={mobile}
             published={published}
+            publicationStatus={publicationStatus}
             onSlugChange={onSlugChange}
             onNextSuggestion={onNextSlugSuggestion}
             proposal={slugProposal}

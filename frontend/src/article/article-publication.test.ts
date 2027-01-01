@@ -1,14 +1,21 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import type {
+  ArticlePublication,
+  ArticlePublicationView,
+} from '#article/article-publication'
 import {
   articlePathTarget,
   articleUrl,
   formatPublicationDate,
+  getArticlePublicationView,
   parseArticlePublication,
   publicationDateTime,
+  publicationFailureHeading,
 } from '#article/article-publication'
+import type { ArticlePull } from '#lib/article-export-api'
 
-const publication = {
+const publication: ArticlePublication = {
   destination_id: 'sample-site',
   pull_number: 14,
   pull_url: 'https://github.com/example/blog/pull/14',
@@ -27,7 +34,19 @@ const publication = {
   checks_total: 4,
   waiting_for_generated_commits: false,
   failure: null,
-} as const
+}
+
+const failedPublication: ArticlePublication = {
+  ...publication,
+  destination_id: 'sample-site',
+  status: 'failed',
+  failure: {
+    kind: 'check_failure',
+    details: '',
+    paths: [],
+    checks: [],
+  },
+}
 
 describe('parseArticlePublication', () => {
   it('accepts publication progress from the synchronized article index', () => {
@@ -103,5 +122,139 @@ describe('publication path and date formatting', () => {
     const date = new Date(2032, 3, 9, 5, 16, 2)
     vi.spyOn(date, 'getTimezoneOffset').mockReturnValue(offset)
     expect(publicationDateTime(date)).toEqual(`2032-04-09T05:16:02${zone}`)
+  })
+})
+
+describe('article publication view', () => {
+  const cases: [
+    string,
+    ArticlePublication | undefined,
+    string | undefined,
+    Pick<ArticlePull, 'number' | 'state' | 'published'> | undefined,
+    ArticlePublicationView,
+  ][] = [
+    [
+      'shows running before its pull request is read',
+      publication,
+      'different-site',
+      undefined,
+      { status: 'running', published: false, failure: undefined },
+    ],
+    [
+      'ignores a failure from another destination',
+      failedPublication,
+      'different-site',
+      undefined,
+      { status: undefined, published: false, failure: undefined },
+    ],
+    [
+      'keeps a failure when the pull request is older',
+      failedPublication,
+      'sample-site',
+      { number: 13, state: 'merged', published: false },
+      {
+        status: 'failed',
+        published: false,
+        failure: failedPublication.failure,
+      },
+    ],
+    [
+      'keeps a failure when the pull request has not loaded',
+      failedPublication,
+      'sample-site',
+      undefined,
+      {
+        status: 'failed',
+        published: false,
+        failure: failedPublication.failure,
+      },
+    ],
+    [
+      'keeps a failure for an open matching pull request',
+      failedPublication,
+      'sample-site',
+      { number: 14, state: 'open', published: false },
+      {
+        status: 'failed',
+        published: false,
+        failure: failedPublication.failure,
+      },
+    ],
+    [
+      'ignores a failure after a newer pull request exists',
+      failedPublication,
+      'sample-site',
+      { number: 15, state: 'open', published: false },
+      { status: undefined, published: false, failure: undefined },
+    ],
+    [
+      'ignores a failure after its pull request was merged',
+      failedPublication,
+      'sample-site',
+      { number: 14, state: 'merged', published: true },
+      { status: undefined, published: true, failure: undefined },
+    ],
+    [
+      'ignores a closed pull request for other failure kinds',
+      failedPublication,
+      'sample-site',
+      { number: 14, state: 'closed', published: false },
+      { status: undefined, published: false, failure: undefined },
+    ],
+    [
+      'keeps a closed pull request only for the pull closed failure',
+      {
+        ...failedPublication,
+        failure: { ...failedPublication.failure, kind: 'pull_closed' },
+      },
+      'sample-site',
+      { number: 14, state: 'closed', published: false },
+      {
+        status: 'failed',
+        published: false,
+        failure: { ...failedPublication.failure, kind: 'pull_closed' },
+      },
+    ],
+    [
+      'shows a publication as published before refreshing pulls',
+      { ...publication, destination_id: 'sample-site', status: 'published' },
+      'sample-site',
+      undefined,
+      { status: undefined, published: true, failure: undefined },
+    ],
+    [
+      'keeps an already published article published while a correction fails',
+      failedPublication,
+      'sample-site',
+      { number: 14, state: 'open', published: true },
+      { status: 'failed', published: true, failure: failedPublication.failure },
+    ],
+  ]
+
+  it.each(cases)(
+    '%s',
+    (_name, currentPublication, destinationId, pull, expected) => {
+      expect(
+        getArticlePublicationView(currentPublication, destinationId, pull),
+      ).toEqual(expected)
+    },
+  )
+})
+
+describe('publication failure headings', () => {
+  it.each([
+    ['check_failure', 'CI の check が失敗しました。'],
+    ['unexpected_changes', 'PR に、この記事以外の変更が入っています。'],
+    [
+      'article_changed',
+      '公開の途中で PR の記事が変わったため、公開を止めました。',
+    ],
+    ['conflict', 'PR が公開先の変更とぶつかっています。'],
+    ['pull_closed', 'PR が閉じられています。'],
+    ['merge_rejected', 'GitHub がマージを受け付けませんでした。'],
+    ['timeout', 'CI が 60 分以内に終わりませんでした。'],
+    ['git_hub_connection', 'GitHub に接続できませんでした。'],
+  ] as const)('uses the %s failure reason', (kind, heading) => {
+    expect(publicationFailureHeading(kind)).toEqual(heading)
   })
 })

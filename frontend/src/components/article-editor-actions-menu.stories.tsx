@@ -32,6 +32,18 @@ export const Desktop: Story = {
   tags: ['desktop-only'],
 }
 
+export const PublicationRunning: Story = {
+  name: 'the desktop header shows that publication is running.',
+  args: { publicationStatus: 'running' },
+  tags: ['desktop-only'],
+}
+
+export const PublicationFailed: Story = {
+  name: 'the desktop header shows that publication failed.',
+  args: { publicationStatus: 'failed' },
+  tags: ['desktop-only'],
+}
+
 export const MenuOpen: Story = {
   name: 'the open menu offers both file formats and file synchronization.',
   args: { defaultOpen: true },
@@ -81,6 +93,32 @@ export const ConversionError: Story = {
 export const Mobile: Story = {
   name: 'the mobile header places publishing before the action menu.',
   args: { mobile: true },
+  tags: ['mobile-only'],
+  decorators: [
+    (Story) => (
+      <div className="w-full max-w-97.5">
+        <Story />
+      </div>
+    ),
+  ],
+}
+
+export const MobilePublicationRunning: Story = {
+  name: 'the phone header shows the running publication action.',
+  args: { mobile: true, publicationStatus: 'running' },
+  tags: ['mobile-only'],
+  decorators: [
+    (Story) => (
+      <div className="w-full max-w-97.5">
+        <Story />
+      </div>
+    ),
+  ],
+}
+
+export const MobilePublicationFailed: Story = {
+  name: 'the phone header shows the failed publication action.',
+  args: { mobile: true, publicationStatus: 'failed' },
   tags: ['mobile-only'],
   decorators: [
     (Story) => (

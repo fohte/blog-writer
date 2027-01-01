@@ -18,6 +18,7 @@ function renderSlug(
   initialSlug: string | undefined,
   mobile = false,
   published = false,
+  publicationStatus?: 'running',
 ) {
   function Harness() {
     const [slug, setSlug] = useState(initialSlug)
@@ -28,6 +29,7 @@ function renderSlug(
       <ArticleSlug
         mobile={mobile}
         published={isPublished}
+        publicationStatus={publicationStatus}
         onSlugChange={(nextSlug) => {
           changes.push(nextSlug)
           if (saveSucceeds) setSlug(nextSlug)
@@ -55,6 +57,13 @@ function readState() {
 
 function readClosedRowText() {
   return host.querySelector('.editor-slug-text')?.textContent
+}
+
+function readRunningSlugState() {
+  return {
+    row: readClosedRowText(),
+    editButton: host.querySelector('button[aria-label="slug を変更"]') !== null,
+  }
 }
 
 function readInvalidSlugOutput(
@@ -211,6 +220,18 @@ afterEach(() => {
 })
 
 describe('article slug field', () => {
+  it.each([
+    ['desktop', false],
+    ['phone', true],
+  ])('locks the %s slug with the running label', (_name, mobile) => {
+    renderSlug('sample-entry', mobile, true, 'running')
+
+    expect(readRunningSlugState()).toEqual({
+      row: 'slugsample-entry公開中',
+      editButton: false,
+    })
+  })
+
   it.each([
     ['desktop', false],
     ['phone', true],

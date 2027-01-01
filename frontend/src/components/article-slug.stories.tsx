@@ -51,6 +51,18 @@ export const PublishedPhone: Story = {
   tags: ['mobile-only'],
 }
 
+export const Publishing: Story = {
+  name: 'the desktop editor locks the slug while publication is running.',
+  args: { published: true, publicationStatus: 'running' },
+  tags: ['desktop-only'],
+}
+
+export const PublishingPhone: Story = {
+  name: 'the phone editor shows a locked slug while publication is running.',
+  args: { mobile: true, published: true, publicationStatus: 'running' },
+  tags: ['mobile-only'],
+}
+
 export const Unset: Story = {
   name: 'the unset slug invites the writer to enter a value.',
   args: { slug: undefined },

@@ -113,6 +113,39 @@ describe('article list summaries', () => {
 })
 
 describe('article list pull request state', () => {
+  it('shows a running publication before the pull request list loads', () => {
+    renderList({
+      articles: [
+        {
+          ...firstArticle,
+          exportDestinationId: 'sample-site',
+          publication: {
+            destination_id: 'sample-site',
+            pull_number: 14,
+            pull_url: 'https://github.com/example/site/pull/14',
+            slug: 'sample-entry',
+            date_to_apply: '2032-04-09T05:16:00+09:00',
+            path: 'posts/2032-04-09-sample-entry.md',
+            article_paths: ['posts/2032-04-09-sample-entry.md'],
+            is_update: false,
+            source_sha: 'fictional-source-sha',
+            desired_content_sha256: 'fictional-content-sha256',
+            started_at: Date.UTC(2032, 3, 9, 5, 16),
+            confirmed_commit: null,
+            status: 'running',
+            stage: 'ci_wait',
+            checks_done: 2,
+            checks_total: 4,
+            waiting_for_generated_commits: false,
+            failure: null,
+          },
+        },
+      ],
+    })
+
+    expect(readRows()).toEqual(['First◐ 公開中作成 2026-01-15⋯'])
+  })
+
   it('labels a row with the pull request of its saved destination', () => {
     renderList({
       articles: [

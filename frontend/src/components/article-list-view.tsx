@@ -5,6 +5,7 @@ import { SegmentedControl } from '@fohte/ui/segmented-control'
 import { SearchIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
+import { getArticlePublicationView } from '#article/article-publication'
 import { formatLocalDate } from '#article/format-local-date'
 import { AppHeader } from '#components/app-header'
 import { ArticleRowMenu } from '#components/article-row-menu'
@@ -229,6 +230,7 @@ export function ArticleListView({
                     createdAt,
                     syncFileStatus,
                     exportDestinationId,
+                    publication,
                   }) => {
                     const statusLabel =
                       syncFileStatus === 'external_changed'
@@ -236,7 +238,16 @@ export function ArticleListView({
                         : rowStatusLabels[statuses[id] ?? 'saved']
                     // shortcut: a remote edit arriving while the list stays open appears on the next render, subscribe to document updates if the stale count confuses writers.
                     const pull = readArticlePull(exportDestinationId, id)
-                    const summary = readArticleSummary(id, pull?.published)
+                    const publicationView = getArticlePublicationView(
+                      publication,
+                      exportDestinationId,
+                      pull,
+                    )
+                    const summary = readArticleSummary(
+                      id,
+                      publicationView.published ||
+                        publicationView.status === 'running',
+                    )
 
                     return (
                       <li
@@ -263,7 +274,11 @@ export function ArticleListView({
                             ? formatArticleSummary(summary)
                             : null}
                         </span>
-                        {pull !== undefined ? (
+                        {publicationView.status === 'running' ? (
+                          <span className="font-mono text-xs text-muted-foreground-strong">
+                            ◐ 公開中
+                          </span>
+                        ) : pull !== undefined ? (
                           <span className="font-mono text-xs text-muted-foreground-strong">
                             {pull.published
                               ? '公開済み'

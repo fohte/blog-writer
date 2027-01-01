@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import * as Y from 'yjs'
 
+import type {
+  ArticlePublicationViewStatus,
+  PublicationFailure,
+} from '#article/article-publication'
 import {
   type ArticleEditorIntegrationProps,
   ArticleEditorView,
@@ -11,6 +15,8 @@ import type { Article, SyncClientApi, SyncState } from '#lib/sync-client'
 type ArticleEditorPageProps = {
   article: Article
   published?: boolean | undefined
+  publicationStatus?: ArticlePublicationViewStatus
+  publicationFailure?: PublicationFailure | undefined
   client: SyncClientApi
   onBack: () => void
   error?: string | undefined
@@ -23,6 +29,8 @@ type ArticleEditorPageProps = {
 export function ArticleEditorPage({
   article,
   published = false,
+  publicationStatus,
+  publicationFailure,
   client,
   onBack,
   error: syncError,
@@ -59,6 +67,8 @@ export function ArticleEditorPage({
       key={article.id}
       articleId={article.id}
       published={published}
+      publicationStatus={publicationStatus}
+      publicationFailure={publicationFailure}
       doc={doc}
       editorExtensions={editorExtensions}
       fetchOgp={getOgp}

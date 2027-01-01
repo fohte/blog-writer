@@ -7,6 +7,7 @@ import {
   formatPublicationDate,
   isAwaitingPublishedRefresh,
   type PublicationFailure,
+  publicationFailureHeading,
 } from '#article/article-publication'
 import { formatLocalDate } from '#article/format-local-date'
 import type { ArticleFileResponse } from '#lib/article-export-api'
@@ -411,16 +412,7 @@ function FailureBox({
   isUpdate: boolean
   onRetry: () => void
 }) {
-  const heading = {
-    check_failure: 'CI の check が失敗しました。',
-    unexpected_changes: 'PR に、この記事以外の変更が入っています。',
-    article_changed: '公開の途中で PR の記事が変わったため、公開を止めました。',
-    conflict: 'PR が公開先の変更とぶつかっています。',
-    pull_closed: 'PR が閉じられています。',
-    merge_rejected: 'GitHub がマージを受け付けませんでした。',
-    timeout: 'CI が 60 分以内に終わりませんでした。',
-    git_hub_connection: 'GitHub に接続できませんでした。',
-  }[failure.kind]
+  const heading = publicationFailureHeading(failure.kind)
   const extra = {
     check_failure: '公開は止まり、PR は残っています。',
     unexpected_changes:

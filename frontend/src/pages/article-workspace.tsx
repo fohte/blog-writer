@@ -1,5 +1,6 @@
 import { useState } from 'react'
 
+import { getArticlePublicationView } from '#article/article-publication'
 import { readBody } from '#article/index'
 import type { ArticleEditorIntegrationProps } from '#components/article-editor-view'
 import { ArticleListView } from '#components/article-list-view'
@@ -58,14 +59,20 @@ export function ArticleWorkspace({
   const article = articles.find(({ id }) => id === selectedArticleId)
 
   if (article && client) {
-    const published =
-      readArticlePull(article.exportDestinationId, article.id)?.published ??
-      false
+    const publicationView = getArticlePublicationView(
+      article.publication,
+      article.exportDestinationId,
+      readArticlePull(article.exportDestinationId, article.id),
+    )
     return (
       <ArticleEditorPage
         key={article.id}
         article={article}
-        published={published}
+        published={
+          publicationView.published || publicationView.status === 'running'
+        }
+        publicationStatus={publicationView.status}
+        publicationFailure={publicationView.failure}
         client={client}
         editorExtensions={editorExtensions}
         error={error}
