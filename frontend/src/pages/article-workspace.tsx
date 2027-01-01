@@ -74,6 +74,9 @@ export function ArticleWorkspace({
   // shortcut: right after reconnecting, the search can run before offline edits reach the server, search again once they are synced if writers miss matches.
   const bodySearch = useArticleBodySearch(
     editorShown || !online || serverQuery === '' ? undefined : serverQuery,
+    articles.flatMap(({ id, trashedAt }) =>
+      trashedAt === undefined ? [id] : [],
+    ),
   )
 
   if (article && client) {

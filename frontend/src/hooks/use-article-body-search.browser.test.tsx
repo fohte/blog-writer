@@ -8,20 +8,21 @@ type Request = {
   url: string
   signal: AbortSignal
   respond: (response: Response) => void
+  fail: (error: Error) => void
 }
 
 let requests: Request[]
 let root: Root
 let current: ReturnType<typeof useArticleBodySearch>
 
-function Harness({ query }: { query: string | undefined }) {
-  current = useArticleBodySearch(query)
+function Harness({ query, ids }: { query: string | undefined; ids: string[] }) {
+  current = useArticleBodySearch(query, ids)
   return null
 }
 
-function render(query: string | undefined) {
+function render(query: string | undefined, ids: string[] = []) {
   act(() => {
-    root.render(<Harness query={query} />)
+    root.render(<Harness query={query} ids={ids} />)
   })
 }
 
@@ -59,8 +60,8 @@ beforeEach(() => {
   vi.stubGlobal(
     'fetch',
     (url: string, { signal }: { signal: AbortSignal }) =>
-      new Promise<Response>((resolve) => {
-        requests.push({ url, signal, respond: resolve })
+      new Promise<Response>((resolve, reject) => {
+        requests.push({ url, signal, respond: resolve, fail: reject })
       }),
   )
   root = createRoot(document.createElement('div'))
@@ -156,5 +157,112 @@ describe('useArticleBodySearch', () => {
       // Cleanup aborts the signal of the finished request too.
       requests: [request('beans', true), request('beans')],
     })
+  })
+
+  it('searches again 1 second after an article is added, keeping the shown matches', async () => {
+    render('beans', ['first'])
+    await wait(300)
+    await respond(0, found('first'))
+    render('beans', ['first', 'copy'])
+    await wait(999)
+    const beforeDelay = read()
+    await wait(1)
+    const inFlight = read()
+    await respond(1, found('first', 'copy'))
+
+    const shown = { status: 'done', articleIds: ['first'] }
+    const readResult = () => ({ beforeDelay, inFlight, after: read().search })
+    expect(readResult()).toEqual({
+      beforeDelay: { search: shown, requests: [request('beans', true)] },
+      inFlight: {
+        search: shown,
+        // Replacing a request aborts its signal, finished or not.
+        requests: [request('beans', true), request('beans')],
+      },
+      after: { status: 'done', articleIds: ['first', 'copy'] },
+    })
+  })
+
+  it('waits another second for each further addition', async () => {
+    render('beans', ['first'])
+    await wait(300)
+    await respond(0, found('first'))
+    render('beans', ['first', 'second'])
+    await wait(999)
+    render('beans', ['first', 'second', 'third'])
+    await wait(999)
+    const beforeDelay = requests.length
+    await wait(1)
+
+    const readResult = () => ({ beforeDelay, after: requests.length })
+    expect(readResult()).toEqual({ beforeDelay: 1, after: 2 })
+  })
+
+  it('searches again for a restored article, not for removed or reordered ones', async () => {
+    render('beans', ['first', 'second'])
+    await wait(300)
+    await respond(0, found('first'))
+    render('beans', ['second', 'first'])
+    render('beans', ['second'])
+    await wait(2000)
+    const afterRemoval = requests.length
+    render('beans', ['first', 'second'])
+    await wait(1000)
+
+    const readResult = () => ({ afterRemoval, afterRestore: requests.length })
+    expect(readResult()).toEqual({ afterRemoval: 1, afterRestore: 2 })
+  })
+
+  it.each<[string, (replaced: Request) => void]>([
+    [
+      'answer',
+      (replaced) => {
+        replaced.respond(found('stale'))
+      },
+    ],
+    [
+      'failure',
+      (replaced) => {
+        replaced.fail(new TypeError('network'))
+      },
+    ],
+  ])(
+    'ignores the late %s of a request replaced after an addition',
+    async (_name, settle) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      render('beans', ['first'])
+      await wait(300)
+      render('beans', ['first', 'copy'])
+      await wait(1000)
+      await act(async () => {
+        requests.slice(0, 1).forEach(settle)
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      const late = read().search
+      await respond(1, found('copy'))
+
+      const readResult = () => ({
+        late,
+        after: read().search,
+        warnings: warn.mock.calls.length,
+      })
+      expect(readResult()).toEqual({
+        late: { status: 'searching' },
+        after: { status: 'done', articleIds: ['copy'] },
+        warnings: 0,
+      })
+    },
+  )
+
+  it('shows the failure of searching again after an addition', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    render('beans', ['first'])
+    await wait(300)
+    await respond(0, found('first'))
+    render('beans', ['first', 'copy'])
+    await wait(1000)
+    await respond(1, new Response(null, { status: 500 }))
+
+    expect(read().search).toEqual({ status: 'failed' })
   })
 })

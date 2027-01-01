@@ -39,6 +39,7 @@ let root: Root
 let olderDoc: Y.Doc
 let newerDoc: Y.Doc
 let setExternalPublication: (value: ArticlePublication | undefined) => void
+let setListedArticles: (value: Article[]) => void
 
 function makePublication(
   status: ArticlePublication['status'],
@@ -117,8 +118,10 @@ function renderWorkspace(
       null,
     )
     const [publication, setPublication] = useState(initialPublication)
+    const [listed, setListed] = useState(listedArticles)
+    setListedArticles = setListed
     setExternalPublication = setPublication
-    const workspaceArticles = listedArticles.map((article) =>
+    const workspaceArticles = listed.map((article) =>
       article.id === olderArticle.id && publication !== undefined
         ? { ...article, publication }
         : article,
@@ -435,7 +438,7 @@ describe('article list', () => {
     })
   })
 
-  it('asks the server for body matches without opening documents, and again after an article or an offline spell', async () => {
+  it('asks the server for body matches without opening documents, and again after an article, an offline spell or a restored article', async () => {
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
     const setOnline = (value: boolean) => {
       online.mockReturnValue(value)
@@ -444,6 +447,12 @@ describe('article list', () => {
       })
     }
     const searches: string[] = []
+    const matches = ['older']
+    const copy: Article = {
+      id: 'copy',
+      title: 'A copied article',
+      createdAt: Date.UTC(2025, 11, 1),
+    }
     const realFetch = window.fetch.bind(window)
     vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
       if (
@@ -451,14 +460,23 @@ describe('article list', () => {
         input.startsWith('/api/articles/search')
       ) {
         searches.push(input)
-        return Promise.resolve(Response.json({ article_ids: ['older'] }))
+        return Promise.resolve(Response.json({ article_ids: matches }))
       }
       return realFetch(input, init)
     })
     const openedIds: string[] = []
-    renderWorkspace(articles, undefined, undefined, undefined, {}, (id) => {
-      openedIds.push(id)
-    })
+    const trashedCopy = { ...copy, trashedAt: Date.UTC(2026, 0, 1) }
+    const listedWithTrash = [...articles, trashedCopy]
+    renderWorkspace(
+      listedWithTrash,
+      undefined,
+      undefined,
+      undefined,
+      {},
+      (id) => {
+        openedIds.push(id)
+      },
+    )
     // Not wrapped in act, which would hold the rerender back until the wait ends.
     const waitForSearches = (count: number) =>
       vi.waitFor(() => {
@@ -491,6 +509,17 @@ describe('article list', () => {
     setOnline(true)
     await waitForSearches(3)
 
+    matches.push(copy.id)
+    act(() => {
+      setListedArticles([...articles, copy])
+    })
+    await vi.waitFor(
+      () => {
+        expect(readList().titles).toEqual([OLDER_TITLE, copy.title])
+      },
+      { timeout: 3000 },
+    )
+
     const query = '/api/articles/search?query=compost'
     const readResult = () => ({
       openedWhileSearching,
@@ -500,7 +529,7 @@ describe('article list', () => {
     expect(readResult()).toEqual({
       openedWhileSearching: [],
       offlineTitles: [OLDER_TITLE],
-      searches: [query, query, query],
+      searches: [query, query, query, query],
     })
   })
 
