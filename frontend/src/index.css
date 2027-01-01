@@ -27,6 +27,15 @@
   font-size: 13px;
 }
 
+@utility editor-import-banner-text {
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+@utility editor-import-banner-action {
+  font-size: 13px;
+}
+
 @utility editor-slug-hint-text {
   font-size: 11px;
 }

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { getBody } from '#article/index'
 import { ArticleEditorActionsMenu } from '#components/article-editor-actions-menu'
+import { useArticleEditorBanners } from '#components/article-editor-banners'
 import {
   getCachedEditorExtensions,
   getMoveHistory,
@@ -28,7 +29,6 @@ import {
   EditorNotReadyError,
 } from '#components/article-editor-types'
 import { ArticleFileSyncDialog } from '#components/article-file-sync-dialog'
-import { ArticlePublicationFailureBanner } from '#components/article-publication-failure-banner'
 import { EditorStatusBarContainer } from '#components/editor-status-bar-container'
 import type { MarkdownEditorHandle } from '#components/markdown-editor'
 import { ReauthenticationPrompt } from '#components/reauthentication-prompt'
@@ -245,17 +245,6 @@ export function ArticleEditorView({
         {fileSync.dialog(context)}
       </ArticleFileSyncDialog>
     ) : null
-  const openPublish = publish?.onOpen ?? (() => {})
-  const failureBanner =
-    publicationStatus === 'failed' &&
-    publicationFailure !== undefined &&
-    publish?.available === true ? (
-      <ArticlePublicationFailureBanner
-        failure={publicationFailure}
-        mobile={isMobile}
-        onOpenPublish={openPublish}
-      />
-    ) : null
 
   const handleViewChange = (nextView: EditorView | null) => {
     editorViewRef.current = nextView
@@ -279,6 +268,15 @@ export function ArticleEditorView({
   const selectedPanel = availablePanels.some(({ value }) => value === panel)
     ? panel
     : 'body'
+  const banners = useArticleEditorBanners({
+    bodyPanelSelected: selectedPanel === 'body',
+    context,
+    mobile: isMobile,
+    publicationFailure,
+    publicationStatus,
+    publish,
+    syncStatus,
+  })
   const renderPanel = createArticleEditorPanelRenderer({
     body: renderArticleEditorBodyPanel({
       body,
@@ -286,7 +284,7 @@ export function ArticleEditorView({
       doc,
       editorRef,
       editorViewExtensions,
-      failureBanner: isMobile ? undefined : failureBanner,
+      banners: banners.aboveBody,
       fetchOgp,
       history,
       isEmpty,
@@ -327,6 +325,7 @@ export function ArticleEditorView({
     <>
       {publishContent}
       {fileSyncDialogContent}
+      {banners.notice}
       {/* Hidden instead of unmounted so the editor keeps its undo history and can still take imported text. */}
       {/* On mobile the transform makes this the containing block of the fixed suggestion sheet, so the sheet follows it above the keyboard. */}
       <div
@@ -369,7 +368,7 @@ export function ArticleEditorView({
                 fileSyncEnabled={fileSync?.enabled ?? false}
                 mobile={isMobile}
                 onOpenFileSyncDialog={context.openFileSyncDialog}
-                onOpenPublish={openPublish}
+                onOpenPublish={publish?.onOpen ?? (() => {})}
                 publishAvailable={publish?.available ?? false}
                 publicationStatus={publicationStatus}
                 syncFilePath={syncFilePath}
@@ -381,7 +380,7 @@ export function ArticleEditorView({
           syncStatus={syncStatus}
           title={title}
         />
-        {isMobile && selectedPanel === 'body' ? failureBanner : null}
+        {banners.belowHeader}
         <div className="flex flex-col gap-2 border-b border-border px-4 py-3 text-sm empty:hidden">
           {status?.kind === 'error' ? (
             <p className="text-destructive" role="alert">

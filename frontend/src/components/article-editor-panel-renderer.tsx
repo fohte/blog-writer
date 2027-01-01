@@ -25,7 +25,7 @@ type BodyPanelProps = {
   doc: Y.Doc | undefined
   editorRef: RefObject<MarkdownEditorHandle | null>
   editorViewExtensions: Extension[]
-  failureBanner?: ReactNode | undefined
+  banners?: ReactNode | undefined
   fetchOgp: ArticleEditorViewProps['fetchOgp']
   history: MoveHistory | undefined
   isEmpty: boolean
@@ -48,7 +48,7 @@ export function renderArticleEditorBodyPanel({
   doc,
   editorRef,
   editorViewExtensions,
-  failureBanner,
+  banners,
   fetchOgp,
   history,
   isEmpty,
@@ -70,7 +70,7 @@ export function renderArticleEditorBodyPanel({
       loading={loading}
       mobile={mobile}
       belowSlug={belowSlug}
-      failureBanner={failureBanner}
+      banners={banners}
       slugLocked={slugLocked}
       publicationStatus={
         publicationStatus === 'running' ? 'running' : undefined

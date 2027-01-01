@@ -26,6 +26,7 @@ type UndoState = {
 
 export function useArticlePublishImport({
   article,
+  body,
   bodyContent,
   client,
   destinationId,
@@ -37,6 +38,12 @@ export function useArticlePublishImport({
   pullRequestUrl,
 }: {
   article: Article
+  /**
+   * Compared instead of the live body, so that typing does not rerun the
+   * comparison. `apply` overwrites edits made since, so do not call it once the
+   * live body differs.
+   */
+  body?: string
   bodyContent: string | undefined
   client: SyncClientApi
   destinationId: string | undefined
@@ -71,7 +78,7 @@ export function useArticlePublishImport({
   const bodyText =
     bodyContent === undefined
       ? undefined
-      : stripLeadingNewlines(doc.getText('body').toJSON())
+      : stripLeadingNewlines(body ?? doc.getText('body').toJSON())
   const githubBodyText =
     githubParts === undefined
       ? undefined
@@ -391,6 +398,7 @@ export function useArticlePublishImport({
     bodyChanges: comparison?.bodyChanges ?? [],
     hasGithubChanges: comparison?.hasGithubChanges ?? false,
     hasBodyChanges: comparison?.hasBodyChanges ?? false,
+    hasBaseline: baselineContent !== undefined,
     checking: isReady && bodyComparison === undefined,
     imported,
     undoAvailable: undoState !== undefined,
