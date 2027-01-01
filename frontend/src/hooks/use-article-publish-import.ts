@@ -38,7 +38,11 @@ export function useArticlePublishImport({
   pullRequestUrl,
 }: {
   article: Article
-  /** Compares this body instead of the live one, so that typing does not rerun the comparison. */
+  /**
+   * Compared instead of the live body, so that typing does not rerun the
+   * comparison. `apply` overwrites edits made since, so do not call it once the
+   * live body differs.
+   */
   body?: string
   bodyContent: string | undefined
   client: SyncClientApi

@@ -25,7 +25,7 @@ type ArticleEditorImportNoticeProps = {
 
 type Snapshot = { article: Article; body: string }
 
-/** Tells the writer that the published article has changes the body lacks. */
+/** Tells the writer about changes on GitHub to a published article or an open pull request. */
 export function ArticleEditorImportNotice({
   article,
   articlePulls,
@@ -116,7 +116,7 @@ function Comparison({
     checkedAt,
   )
   const slug = original.exportSlug ?? ''
-  const { bodyExport } = useArticlePublishBody({
+  const { bodyExport, bodyError } = useArticlePublishBody({
     body: snapshot.body,
     format: destination.format,
   })
@@ -129,6 +129,12 @@ function Comparison({
     frontmatter,
     slug,
   })
+  const checkError = bodyError ?? remote.error
+  // A failed check looks the same on screen as finding no change.
+  useEffect(() => {
+    if (checkError !== undefined)
+      console.warn('Checking the destination for changes failed', checkError)
+  }, [checkError])
   const { comparison } = useArticlePublishComparison({
     bodyExport,
     format: destination.format,
