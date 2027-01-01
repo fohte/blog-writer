@@ -50,6 +50,8 @@ export function App() {
     canCreate,
     error,
     actionError,
+    duplicatingIds,
+    duplicateFailure,
     requiresAuthentication,
     createArticle,
     duplicateArticle,
@@ -191,6 +193,8 @@ export function App() {
       }}
       onCreateArticle={createArticle}
       onDuplicateArticle={duplicateArticle}
+      duplicatingIds={duplicatingIds}
+      duplicateFailure={duplicateFailure}
       onRestoreArticle={restoreArticle}
       onTrashArticle={trashArticle}
       onOpenArticle={(id) => {

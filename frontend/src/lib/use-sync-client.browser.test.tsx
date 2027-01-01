@@ -1,4 +1,4 @@
-import { errAsync, ok, okAsync } from 'neverthrow'
+import { err, errAsync, ok, okAsync, ResultAsync } from 'neverthrow'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
@@ -64,7 +64,8 @@ describe('useSyncClient', () => {
           .mockReturnValue(okAsync(article)),
         trashArticle: () => ok(undefined),
         restoreArticle: () => ok(undefined),
-        listArticles: () => [],
+        listArticles: () => [article],
+        getStatus: () => 'synced',
         getError: () => new SyncClientError('A sync error', undefined),
         requiresAuthentication: () => false,
         subscribe: (listener) => {
@@ -88,6 +89,7 @@ describe('useSyncClient', () => {
       const currentErrors = () => ({
         error: hook?.error,
         actionError: hook?.actionError,
+        duplicateFailure: hook?.duplicateFailure,
       })
 
       await act(() => {
@@ -111,16 +113,94 @@ describe('useSyncClient', () => {
       })
       const failed = {
         error: 'A sync error',
-        actionError: 'The article is not ready to copy',
+        actionError: undefined,
+        duplicateFailure: { id: article.id, title: article.title },
       }
       expect(readErrors()).toEqual({
         afterDuplicate: failed,
         afterSyncChange: failed,
-        afterNextAction: { error: 'A sync error', actionError: undefined },
+        afterNextAction: {
+          error: 'A sync error',
+          actionError: undefined,
+          duplicateFailure: undefined,
+        },
       })
       act(() => {
         root.unmount()
       })
     },
   )
+
+  it('tracks a pending copy once and reports only the latest failure', async () => {
+    let failCopy = () => {}
+    const duplicate = vi.fn<SyncClientApi['duplicateArticle']>(
+      () =>
+        new ResultAsync(
+          new Promise((resolve) => {
+            failCopy = () => {
+              resolve(err(new SyncClientError('Not ready', undefined)))
+            }
+          }),
+        ),
+    )
+    const client: Partial<SyncClientApi> = {
+      start: () => okAsync(undefined),
+      duplicateArticle: duplicate,
+      trashArticle: () =>
+        err(new SyncClientError('Could not trash', undefined)),
+      listArticles: () => [article],
+      getStatus: () => 'synced',
+      getError: () => undefined,
+      requiresAuthentication: () => false,
+      subscribe: () => () => true,
+      destroy: () => {},
+    }
+    createSyncClientMock.mockReturnValue(ok(client))
+    let hook: Hook | undefined
+    const Harness = () => {
+      hook = useSyncClient()
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    await act(() => {
+      root.render(<Harness />)
+      return Promise.resolve()
+    })
+    const read = () => ({
+      duplicatingIds: hook?.duplicatingIds,
+      actionError: hook?.actionError,
+      duplicateFailure: hook?.duplicateFailure,
+    })
+
+    act(() => {
+      hook?.duplicateArticle(article.id)
+    })
+    act(() => {
+      hook?.duplicateArticle(article.id)
+      hook?.trashArticle(article.id)
+    })
+    const pending = { calls: duplicate.mock.calls.length, ...read() }
+    await act(() => {
+      failCopy()
+      return Promise.resolve()
+    })
+
+    const readResult = () => ({ pending, failed: read() })
+    expect(readResult()).toEqual({
+      pending: {
+        calls: 1,
+        duplicatingIds: [article.id],
+        actionError: 'Could not trash',
+        duplicateFailure: undefined,
+      },
+      failed: {
+        duplicatingIds: [],
+        actionError: undefined,
+        duplicateFailure: { id: article.id, title: article.title },
+      },
+    })
+    act(() => {
+      root.unmount()
+    })
+  })
 })
