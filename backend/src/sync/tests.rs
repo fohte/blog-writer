@@ -1,7 +1,7 @@
 use std::{collections::HashMap, error::Error, time::Duration};
 
 use axum::Router;
-use futures_util::SinkExt;
+use futures_util::{SinkExt, StreamExt};
 use indoc::indoc;
 use sqlx::{AnyPool, ConnectOptions, Row, postgres::PgPool, sqlite::SqlitePool};
 use tokio::{net::TcpListener, time::timeout};
@@ -1277,6 +1277,57 @@ async fn does_not_store_empty_updates(pool: AnyPool) -> TestResult {
     Ok(())
 }
 
+/// Sends an edit and then a step 1 without waiting in between, and tells whether
+/// the step 1 was replied to before the connection closed.
+async fn send_edit_then_step_1(client: &mut Client, doc: &Doc) -> TestResult<bool> {
+    let update = create_text_update(doc, 0, "draft");
+    for message in [
+        SyncMessage::Update(update),
+        SyncMessage::SyncStep1(doc.transact().state_vector()),
+    ] {
+        let frame = protocol::encode_message(&YMessage::Sync(message));
+        client.send(ClientMessage::Binary(frame.into())).await?;
+    }
+    loop {
+        match timeout(Duration::from_secs(5), client.next()).await? {
+            Some(Ok(ClientMessage::Binary(data))) => {
+                if protocol::decode_messages(&data)?
+                    .iter()
+                    .any(|message| matches!(message, YMessage::Sync(SyncMessage::SyncStep2(_))))
+                {
+                    return Ok(true);
+                }
+            }
+            Some(Ok(_)) => {}
+            Some(Err(_)) | None => return Ok(false),
+        }
+    }
+}
+
+// Clients treat the reply to a step 1 as proof that their earlier edits are stored.
+async fn stores_edits_before_replying_to_a_later_step_1(pool: AnyPool) -> TestResult {
+    let server = start_server(pool.clone()).await?;
+    let (mut client, doc) = open_client(&server, "ordered-document").await?;
+    let replied = send_edit_then_step_1(&mut client, &doc).await?;
+    let updates = count_updates(&pool, "ordered-document").await?;
+    client.close(None).await?;
+    server.server.task.abort();
+
+    assert_eq!((replied, updates), (true, 1));
+    Ok(())
+}
+
+async fn closes_without_replying_when_an_edit_cannot_be_stored(pool: AnyPool) -> TestResult {
+    let server = start_server(pool.clone()).await?;
+    let (mut client, doc) = open_client(&server, "unstorable-document").await?;
+    pool.close().await;
+    let replied = send_edit_then_step_1(&mut client, &doc).await?;
+    server.server.task.abort();
+
+    assert!(!replied);
+    Ok(())
+}
+
 async fn does_not_store_repeated_deletions(pool: AnyPool) -> TestResult {
     let mut server = start_server(pool.clone()).await?;
     let document = server.sync.open_document("deleted-document").await?;
@@ -1530,4 +1581,28 @@ async fn broadcasts_server_side_updates_from_postgres(pool: PgPool) -> TestResul
 async fn broadcasts_server_side_updates_from_sqlite(pool: SqlitePool) -> TestResult {
     let url = pool.connect_options().to_url_lossy().to_string();
     forwards_server_side_updates(any_pool(&url).await?).await
+}
+
+#[sqlx::test]
+async fn stores_edits_before_replying_over_postgres(pool: PgPool) -> TestResult {
+    let url = pool.connect_options().to_url_lossy().to_string();
+    stores_edits_before_replying_to_a_later_step_1(any_pool(&url).await?).await
+}
+
+#[sqlx::test]
+async fn stores_edits_before_replying_over_sqlite(pool: SqlitePool) -> TestResult {
+    let url = pool.connect_options().to_url_lossy().to_string();
+    stores_edits_before_replying_to_a_later_step_1(any_pool(&url).await?).await
+}
+
+#[sqlx::test]
+async fn closes_when_an_edit_cannot_be_stored_in_postgres(pool: PgPool) -> TestResult {
+    let url = pool.connect_options().to_url_lossy().to_string();
+    closes_without_replying_when_an_edit_cannot_be_stored(any_pool(&url).await?).await
+}
+
+#[sqlx::test]
+async fn closes_when_an_edit_cannot_be_stored_in_sqlite(pool: SqlitePool) -> TestResult {
+    let url = pool.connect_options().to_url_lossy().to_string();
+    closes_without_replying_when_an_edit_cannot_be_stored(any_pool(&url).await?).await
 }

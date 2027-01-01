@@ -7,6 +7,7 @@ import { clearResearch } from '#article/sources'
 import { clearTitleProposals } from '#article/title-proposals'
 import type { SyncDocument } from '#lib/sync-client-document'
 import { SyncClientError } from '#lib/sync-client-errors'
+import { isOnDevice } from '#lib/sync-client-local-article'
 
 export const notReadyToCopy = (id: string) =>
   new SyncClientError('The article is not ready to copy', new Error(id))
@@ -27,15 +28,12 @@ const settle = (document: SyncDocument) =>
 /**
  * Returns a writer copying the source's content, without research, proposals or
  * sharing history, into a new document. Waits until the source settles, and errs
- * if it is not synced and this device holds nothing of it.
+ * if this tab never synced it and it is not on this device.
  */
 export const prepareArticleCopy = (id: string, source: SyncDocument) =>
   ResultAsync.fromSafePromise(settle(source)).andThen(() => {
-    // An empty state vector means this device never received anything to copy.
-    if (
-      source.status !== 'synced' &&
-      Y.decodeStateVector(Y.encodeStateVector(source.doc)).size === 0
-    )
+    // What this tab received has no record until the server confirms it.
+    if (source.syncedAt === undefined && !isOnDevice(id))
       return err(notReadyToCopy(id))
     return ok((copy: Y.Doc) => {
       Y.applyUpdate(copy, Y.encodeStateAsUpdate(source.doc))

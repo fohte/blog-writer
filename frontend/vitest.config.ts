@@ -28,6 +28,7 @@ export default mergeConfig(
         'src/outline/outline-editor.test-support.test.tsx',
         'src/editor/__tests__/markdown-editor-setup.test.tsx',
         'src/test-support/browser.test-support.test.ts',
+        'src/test-support/local-storage.test-support.test.ts',
       ],
       projects: [
         {
@@ -43,6 +44,7 @@ export default mergeConfig(
               'src/outline/outline-editor.test-support.test.tsx',
               'src/editor/__tests__/markdown-editor-setup.test.tsx',
               'src/test-support/browser.test-support.test.ts',
+              'src/test-support/local-storage.test-support.test.ts',
             ],
           },
         },

@@ -6,6 +6,11 @@ import * as Y from 'yjs'
 import { observeMoveConflicts } from '#article/move-conflicts'
 import type { SyncClientOptions, SyncState } from '#lib/sync-client'
 import { SyncClientError, toSyncClientError } from '#lib/sync-client-errors'
+import { trackLocalArticle } from '#lib/sync-client-local-article'
+import {
+  type BeginSaveCheck,
+  checkSavedOnConnect,
+} from '#lib/sync-client-save-check'
 
 const ARTICLE_INDEX_DOC_ID = 'article-index'
 
@@ -65,8 +70,10 @@ export const createWebsocketConnection = (
   url: string,
   docId: string,
   doc: Y.Doc,
+  beginSaveCheck?: BeginSaveCheck,
 ): WebsocketConnection => {
   const provider = new WebsocketProvider(url, docId, doc)
+  if (beginSaveCheck) checkSavedOnConnect(provider, beginSaveCheck)
   return {
     get synced() {
       return provider.synced
@@ -110,18 +117,25 @@ export const buildSyncDocument = (options: SyncClientOptions, docId: string) =>
         return err(persistenceResult.error)
       }
 
-      const documentResult = Result.fromThrowable(
-        () =>
-          makeSyncDocument(
-            doc,
-            persistenceResult.value,
-            () =>
-              options.createWebsocketProvider(createWebsocketUrl(), docId, doc),
-            stopObservingMoveConflicts,
-            options.now,
-          ),
-        toSyncClientError,
-      )()
+      const documentResult = Result.fromThrowable(() => {
+        const beginSaveCheck =
+          docId === ARTICLE_INDEX_DOC_ID
+            ? undefined
+            : trackLocalArticle(docId, doc, persistenceResult.value)
+        return makeSyncDocument(
+          doc,
+          persistenceResult.value,
+          () =>
+            options.createWebsocketProvider(
+              createWebsocketUrl(),
+              docId,
+              doc,
+              beginSaveCheck,
+            ),
+          stopObservingMoveConflicts,
+          options.now,
+        )
+      }, toSyncClientError)()
       if (documentResult.isErr()) {
         stopObservingMoveConflicts()
         doc.destroy()

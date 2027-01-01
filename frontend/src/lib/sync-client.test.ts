@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
 
 import { TRASH_RETENTION_MS } from '#article/constants'
@@ -15,6 +15,7 @@ import {
 } from '#article/index'
 import type { Article, SyncClientOptions } from '#lib/sync-client'
 import { createSyncClient } from '#lib/sync-client'
+import { createMemoryStorage } from '#test-support/local-storage.test-support.test'
 
 function seedEvidence(
   doc: Y.Doc,
@@ -262,6 +263,10 @@ const createFixture = (
     },
   }
 }
+
+beforeEach(() => {
+  vi.stubGlobal('localStorage', createMemoryStorage())
+})
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -886,10 +891,13 @@ describe('createSyncClient', () => {
     },
   )
 
-  it('duplicates an article from its local copy while offline', async () => {
+  it.each([
+    ['a body', 'A paragraph.\n'],
+    ['only a title', ''],
+  ])('duplicates an offline article holding %s', async (_name, body) => {
     const { client, providers, setArticleId } = createFixture()
     const article = client.createArticle()._unsafeUnwrap()
-    setBody(client.openDocument(article.id)._unsafeUnwrap(), 'A paragraph.\n')
+    if (body) setBody(client.openDocument(article.id)._unsafeUnwrap(), body)
     await Promise.resolve()
     providers.at(-1)?.emitConnectionClose()
     const copyId = '018f0000-0000-7000-8000-000000000003'
@@ -907,7 +915,7 @@ describe('createSyncClient', () => {
         createdAt: article.createdAt,
         title: 'Untitled article のコピー',
       },
-      copiedBody: 'A paragraph.\n',
+      copiedBody: body,
     })
     client.destroy()
   })

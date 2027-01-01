@@ -21,6 +21,8 @@ import {
 } from '#lib/sync-client-document'
 import { notReadyToCopy, prepareArticleCopy } from '#lib/sync-client-duplicate'
 import { SyncClientError, toSyncClientError } from '#lib/sync-client-errors'
+import { markUnsent } from '#lib/sync-client-local-article'
+import type { BeginSaveCheck } from '#lib/sync-client-save-check'
 import {
   lastSharedArticleOrigin,
   recordSharedArticle as recordSharedArticleInDocument,
@@ -70,6 +72,7 @@ export type SyncClientOptions = {
     url: string,
     docId: string,
     doc: Y.Doc,
+    beginSaveCheck?: BeginSaveCheck,
   ) => WebsocketConnection
   createArticleId: () => string
   now: () => number
@@ -357,6 +360,8 @@ class SyncClient implements SyncClientApi {
       this.openDocument(article.id).andThen((doc) =>
         Result.fromThrowable(() => {
           initialize?.(doc)
+          // A new article can be empty, and a copy is not a local transaction.
+          markUnsent(article.id)
           const entry = new Y.Map<unknown>()
           entry.set('createdAt', article.createdAt)
           entry.set('title', article.title)
