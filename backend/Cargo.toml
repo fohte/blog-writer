@@ -27,7 +27,7 @@ image = { version = "=0.25.10", default-features = false, features = ["gif", "jp
 webp = { version = "=0.3.1", default-features = false }
 unicode-normalization = "=0.1.26"
 dom_smoothie = "=0.19.0"
-pdf_oxide = { version = "=0.3.80", default-features = false }
+pdf_oxide = { version = "=0.3.81", default-features = false }
 pulldown-cmark = { version = "=0.13.6", default-features = false }
 sqlx = { version = "=0.9.1", default-features = false, features = ["any", "macros", "migrate", "postgres", "runtime-tokio", "sqlite-bundled", "sqlx-toml", "tls-rustls"] }
 yrs = { version = "=0.28.2", features = ["sync"] }
