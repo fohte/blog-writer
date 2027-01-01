@@ -331,4 +331,182 @@ describe('compareArticlePublishImport', () => {
       ],
     })
   })
+
+  it('keeps an article-only paragraph when GitHub changed only frontmatter', async () => {
+    const comparison = await compareArticlePublishImport({
+      baselineContent: [
+        '---',
+        'title: "A fictional title"',
+        'summary: "An earlier summary"',
+        '---',
+        '',
+        'A first fictional paragraph.',
+        '',
+        'A second fictional paragraph.',
+      ].join('\n'),
+      bodyContent: [
+        '---',
+        'title: "A fictional title"',
+        'summary: "An earlier summary"',
+        '---',
+        '',
+        'A first fictional paragraph.',
+        '',
+        'A second fictional paragraph.',
+        '',
+        'An article-only fictional paragraph.',
+      ].join('\n'),
+      githubContent: [
+        '---',
+        'title: "A fictional title"',
+        'summary: "A GitHub summary"',
+        '---',
+        '',
+        'A first fictional paragraph.',
+        '',
+        'A second fictional paragraph.',
+      ].join('\n'),
+      format: 'markdown',
+      fields,
+      title: 'A fictional title',
+      titleIsTemplate: false,
+    })
+
+    expect(comparison.buildImport({})).toEqual({
+      frontmatter: [
+        'title: "A fictional title"',
+        'summary: "A GitHub summary"',
+      ].join('\n'),
+      body: [
+        'A first fictional paragraph.',
+        '',
+        'A second fictional paragraph.',
+        '',
+        'An article-only fictional paragraph.',
+      ].join('\n'),
+      title: undefined,
+    })
+  })
+
+  it('merges separate block edits and uses the chosen side for a block conflict', async () => {
+    const comparison = await compareArticlePublishImport({
+      baselineContent: [
+        '---',
+        'title: "A fictional title"',
+        '---',
+        '',
+        'An earlier first paragraph.',
+        '',
+        'An earlier second paragraph.',
+      ].join('\n'),
+      bodyContent: [
+        '---',
+        'title: "A fictional title"',
+        '---',
+        '',
+        'An article first paragraph.',
+        '',
+        'An earlier second paragraph.',
+      ].join('\n'),
+      githubContent: [
+        '---',
+        'title: "A fictional title"',
+        '---',
+        '',
+        'An earlier first paragraph.',
+        '',
+        'A GitHub second paragraph.',
+      ].join('\n'),
+      format: 'markdown',
+      fields,
+      title: 'A fictional title',
+      titleIsTemplate: false,
+    })
+
+    expect(comparison.buildImport({})).toEqual({
+      frontmatter: 'title: "A fictional title"',
+      body: [
+        'An article first paragraph.',
+        '',
+        'A GitHub second paragraph.',
+      ].join('\n'),
+      title: undefined,
+    })
+  })
+
+  it('requires an explicit side for a conflicting block edit', async () => {
+    const comparison = await compareArticlePublishImport({
+      baselineContent: [
+        '---',
+        'title: "A fictional title"',
+        '---',
+        '',
+        'An earlier fictional paragraph.',
+      ].join('\n'),
+      bodyContent: [
+        '---',
+        'title: "A fictional title"',
+        '---',
+        '',
+        'An article fictional paragraph.',
+      ].join('\n'),
+      githubContent: [
+        '---',
+        'title: "A fictional title"',
+        '---',
+        '',
+        'A GitHub fictional paragraph.',
+      ].join('\n'),
+      format: 'markdown',
+      fields,
+      title: 'A fictional title',
+      titleIsTemplate: false,
+    })
+
+    expect(
+      comparisonState(comparison, [
+        {},
+        { 'body:0': 'body' },
+        { 'body:0': 'github' },
+      ]),
+    ).toEqual({
+      changes: [
+        {
+          id: 'body:0',
+          label: '本文',
+          kind: 'body',
+          githubValue: 'A GitHub fictional paragraph.',
+          bodyValue: 'An article fictional paragraph.',
+          conflict: true,
+        },
+      ],
+      hasGithubChanges: true,
+      hasBodyChanges: true,
+      bodyChanges: [
+        {
+          id: 'body:content:0',
+          label: '本文',
+          kind: 'body',
+          githubValue: 'An earlier fictional paragraph.',
+          bodyValue: 'An article fictional paragraph.',
+          conflict: true,
+        },
+      ],
+      canImport: false,
+      unresolvedCount: 1,
+      imports: [
+        undefined,
+        {
+          frontmatter: 'title: "A fictional title"',
+          body: 'An article fictional paragraph.',
+          title: undefined,
+        },
+        {
+          frontmatter: 'title: "A fictional title"',
+          body: 'A GitHub fictional paragraph.',
+          title: undefined,
+        },
+      ],
+    })
+  })
 })

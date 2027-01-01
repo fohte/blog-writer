@@ -418,7 +418,12 @@ export function ArticlePublishContainer({
           void remote.refresh()
         }
       }}
-      onImportUndo={publishImport.undo}
+      onImportUndo={() => {
+        const restored = publishImport.undo()
+        if (restored === undefined) return
+        frontmatterPersisted.current = restored.frontmatter !== undefined
+        setFrontmatter(restored.editorFrontmatter)
+      }}
       onStartPublication={() => void publication.start()}
       onRetry={() => void remote.refresh()}
       onSlugChange={(value) => {

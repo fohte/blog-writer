@@ -2,9 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as Y from 'yjs'
 
 import {
+  splitArticleContent,
+  stripLeadingNewlines,
+} from '#article/article-content-parts'
+import {
   type ArticlePublishImportChoice,
-  compareArticlePublishImport,
+  compareArticlePublishImportWithBody,
 } from '#article/article-publish-import'
+import { compareArticlePublishBodies } from '#article/article-publish-import/body'
 import { diff } from '#editor/text-diff'
 import type { Article, SyncClientApi } from '#lib/sync-client'
 
@@ -14,6 +19,7 @@ type UndoState = {
   manager: Y.UndoManager
   title: string
   frontmatter: string | undefined
+  frontmatterEditorValue: string
   expectedTitle: string
   expectedFrontmatter: string
 }
@@ -54,41 +60,106 @@ export function useArticlePublishImport({
     format !== undefined &&
     bodyContent !== undefined &&
     githubContent != null
-  const [comparisonState, setComparisonState] = useState<{
-    signature: string
-    value: Awaited<ReturnType<typeof compareArticlePublishImport>>
+  const bodyParts =
+    bodyContent === undefined ? undefined : splitArticleContent(bodyContent)
+  const githubParts =
+    githubContent == null ? undefined : splitArticleContent(githubContent)
+  const baselineParts =
+    baselineContent === undefined
+      ? undefined
+      : splitArticleContent(baselineContent)
+  const bodyText =
+    bodyParts === undefined ? undefined : stripLeadingNewlines(bodyParts.body)
+  const githubBodyText =
+    githubParts === undefined
+      ? undefined
+      : stripLeadingNewlines(githubParts.body)
+  const baselineBodyText =
+    baselineParts === undefined
+      ? undefined
+      : stripLeadingNewlines(baselineParts.body)
+  const bodyComparisonInput = useMemo(() => {
+    if (
+      bodyText === undefined ||
+      githubBodyText === undefined ||
+      format === undefined
+    ) {
+      return undefined
+    }
+    return {
+      baselineBody: baselineBodyText,
+      body: bodyText,
+      format,
+      githubBody: githubBodyText,
+    }
+  }, [baselineBodyText, bodyText, format, githubBodyText])
+  const bodyComparisonPromise = useMemo(
+    () =>
+      bodyComparisonInput === undefined
+        ? undefined
+        : compareArticlePublishBodies(bodyComparisonInput),
+    [bodyComparisonInput],
+  )
+  const [bodyComparisonState, setBodyComparisonState] = useState<{
+    input: NonNullable<typeof bodyComparisonInput>
+    value: Awaited<ReturnType<typeof compareArticlePublishBodies>>
   }>()
   const [choices, setChoices] = useState<
     Record<string, ArticlePublishImportChoice | undefined>
   >({})
   const [expandedIds, setExpandedIds] = useState<string[]>([])
-  const [imported, setImported] = useState(false)
+  const [importedSource, setImportedSource] = useState<
+    { key: string; githubContent: string } | undefined
+  >()
   const [undoState, setUndoState] = useState<UndoState>()
   const undoStateRef = useRef<UndoState | undefined>(undefined)
   const expectedSettingsObservedRef = useRef(false)
   const undoingRef = useRef(false)
   const [error, setError] = useState<string>()
-  const signature = useMemo(
-    () =>
-      JSON.stringify([
+  const bodyComparison =
+    bodyComparisonState !== undefined &&
+    bodyComparisonState.input === bodyComparisonInput
+      ? bodyComparisonState.value
+      : undefined
+  const comparison = useMemo(() => {
+    if (
+      bodyComparison === undefined ||
+      bodyContent === undefined ||
+      githubContent == null ||
+      format === undefined
+    ) {
+      return undefined
+    }
+    return compareArticlePublishImportWithBody(
+      {
         baselineContent,
         bodyContent,
         githubContent,
         format,
-        article.title,
-        frontmatterTemplate,
-      ]),
-    [
-      article.title,
-      baselineContent,
-      bodyContent,
-      format,
-      frontmatterTemplate,
-      githubContent,
-    ],
-  )
-  const comparison =
-    comparisonState?.signature === signature ? comparisonState.value : undefined
+        fields,
+        title: article.title,
+        titleIsTemplate: /^title:[ \t]*\{\{ title \}\}/m.test(
+          frontmatterTemplate,
+        ),
+      },
+      bodyComparison,
+    )
+  }, [
+    article.title,
+    baselineContent,
+    bodyComparison,
+    bodyContent,
+    fields,
+    format,
+    frontmatterTemplate,
+    githubContent,
+  ])
+  const imported =
+    key !== undefined &&
+    githubContent !== undefined &&
+    githubContent !== null &&
+    importedSource?.key === key &&
+    importedSource.githubContent === githubContent
 
   const clearUndo = useCallback(() => {
     const state = undoStateRef.current
@@ -100,36 +171,46 @@ export function useArticlePublishImport({
   }, [])
 
   useEffect(() => {
-    if (!isReady) return
+    if (
+      importedSource === undefined ||
+      (importedSource.key === key &&
+        importedSource.githubContent === githubContent)
+    ) {
+      return
+    }
+    clearUndo()
+    setImportedSource(undefined)
+  }, [clearUndo, githubContent, importedSource, key])
+
+  useEffect(() => {
+    if (
+      bodyComparisonPromise === undefined ||
+      bodyComparisonInput === undefined
+    ) {
+      setBodyComparisonState(undefined)
+      return
+    }
     let cancelled = false
-    setComparisonState(undefined)
+    setBodyComparisonState(undefined)
     setChoices({})
-    void compareArticlePublishImport({
-      baselineContent,
-      bodyContent,
-      githubContent,
-      format,
-      fields,
-      title: article.title,
-      titleIsTemplate: /^title:[ \t]*\{\{ title \}\}/m.test(
-        frontmatterTemplate,
-      ),
-    }).then((value) => {
-      if (!cancelled) setComparisonState({ signature, value })
+    void bodyComparisonPromise.then((value) => {
+      if (!cancelled)
+        setBodyComparisonState({ input: bodyComparisonInput, value })
     })
     return () => {
       cancelled = true
     }
+  }, [bodyComparisonInput, bodyComparisonPromise])
+
+  useEffect(() => {
+    setChoices((current) => (Object.keys(current).length === 0 ? current : {}))
   }, [
     article.title,
-    baselineContent,
-    bodyContent,
+    baselineParts?.frontmatter,
+    bodyParts?.frontmatter,
     fields,
-    format,
     frontmatterTemplate,
-    githubContent,
-    isReady,
-    signature,
+    githubParts?.frontmatter,
   ])
 
   useEffect(() => {
@@ -165,6 +246,7 @@ export function useArticlePublishImport({
 
   const choose = useCallback(
     (id: string, choice: ArticlePublishImportChoice) => {
+      setError(undefined)
       setChoices((current) => ({ ...current, [id]: choice }))
     },
     [],
@@ -186,7 +268,12 @@ export function useArticlePublishImport({
     )
       return false
     const importedContent = comparison.buildImport(choices)
-    if (importedContent === undefined) return false
+    if (importedContent === undefined) {
+      setError(
+        '公開先の frontmatter を読み取れないため、変更を取り込めません。',
+      )
+      return false
+    }
     const { frontmatter, body: nextBody, title: nextTitle } = importedContent
     const previousTitle = article.title
     const previousFrontmatter = article.exportFrontmatter
@@ -223,6 +310,7 @@ export function useArticlePublishImport({
       manager,
       title: previousTitle,
       frontmatter: previousFrontmatter,
+      frontmatterEditorValue: frontmatterTemplate,
       expectedTitle: nextTitle ?? previousTitle,
       expectedFrontmatter: frontmatter,
     }
@@ -237,7 +325,7 @@ export function useArticlePublishImport({
       records.set(key, githubContent)
     }, importOrigin)
     setUndoState(undo)
-    setImported(true)
+    setImportedSource({ key, githubContent })
     setError(undefined)
     return true
   }, [
@@ -256,7 +344,7 @@ export function useArticlePublishImport({
 
   const undo = useCallback(() => {
     const state = undoStateRef.current
-    if (state === undefined) return
+    if (state === undefined) return undefined
     undoingRef.current = true
     state.manager.undo()
     const titleResult = client.updateArticleTitle(article.id, state.title)
@@ -280,8 +368,13 @@ export function useArticlePublishImport({
     state.manager.destroy()
     undoingRef.current = false
     setUndoState(undefined)
-    setImported(false)
+    setImportedSource(undefined)
     setChoices({})
+    setError(undefined)
+    return {
+      frontmatter: state.frontmatter,
+      editorFrontmatter: state.frontmatterEditorValue,
+    }
   }, [article.id, client])
 
   const canImport =
@@ -294,7 +387,7 @@ export function useArticlePublishImport({
     bodyChanges: comparison?.bodyChanges ?? [],
     hasGithubChanges: comparison?.hasGithubChanges ?? false,
     hasBodyChanges: comparison?.hasBodyChanges ?? false,
-    checking: isReady && comparison === undefined,
+    checking: isReady && bodyComparison === undefined,
     imported,
     undoAvailable: undoState !== undefined,
     error,

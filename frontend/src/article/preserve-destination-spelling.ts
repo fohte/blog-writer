@@ -1,67 +1,13 @@
 import { isMap, isScalar, parseDocument } from 'yaml'
 
+import {
+  getArticleContentBlocks,
+  splitArticleContent,
+} from '#article/article-content-parts'
 import { exportArticleBody } from '#article/export'
-import { markdownParser } from '#markdown/parser'
-
-type Block = {
-  from: number
-  to: number
-  contentFrom: number
-  contentTo: number
-}
-type ContentParts = {
-  frontmatter: string | undefined
-  body: string
-  frontmatterPrefix: string
-  frontmatterSuffix: string
-}
-
-function splitContent(content: string): ContentParts {
-  const match =
-    /^---[ \t]*\r?\n([\s\S]*?)(\r?\n)?(^---[ \t]*)(?:\r?\n|$)/m.exec(content)
-  if (match === null || match.index !== 0) {
-    return {
-      frontmatter: undefined,
-      body: content,
-      frontmatterPrefix: '',
-      frontmatterSuffix: '',
-    }
-  }
-  const openingEnd = content.indexOf('\n') + 1
-  const closingStart = match[0].lastIndexOf(match[3] ?? '')
-  const frontmatterSuffixStart =
-    match.index + closingStart - (match[2]?.length ?? 0)
-  return {
-    frontmatter: match[1],
-    body: content.slice(match[0].length),
-    frontmatterPrefix: content.slice(0, openingEnd),
-    frontmatterSuffix: match[0].slice(frontmatterSuffixStart),
-  }
-}
 
 function getLeadingNewlines(body: string): string {
   return /^(?:\r?\n)*/.exec(body)?.[0] ?? ''
-}
-
-function getBlocks(source: string): Block[] {
-  const blocks: Block[] = []
-  let previousTo = 0
-  let node = markdownParser.parse(source).topNode.firstChild
-  while (node !== null) {
-    blocks.push({
-      from: previousTo,
-      to: node.to,
-      contentFrom: node.from,
-      contentTo: node.to,
-    })
-    previousTo = node.to
-    node = node.nextSibling
-  }
-  if (blocks.length > 0) {
-    const last = blocks.at(-1)
-    if (last !== undefined) last.to = source.length
-  }
-  return blocks
 }
 
 function preserveMatchingBlockSpelling(
@@ -69,9 +15,9 @@ function preserveMatchingBlockSpelling(
   convertedRemoteBody: string,
   remoteBody: string,
 ): string | undefined {
-  const exportedBlocks = getBlocks(exportedBody)
-  const convertedRemoteBlocks = getBlocks(convertedRemoteBody)
-  const remoteBlocks = getBlocks(remoteBody)
+  const exportedBlocks = getArticleContentBlocks(exportedBody)
+  const convertedRemoteBlocks = getArticleContentBlocks(convertedRemoteBody)
+  const remoteBlocks = getArticleContentBlocks(remoteBody)
   if (remoteBlocks.length !== convertedRemoteBlocks.length) {
     return undefined
   }
@@ -121,8 +67,8 @@ function preserveMatchingBlockSpelling(
 }
 
 function hasSameBlockContent(left: string, right: string): boolean {
-  const leftBlocks = getBlocks(left)
-  const rightBlocks = getBlocks(right)
+  const leftBlocks = getArticleContentBlocks(left)
+  const rightBlocks = getArticleContentBlocks(right)
   return (
     leftBlocks.length === rightBlocks.length &&
     leftBlocks.every((leftBlock, index) => {
@@ -150,7 +96,7 @@ export async function preserveMdxBodySpelling(
   exportedBody: string,
   remoteContent: string,
 ): Promise<string> {
-  const remoteBody = splitContent(remoteContent).body
+  const remoteBody = splitArticleContent(remoteContent).body
   const leadingNewlines = getLeadingNewlines(remoteBody)
   const bodyWithSeparator = `${leadingNewlines}${exportedBody}`
   const convertedRemoteBody = await normalizeBodyForComparison(remoteBody)
@@ -268,8 +214,8 @@ export function preserveDestinationSpelling(
   remoteContent: string,
   preservedBody?: string,
 ): string {
-  const exportedParts = splitContent(exportedContent)
-  const remoteParts = splitContent(remoteContent)
+  const exportedParts = splitArticleContent(exportedContent)
+  const remoteParts = splitArticleContent(remoteContent)
   const remoteLeadingNewlines =
     remoteParts.frontmatter === undefined
       ? getLeadingNewlines(exportedParts.body)
