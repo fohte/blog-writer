@@ -101,7 +101,7 @@ export function ArticleEditorView({
   articleId,
   title,
   published = false,
-  slugLocked = false,
+  slugLocked = published,
   publicationStatus,
   publicationFailure,
   doc,

@@ -97,7 +97,7 @@ function render({
   title = 'Old title',
   slug,
   published = false,
-  slugLocked = false,
+  slugLocked,
   publicationStatus,
   noDocument = false,
   initialOutlineMode = false,
@@ -1909,7 +1909,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
     writeTitleProposal('pair', { replacement: 'new-title' })
     writeSlugProposal('pair', { replacement: 'new-slug' })
     writeSlugProposal('slug-only', { replacement: 'other-slug' })
-    render({ slug: 'old-slug', published: true, slugLocked: true })
+    render({ slug: 'old-slug', published: true })
 
     const slugRow = host.querySelector('.editor-slug-text')?.textContent
     await openFromInput()
@@ -1941,7 +1941,6 @@ describe('slug and paired metadata suggestions in the article editor', () => {
       saves: false,
       slug: 'old-slug',
       published: true,
-      slugLocked: true,
     })
 
     await openFromInput()
@@ -1964,7 +1963,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
   it('rejects the hidden slug when a published title and slug pair is rejected', async () => {
     writeTitleProposal('pair', { replacement: 'new-title' })
     writeSlugProposal('pair', { replacement: 'new-slug' })
-    render({ slug: 'old-slug', published: true, slugLocked: true })
+    render({ slug: 'old-slug', published: true })
 
     await openFromInput()
     await vi.waitFor(() => {

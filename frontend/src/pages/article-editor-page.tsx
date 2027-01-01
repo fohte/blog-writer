@@ -32,7 +32,7 @@ type ArticleEditorPageProps = {
 export function ArticleEditorPage({
   article,
   published = false,
-  slugLocked = published,
+  slugLocked,
   publicationStatus,
   publicationFailure,
   client,
