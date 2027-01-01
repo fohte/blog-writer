@@ -85,6 +85,31 @@ describe('compareArticlePublishBodies', () => {
     })
   })
 
+  it('omits an article change when both sides have the same edited blocks', async () => {
+    const baselineBody = blocks([
+      'A fictional first paragraph.',
+      'A fictional second paragraph.',
+      'A fictional third paragraph.',
+    ])
+    const sharedEditBody = blocks([
+      'An edited fictional first paragraph.',
+      'An edited fictional second paragraph.',
+      'A fictional third paragraph.',
+    ])
+    const comparison = await compareArticlePublishBodies({
+      baselineBody,
+      body: sharedEditBody,
+      format: 'markdown',
+      githubBody: sharedEditBody,
+    })
+
+    expect(bodyComparisonState(comparison)).toEqual({
+      bodies: [sharedEditBody],
+      changes: [],
+      bodyChanges: [],
+    })
+  })
+
   it.each([
     {
       name: 'a GitHub edit precedes an article-retained block',
@@ -162,6 +187,75 @@ describe('compareArticlePublishBodies', () => {
         'A fictional first paragraph.',
         '',
         'A GitHub-edited second paragraph.',
+      ].join('\n'),
+    },
+    {
+      name: 'an article summary keeps a blank line before a retained list',
+      baselineBody: 'A fictional introduction.\n- a fictional list item',
+      body: [
+        'A fictional introduction.',
+        '',
+        'An article-only summary.',
+        '',
+        '- a fictional list item',
+      ].join('\n'),
+      githubBody: 'A GitHub-edited introduction.\n- a fictional list item',
+      expectedBody: [
+        'A GitHub-edited introduction.',
+        '',
+        'An article-only summary.',
+        '',
+        '- a fictional list item',
+      ].join('\n'),
+    },
+    {
+      name: 'an article paragraph keeps a blank line before a retained heading',
+      baselineBody: '- a fictional list item\n## A fictional next heading',
+      body: [
+        '- a fictional list item',
+        '',
+        'An article-only next paragraph.',
+      ].join('\n'),
+      githubBody:
+        '- a GitHub-edited fictional list item\n## A fictional next heading',
+      expectedBody: [
+        '- a GitHub-edited fictional list item',
+        '',
+        'An article-only next paragraph.',
+      ].join('\n'),
+    },
+    {
+      name: 'an inserted summary keeps blank lines beside a code fence',
+      baselineBody: [
+        'A fictional introduction.',
+        '',
+        '```text',
+        'A fictional code sample.',
+        '```',
+      ].join('\n'),
+      body: [
+        'A fictional introduction.',
+        '',
+        'An article-only summary.',
+        '',
+        '```text',
+        'A fictional code sample.',
+        '```',
+      ].join('\n'),
+      githubBody: [
+        'A fictional introduction.',
+        '```text',
+        'A fictional code sample.',
+        '```',
+      ].join('\n'),
+      expectedBody: [
+        'A fictional introduction.',
+        '',
+        'An article-only summary.',
+        '',
+        '```text',
+        'A fictional code sample.',
+        '```',
       ].join('\n'),
     },
   ])('keeps source spacing for $name', async (example) => {

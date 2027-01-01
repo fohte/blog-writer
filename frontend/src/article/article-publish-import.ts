@@ -17,6 +17,7 @@ import {
   renderedValue,
   sameValue,
   topLevelFieldLabel,
+  trailingDocumentCommentKey,
   withFieldValueData,
 } from '#article/article-publish-import/frontmatter'
 import type {
@@ -119,6 +120,38 @@ function compareFrontmatter({
       key === 'date' ? commentsOnlyValue(bodyValue) : bodyValue
     const comparableBaselineValue =
       key === 'date' ? commentsOnlyValue(baselineValue) : baselineValue
+    if (key === trailingDocumentCommentKey) {
+      const change = makeFieldChange(
+        'frontmatter:document-comment',
+        'YAML',
+        'frontmatter',
+        comparableGithubValue,
+        comparableBodyValue,
+        comparableBaselineValue,
+        hasBaseline,
+      )
+      if (change !== undefined) changes.push(change)
+      const decision = getImportDecision(
+        comparableGithubValue,
+        comparableBodyValue,
+        comparableBaselineValue,
+        hasBaseline,
+      )
+      if (
+        decision.bodyChanged &&
+        !sameValue(comparableGithubValue, comparableBodyValue)
+      ) {
+        bodyChanges.push({
+          id: 'body:frontmatter:document-comment',
+          label: 'YAML',
+          kind: 'frontmatter',
+          githubValue: renderedValue(comparableBaselineValue),
+          bodyValue: renderedValue(comparableBodyValue),
+          conflict: decision.conflict,
+        })
+      }
+      continue
+    }
     if (titleIsTemplate && key === 'title') {
       const githubData = fieldValueData(githubValue)
       const githubTitle = typeof githubData === 'string' ? githubData : ''
@@ -149,7 +182,10 @@ function compareFrontmatter({
           conflict: decision.conflict,
         })
       }
-      if (decision.bodyChanged) {
+      if (
+        decision.bodyChanged &&
+        !sameValue(githubValueWithTitle, bodyValueWithTitle)
+      ) {
         bodyChanges.push({
           id: 'body:title',
           label: 'タイトル',
@@ -178,7 +214,10 @@ function compareFrontmatter({
       comparableBaselineValue,
       hasBaseline,
     )
-    if (decision.bodyChanged) {
+    if (
+      decision.bodyChanged &&
+      !sameValue(comparableGithubValue, comparableBodyValue)
+    ) {
       const [renderedBaselineValue, renderedBodyValue] =
         renderedComparisonValues(comparableBaselineValue, comparableBodyValue)
       bodyChanges.push({

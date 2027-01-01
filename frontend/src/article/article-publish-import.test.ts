@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { compareArticlePublish } from '#article/article-publish-content'
 import {
   type ArticlePublishImportChoice,
   compareArticlePublishImport,
@@ -535,6 +536,190 @@ describe('compareArticlePublishImport', () => {
         {
           frontmatter: githubFrontmatter,
           body: 'A GitHub-edited paragraph.',
+          title: undefined,
+        },
+      ],
+    })
+  })
+
+  it('does not show a changed title when both sides have the same title', async () => {
+    const baselineFrontmatter = 'title: "An earlier fictional title"'
+    const currentFrontmatter = 'title: "A fictional title"'
+    const comparison = await compareArticlePublishImport({
+      baselineContent: articleContent(baselineFrontmatter),
+      bodyContent: articleContent(currentFrontmatter),
+      githubContent: articleContent(currentFrontmatter),
+      format: 'markdown',
+      fields,
+      title: 'A fictional title',
+      titleIsTemplate: true,
+    })
+
+    expect(comparisonState(comparison)).toEqual({
+      changes: [],
+      hasGithubChanges: false,
+      hasBodyChanges: false,
+      bodyChanges: [],
+      canImport: true,
+      unresolvedCount: 0,
+      imports: [
+        {
+          frontmatter: 'title: {{ title }}',
+          body: 'A fictional paragraph.',
+          title: 'A fictional title',
+        },
+      ],
+    })
+  })
+
+  it('does not show a shared view date change as an article-side change', async () => {
+    const dateLine = 'date: 2037-05-08 # A fictional date note'
+    const viewData = compareArticlePublish({
+      body: 'A shared paragraph.',
+      frontmatter: `title: A fictional title\n${dateLine}`,
+      pathTemplate: 'posts/{date}-{slug}.md',
+      response: {
+        path: 'posts/2037-05-08-fictional-title.md',
+        content: articleContent(
+          `title: A fictional title\n${dateLine}`,
+          'A shared paragraph.',
+        ),
+      },
+      slug: 'fictional-title',
+    })
+    const githubContent = articleContent(
+      `title: A fictional title\n${dateLine}`,
+      'A shared paragraph.',
+    )
+    const comparison = await compareArticlePublishImport({
+      baselineContent: articleContent(
+        'title: A fictional title\ndate: 2037-05-06',
+        'A shared paragraph.',
+      ),
+      bodyContent: viewData.content ?? '',
+      githubContent,
+      format: 'markdown',
+      fields,
+      title: 'A fictional title',
+      titleIsTemplate: false,
+    })
+
+    expect(comparisonState(comparison)).toEqual({
+      changes: [],
+      hasGithubChanges: false,
+      hasBodyChanges: false,
+      bodyChanges: [],
+      canImport: true,
+      unresolvedCount: 0,
+      imports: [
+        {
+          frontmatter: `title: A fictional title\n${dateLine}`,
+          body: 'A shared paragraph.',
+          title: undefined,
+        },
+      ],
+    })
+  })
+
+  it('labels a conflicting trailing document comment as YAML', async () => {
+    const baselineFrontmatter = 'summary: A shared summary\n# A shared note'
+    const githubFrontmatter = 'summary: A shared summary\n# A GitHub note'
+    const bodyFrontmatter = 'summary: A shared summary\n# An article note'
+    const comparison = await compareArticlePublishImport({
+      baselineContent: articleContent(baselineFrontmatter),
+      bodyContent: articleContent(bodyFrontmatter),
+      githubContent: articleContent(githubFrontmatter),
+      format: 'markdown',
+      fields,
+      title: 'A fictional title',
+      titleIsTemplate: false,
+    })
+
+    expect(
+      comparisonState(comparison, [
+        {},
+        { 'frontmatter:document-comment': 'body' },
+      ]),
+    ).toEqual({
+      changes: [
+        {
+          id: 'frontmatter:document-comment',
+          label: 'YAML',
+          kind: 'frontmatter',
+          githubValue: '# A GitHub note',
+          bodyValue: '# An article note',
+          conflict: true,
+        },
+      ],
+      hasGithubChanges: true,
+      hasBodyChanges: true,
+      bodyChanges: [
+        {
+          id: 'body:frontmatter:document-comment',
+          label: 'YAML',
+          kind: 'frontmatter',
+          githubValue: '# A shared note',
+          bodyValue: '# An article note',
+          conflict: true,
+        },
+      ],
+      canImport: false,
+      unresolvedCount: 1,
+      imports: [
+        undefined,
+        {
+          frontmatter: 'summary: A shared summary\n# An article note',
+          body: 'A fictional paragraph.',
+          title: undefined,
+        },
+      ],
+    })
+  })
+
+  it('keeps the shared trailing note after deleting the final field and importing the GitHub body', async () => {
+    const frontmatter =
+      'summary: A shared summary\nexcerpt: A shared excerpt\n# A shared note'
+    const bodyFrontmatter = 'summary: A shared summary\n# A shared note'
+    const githubBody = 'A GitHub-edited paragraph.'
+    const comparison = await compareArticlePublishImport({
+      baselineContent: articleContent(frontmatter, 'A shared paragraph.'),
+      bodyContent: articleContent(bodyFrontmatter, 'A shared paragraph.'),
+      githubContent: articleContent(frontmatter, githubBody),
+      format: 'markdown',
+      fields,
+      title: 'A fictional title',
+      titleIsTemplate: false,
+    })
+
+    expect(comparisonState(comparison)).toEqual({
+      changes: [
+        {
+          id: 'body:0',
+          label: '本文',
+          kind: 'body',
+          githubValue: githubBody,
+          bodyValue: 'A shared paragraph.',
+          conflict: false,
+        },
+      ],
+      hasGithubChanges: true,
+      hasBodyChanges: true,
+      bodyChanges: [
+        {
+          id: 'body:frontmatter:excerpt',
+          label: 'excerpt',
+          kind: 'frontmatter',
+          githubValue: 'A shared excerpt',
+          bodyValue: undefined,
+          conflict: false,
+        },
+      ],
+      canImport: true,
+      unresolvedCount: 0,
+      imports: [
+        {
+          frontmatter: 'summary: A shared summary\n# A shared note',
+          body: githubBody,
           title: undefined,
         },
       ],

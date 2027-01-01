@@ -410,7 +410,14 @@ function sideSeparator(
   const currentIndex = sideIndex(current, side, mapping)
   if (previousIndex === undefined || currentIndex !== previousIndex + 1)
     return undefined
-  return sequence.blocks[currentIndex]?.leading
+  const previousSideBlock = sequence.blocks[previousIndex]
+  const currentSideBlock = sequence.blocks[currentIndex]
+  if (
+    previousSideBlock?.value !== previous.value ||
+    currentSideBlock?.value !== current.value
+  )
+    return undefined
+  return currentSideBlock.leading
 }
 
 export function joinBlocks(
@@ -441,34 +448,28 @@ export function joinBlocks(
         previous === undefined
           ? undefined
           : sideSeparator(previous, block, 'body', bodySequence, bodyMapping)
+      const previousBaselineIndex = previous?.baselineIndex
+      const currentBaselineIndex = block.baselineIndex
+      const previousBaselineBlock =
+        previousBaselineIndex === undefined
+          ? undefined
+          : baselineSequence.blocks[previousBaselineIndex]
+      const currentBaselineBlock =
+        currentBaselineIndex === undefined
+          ? undefined
+          : baselineSequence.blocks[currentBaselineIndex]
       const baselineSeparator =
-        previous?.baselineIndex !== undefined &&
-        block.baselineIndex === previous.baselineIndex + 1
-          ? baselineSequence.blocks[block.baselineIndex]?.leading
+        previousBaselineIndex !== undefined &&
+        currentBaselineIndex === previousBaselineIndex + 1 &&
+        previousBaselineBlock?.value === previous?.value &&
+        currentBaselineBlock?.value === block.value
+          ? currentBaselineBlock.leading
           : undefined
-      const githubReplacedBlock =
-        previous !== undefined &&
-        [previous, block].some((candidate) => {
-          if (candidate.baselineIndex === undefined) return false
-          const githubIndex = sideIndex(candidate, 'github', githubMapping)
-          const baselineBlock = baselineSequence.blocks[candidate.baselineIndex]
-          const githubBlock =
-            githubIndex === undefined
-              ? undefined
-              : githubSequence.blocks[githubIndex]
-          return (
-            baselineBlock !== undefined &&
-            githubBlock !== undefined &&
-            baselineBlock.value !== githubBlock.value
-          )
-        })
       const useBodySeparator =
-        githubSeparator !== undefined &&
         baselineSeparator !== undefined &&
         githubSeparator === baselineSeparator &&
         bodySeparator !== undefined &&
-        bodySeparator !== baselineSeparator &&
-        !githubReplacedBlock
+        bodySeparator !== baselineSeparator
       const leading = useBodySeparator
         ? bodySeparator
         : (githubSeparator ??

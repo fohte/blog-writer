@@ -3,7 +3,6 @@ type SourceField = {
   pair: YamlPair
   source: string
   includesDocumentCommentBefore: boolean
-  includesDocumentCommentAfter: boolean
 }
 export type SourceEdit = { start: number; end: number; replacement: string }
 
@@ -53,12 +52,7 @@ function lineEnd(source: string, offset: number): number {
 }
 
 function fieldSourceRange(entry: SourceField) {
-  const {
-    pair,
-    source,
-    includesDocumentCommentBefore,
-    includesDocumentCommentAfter,
-  } = entry
+  const { pair, source, includesDocumentCommentBefore } = entry
   const keyStart = nodeRange(pair.key)?.[0]
   const range = pairRange(pair, source)
   if (keyStart === undefined || range === undefined) return undefined
@@ -93,10 +87,20 @@ function fieldSourceRange(entry: SourceField) {
   }
   return {
     start,
-    end: includesDocumentCommentAfter
-      ? source.length
-      : lineEnd(source, range.end),
+    end: lineEnd(source, range.end),
   }
+}
+
+export function trailingDocumentCommentEdit(
+  source: string,
+  pair: YamlPair,
+): SourceEdit | undefined {
+  const range = pairRange(pair, source)
+  if (range === undefined) return undefined
+  const start = lineEnd(source, range.end)
+  return start === source.length
+    ? undefined
+    : { start, end: source.length, replacement: '' }
 }
 
 function preserveGithubLineEnding(

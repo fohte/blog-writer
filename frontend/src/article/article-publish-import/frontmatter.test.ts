@@ -263,10 +263,10 @@ describe('mergeFrontmatter', () => {
       'title: "A fictional remote title" # Keep this title note',
       'summary: [unterminated',
     ].join('\n')
-    const body = [
+    const body = `${[
       'title: "A fictional local title" # Keep this local note',
       'summary: [also unterminated',
-    ].join('\n')
+    ].join('\n')}\n`
     const baseline = ['title: "An earlier title"', 'summary: []'].join('\n')
 
     expect(
@@ -344,17 +344,65 @@ describe('mergeFrontmatter', () => {
     ).toEqual({ frontmatter: 'details: Remote', title: undefined })
   })
 
-  it('deletes a final field and its trailing document comment', () => {
+  it('keeps one trailing document comment after deleting a final field', () => {
     const github =
       'summary: A shared summary\ndetails: A remote detail\n# A fictional trailing note'
-    const body = 'summary: A shared summary'
-    const baseline = 'summary: A shared summary\ndetails: A shared detail'
+    const body = 'summary: A shared summary\n# A fictional trailing note'
+    const baseline =
+      'summary: A shared summary\ndetails: A shared detail\n# A fictional trailing note'
 
     expect(
       mergeFrontmatter(github, body, baseline, false, {
         'frontmatter:details': 'body',
       }),
-    ).toEqual({ frontmatter: 'summary: A shared summary\n', title: undefined })
+    ).toEqual({
+      frontmatter: 'summary: A shared summary\n# A fictional trailing note',
+      title: undefined,
+    })
+  })
+
+  it('deletes a final field without leaving a trailing newline', () => {
+    const github =
+      'summary: A shared summary\nexcerpt: A shared excerpt\n# A shared note'
+    const body = 'summary: A shared summary\n# A shared note'
+    const baseline =
+      'summary: A shared summary\nexcerpt: A shared excerpt\n# A shared note'
+
+    expect(mergeFrontmatter(github, body, baseline, false, {})).toEqual({
+      frontmatter: 'summary: A shared summary\n# A shared note',
+      title: undefined,
+    })
+  })
+
+  it('keeps independent fields from both sides and the shared trailing comment', () => {
+    const baseline = 'summary: A shared summary\n# A shared note'
+    const github =
+      'summary: A shared summary\nremote: A GitHub detail\n# A shared note'
+    const body =
+      'summary: A shared summary\nlocal: An article detail\n# A shared note'
+
+    expect(mergeFrontmatter(github, body, baseline, false, {})).toEqual({
+      frontmatter:
+        'summary: A shared summary\nremote: A GitHub detail\nlocal: An article detail\n# A shared note',
+      title: undefined,
+    })
+  })
+
+  it('keeps a GitHub-only field and the shared comment when the body wins a field conflict', () => {
+    const baseline = 'summary: A shared summary\n# A shared note'
+    const github =
+      'summary: A shared summary\nremote: A GitHub detail\n# A shared note'
+    const body = 'summary: An article summary\n# A shared note'
+
+    expect(
+      mergeFrontmatter(github, body, baseline, false, {
+        'frontmatter:summary': 'body',
+      }),
+    ).toEqual({
+      frontmatter:
+        'summary: An article summary\nremote: A GitHub detail\n# A shared note',
+      title: undefined,
+    })
   })
 
   it('adds a non-final body field without duplicating the following GitHub field', () => {
@@ -363,7 +411,7 @@ describe('mergeFrontmatter', () => {
     const baseline = 'summary: Shared\ndetails: Shared'
 
     expect(mergeFrontmatter(github, body, baseline, false, {})).toEqual({
-      frontmatter: 'summary: Shared\ndetails: Remote\nlabel: Local\n',
+      frontmatter: 'summary: Shared\ndetails: Remote\nlabel: Local',
       title: undefined,
     })
   })

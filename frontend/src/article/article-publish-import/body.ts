@@ -119,20 +119,6 @@ export async function compareArticlePublishBodies({
   const bodyHunks = bodyDiff.hunks
   const githubMapping = githubDiff.mapping
   const bodyMapping = bodyDiff.mapping
-  const joinGithubMapping = new Map(githubMapping)
-  const joinBodyMapping = new Map(bodyMapping)
-  for (const hunk of githubHunks) {
-    for (const block of hunk.replacement) {
-      if (block.baselineIndex !== undefined)
-        joinGithubMapping.set(block.baselineIndex, block.index)
-    }
-  }
-  for (const hunk of bodyHunks) {
-    for (const block of hunk.replacement) {
-      if (block.baselineIndex !== undefined)
-        joinBodyMapping.set(block.baselineIndex, block.index)
-    }
-  }
   const regions = makeRegions([...githubHunks, ...bodyHunks]).map((region) =>
     analyzeRegion(
       region,
@@ -146,7 +132,10 @@ export async function compareArticlePublishBodies({
   const bodyChanges: ArticlePublishImportChange[] = []
 
   for (const region of regions) {
-    if (region.bodyHunks.length > 0) {
+    if (
+      region.bodyHunks.length > 0 &&
+      !sameBlocks(region.githubBlocks, region.bodyBlocks)
+    ) {
       bodyChanges.push(
         makeBodyChange(
           `body:content:${String(bodyChanges.length)}`,
@@ -209,8 +198,8 @@ export async function compareArticlePublishBodies({
           baselineSequence,
           bodySequence,
           githubSequence,
-          joinBodyMapping,
-          joinGithubMapping,
+          bodyMapping,
+          githubMapping,
         ),
         format,
       )
