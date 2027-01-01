@@ -14,6 +14,7 @@ import type { ArticleMetadataProposalView } from '#components/article-proposal-t
 import { SuggestionActionBar } from '#components/suggestion-action-bar'
 import { SuggestionDiff } from '#components/suggestion-diff'
 import { isNextSuggestionKey } from '#editor/suggestion-layer-navigation'
+import { isCompositionKey } from '#lib/is-composition-key'
 
 export type ArticleSlugProps = {
   slug?: string | undefined
@@ -28,12 +29,6 @@ export type ArticleSlugProps = {
 }
 
 const slugError = '英数字と . _ - だけを使えます。先頭は英数字にしてください。'
-
-function isCompositionKey(event: KeyboardEvent<HTMLInputElement>) {
-  // Safari can report a composition-ending key with isComposing false; keyCode 229 still identifies it.
-  // eslint-disable-next-line @typescript-eslint/no-deprecated -- Safari reports keyCode 229 for some composition-ending keys.
-  return event.nativeEvent.isComposing || event.keyCode === 229
-}
 
 export function ArticleSlug({
   locked = false,

@@ -5,15 +5,18 @@ import type {
   ArticlePublicationViewStatus,
   PublicationFailure,
 } from '#article/article-publication'
+import { saveFrontmatterField } from '#article/save-frontmatter-field'
 import {
   type ArticleEditorIntegrationProps,
   ArticleEditorView,
 } from '#components/article-editor-view'
+import { ArticleInfoFields } from '#components/article-info-fields'
 import { fetchOgp } from '#lib/ogp-api'
 import type { Article, SyncClientApi, SyncState } from '#lib/sync-client'
 
 type ArticleEditorPageProps = {
   article: Article
+  published?: boolean | undefined
   slugLocked?: boolean | undefined
   publicationStatus?: ArticlePublicationViewStatus
   publicationFailure?: PublicationFailure | undefined
@@ -28,7 +31,8 @@ type ArticleEditorPageProps = {
 
 export function ArticleEditorPage({
   article,
-  slugLocked = false,
+  published = false,
+  slugLocked = published,
   publicationStatus,
   publicationFailure,
   client,
@@ -42,6 +46,7 @@ export function ArticleEditorPage({
   articleNotice,
   fileSync,
   publish,
+  articleInfo,
   onViewChange,
   sourcesPanel,
 }: ArticleEditorPageProps) {
@@ -66,6 +71,7 @@ export function ArticleEditorPage({
     <ArticleEditorView
       key={article.id}
       articleId={article.id}
+      published={published}
       slugLocked={slugLocked}
       publicationStatus={publicationStatus}
       publicationFailure={publicationFailure}
@@ -77,6 +83,41 @@ export function ArticleEditorPage({
       syncFilePath={article.syncFilePath}
       syncFileStatus={article.syncFileStatus ?? 'unset'}
       publish={publish}
+      belowSlug={
+        articleInfo ? (
+          <ArticleInfoFields
+            article={article}
+            destinations={
+              articleInfo.state === 'loaded' ? articleInfo.destinations : []
+            }
+            destinationState={articleInfo.state}
+            onOpenPublish={articleInfo.onOpenPublish}
+            onRetryDestinations={articleInfo.onRetryDestinations}
+            onSaveField={(destinationId, field, value) => {
+              const destination = articleInfo.destinations.find(
+                ({ id }) => id === destinationId,
+              )
+              if (articleInfo.state !== 'loaded' || !destination) return false
+              return saveFrontmatterField(
+                client,
+                article.id,
+                destination,
+                field,
+                value,
+              ).match(
+                () => {
+                  setError(undefined)
+                  return true
+                },
+                (saveError) => {
+                  setError(saveError.message)
+                  return false
+                },
+              )
+            }}
+          />
+        ) : undefined
+      }
       onBack={onBack}
       onViewChange={onViewChange}
       onLoginAgain={onLoginAgain}

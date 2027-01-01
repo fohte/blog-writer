@@ -43,10 +43,16 @@ let doc: Y.Doc
 let settingsUpdates: Array<
   Parameters<SyncClientApi['updateArticleExportSettings']>[1]
 >
+let liveArticle: Article
 
-async function renderEditorAndPublish() {
+async function renderEditorAndPublish(
+  startingArticle: Article = initialArticle,
+  destinations: ExportDestination[] = [destination],
+) {
+  liveArticle = startingArticle
+
   function Harness() {
-    const [article, setArticle] = useState(initialArticle)
+    const [article, setArticle] = useState(startingArticle)
     const articleRef = useRef(article)
     const [publishActive, setPublishActive] = useState(false)
     const [client] = useState<SyncClientApi>(() => ({
@@ -58,8 +64,9 @@ async function renderEditorAndPublish() {
       trashArticle: () => ok(undefined),
       restoreArticle: () => ok(undefined),
       updateArticleTitle: (id, title) => {
-        if (id === articleRef.current.id) {
-          const nextArticle = { ...articleRef.current, title }
+        if (id === liveArticle.id) {
+          const nextArticle = { ...liveArticle, title }
+          liveArticle = nextArticle
           articleRef.current = nextArticle
           setArticle(nextArticle)
         }
@@ -67,8 +74,8 @@ async function renderEditorAndPublish() {
       },
       updateArticleExportSettings: (id, settings) => {
         settingsUpdates.push(settings)
-        if (id === articleRef.current.id) {
-          const nextArticle = { ...articleRef.current }
+        if (id === liveArticle.id) {
+          const nextArticle = { ...liveArticle }
           if ('exportDestinationId' in settings) {
             if (settings.exportDestinationId === undefined)
               delete nextArticle.exportDestinationId
@@ -83,13 +90,14 @@ async function renderEditorAndPublish() {
               delete nextArticle.exportFrontmatter
             else nextArticle.exportFrontmatter = settings.exportFrontmatter
           }
+          liveArticle = nextArticle
           articleRef.current = nextArticle
           setArticle(nextArticle)
         }
         return ok(undefined)
       },
       recordSharedArticle: () => ok(undefined),
-      listArticles: () => [articleRef.current],
+      listArticles: () => [liveArticle],
       getArticleSummary: () => undefined,
       getStatus: () => 'synced',
       getSyncedAt: () => undefined,
@@ -103,6 +111,14 @@ async function renderEditorAndPublish() {
       <ArticleEditorPage
         article={article}
         client={client}
+        articleInfo={{
+          state: 'loaded',
+          destinations,
+          onOpenPublish: () => {
+            setPublishActive(true)
+          },
+          onRetryDestinations: () => {},
+        }}
         publish={{
           active: publishActive,
           available: true,
@@ -153,6 +169,15 @@ function readEditorPublishOutput() {
   }
 }
 
+function readArticleInfoEditState() {
+  return {
+    article: liveArticle,
+    frontmatterInputOpen:
+      host.querySelector('textarea[aria-label="Summary"]') !== null,
+    settingsUpdates,
+  }
+}
+
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   await page.viewport(1280, 800)
@@ -162,6 +187,7 @@ beforeEach(async () => {
   doc = new Y.Doc()
   setBody(doc, 'An article body.\n')
   settingsUpdates = []
+  liveArticle = initialArticle
 })
 
 afterEach(() => {
@@ -228,6 +254,112 @@ describe('ArticleEditorPage slug', () => {
       title: 'A revised headline',
       publishSlug: 'early-notes',
       settingsUpdates: [{ exportSlug: 'early-notes' }],
+    })
+  })
+
+  it('keeps a remote frontmatter edit when committing another field', async () => {
+    const article = {
+      ...initialArticle,
+      exportFrontmatter: 'sample-summary: old\nother: original\n',
+    }
+    const destinationWithFields: ExportDestination = {
+      ...destination,
+      frontmatter_fields: [
+        { key: 'sample-summary', label: 'Summary', type: 'text' },
+      ],
+    }
+    await renderEditorAndPublish(article, [destinationWithFields])
+
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: 'old' }))
+      await userEvent.fill(
+        page.getByRole('textbox', { name: 'Summary' }),
+        'new',
+      )
+      liveArticle = {
+        ...liveArticle,
+        exportFrontmatter: 'sample-summary: old\nother: remote\n',
+      }
+      await userEvent.keyboard('{Enter}')
+    })
+
+    expect(settingsUpdates).toEqual([
+      { exportFrontmatter: "sample-summary: 'new'\nother: remote\n" },
+    ])
+  })
+
+  it('selects the first destination when saving the first article field', async () => {
+    const article = { ...initialArticle }
+    delete article.exportDestinationId
+    const destinationWithFields: ExportDestination = {
+      ...destination,
+      frontmatter_fields: [
+        { key: 'sample-summary', label: 'Summary', type: 'text' },
+      ],
+    }
+    await renderEditorAndPublish(article, [destinationWithFields])
+
+    await act(async () => {
+      await userEvent.click(
+        page.getByRole('button', { name: '+ Summaryを書く' }),
+      )
+      await userEvent.fill(
+        page.getByRole('textbox', { name: 'Summary' }),
+        'new value',
+      )
+      await userEvent.keyboard('{Enter}')
+    })
+
+    expect(readArticleInfoEditState()).toEqual({
+      article: {
+        ...article,
+        exportDestinationId: 'writing-room',
+        exportFrontmatter: "title: {{ title }}\nsample-summary: 'new value'\n",
+      },
+      frontmatterInputOpen: false,
+      settingsUpdates: [
+        {
+          exportDestinationId: 'writing-room',
+          exportFrontmatter:
+            "title: {{ title }}\nsample-summary: 'new value'\n",
+        },
+      ],
+    })
+  })
+
+  it('keeps editing open when the article destination changed remotely', async () => {
+    const article: Article = {
+      ...initialArticle,
+      exportFrontmatter: 'sample-summary: old\n',
+    }
+    const destinationWithFields: ExportDestination = {
+      ...destination,
+      frontmatter_fields: [
+        { key: 'sample-summary', label: 'Summary', type: 'text' },
+      ],
+    }
+    await renderEditorAndPublish(article, [destinationWithFields])
+
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: 'old' }))
+      await userEvent.fill(
+        page.getByRole('textbox', { name: 'Summary' }),
+        'new value',
+      )
+      liveArticle = {
+        ...liveArticle,
+        exportDestinationId: 'another-destination',
+      }
+      await userEvent.keyboard('{Enter}')
+    })
+
+    expect(readArticleInfoEditState()).toEqual({
+      article: {
+        ...article,
+        exportDestinationId: 'another-destination',
+      },
+      frontmatterInputOpen: true,
+      settingsUpdates: [],
     })
   })
 })

@@ -6,6 +6,8 @@ import {
   useState,
 } from 'react'
 
+import { isCompositionKey } from '#lib/is-composition-key'
+
 export type OutlineKeyAction =
   | 'previous'
   | 'next'
@@ -92,8 +94,7 @@ export function OutlineHeadingInput({
       }}
       onKeyDown={(event) => {
         // Enter and arrows confirm or navigate the IME candidates during composition.
-        // eslint-disable-next-line @typescript-eslint/no-deprecated -- Safari reports the key that ends a composition with isComposing false, and only keyCode 229 identifies it.
-        if (event.nativeEvent.isComposing || event.keyCode === 229) return
+        if (isCompositionKey(event)) return
         const action = actionForKey(event, draft, text, writing)
         if (action === undefined) return
         event.preventDefault()

@@ -4039,6 +4039,7 @@ mod tests {
             { "type": "submodule", "name": "module.webp", "download_url": null }
         ]),
         json!({
+            "directory": "sample/images",
             "images": [
                 { "name": "first.AVIF", "url": "https://assets.example.test/first.AVIF" },
                 { "name": "second.gif", "url": "https://assets.example.test/second.gif" },
@@ -4050,7 +4051,10 @@ mod tests {
             ]
         })
     )]
-    #[case::empty_directory(json!([]), json!({"images": []}))]
+    #[case::empty_directory(
+        json!([]),
+        json!({"directory": "sample/images", "images": []})
+    )]
     #[tokio::test]
     async fn frontmatter_image_list_returns_ordered_images_or_empty(
         #[case] github_body: Value,

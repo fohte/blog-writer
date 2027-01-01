@@ -100,6 +100,7 @@ const mobileBodyTheme = EditorView.theme({
 export function ArticleEditorView({
   articleId,
   title,
+  published = false,
   slugLocked = false,
   publicationStatus,
   publicationFailure,
@@ -115,6 +116,7 @@ export function ArticleEditorView({
   syncFilePath,
   syncFileStatus = 'unset',
   publish,
+  belowSlug,
   sourcesPanel,
   onViewChange,
   syncStatus,
@@ -172,6 +174,7 @@ export function ArticleEditorView({
     doc,
     title,
     slug,
+    published,
     slugLocked,
     view,
     presentation: isMobile ? 'sheet' : 'inline',
@@ -279,9 +282,11 @@ export function ArticleEditorView({
   const renderPanel = createArticleEditorPanelRenderer({
     body: renderArticleEditorBodyPanel({
       body,
+      belowSlug,
       doc,
       editorRef,
       editorViewExtensions,
+      failureBanner: isMobile ? undefined : failureBanner,
       fetchOgp,
       history,
       isEmpty,
@@ -444,7 +449,6 @@ export function ArticleEditorView({
               className={`min-w-0 ${isMobile ? '' : 'lg:flex-1 lg:overflow-y-auto'}`}
               hidden={writingOutline}
             >
-              {!isMobile ? failureBanner : null}
               <TabsPanel {...desktopPanelProps} keepMounted value="body">
                 <div
                   className={isMobile ? 'py-5' : 'px-8 py-6 lg:pt-10 lg:pb-24'}

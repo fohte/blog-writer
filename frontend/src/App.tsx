@@ -37,6 +37,9 @@ export function App() {
     useState<ExportDestination[]>()
   const [exportDestinationsError, setExportDestinationsError] =
     useState<string>()
+  const [exportDestinationsState, setExportDestinationsState] = useState<
+    'loading' | 'disabled' | 'loaded' | 'error'
+  >('loading')
   const exportDestinationsRequest = useRef(0)
   const {
     articles,
@@ -94,10 +97,12 @@ export function App() {
     exportDestinationsRequest.current = requestId
     setExportDestinations(undefined)
     setExportDestinationsError(undefined)
+    setExportDestinationsState('loading')
     void getExportDestinations(fetch).match(
       (response) => {
         if (exportDestinationsRequest.current !== requestId) return
         setExportDestinations(response.destinations)
+        setExportDestinationsState('loaded')
       },
       (loadError) => {
         if (exportDestinationsRequest.current !== requestId) return
@@ -107,10 +112,12 @@ export function App() {
           loadError.cause === undefined
         ) {
           setExportDestinations(undefined)
+          setExportDestinationsState('disabled')
           return
         }
         console.warn('Publishing destinations request failed', loadError)
         setExportDestinationsError(loadError.message)
+        setExportDestinationsState('error')
       },
     )
   }, [])
@@ -125,6 +132,15 @@ export function App() {
   const publishAvailable =
     exportDestinationsError !== undefined ||
     (exportDestinations?.length ?? 0) > 0
+  const openPublish = () => {
+    if (articleId !== undefined) publishHistoryArticleId.current = articleId
+    if (articleId !== undefined) {
+      void router.navigate({
+        to: '/articles/$articleId/export',
+        params: { articleId },
+      })
+    }
+  }
 
   return (
     <ArticleWorkspace
@@ -188,16 +204,7 @@ export function App() {
       publish={{
         active: routeId === '/articles/$articleId/export',
         available: publishAvailable,
-        onOpen: () => {
-          if (articleId !== undefined)
-            publishHistoryArticleId.current = articleId
-          if (articleId !== undefined) {
-            void router.navigate({
-              to: '/articles/$articleId/export',
-              params: { articleId },
-            })
-          }
-        },
+        onOpen: openPublish,
         onClose: () => {
           if (articleId !== undefined) {
             if (publishHistoryArticleId.current === articleId) {
@@ -222,6 +229,12 @@ export function App() {
             onRetryDestinations={reloadExportDestinations}
           />
         ),
+      }}
+      articleInfo={{
+        state: exportDestinationsState,
+        destinations: exportDestinations ?? [],
+        onOpenPublish: openPublish,
+        onRetryDestinations: reloadExportDestinations,
       }}
       sourcesPanel={(context) => (
         <SourcePanel

@@ -45,6 +45,7 @@ export function ArticleWorkspace({
   articleNotice,
   fileSync,
   publish,
+  articleInfo,
   onViewChange,
   readArticlePull,
   sourcesPanel,
@@ -68,6 +69,7 @@ export function ArticleWorkspace({
       <ArticleEditorPage
         key={article.id}
         article={article}
+        published={publicationView.published}
         slugLocked={publicationView.slugLocked}
         publicationStatus={publicationView.status}
         publicationFailure={publicationView.failure}
@@ -77,6 +79,7 @@ export function ArticleWorkspace({
         articleNotice={articleNotice}
         fileSync={fileSync}
         publish={publish}
+        articleInfo={articleInfo}
         onLoginAgain={() => {
           window.location.reload()
         }}
