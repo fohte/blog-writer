@@ -1,6 +1,7 @@
 import { syntaxTree } from '@codemirror/language'
 import type { EditorView } from '@codemirror/view'
 
+import { destroyMarkdownImageCaptionPreview } from '#components/markdown-image-caption'
 import {
   createMarkdownImagePreview,
   updateMarkdownImagePreview,
@@ -176,6 +177,7 @@ export function createMdxImageGridBlockWidget(
     identity,
     {
       contentKey: `${gridSource}:${gridCaptionIdentity(grid, occurrences, activeCaption)}:${activeCaption?.id ?? 'idle'}`,
+      destroyPreview: destroyMarkdownImageCaptionPreview,
       sourceRange: grid.range,
       stableIdentity: true,
       updatePreview: (preview, view) => {

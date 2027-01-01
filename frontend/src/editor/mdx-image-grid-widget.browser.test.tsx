@@ -504,9 +504,11 @@ describe('ImageGrid image captions', () => {
     if (!content) throw new Error('The Markdown editor did not mount')
     const view = EditorView.findFromDOM(content)
     if (!view) throw new Error('The Markdown editor did not mount')
-    const input = content.querySelectorAll<HTMLTextAreaElement>(
-      '.cm-markdown-block-widget .grid figcaption textarea',
-    )[1]
+    const input = [
+      ...content.querySelectorAll<HTMLTextAreaElement>(
+        '.cm-markdown-block-widget .grid figcaption textarea',
+      ),
+    ][1]
     if (!input) throw new Error('The grid caption input did not mount')
     style.textContent =
       '.cm-markdown-block-widget .grid { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px } .cm-markdown-block-widget .grid figure > div { height: 260px } .cm-markdown-block-widget .grid figure { margin: 0 }'
@@ -563,45 +565,69 @@ describe('ImageGrid image captions', () => {
     await page.viewport(390, 420)
     const image =
       'data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%22240%22%20height=%22160%22/%3E'
-    const source = [
-      'intro',
-      '',
+    const grid = [
       '<ImageGrid>',
       `![first](${image})`,
       `![second](${image})`,
       `![third](${image})`,
       '</ImageGrid>',
-      '',
-      'after',
     ].join('\n')
+    const paragraphs = Array.from(
+      { length: 30 },
+      (_, index) => `paragraph ${String(index + 1)}`,
+    ).join('\n\n')
+    const source = `${paragraphs}\n\n${grid}\n\n${paragraphs}`
     const { content } = mountMarkdownEditor(source, [], undefined, {
-      initialSelection: { anchor: source.indexOf('after') },
+      initialSelection: { anchor: 1 },
     })
     if (!content) throw new Error('The Markdown editor did not mount')
     const view = EditorView.findFromDOM(content)
     if (!view) throw new Error('The Markdown editor did not mount')
-    const input = content.querySelectorAll<HTMLTextAreaElement>(
-      '.cm-markdown-block-widget .grid figcaption textarea',
-    )[1]
-    if (!input) throw new Error('The grid caption input did not mount')
     style.textContent =
       '.cm-markdown-block-widget .grid { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px } .cm-markdown-block-widget .grid figure > div { height: 260px } .cm-markdown-block-widget .grid figure { margin: 0 } .cm-markdown-block-widget .grid figcaption textarea { display: block; field-sizing: content }'
     document.head.append(style)
+    view.dispatch({
+      effects: EditorView.scrollIntoView(source.indexOf(grid), { y: 'start' }),
+    })
+    for (let frame = 0; frame < 12; frame += 1) await nextFrame()
+    const input = [
+      ...content.querySelectorAll<HTMLTextAreaElement>(
+        '.cm-markdown-block-widget .grid figcaption textarea',
+      ),
+    ][1]
+    const gridElement = content.querySelector<HTMLElement>(
+      '.cm-markdown-block-widget .grid',
+    )
+    if (!input || !gridElement)
+      throw new Error('The tall ImageGrid caption did not mount')
     input.scrollIntoView({ block: 'center' })
-    await nextFrame()
+    for (let frame = 0; frame < 8; frame += 1) await nextFrame()
+    const before = {
+      gridAboveViewport: gridElement.getBoundingClientRect().top < 0,
+      inputVisible:
+        input.getBoundingClientRect().top >= 0 &&
+        input.getBoundingClientRect().bottom <= window.innerHeight,
+      scroll: Math.round(window.scrollY),
+    }
     await userEvent.click(input)
-    await userEvent.fill(input, 'long caption '.repeat(24))
-    await nextFrame()
-    const beforeFinish = Math.round(window.scrollY)
+    await userEvent.keyboard('q')
+    for (let frame = 0; frame < 6; frame += 1) await nextFrame()
     await userEvent.keyboard('{Enter}')
-    await nextFrame()
+    for (let frame = 0; frame < 10; frame += 1) await nextFrame()
     const afterFinish = Math.round(window.scrollY)
 
     const readOutput = () => ({
       active: view.state.field(markdownImageCaptionStateField)?.id ?? null,
-      scrollDelta: afterFinish - beforeFinish,
+      gridAboveViewport: before.gridAboveViewport,
+      inputVisible: before.inputVisible,
+      scrollDelta: afterFinish - before.scroll,
     })
-    expect(readOutput()).toEqual({ active: null, scrollDelta: 0 })
+    expect(readOutput()).toEqual({
+      active: null,
+      gridAboveViewport: true,
+      inputVisible: true,
+      scrollDelta: 0,
+    })
   })
 
   it.each([
@@ -689,6 +715,85 @@ describe('ImageGrid image captions', () => {
   )
 
   it.each([
+    { grid: true, kind: 'ImageGrid', key: 'Z', sameSource: false },
+    { grid: true, kind: 'ImageGrid', key: 'Escape', sameSource: false },
+    { grid: false, kind: 'standalone image', key: 'Z', sameSource: false },
+    {
+      grid: false,
+      kind: 'standalone image',
+      key: 'Escape',
+      sameSource: false,
+    },
+    {
+      grid: true,
+      kind: 'ImageGrid with the same URL',
+      key: 'Z',
+      sameSource: true,
+    },
+    {
+      grid: false,
+      kind: 'standalone image with the same URL',
+      key: 'Z',
+      sameSource: true,
+    },
+  ] as const)(
+    'keeps a remote $kind replacement intact after $key',
+    async ({ grid, key, sameSource }) => {
+      const images = [
+        '![a](https://image.example.test/a.png)',
+        '![b](https://image.example.test/b.png)',
+        '![c](https://image.example.test/c.png)',
+      ]
+      const lines = grid
+        ? ['<ImageGrid>', ...images, '</ImageGrid>', '', 'after']
+        : [...images, '', 'after']
+      const source = lines.join('\n')
+      const { body, content } = mountMarkdownEditor(source, [], undefined, {
+        initialSelection: { anchor: source.indexOf('after') },
+      })
+      if (!content) throw new Error('The Markdown editor did not mount')
+      const view = EditorView.findFromDOM(content)
+      const input = content.querySelectorAll<HTMLTextAreaElement>(
+        'figcaption textarea',
+      )[1]
+      if (!view || !input)
+        throw new Error('The image caption input did not mount')
+
+      await userEvent.fill(input, 'edit')
+      const current = body.toJSON()
+      const lineFrom = current.indexOf('![edit]')
+      const lineTo = current.indexOf('\n', lineFrom)
+      const replacement = `![d](https://image.example.test/${sameSource ? 'b' : 'd'}.png)`
+      body.applyDelta([
+        { retain: lineFrom },
+        { delete: lineTo - lineFrom },
+        { insert: replacement },
+      ])
+      await nextFrame()
+      await nextFrame()
+      await userEvent.keyboard(key === 'Escape' ? '{Escape}' : 'Z')
+
+      const readOutput = () => ({
+        active: view.state.field(markdownImageCaptionStateField)?.id ?? null,
+        body: body.toJSON(),
+        captions: Array.from(
+          content.querySelectorAll<HTMLTextAreaElement>('figcaption textarea'),
+          (caption) => caption.value,
+        ),
+        focused: document.activeElement === view.contentDOM,
+        oldInputConnected: input.isConnected,
+      })
+      expect(readOutput()).toEqual({
+        active: null,
+        body: `${current.slice(0, lineFrom)}${replacement}${current.slice(lineTo)}`,
+        captions: ['a', 'd', 'c'],
+        focused: false,
+        oldInputConnected: false,
+      })
+    },
+  )
+
+  it.each([
     {
       change: 'above',
       label: 'the same grid inserted above',
@@ -726,7 +831,7 @@ describe('ImageGrid image captions', () => {
       if (moveCaretByClick) {
         await userEvent.click(input, {
           position: {
-            x: input.clientWidth - 2,
+            x: 1,
             y: input.clientHeight / 2,
           },
         })
@@ -755,13 +860,16 @@ describe('ImageGrid image captions', () => {
       const expectedBody =
         change === 'above'
           ? `${grid}\n\nintro\n\n<ImageGrid>\n${first}\n![edXYit](https://image.example.test/second.png)\n</ImageGrid>\n\nafter`
-          : `intro\n\n<ImageGrid>\n${second}\n${first}\n![edXYit](https://image.example.test/second.png)\n</ImageGrid>\n\nafter`
+          : `intro\n\n<ImageGrid>\n${second}\n${first}\n![${moveCaretByClick ? 'XYedit' : 'edXYit'}](https://image.example.test/second.png)\n</ImageGrid>\n\nafter`
       expect(readOutput()).toEqual({
         body: expectedBody,
         connected: false,
         focused: true,
-        selection: { end: 4, start: 4 },
-        value: 'edXYit',
+        selection: {
+          end: moveCaretByClick ? 2 : 4,
+          start: moveCaretByClick ? 2 : 4,
+        },
+        value: moveCaretByClick ? 'XYedit' : 'edXYit',
       })
     },
   )

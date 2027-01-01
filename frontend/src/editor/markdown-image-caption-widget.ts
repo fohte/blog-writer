@@ -2,7 +2,10 @@ import { syntaxTree } from '@codemirror/language'
 import { type EditorState, Transaction } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
 
-import { updateMarkdownImageCaptionValue } from '#components/markdown-image-caption'
+import {
+  destroyMarkdownImageCaptionPreview,
+  updateMarkdownImageCaptionValue,
+} from '#components/markdown-image-caption'
 import {
   createMarkdownImageCaptionPreview,
   updateMarkdownImageCaptionPreview,
@@ -345,9 +348,6 @@ function captionProps(
     onHistory: (action: 'redo' | 'undo') => {
       history(view, action)
     },
-    onSelectionChange: (input: HTMLTextAreaElement) => {
-      rememberMarkdownImageCaptionDraft(view, id, input)
-    },
   }
 }
 
@@ -378,6 +378,20 @@ export function createMarkdownImageCaptionFigure(
     occurrence,
     finishPosition,
   )
+  const focusedCaption = [
+    ...view.dom.querySelectorAll<HTMLElement>('figcaption'),
+  ]
+    .find((element) => element.dataset['imageCaptionId'] === id)
+    ?.querySelector<HTMLTextAreaElement>('textarea')
+  const currentDraft =
+    focusedCaption && document.activeElement === focusedCaption
+      ? {
+          direction: focusedCaption.selectionDirection,
+          end: focusedCaption.selectionEnd,
+          focused: true,
+          start: focusedCaption.selectionStart,
+        }
+      : draft
   const figure = createMarkdownImageCaptionPreview({
     alt: unescapeMarkdownImageCaption(image.alt),
     caption: props,
@@ -387,15 +401,15 @@ export function createMarkdownImageCaptionFigure(
   const caption = figure.querySelector<HTMLElement>('figcaption')
   const input = caption?.querySelector<HTMLTextAreaElement>('textarea')
   if (caption) caption.dataset['imageCaptionId'] = id
-  if (draft && input) {
+  if (currentDraft && input) {
     input.setSelectionRange(
-      Math.min(draft.start, input.value.length),
-      Math.min(draft.end, input.value.length),
-      draft.direction,
+      Math.min(currentDraft.start, input.value.length),
+      Math.min(currentDraft.end, input.value.length),
+      currentDraft.direction,
     )
     forgetMarkdownImageCaptionDraft(view, id)
   }
-  if (props.editing && draft?.focused === true) {
+  if (props.editing && currentDraft?.focused === true) {
     requestAnimationFrame(() => {
       if (
         input &&
@@ -463,6 +477,7 @@ export function createMarkdownImageCaptionWidget(
     {
       sourceRange: { from: image.from, to: image.lineTo },
       stableIdentity: true,
+      destroyPreview: destroyMarkdownImageCaptionPreview,
       contentKey: `${image.source}:${editing ? 'editing' : 'idle'}`,
       updatePreview: (figure, view) => {
         const current = currentImageForCaption(view, id, image.src, occurrence)
