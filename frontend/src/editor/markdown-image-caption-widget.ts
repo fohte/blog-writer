@@ -371,6 +371,13 @@ export function createMarkdownImageCaptionFigure(
   occurrence: number,
   finishPosition?: CaptionFinishPosition,
 ) {
+  const focusedCaption = [
+    ...view.dom.querySelectorAll<HTMLElement>('figcaption'),
+  ]
+    .find((element) => element.dataset['imageCaptionId'] === id)
+    ?.querySelector<HTMLTextAreaElement>('textarea')
+  if (focusedCaption && document.activeElement === focusedCaption)
+    rememberMarkdownImageCaptionDraft(view, id, focusedCaption)
   const { draft, props } = captionPropsWithDraft(
     view,
     image,
@@ -378,20 +385,6 @@ export function createMarkdownImageCaptionFigure(
     occurrence,
     finishPosition,
   )
-  const focusedCaption = [
-    ...view.dom.querySelectorAll<HTMLElement>('figcaption'),
-  ]
-    .find((element) => element.dataset['imageCaptionId'] === id)
-    ?.querySelector<HTMLTextAreaElement>('textarea')
-  const currentDraft =
-    focusedCaption && document.activeElement === focusedCaption
-      ? {
-          direction: focusedCaption.selectionDirection,
-          end: focusedCaption.selectionEnd,
-          focused: true,
-          start: focusedCaption.selectionStart,
-        }
-      : draft
   const figure = createMarkdownImageCaptionPreview({
     alt: unescapeMarkdownImageCaption(image.alt),
     caption: props,
@@ -401,15 +394,15 @@ export function createMarkdownImageCaptionFigure(
   const caption = figure.querySelector<HTMLElement>('figcaption')
   const input = caption?.querySelector<HTMLTextAreaElement>('textarea')
   if (caption) caption.dataset['imageCaptionId'] = id
-  if (currentDraft && input) {
+  if (draft && input) {
     input.setSelectionRange(
-      Math.min(currentDraft.start, input.value.length),
-      Math.min(currentDraft.end, input.value.length),
-      currentDraft.direction,
+      Math.min(draft.start, input.value.length),
+      Math.min(draft.end, input.value.length),
+      draft.direction,
     )
     forgetMarkdownImageCaptionDraft(view, id)
   }
-  if (props.editing && currentDraft?.focused === true) {
+  if (props.editing && draft?.focused === true) {
     requestAnimationFrame(() => {
       if (
         input &&
