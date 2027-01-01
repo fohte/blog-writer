@@ -107,6 +107,9 @@ function installFetch(
       destinationResponseIndex += 1
       return Promise.resolve(response)
     }
+    if (url === '/api/articles/summaries') {
+      return Promise.resolve(Response.json({ articles: [] }))
+    }
     return Promise.resolve(handle(url, init))
   })
   vi.stubGlobal('fetch', fetchMock)

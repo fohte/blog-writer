@@ -291,6 +291,11 @@ export const DuplicatingArticle: Story = {
   },
 }
 
+export const CountsUnavailable: Story = {
+  name: 'the list reports above the rows that the memo and suggestion counts could not be read.',
+  args: { articles, onReloadCounts: () => {} },
+}
+
 export const DuplicateFailed: Story = {
   name: 'the list reports a copy that failed above the rows.',
   args: {
