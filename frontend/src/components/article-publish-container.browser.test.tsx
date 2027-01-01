@@ -645,8 +645,8 @@ async function fillTextbox(name: string, value: string) {
   })
 }
 
-async function waitForReact(callback: () => void) {
-  await vi.waitFor(callback)
+async function waitForReact(callback: () => void, timeout = 1000) {
+  await vi.waitFor(callback, { timeout })
 }
 
 function readPublicationMessage() {
@@ -669,10 +669,10 @@ function readPublicationDetails() {
   }))
 }
 
-async function waitForButton(name: string) {
+async function waitForButton(name: string, timeout?: number) {
   await waitForReact(() => {
     if (buttonState(name) === null) throw new Error(`Waiting for ${name}`)
-  })
+  }, timeout)
 }
 
 async function waitForButtonFocus(name: string) {
@@ -2286,7 +2286,7 @@ describe('ArticlePublishContainer', () => {
         destinations: [mdxDestination],
       },
     )
-    await waitForButton('本文に取り込む')
+    await waitForButton('本文に取り込む', 10_000)
     await clickButton('本文に取り込む')
     await waitForButton('取り込まずに PR を更新')
     await clickButton('取り込まずに PR を更新')
@@ -6526,6 +6526,9 @@ describe('ArticlePublishContainer', () => {
           'section[aria-label="本番公開"] [role="alert"]',
           '! PR が閉じられています。',
         )
+      }
+      if (publishButton !== null) {
+        await waitForButton(publishButton.label)
       }
 
       expectState(

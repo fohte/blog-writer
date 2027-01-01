@@ -2,10 +2,7 @@ import {
   splitArticleContent,
   stripLeadingNewlines,
 } from '#article/article-content-parts'
-import {
-  type ArticlePublishImportBodyComparison,
-  compareArticlePublishBodies,
-} from '#article/article-publish-import/body'
+import { type ArticlePublishImportBodyComparison } from '#article/article-publish-import/body'
 import {
   commentsOnlyValue,
   fieldValueData,
@@ -29,7 +26,6 @@ export type {
   ArticlePublishImportChange,
   ArticlePublishImportChoice,
   ArticlePublishImportComparison,
-  ArticlePublishImportContent,
 } from '#article/article-publish-import/types'
 
 type ContentParts = { frontmatter: string; body: string }
@@ -262,22 +258,4 @@ export function compareArticlePublishImportWithBody(
       }
     },
   }
-}
-
-export async function compareArticlePublishImport(
-  input: ImportInput,
-): Promise<ArticlePublishImportComparison> {
-  const bodyParts = importParts(input.bodyContent)
-  const githubParts = importParts(input.githubContent)
-  const baselineParts =
-    input.baselineContent === undefined
-      ? undefined
-      : importParts(input.baselineContent)
-  const bodyComparison = await compareArticlePublishBodies({
-    baselineBody: baselineParts?.body,
-    body: bodyParts.body,
-    format: input.format,
-    githubBody: githubParts.body,
-  })
-  return compareArticlePublishImportWithBody(input, bodyComparison)
 }

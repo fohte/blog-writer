@@ -2,7 +2,7 @@ import { isMap, isScalar, parseDocument, stringify } from 'yaml'
 
 import { nodeRange } from '#article/article-publish-import/frontmatter/source-edit'
 
-export function replaceTitleTemplate(
+function replaceTitleTemplate(
   frontmatter: string,
   titleIsTemplate: boolean,
 ): string {

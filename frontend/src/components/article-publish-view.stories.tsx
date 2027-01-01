@@ -504,11 +504,13 @@ export const PublishedWithoutDate: Story = {
 
 export const TemplateFrontmatter: Story = {
   name: 'the frontmatter keeps its title and date markers',
+  args: { destinations: destinationsWithoutFields },
 }
 
 export const StaticFrontmatter: Story = {
   name: 'the frontmatter has no template markers',
   args: {
+    destinations: destinationsWithoutFields,
     frontmatter: 'title: "Release notes"\ndate: "2026-01-15"',
     targetFrontmatter: 'title: "Release notes"\ndate: "2026-01-15"',
   },
@@ -521,7 +523,11 @@ export const SlugOnlyDifference: Story = {
 
 export const SameAsOpenPull: Story = {
   name: 'the open pull request already matches the article',
-  args: { changeLines: [], hasChanges: false },
+  args: {
+    changeLines: [],
+    hasChanges: false,
+    previewOgpState: undefined,
+  },
 }
 
 export const SameAsOpenPullWithPreview: Story = {
@@ -704,6 +710,7 @@ export const PreviewReady: Story = {
       status: 'ready',
       url: 'https://preview.example.test/sample-entry',
     },
+    previewOgpState: undefined,
   },
 }
 
@@ -775,6 +782,7 @@ export const MissingDate: Story = {
 export const PublishedTitleTemplate: Story = {
   name: 'the saved title marker explains its exported value',
   args: {
+    destinations: destinationsWithoutFields,
     frontmatter: 'title: {{ title }}\ndate: "2026-01-15"',
     targetFrontmatter: 'title: "Sample entry"\ndate: "2026-01-15"',
   },

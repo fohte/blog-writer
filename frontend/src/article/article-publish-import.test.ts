@@ -1,16 +1,42 @@
 import { describe, expect, it } from 'vitest'
 
+import {
+  splitArticleContent,
+  stripLeadingNewlines,
+} from '#article/article-content-parts'
 import { compareArticlePublish } from '#article/article-publish-content'
 import {
   type ArticlePublishImportChoice,
-  compareArticlePublishImport,
+  compareArticlePublishImportWithBody,
 } from '#article/article-publish-import'
+import { compareArticlePublishBodies } from '#article/article-publish-import/body'
 import { createArticleFrontmatter } from '#article/export'
 
 const fields = [{ key: 'summary', label: '概要' }]
 
 function articleContent(frontmatter: string, body = 'A fictional paragraph.') {
   return `---\n${frontmatter}\n---\n\n${body}`
+}
+
+async function compareArticlePublishImport(
+  input: Parameters<typeof compareArticlePublishImportWithBody>[0],
+) {
+  const bodyParts = splitArticleContent(input.bodyContent)
+  const githubParts = splitArticleContent(input.githubContent)
+  const baselineParts =
+    input.baselineContent === undefined
+      ? undefined
+      : splitArticleContent(input.baselineContent)
+  const bodyComparison = await compareArticlePublishBodies({
+    baselineBody:
+      baselineParts === undefined
+        ? undefined
+        : stripLeadingNewlines(baselineParts.body),
+    body: stripLeadingNewlines(bodyParts.body),
+    format: input.format,
+    githubBody: stripLeadingNewlines(githubParts.body),
+  })
+  return compareArticlePublishImportWithBody(input, bodyComparison)
 }
 
 function comparisonState(

@@ -19,8 +19,6 @@ import type {
   ArticlePublishImportChoice,
 } from '#article/article-publish-import/types'
 
-export { replaceTitleTemplate } from '#article/article-publish-import/frontmatter/title-template'
-
 type FieldValue = {
   readonly marker: typeof fieldValueMarker
   readonly value: unknown

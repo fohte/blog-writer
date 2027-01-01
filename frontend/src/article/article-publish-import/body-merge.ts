@@ -74,7 +74,7 @@ export function makeSequence(
   return { blocks, prefix, suffix }
 }
 
-export function makeWholeSequence(
+function makeWholeSequence(
   normalized: string,
   source: string,
   sourceName: BodyBlock['source'],

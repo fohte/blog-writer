@@ -9,7 +9,7 @@ export type ArticlePublishImportChange = {
   conflict: boolean
 }
 
-export type ArticlePublishImportContent = {
+type ArticlePublishImportContent = {
   frontmatter: string
   body: string
   title: string | undefined
