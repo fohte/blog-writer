@@ -372,7 +372,7 @@
         "replacement": "日付の壊れた提案",
         "note": "A reason.",
         "status": "pending",
-        "createdAt": "yesterday"
+        "createdAt": "2027/01/01T00:00:00.000Z"
       }
     },
     "slugProposals": {
