@@ -78,10 +78,10 @@ function renderWorkspace(
   readArticlePull: ArticleWorkspaceProps['readArticlePull'] = () => undefined,
   publish?: ArticleWorkspaceProps['publish'],
   initialPublication?: ArticlePublication,
-  duplication: Partial<
-    Pick<ArticleWorkspaceProps, 'duplicatingIds' | 'duplicateFailure'>
+  options: Partial<
+    Pick<ArticleWorkspaceProps, 'duplicatingIds' | 'duplicateFailure'> &
+      Pick<SyncClientApi, 'getArticleSummary'>
   > = {},
-  getArticleSummary: SyncClientApi['getArticleSummary'] = () => undefined,
 ) {
   const handlers = {
     onDuplicateArticle: vi.fn<(id: string) => void>(),
@@ -100,7 +100,7 @@ function renderWorkspace(
     updateArticleExportSettings: () => ok(undefined),
     recordSharedArticle: () => ok(undefined),
     listArticles: () => articles,
-    getArticleSummary,
+    getArticleSummary: options.getArticleSummary ?? (() => undefined),
     getStatus: () => 'synced',
     getSyncedAt: () => undefined,
     getError: () => undefined,
@@ -127,8 +127,8 @@ function renderWorkspace(
         client={client}
         onCreateArticle={() => olderArticle}
         onDuplicateArticle={handlers.onDuplicateArticle}
-        duplicatingIds={duplication.duplicatingIds ?? []}
-        duplicateFailure={duplication.duplicateFailure}
+        duplicatingIds={options.duplicatingIds ?? []}
+        duplicateFailure={options.duplicateFailure}
         onOpenArticle={(id) => {
           setSelectedArticleId(id ?? null)
         }}
@@ -625,15 +625,10 @@ describe('article counts', () => {
     id === 'newer'
       ? { memoCount: 7, bodyIsEmpty: false, proposalCount: 0 }
       : undefined
-  const renderWithCounts = () => {
-    renderWorkspace(
-      articles,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      readLocalSummary,
-    )
+  const renderWithCounts = (listedArticles = articles) => {
+    renderWorkspace(listedArticles, undefined, undefined, undefined, {
+      getArticleSummary: readLocalSummary,
+    })
   }
 
   it('prefers the count of an article open in this tab over the server count', async () => {
@@ -685,6 +680,55 @@ describe('article counts', () => {
         retried: { alert: null, counts: [['メモ 7'], ['メモ 3']] },
       })
     })
+  })
+
+  it('drops the server counts after going offline', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    vi.stubGlobal('fetch', () =>
+      Promise.resolve(Response.json({ articles: [serverCounts('older')] })),
+    )
+    renderWithCounts()
+    await vi.waitFor(() => {
+      expect(readCounts()).toEqual([['メモ 7'], ['メモ 3']])
+    })
+
+    online.mockReturnValue(false)
+    act(() => {
+      window.dispatchEvent(new Event('offline'))
+    })
+
+    expect(readCounts()).toEqual([['メモ 7'], []])
+  })
+
+  it('reads nothing when every article is in the trash', () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+
+    renderWithCounts([{ ...olderArticle, trashedAt: Date.UTC(2026, 0, 25) }])
+
+    expect(fetch.mock.calls).toEqual([])
+  })
+
+  it('reads again only after returning from an article', async () => {
+    const fetch = vi.fn(() => Promise.resolve(Response.json({ articles: [] })))
+    vi.stubGlobal('fetch', fetch)
+    renderWithCounts()
+    const onList = fetch.mock.calls.length
+
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: OLDER_TITLE }))
+    })
+    const onArticle = fetch.mock.calls.length
+    await act(async () => {
+      await userEvent.click(page.getByTitle('記事の一覧へ'))
+    })
+
+    const readRequests = () => ({
+      onList,
+      onArticle,
+      returned: fetch.mock.calls.length,
+    })
+    expect(readRequests()).toEqual({ onList: 1, onArticle: 1, returned: 2 })
   })
 
   it('counts only the articles on this device while offline', () => {

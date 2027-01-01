@@ -207,14 +207,20 @@ describe('useArticleCounts', () => {
     },
   )
 
-  it('ignores a read that finishes after a newer one', async () => {
-    await render()
-    act(() => {
-      result.reload()
-    })
-    await respond(1, { articles: [counts(4)] })
-    await respond(0, { error: 'Failed' }, 500)
+  it.each([
+    { name: 'succeeds', body: { articles: [counts(3)] }, status: 200 },
+    { name: 'fails', body: { error: 'Failed' }, status: 500 },
+  ])(
+    'ignores a read that $name after a newer one',
+    async ({ body, status }) => {
+      await render()
+      act(() => {
+        result.reload()
+      })
+      await respond(1, { articles: [counts(4)] })
+      await respond(0, body, status)
 
-    expect(readState()).toEqual({ summary: summary(4), failed: false })
-  })
+      expect(readState()).toEqual({ summary: summary(4), failed: false })
+    },
+  )
 })
