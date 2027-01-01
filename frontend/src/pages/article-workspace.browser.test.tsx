@@ -78,6 +78,9 @@ function renderWorkspace(
   readArticlePull: ArticleWorkspaceProps['readArticlePull'] = () => undefined,
   publish?: ArticleWorkspaceProps['publish'],
   initialPublication?: ArticlePublication,
+  duplication: Partial<
+    Pick<ArticleWorkspaceProps, 'duplicatingIds' | 'duplicateFailure'>
+  > = {},
 ) {
   const handlers = {
     onDuplicateArticle: vi.fn<(id: string) => void>(),
@@ -123,6 +126,8 @@ function renderWorkspace(
         client={client}
         onCreateArticle={() => olderArticle}
         onDuplicateArticle={handlers.onDuplicateArticle}
+        duplicatingIds={duplication.duplicatingIds ?? []}
+        duplicateFailure={duplication.duplicateFailure}
         onOpenArticle={(id) => {
           setSelectedArticleId(id ?? null)
         }}
@@ -595,6 +600,41 @@ describe('article list', () => {
       sort: '作成した順',
       query: 'article',
       searchFocused: false,
+    })
+  })
+})
+
+describe('article duplication status', () => {
+  it('stays on the list and off the article screen', async () => {
+    renderWorkspace(articles, undefined, undefined, undefined, {
+      duplicatingIds: [olderArticle.id],
+      duplicateFailure: { id: olderArticle.id, title: OLDER_TITLE },
+    })
+    const read = () => ({
+      alert: host.querySelector('[role="alert"]')?.textContent ?? null,
+      progress: [...host.querySelectorAll('li span')]
+        .map((label) => label.textContent)
+        .filter((text) => text === '◐ 複製中'),
+    })
+    const onList = {
+      alert: `! 「${OLDER_TITLE}」を複製できませんでした。`,
+      progress: ['◐ 複製中'],
+    }
+
+    const before = read()
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: NEWER_TITLE }))
+    })
+    const onArticle = read()
+    await act(async () => {
+      await userEvent.click(page.getByTitle('記事の一覧へ'))
+    })
+
+    const readResult = () => ({ before, onArticle, after: read() })
+    expect(readResult()).toEqual({
+      before: onList,
+      onArticle: { alert: null, progress: [] },
+      after: onList,
     })
   })
 })

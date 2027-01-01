@@ -265,3 +265,47 @@ describe('article list sync progress', () => {
     expect(readProgress()).toEqual(expected)
   })
 })
+
+describe('article list duplication', () => {
+  it('replaces the counts with a progress label on the row being copied', () => {
+    renderList({
+      articles: [firstArticle, secondArticle],
+      duplicatingIds: ['first'],
+      readArticleSummary: () => ({
+        memoCount: 3,
+        bodyIsEmpty: true,
+        proposalCount: 5,
+      }),
+    })
+
+    expect(readRows()).toEqual([
+      'Second提案 5メモ 3 · 本文なし作成 2026-01-16⋯',
+      'First◐ 複製中作成 2026-01-15⋯',
+    ])
+  })
+
+  it('reports a failed copy and retries it', () => {
+    const onDuplicateArticle = vi.fn<(id: string) => void>()
+    renderList({
+      articles: [firstArticle],
+      duplicateFailure: { id: 'first', title: 'First' },
+      onDuplicateArticle,
+    })
+    const alert = host.querySelector('[role="alert"]')
+    const retry = alert?.nextElementSibling
+    act(() => {
+      if (retry instanceof HTMLButtonElement) retry.click()
+    })
+
+    const readResult = () => ({
+      alert: alert?.textContent,
+      retry: retry?.textContent,
+      calls: onDuplicateArticle.mock.calls,
+    })
+    expect(readResult()).toEqual({
+      alert: '! 「First」を複製できませんでした。',
+      retry: 'もう一度複製する',
+      calls: [['first']],
+    })
+  })
+})

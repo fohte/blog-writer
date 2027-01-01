@@ -8,6 +8,7 @@ import type { ArticlePulls } from '#hooks/use-article-pulls'
 import { useOnline } from '#hooks/use-online'
 import type { ArticleSortOrder } from '#lib/select-articles'
 import type { Article, SyncClientApi, SyncState } from '#lib/sync-client'
+import type { DuplicateFailure } from '#lib/use-sync-client'
 import { ArticleEditorPage } from '#pages/article-editor-page'
 
 export type ArticleWorkspaceProps = {
@@ -17,6 +18,9 @@ export type ArticleWorkspaceProps = {
   error?: string | undefined
   /** A failed list action, shown on the list only. */
   actionError?: string | undefined
+  duplicatingIds: readonly string[]
+  /** Shown on the list only, like `actionError`. */
+  duplicateFailure: DuplicateFailure | undefined
   ready: boolean
   loadingArticle?: boolean | undefined
   requiresAuthentication: boolean
@@ -35,6 +39,8 @@ export function ArticleWorkspace({
   client,
   error,
   actionError,
+  duplicatingIds,
+  duplicateFailure,
   ready,
   loadingArticle = false,
   requiresAuthentication,
@@ -104,6 +110,8 @@ export function ArticleWorkspace({
       loading={loadingArticle}
       canCreate={ready && client !== undefined}
       error={actionError ?? error}
+      duplicatingIds={duplicatingIds}
+      duplicateFailure={duplicateFailure}
       onCreateArticle={() => {
         const createdArticle = onCreateArticle()
         if (createdArticle) selectArticle(createdArticle.id)

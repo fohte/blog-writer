@@ -6,9 +6,9 @@ import { SearchIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import { getArticlePublicationView } from '#article/article-publication'
-import { formatLocalDate } from '#article/format-local-date'
 import { AppHeader } from '#components/app-header'
-import { ArticleRowMenu } from '#components/article-row-menu'
+import { ArticleListNotice } from '#components/article-list-notice'
+import { ArticleListRow } from '#components/article-list-row'
 import { ArticleTrashDialog } from '#components/article-trash-dialog'
 import { OfflineBanner } from '#components/offline-banner'
 import { ReauthenticationPrompt } from '#components/reauthentication-prompt'
@@ -21,6 +21,7 @@ import type {
   SyncState,
   TrashedArticle,
 } from '#lib/sync-client'
+import type { DuplicateFailure } from '#lib/use-sync-client'
 
 export interface ArticleListViewProps {
   articles: Article[]
@@ -31,6 +32,8 @@ export interface ArticleListViewProps {
   offline: boolean
   requiresAuthentication: boolean
   loading?: boolean | undefined
+  duplicatingIds?: readonly string[] | undefined
+  duplicateFailure?: DuplicateFailure | undefined
   canCreate: boolean
   readArticleBody: (id: string) => string
   readArticleSummary: (
@@ -58,16 +61,6 @@ const sortOptions: Array<{ value: ArticleSortOrder; label: string }> = [
   { value: 'created', label: '作成した順' },
 ]
 
-function formatArticleSummary({
-  memoCount,
-  bodyIsEmpty,
-}: Omit<ArticleSummary, 'proposalCount'>) {
-  return [
-    ...(memoCount > 0 ? [`メモ ${String(memoCount)}`] : []),
-    ...(bodyIsEmpty ? ['本文なし'] : []),
-  ].join(' · ')
-}
-
 export function ArticleListView({
   articles,
   statuses,
@@ -77,6 +70,8 @@ export function ArticleListView({
   offline,
   requiresAuthentication,
   loading = false,
+  duplicatingIds = [],
+  duplicateFailure,
   canCreate,
   readArticleBody,
   readArticleSummary,
@@ -185,6 +180,16 @@ export function ArticleListView({
           </p>
         ) : null}
 
+        {duplicateFailure !== undefined ? (
+          <ArticleListNotice
+            actionLabel="もう一度複製する"
+            message={`「${duplicateFailure.title}」を複製できませんでした。`}
+            onAction={() => {
+              onDuplicateArticle(duplicateFailure.id)
+            }}
+          />
+        ) : null}
+
         {requiresAuthentication ? (
           <ReauthenticationPrompt onLoginAgain={onLoginAgain} />
         ) : null}
@@ -249,63 +254,32 @@ export function ArticleListView({
                     )
 
                     return (
-                      <li
-                        className="relative flex flex-wrap items-baseline gap-x-4 gap-y-1.5 border-b border-border px-2 py-4 hover:bg-card"
+                      <ArticleListRow
+                        createdAt={createdAt}
+                        duplicating={duplicatingIds.includes(id)}
                         key={id}
-                      >
-                        {/* The pseudo-element stretches the button over the row so the whole row opens the article. */}
-                        <button
-                          className="min-w-0 grow basis-88 text-left text-base font-bold wrap-anywhere outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:outline-ring"
-                          onClick={() => {
-                            onOpenArticle(id)
-                          }}
-                          type="button"
-                        >
-                          {title}
-                        </button>
-                        {summary !== undefined && summary.proposalCount > 0 ? (
-                          <span className="font-mono text-xs text-tint-green-foreground">
-                            提案 {summary.proposalCount}
-                          </span>
-                        ) : null}
-                        <span className="font-mono text-xs text-muted-foreground-strong empty:hidden">
-                          {summary !== undefined
-                            ? formatArticleSummary(summary)
-                            : null}
-                        </span>
-                        {publicationView.status === 'running' ? (
-                          <span className="font-mono text-xs text-muted-foreground-strong">
-                            ◐ 公開中
-                          </span>
-                        ) : publicationView.published ? (
-                          <span className="font-mono text-xs text-muted-foreground-strong">
-                            公開済み
-                          </span>
-                        ) : pull !== undefined ? (
-                          <span className="font-mono text-xs text-muted-foreground-strong">
-                            {formatArticlePull(pull)}
-                          </span>
-                        ) : null}
-                        {statusLabel !== undefined ? (
-                          <span className="font-mono text-xs text-muted-foreground-strong">
-                            {statusLabel}
-                          </span>
-                        ) : null}
-                        <span className="w-28 text-right font-mono text-xs text-muted-foreground-strong">
-                          作成{' '}
-                          <time dateTime={new Date(createdAt).toISOString()}>
-                            {formatLocalDate(createdAt)}
-                          </time>
-                        </span>
-                        <ArticleRowMenu
-                          onDuplicate={() => {
-                            onDuplicateArticle(id)
-                          }}
-                          onTrash={() => {
-                            onTrashArticle(id)
-                          }}
-                        />
-                      </li>
+                        onDuplicate={() => {
+                          onDuplicateArticle(id)
+                        }}
+                        onOpen={() => {
+                          onOpenArticle(id)
+                        }}
+                        onTrash={() => {
+                          onTrashArticle(id)
+                        }}
+                        publicationLabel={
+                          publicationView.status === 'running'
+                            ? '◐ 公開中'
+                            : publicationView.published
+                              ? '公開済み'
+                              : pull !== undefined
+                                ? formatArticlePull(pull)
+                                : undefined
+                        }
+                        summary={summary}
+                        syncLabel={statusLabel}
+                        title={title}
+                      />
                     )
                   },
                 )}

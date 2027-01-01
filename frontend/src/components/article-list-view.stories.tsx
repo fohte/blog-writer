@@ -279,3 +279,20 @@ export const WithError: Story = {
   name: 'the list shows an error when articles cannot be synchronized.',
   args: { error: 'Articles could not be synchronized.' },
 }
+
+export const DuplicatingArticle: Story = {
+  name: 'the list marks the article whose copy is waiting for its content.',
+  args: {
+    articles,
+    duplicatingIds: ['article-a'],
+    readArticleSummary: (id) => summaries[id],
+  },
+}
+
+export const DuplicateFailed: Story = {
+  name: 'the list reports a copy that failed above the rows.',
+  args: {
+    articles,
+    duplicateFailure: { id: 'article-a', title: 'A useful article' },
+  },
+}
