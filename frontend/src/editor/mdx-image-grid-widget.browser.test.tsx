@@ -208,6 +208,7 @@ describe('ImageGrid image captions', () => {
     const readOutput = () => ({
       body: body.toJSON(),
       firstCaption: firstInput.value,
+      focused: document.activeElement === secondInput,
       secondCaption: secondInput.value,
       secondImageWasUnparsed,
     })
@@ -223,6 +224,7 @@ describe('ImageGrid image captions', () => {
         tail,
       ].join('\n'),
       firstCaption: 'edited first',
+      focused: true,
       secondCaption: 'edited second',
       secondImageWasUnparsed: true,
     })

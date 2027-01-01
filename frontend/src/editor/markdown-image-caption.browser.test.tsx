@@ -119,12 +119,14 @@ describe('Markdown image captions', () => {
     const readOutput = () => ({
       body: body.toJSON(),
       firstCaption: firstInput.value,
+      focused: document.activeElement === secondInput,
       secondCaption: secondInput.value,
       secondImageWasUnparsed,
     })
     expect(readOutput()).toEqual({
       body: `![edited first](https://image.example.test/first.png)\n\n![edited second](https://image.example.test/second.png)\n\n${tail}`,
       firstCaption: 'edited first',
+      focused: true,
       secondCaption: 'edited second',
       secondImageWasUnparsed: true,
     })
@@ -163,11 +165,13 @@ describe('Markdown image captions', () => {
     const readOutput = () => ({
       body: body.toJSON(),
       caption: input.value,
+      focused: document.activeElement === input,
       imageWasUnparsed,
     })
     expect(readOutput()).toEqual({
       body: `Edited ${leadingText}\n\n![edited below](https://image.example.test/bottom.png)`,
       caption: 'edited below',
+      focused: true,
       imageWasUnparsed: true,
     })
   })

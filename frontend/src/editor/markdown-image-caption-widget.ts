@@ -229,7 +229,7 @@ function focusCaption(
   bodyMouseDownCleanupByView.delete(view)
   const active = view.state.field(markdownImageCaptionStateField)
   let resolved = currentImageForCaption(view, id, image.src, occurrence)
-  if (resolved === null) {
+  if (resolved === null && active?.id !== id) {
     forceParsing(view, view.state.doc.length, Infinity)
     resolved = currentImageForCaption(view, id, image.src, occurrence)
   }
