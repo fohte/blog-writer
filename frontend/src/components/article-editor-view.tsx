@@ -284,7 +284,7 @@ export function ArticleEditorView({
       doc,
       editorRef,
       editorViewExtensions,
-      failureBanner: banners.aboveBody,
+      banners: banners.aboveBody,
       fetchOgp,
       history,
       isEmpty,

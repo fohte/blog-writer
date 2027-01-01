@@ -13,7 +13,7 @@ type ArticleBodyProps = {
   slugLocked?: boolean | undefined
   publicationStatus?: 'running' | undefined
   mobile?: boolean | undefined
-  failureBanner?: ReactNode | undefined
+  banners?: ReactNode | undefined
   onSlugChange: (slug: string | undefined) => boolean
   titleProposal?: ArticleMetadataProposalView | undefined
   slugProposal?: ArticleMetadataProposalView | undefined
@@ -36,7 +36,7 @@ export function ArticleBody({
   slugLocked = false,
   publicationStatus,
   mobile = false,
-  failureBanner,
+  banners,
   onSlugChange,
   titleProposal,
   slugProposal,
@@ -54,7 +54,7 @@ export function ArticleBody({
     <article
       className={`mx-auto flex w-full max-w-175 flex-col gap-4 ${mobile ? 'px-4' : ''}`}
     >
-      {failureBanner}
+      {banners}
       <div className="flex flex-col">
         <ArticleTitle
           belowTitle={
