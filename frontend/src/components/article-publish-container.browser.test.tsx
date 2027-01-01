@@ -17,6 +17,8 @@ import { exportArticleBody, prependArticleFrontmatter } from '#article/export'
 import { addMemo, listMemos } from '#article/memos'
 import { listPendingProposalSuggestions } from '#article/proposals'
 import { ArticlePublishContainer } from '#components/article-publish-container'
+import { ArticlePublishView } from '#components/article-publish-view'
+import type { ArticlePublishViewProps } from '#components/article-publish-view.types'
 import type { ArticlePulls } from '#hooks/use-article-pulls'
 import type {
   ArticleFileResponse,
@@ -507,6 +509,11 @@ function readPublishedSlugState() {
 function buttonState(label: string) {
   const button = buttonElement(label)
   return button === undefined ? null : { label, disabled: button.disabled }
+}
+
+function buttonBorderColor(label: string) {
+  const button = buttonElement(label)
+  return button === undefined ? null : getComputedStyle(button).borderTopColor
 }
 
 function readArticleChangedPublicationState() {
@@ -1446,10 +1453,7 @@ describe('ArticlePublishContainer', () => {
           ({ textContent }) => textContent,
         ),
         choices: [...(notice?.querySelectorAll('[role="radio"]') ?? [])].length,
-        skipOutline:
-          buttonElement('取り込まずに PR を更新')?.classList.contains(
-            'border-muted-foreground-strong',
-          ) ?? false,
+        skipBorderColor: buttonBorderColor('取り込まずに PR を更新'),
         guidance: paragraphs.at(-1),
       },
       {
@@ -1457,7 +1461,7 @@ describe('ArticlePublishContainer', () => {
         bodyDiff: null,
         headings: [],
         choices: 2,
-        skipOutline: true,
+        skipBorderColor: 'rgb(161, 161, 170)',
         guidance:
           'あと 1 件選ぶと、取り込めます。 取り込むと、ほかの変更はどちらも残ります。取り込まずに更新すると、GitHub での変更は PR から消えます。',
       },
@@ -1539,6 +1543,43 @@ describe('ArticlePublishContainer', () => {
   it('renders code block conflict choices in a monospace face', async () => {
     const baselineContent = contentFor('```ts\nconst version = 1\n```')
     const githubContent = contentFor('```ts\nconst version = 2\n```')
+    fileResponses.push(response(fileResponse({ content: githubContent })))
+    renderPublish(
+      {},
+      {
+        baselineContent,
+        body: '```ts\nconst version = 3\n```',
+      },
+    )
+    await waitForButton('取り込まずに PR を更新')
+
+    const monospaceFontFamily = getComputedStyle(document.documentElement)
+      .getPropertyValue('--font-mono')
+      .replaceAll(/["']/gu, '')
+      .trim()
+
+    expectState(
+      [...document.querySelectorAll<HTMLElement>('[role="radio"]')].map(
+        (choice) => {
+          const expectedCode =
+            choice.getAttribute('aria-label') === 'GitHub の内容を残す'
+              ? '```ts\nconst version = 2\n```'
+              : '```ts\nconst version = 3\n```'
+          const value = [...choice.querySelectorAll<HTMLElement>('span')].find(
+            ({ textContent }) => textContent === expectedCode,
+          )
+          return value === undefined
+            ? null
+            : getComputedStyle(value).fontFamily.replaceAll(/["']/gu, '')
+        },
+      ),
+      [monospaceFontFamily, monospaceFontFamily],
+    )
+  })
+
+  it('hides preview copy while import choices are unresolved', async () => {
+    const baselineContent = contentFor('A shared fictional paragraph.')
+    const githubContent = contentFor('A GitHub fictional paragraph.')
     const previewUrl = 'https://preview.example.test/sample-entry'
     previewResponses.push(
       response({ preview: { status: 'ready', url: previewUrl } }),
@@ -1548,7 +1589,7 @@ describe('ArticlePublishContainer', () => {
       {},
       {
         baselineContent,
-        body: '```ts\nconst version = 3\n```',
+        body: 'An article-only fictional paragraph.',
         destinations: [
           {
             ...destination,
@@ -1557,7 +1598,7 @@ describe('ArticlePublishContainer', () => {
         ],
       },
     )
-    await waitForButton('取り込まずに PR を更新')
+    await waitForButton('本文に取り込む')
     await waitForReact(() => {
       if (document.querySelector(`a[href="${previewUrl}"]`) === null) {
         throw new Error('Waiting for the ready preview link')
@@ -1565,20 +1606,82 @@ describe('ArticlePublishContainer', () => {
     })
 
     expectState(
+      [...document.querySelectorAll('section[aria-label="PR"] p')].map(
+        ({ textContent }) => textContent,
+      ),
+      [
+        '! PR #14 と本文の両方に変更があります。 内容を見る',
+        '同じ所の変更が 1 件あります。残す方を選んでください。',
+        'あと 1 件選ぶと、取り込めます。 取り込むと、ほかの変更はどちらも残ります。取り込まずに更新すると、GitHub での変更は PR から消えます。',
+        'この記事には OG 画像がありません。',
+      ],
+    )
+  })
+
+  it('hides preview and OG image without an open pull request', () => {
+    const previewUrl = 'https://preview.example.test/sample-entry'
+    const ogpImageUrl = 'https://preview.example.test/sample-image.png'
+    const props: ArticlePublishViewProps = {
+      destinations: [
+        {
+          ...destination,
+          article_url_template: 'https://blog.example.test/posts/{slug}',
+        },
+      ],
+      selectedDestinationId: destination.id,
+      slug: 'sample-entry',
+      frontmatter: articleFrontmatter,
+      frontmatterValues: {},
+      targetFrontmatter: articleFrontmatter,
+      changeLines: [],
+      hasChanges: true,
+      remoteStatus: 'ready',
+      canPublish: true,
+      response: fileResponse({ pull_request: null }),
+      preview: { status: 'ready', url: previewUrl },
+      previewOgpState: { status: 'ready', imageUrl: ogpImageUrl },
+      onPreviewOgpRetry: () => {},
+      onPreviewOgpImageLoad: () => {},
+      onPreviewOgpImageError: () => {},
+      onDestinationChange: () => {},
+      onSlugChange: () => true,
+      onFrontmatterChange: () => {},
+      onRetry: () => {},
+      onContentOpenChange: () => {},
+      onPublish: () => {},
+      onStartPublication: () => {},
+      onBackToArticle: () => {},
+    }
+    const host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    act(() => root?.render(<ArticlePublishView {...props} />))
+
+    expectState(
       {
-        codeValues: [
-          ...document.querySelectorAll(
-            '[role="radio"] span.whitespace-pre-wrap',
-          ),
-        ].map((value) => value.classList.contains('font-mono')),
-        previewCopy: [...document.querySelectorAll('p')].some(
-          ({ textContent }) =>
-            textContent.includes(
-              'preview と OG 画像は、いま PR に入っている内容です。',
-            ),
-        ),
+        prParagraphs: [
+          ...document.querySelectorAll('section[aria-label="PR"] p'),
+        ].map(({ textContent }) => textContent),
+        previewLink:
+          document.querySelector(`a[href="${previewUrl}"]`)?.textContent ??
+          null,
+        ogpImage:
+          document
+            .querySelector<HTMLImageElement>('img[alt="記事の OG 画像"]')
+            ?.getAttribute('src') ?? null,
+        ogpImageLink:
+          document
+            .querySelector('a[aria-label="OG 画像を原寸で開く"]')
+            ?.getAttribute('href') ?? null,
       },
-      { codeValues: [true, true], previewCopy: false },
+      {
+        prParagraphs: [
+          '記事の PR を GitHub に作り、更新します。読者にはまだ見えません。',
+        ],
+        previewLink: null,
+        ogpImage: null,
+        ogpImageLink: null,
+      },
     )
   })
 
@@ -1661,28 +1764,34 @@ describe('ArticlePublishContainer', () => {
         importButton: buttonState('本文に取り込む'),
         githubOption: buttonState('GitHub の内容を残す'),
         bodyOption: buttonState('本文の内容を残す'),
-        choiceClasses: [...document.querySelectorAll('[role="radio"]')].map(
-          (button) => button.parentElement?.className,
-        ),
+        choiceStates: [
+          ...document.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+        ].map((button) => ({
+          label: button.getAttribute('aria-label'),
+          checked: button.getAttribute('aria-checked'),
+        })),
       },
       {
         importButton: { label: '本文に取り込む', disabled: true },
         githubOption: { label: 'GitHub の内容を残す', disabled: false },
         bodyOption: { label: '本文の内容を残す', disabled: false },
-        choiceClasses: [
-          'flex flex-col border border-border text-foreground',
-          'flex flex-col border border-border text-foreground',
+        choiceStates: [
+          { label: 'GitHub の内容を残す', checked: 'false' },
+          { label: '本文の内容を残す', checked: 'false' },
         ],
       },
     )
     await clickRadio('GitHub の内容を残す')
     expectState(
-      [...document.querySelectorAll('[role="radio"]')].map(
-        (button) => button.parentElement?.className,
+      [...document.querySelectorAll<HTMLButtonElement>('[role="radio"]')].map(
+        (button) => ({
+          label: button.getAttribute('aria-label'),
+          checked: button.getAttribute('aria-checked'),
+        }),
       ),
       [
-        'flex flex-col border border-foreground bg-card text-foreground',
-        'flex flex-col border border-border text-muted-foreground-strong',
+        { label: 'GitHub の内容を残す', checked: 'true' },
+        { label: '本文の内容を残す', checked: 'false' },
       ],
     )
     await clickButton('本文に取り込む')
@@ -1700,17 +1809,10 @@ describe('ArticlePublishContainer', () => {
           .get(JSON.stringify(['sample-site', openPull.url])),
         notice: document.querySelector('section[aria-label="取り込み結果"] p')
           ?.textContent,
-        undoOutline:
-          buttonElement('元に戻す')?.classList.contains(
-            'border-muted-foreground-strong',
-          ) ?? false,
-        prSummary: document.querySelector('section[aria-label="PR"] p')
-          ?.textContent,
-        introduction: [
+        undoBorderColor: buttonBorderColor('元に戻す'),
+        prParagraphs: [
           ...document.querySelectorAll('section[aria-label="PR"] p'),
-        ].some(({ textContent }) =>
-          textContent.startsWith('記事の PR を GitHub に作り'),
-        ),
+        ].map(({ textContent }) => textContent),
         detailsVisible:
           document.querySelector('section[aria-label="PR"] dl') !== null,
       },
@@ -1718,9 +1820,11 @@ describe('ArticlePublishContainer', () => {
         body: 'A GitHub fictional paragraph.',
         recordedContent: githubContent,
         notice: 'GitHub での変更を本文に取り込みました。',
-        undoOutline: true,
-        prSummary: 'PR #14 は本文と同じ内容です (08:16 に更新)。 内容を見る',
-        introduction: false,
+        undoBorderColor: 'rgb(161, 161, 170)',
+        prParagraphs: [
+          'PR #14 は本文と同じ内容です (08:16 に更新)。 内容を見る',
+          'GitHub での変更を本文に取り込みました。',
+        ],
         detailsVisible: false,
       },
     )

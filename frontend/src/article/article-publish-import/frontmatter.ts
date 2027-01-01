@@ -1,5 +1,14 @@
-import { isAlias, isMap, isScalar, isSeq, parseDocument } from 'yaml'
+import { isAlias, isMap, isScalar, isSeq, parseDocument, stringify } from 'yaml'
 
+import type { SourceEdit } from '#article/article-publish-import/frontmatter/source-edit'
+import {
+  applyEdits,
+  deleteField,
+  fieldSource,
+  nodeRange,
+  replaceField,
+  replaceFieldKeepingGithubValue,
+} from '#article/article-publish-import/frontmatter/source-edit'
 import type {
   ArticlePublishImportChange,
   ArticlePublishImportChoice,
@@ -15,8 +24,6 @@ type FieldValue = {
 }
 
 type YamlPair = { key: unknown; value: unknown }
-type SourceEdit = { start: number; end: number; replacement: string }
-
 const fieldValueMarker = Symbol('frontmatter-field-value')
 
 function isFieldValue(value: unknown): value is FieldValue {
@@ -112,8 +119,7 @@ function parseEntries(source: string) {
 
 export function mapEntries(source: string): Map<string, unknown> | undefined {
   const parsed = parseEntries(source)
-  if (parsed === undefined) return undefined
-  return new Map([...parsed.entries].map(([key, value]) => [key, value]))
+  return parsed?.entries
 }
 
 export function fieldValueData(value: unknown): unknown {
@@ -233,13 +239,29 @@ export function replaceTitleTemplate(
 ): string {
   if (!titleIsTemplate) return frontmatter
   const document = parseDocument(frontmatter)
-  if (
-    isMap(document.contents) &&
-    (document.contents.flow === true ||
-      containsAnchorOrAlias(document.contents))
-  )
-    return frontmatter
   if (document.errors.length === 0 && isMap(document.contents)) {
+    if (document.contents.flow === true) {
+      const titleExists = document.contents.items.some(
+        (item) => isScalar(item.key) && item.key.value === 'title',
+      )
+      if (titleExists) {
+        const contents: unknown = document.toJSON()
+        if (
+          typeof contents === 'object' &&
+          contents !== null &&
+          !Array.isArray(contents)
+        ) {
+          const fields = Object.entries(contents).filter(
+            ([key]) => key !== 'title',
+          )
+          const remainder =
+            fields.length === 0
+              ? ''
+              : `\n${stringify(Object.fromEntries(fields)).trimEnd()}`
+          return `title: {{ title }}${remainder}`
+        }
+      }
+    }
     const pair = document.contents.items.find(
       (item) => isScalar(item.key) && item.key.value === 'title',
     )
@@ -276,186 +298,18 @@ export function replaceTitleTemplate(
   )
 }
 
-function nodeRange(node: unknown): [number, number, number] | undefined {
-  if (typeof node !== 'object' || node === null || !('range' in node))
-    return undefined
-  const range: unknown = Reflect.get(node, 'range')
-  return isRangeTriple(range) ? range : undefined
-}
-
-function isRangeTriple(value: unknown): value is [number, number, number] {
-  if (!Array.isArray(value) || value.length !== 3) return false
-  const start: unknown = value.at(0)
-  const valueEnd: unknown = value.at(1)
-  const nodeEnd: unknown = value.at(2)
-  return (
-    typeof start === 'number' &&
-    typeof valueEnd === 'number' &&
-    typeof nodeEnd === 'number'
-  )
-}
-
-function pairRange(pair: YamlPair, source: string) {
-  const keyRange = nodeRange(pair.key)
-  if (keyRange === undefined) return undefined
-  const valueRange = nodeRange(pair.value)
-  if (valueRange !== undefined) {
-    return { start: valueRange[0], end: valueRange[2] }
-  }
-  const colon = source.indexOf(':', keyRange[1])
-  const lineEnd = source.indexOf('\n', keyRange[1])
-  if (colon === -1 || (lineEnd !== -1 && colon > lineEnd)) return undefined
-  return {
-    start: colon + 1,
-    end: lineEnd === -1 ? source.length : lineEnd,
-  }
-}
-
-function lineStart(source: string, offset: number): number {
-  return source.lastIndexOf('\n', offset - 1) + 1
-}
-
-function lineEnd(source: string, offset: number): number {
-  if (offset > 0 && source[offset - 1] === '\n') return offset
-  const nextLine = source.indexOf('\n', offset)
-  return nextLine === -1 ? source.length : nextLine + 1
-}
-
-function fieldSourceRange(
-  pair: YamlPair,
-  source: string,
-  includesDocumentCommentBefore = false,
-) {
-  const keyStart = nodeRange(pair.key)?.[0]
-  const range = pairRange(pair, source)
-  if (keyStart === undefined || range === undefined) return undefined
-  let start = lineStart(source, keyStart)
-  const key = pair.key
-  const hasCommentsBefore =
-    typeof key === 'object' &&
-    key !== null &&
-    'commentBefore' in key &&
-    typeof key.commentBefore === 'string'
-  if (hasCommentsBefore || includesDocumentCommentBefore) {
-    let includedComment = false
-    while (start > 0) {
-      const previousLineEnd = start - 1
-      const previousLineStart = lineStart(source, previousLineEnd)
-      const previousLine = source.slice(previousLineStart, previousLineEnd)
-      if (includesDocumentCommentBefore && previousLine.trim() === '') {
-        start = previousLineStart
-        continue
-      }
-      if (/^[ \t]*#/u.test(previousLine)) {
-        includedComment = true
-        start = previousLineStart
-        continue
-      }
-      if (includedComment && previousLine.trim() === '') {
-        start = previousLineStart
-        continue
-      }
-      break
-    }
-  }
-  return { start, end: lineEnd(source, range.end) }
-}
-
-function replaceField(
-  githubSource: string,
-  githubEntry: FieldValue,
-  bodyEntry: FieldValue,
-): SourceEdit | undefined {
-  const githubRange = fieldSourceRange(
-    githubEntry.pair,
-    githubSource,
-    githubEntry.includesDocumentCommentBefore,
-  )
-  const bodyRange = fieldSourceRange(
-    bodyEntry.pair,
-    bodyEntry.source,
-    bodyEntry.includesDocumentCommentBefore,
-  )
-  if (githubRange === undefined || bodyRange === undefined) return undefined
-  const githubField = githubSource.slice(githubRange.start, githubRange.end)
-  const bodyField = bodyEntry.source.slice(bodyRange.start, bodyRange.end)
-  const githubLineEnding = githubField.match(/\r?\n$/u)?.[0]
-  const replacement =
-    githubLineEnding === undefined || /\r?\n$/u.test(bodyField)
-      ? bodyField
-      : `${bodyField}${githubLineEnding}`
-  return {
-    start: githubRange.start,
-    end: githubRange.end,
-    replacement,
-  }
-}
-
-function replaceFieldKeepingGithubValue(
-  githubSource: string,
-  githubEntry: FieldValue,
-  bodyEntry: FieldValue,
-): SourceEdit | undefined {
-  const githubRange = fieldSourceRange(
-    githubEntry.pair,
-    githubSource,
-    githubEntry.includesDocumentCommentBefore,
-  )
-  const bodyRange = fieldSourceRange(
-    bodyEntry.pair,
-    bodyEntry.source,
-    bodyEntry.includesDocumentCommentBefore,
-  )
-  const githubValueRange = nodeRange(githubEntry.pair.value)
-  const bodyValueRange = nodeRange(bodyEntry.pair.value)
+function titleFromFrontmatter(frontmatter: string): string | undefined {
+  const document = parseDocument(frontmatter)
+  if (document.errors.length > 0 || !isMap(document.contents)) return undefined
+  const contents: unknown = document.toJSON()
   if (
-    githubRange === undefined ||
-    bodyRange === undefined ||
-    githubValueRange === undefined ||
-    bodyValueRange === undefined
+    typeof contents !== 'object' ||
+    contents === null ||
+    Array.isArray(contents)
   )
     return undefined
-
-  const bodyField = bodyEntry.source.slice(bodyRange.start, bodyRange.end)
-  const bodyValueStart = bodyValueRange[0] - bodyRange.start
-  const bodyValueEnd = bodyValueRange[1] - bodyRange.start
-  const githubValue = githubSource.slice(
-    githubValueRange[0],
-    githubValueRange[1],
-  )
-  const replacement =
-    bodyField.slice(0, bodyValueStart) +
-    githubValue +
-    bodyField.slice(bodyValueEnd)
-  return {
-    start: githubRange.start,
-    end: githubRange.end,
-    replacement,
-  }
-}
-
-function deleteField(
-  source: string,
-  entry: FieldValue,
-): SourceEdit | undefined {
-  const range = fieldSourceRange(
-    entry.pair,
-    source,
-    entry.includesDocumentCommentBefore,
-  )
-  if (range === undefined) return undefined
-  return { ...range, replacement: '' }
-}
-
-function fieldSource(entry: FieldValue) {
-  const range = fieldSourceRange(
-    entry.pair,
-    entry.source,
-    entry.includesDocumentCommentBefore,
-  )
-  return range === undefined
-    ? undefined
-    : entry.source.slice(range.start, range.end)
+  const value: unknown = Reflect.get(contents, 'title')
+  return typeof value === 'string' ? value : undefined
 }
 
 export function mergeFrontmatter(
@@ -488,7 +342,10 @@ export function mergeFrontmatter(
       decision.side === 'body' ? bodyFrontmatter : githubFrontmatter
     return {
       frontmatter: replaceTitleTemplate(frontmatter, titleIsTemplate),
-      title: undefined,
+      title:
+        titleIsTemplate && decision.side === 'github'
+          ? titleFromFrontmatter(frontmatter)
+          : undefined,
     }
   }
 
@@ -576,9 +433,7 @@ export function mergeFrontmatter(
     }
   }
 
-  for (const edit of edits.sort((left, right) => right.start - left.start)) {
-    frontmatter = `${frontmatter.slice(0, edit.start)}${edit.replacement}${frontmatter.slice(edit.end)}`
-  }
+  frontmatter = applyEdits(frontmatter, edits)
   if (additions.length > 0) {
     const separator =
       frontmatter === '' || frontmatter.endsWith('\n') ? '' : '\n'

@@ -148,21 +148,17 @@ function findMatches(
   ]
 }
 
-function appendHunk(hunks: BodyHunk[], hunk: BodyHunk) {
+function appendHunk(
+  hunks: BodyHunk[],
+  hunk: BodyHunk,
+  hasStableNeighbor: boolean,
+) {
   const replacedCount = hunk.end - hunk.start
-  if (hunk.replacement.length !== replacedCount) {
+  if (
+    hunk.replacement.length !== replacedCount ||
+    (replacedCount > 1 && !hasStableNeighbor)
+  ) {
     hunks.push(hunk)
-    return
-  }
-
-  if (replacedCount <= 1) {
-    hunks.push({
-      ...hunk,
-      replacement: hunk.replacement.map((block, index) => ({
-        ...block,
-        baselineIndex: hunk.start + index,
-      })),
-    })
     return
   }
 
@@ -192,23 +188,39 @@ export function diffSequence(
   let sideFrom = 0
   for (const match of matches) {
     if (match.baseline > baselineFrom || match.side > sideFrom) {
-      appendHunk(hunks, {
-        side: sideName,
-        start: baselineFrom,
-        end: match.baseline,
-        replacement: side.blocks.slice(sideFrom, match.side),
-      })
+      const hasStableNeighbor = matches.some(
+        (candidate) =>
+          candidate.baseline < baselineFrom ||
+          candidate.baseline >= match.baseline,
+      )
+      appendHunk(
+        hunks,
+        {
+          side: sideName,
+          start: baselineFrom,
+          end: match.baseline,
+          replacement: side.blocks.slice(sideFrom, match.side),
+        },
+        hasStableNeighbor,
+      )
     }
     baselineFrom = match.baseline + 1
     sideFrom = match.side + 1
   }
   if (baselineFrom < baseline.blocks.length || sideFrom < side.blocks.length) {
-    appendHunk(hunks, {
-      side: sideName,
-      start: baselineFrom,
-      end: baseline.blocks.length,
-      replacement: side.blocks.slice(sideFrom),
-    })
+    const hasStableNeighbor = matches.some(
+      ({ baseline: matchedBaseline }) => matchedBaseline < baselineFrom,
+    )
+    appendHunk(
+      hunks,
+      {
+        side: sideName,
+        start: baselineFrom,
+        end: baseline.blocks.length,
+        replacement: side.blocks.slice(sideFrom),
+      },
+      hasStableNeighbor,
+    )
   }
   return {
     hunks,
@@ -249,7 +261,7 @@ export function makeRegions(hunks: BodyHunk[]): BodyRegion[] {
   )
 }
 
-function appendMappedBlocks(
+export function appendBodyBlocks(
   output: BodyBlock[],
   from: number,
   to: number,
@@ -273,7 +285,7 @@ function regionBlocks(
   const result: BodyBlock[] = []
   let cursor = region.start
   for (const hunk of replacementHunks) {
-    appendMappedBlocks(
+    appendBodyBlocks(
       result,
       cursor,
       hunk.start,
@@ -283,7 +295,7 @@ function regionBlocks(
     result.push(...hunk.replacement)
     cursor = hunk.end
   }
-  appendMappedBlocks(
+  appendBodyBlocks(
     result,
     cursor,
     region.end,
@@ -291,16 +303,6 @@ function regionBlocks(
     unchangedMapping,
   )
   return result
-}
-
-export function appendBodyBlocks(
-  output: BodyBlock[],
-  from: number,
-  to: number,
-  sequence: BlockSequence,
-  mapping: Map<number, number>,
-) {
-  appendMappedBlocks(output, from, to, sequence, mapping)
 }
 
 export function sameBlocks(left: BodyBlock[], right: BodyBlock[]): boolean {

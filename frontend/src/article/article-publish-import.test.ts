@@ -4,6 +4,7 @@ import {
   type ArticlePublishImportChoice,
   compareArticlePublishImport,
 } from '#article/article-publish-import'
+import { createArticleFrontmatter } from '#article/export'
 
 const fields = [{ key: 'summary', label: '概要' }]
 
@@ -24,6 +25,25 @@ function comparisonState(
     unresolvedCount: comparison.unresolvedCount,
     imports: choices.map((choice) => comparison.buildImport(choice)),
   }
+}
+
+function titleConflictImportState(
+  comparison: Awaited<ReturnType<typeof compareArticlePublishImport>>,
+) {
+  const imported = comparison.buildImport({ title: 'body' })
+  return [
+    comparison.changes,
+    comparison.bodyChanges,
+    comparison.canImport,
+    imported,
+    imported === undefined
+      ? undefined
+      : createArticleFrontmatter(
+          imported.frontmatter,
+          'A fictional body title',
+          Date.UTC(2037, 4, 8, 12),
+        ),
+  ] as const
 }
 
 describe('compareArticlePublishImport', () => {
@@ -509,6 +529,78 @@ describe('compareArticlePublishImport', () => {
         },
       ],
     })
+  })
+
+  it('keeps the following GitHub field separated when importing a final date comment', async () => {
+    const comparison = await compareArticlePublishImport({
+      baselineContent: articleContent(
+        'date: "2037-05-06" # A shared note\nsummary: A shared summary',
+      ),
+      bodyContent: articleContent(
+        'summary: A shared summary\ndate: "2037-05-07" # A local note',
+      ),
+      githubContent: articleContent(
+        'date: "2037-05-08" # A remote note\nsummary: A shared summary',
+      ),
+      format: 'markdown',
+      fields,
+      title: 'A fictional title',
+      titleIsTemplate: false,
+    })
+
+    expect(comparison.buildImport({ 'frontmatter:date': 'body' })).toEqual({
+      frontmatter:
+        'date: "2037-05-08" # A local note\nsummary: A shared summary',
+      body: 'A fictional paragraph.',
+      title: undefined,
+    })
+  })
+
+  it('keeps the selected body title comment in a title-template conflict', async () => {
+    const comparison = await compareArticlePublishImport({
+      baselineContent: articleContent(
+        'title: "An earlier title" # A shared note',
+      ),
+      bodyContent: articleContent(
+        'title: "A fictional body title" # A body note',
+      ),
+      githubContent: articleContent(
+        'title: "A fictional GitHub title" # A GitHub note',
+      ),
+      format: 'markdown',
+      fields,
+      title: 'A fictional body title',
+      titleIsTemplate: true,
+    })
+    expect(titleConflictImportState(comparison)).toEqual([
+      [
+        {
+          id: 'title',
+          label: 'タイトル',
+          kind: 'title',
+          githubValue: 'A fictional GitHub title\n# A GitHub note',
+          bodyValue: 'A fictional body title\n# A body note',
+          conflict: true,
+        },
+      ],
+      [
+        {
+          id: 'body:title',
+          label: 'タイトル',
+          kind: 'title',
+          githubValue: 'An earlier title\n# A shared note',
+          bodyValue: 'A fictional body title\n# A body note',
+          conflict: true,
+        },
+      ],
+      false,
+      {
+        frontmatter: 'title: {{ title }} # A body note',
+        body: 'A fictional paragraph.',
+        title: undefined,
+      },
+      'title: "A fictional body title" # A body note',
+    ])
   })
 
   it('shows a comment added to a frontmatter list item', async () => {

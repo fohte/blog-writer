@@ -7,6 +7,29 @@ import {
 } from '#article/article-publish-import/frontmatter'
 import { createArticleFrontmatter } from '#article/export'
 
+function restoredTitleState(merged: ReturnType<typeof mergeFrontmatter>) {
+  return [
+    merged?.title,
+    createArticleFrontmatter(
+      merged?.frontmatter ?? '',
+      merged?.title ?? '',
+      Date.UTC(2037, 4, 8, 12),
+    ),
+  ] as const
+}
+
+function fallbackTitleState(merged: ReturnType<typeof mergeFrontmatter>) {
+  return [
+    merged?.title,
+    merged?.frontmatter,
+    createArticleFrontmatter(
+      merged?.frontmatter ?? '',
+      merged?.title ?? '',
+      Date.UTC(2037, 4, 8, 12),
+    ),
+  ] as const
+}
+
 describe('mergeFrontmatter', () => {
   it('keeps untouched YAML comments, flow style, and field order', () => {
     const github = [
@@ -145,13 +168,83 @@ describe('mergeFrontmatter', () => {
     ({ source, expectedExport, title }) => {
       const merged = mergeFrontmatter(source, '', undefined, true, {})
 
-      expect(
-        createArticleFrontmatter(
-          merged?.frontmatter ?? '',
-          merged?.title ?? title,
-          Date.UTC(2037, 4, 8, 12),
-        ),
-      ).toEqual(expectedExport)
+      expect(restoredTitleState(merged)).toEqual([title, expectedExport])
+    },
+  )
+
+  it.each([
+    {
+      name: 'a flow-style top-level map',
+      github:
+        '{title: "A fictional remote title", summary: "A remote summary"}',
+      body: '{title: "A fictional local title", summary: "A local summary"}',
+      baseline: '{title: "An earlier title", summary: "An earlier summary"}',
+      expectedFrontmatter: 'title: {{ title }}\nsummary: A remote summary',
+      expectedExport:
+        'title: "A fictional remote title"\nsummary: A remote summary',
+    },
+    {
+      name: 'a block map with an anchor and alias',
+      github: [
+        'title: "A fictional remote title" # Keep the title note',
+        'summary: &remote "A remote summary"',
+        'details: *remote',
+      ].join('\n'),
+      body: [
+        'title: "A fictional local title" # A local title note',
+        'summary: &local "A local summary"',
+        'details: *local',
+      ].join('\n'),
+      baseline: [
+        'title: "An earlier title"',
+        'summary: &earlier "An earlier summary"',
+        'details: *earlier',
+      ].join('\n'),
+      expectedFrontmatter: [
+        'title: {{ title }} # Keep the title note',
+        'summary: &remote "A remote summary"',
+        'details: *remote',
+      ].join('\n'),
+      expectedExport: [
+        'title: "A fictional remote title" # Keep the title note',
+        'summary: &remote "A remote summary"',
+        'details: *remote',
+      ].join('\n'),
+    },
+    {
+      name: 'a title that aliases an anchored scalar',
+      github: [
+        'summary: &remote "A fictional remote title"',
+        'title: *remote',
+      ].join('\n'),
+      body: ['summary: &local "A fictional local title"', 'title: *local'].join(
+        '\n',
+      ),
+      baseline: [
+        'summary: &earlier "An earlier title"',
+        'title: *earlier',
+      ].join('\n'),
+      expectedFrontmatter: [
+        'summary: &remote "A fictional remote title"',
+        'title: {{ title }}',
+      ].join('\n'),
+      expectedExport: [
+        'summary: &remote "A fictional remote title"',
+        'title: "A fictional remote title"',
+      ].join('\n'),
+    },
+  ])(
+    'keeps the selected title in a title template when $name falls back to whole YAML',
+    ({ github, body, baseline, expectedFrontmatter, expectedExport }) => {
+      const merged = mergeFrontmatter(github, body, baseline, true, {
+        'frontmatter:*': 'github',
+      })
+
+      expect(fallbackTitleState(merged)).toEqual([
+        'A fictional remote title',
+        expectedFrontmatter,
+        expectedExport,
+      ])
     },
   )
 

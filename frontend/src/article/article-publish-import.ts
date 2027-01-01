@@ -112,38 +112,12 @@ function compareFrontmatter({
     const githubValue = githubEntries.get(key)
     const bodyValue = bodyEntries.get(key)
     const baselineValue = baselineEntries?.get(key)
-    if (key === 'date') {
-      const githubComments = commentsOnlyValue(githubValue)
-      const bodyComments = commentsOnlyValue(bodyValue)
-      const baselineComments = commentsOnlyValue(baselineValue)
-      const change = makeFieldChange(
-        'frontmatter:date',
-        topLevelFieldLabel(key, fields),
-        'frontmatter',
-        githubComments,
-        bodyComments,
-        baselineComments,
-        hasBaseline,
-      )
-      if (change !== undefined) changes.push(change)
-      const decision = getImportDecision(
-        githubComments,
-        bodyComments,
-        baselineComments,
-        hasBaseline,
-      )
-      if (decision.bodyChanged) {
-        bodyChanges.push({
-          id: 'body:frontmatter:date',
-          label: topLevelFieldLabel(key, fields),
-          kind: 'frontmatter',
-          githubValue: renderedValue(baselineComments),
-          bodyValue: renderedValue(bodyComments),
-          conflict: decision.conflict,
-        })
-      }
-      continue
-    }
+    const comparableGithubValue =
+      key === 'date' ? commentsOnlyValue(githubValue) : githubValue
+    const comparableBodyValue =
+      key === 'date' ? commentsOnlyValue(bodyValue) : bodyValue
+    const comparableBaselineValue =
+      key === 'date' ? commentsOnlyValue(baselineValue) : baselineValue
     if (titleIsTemplate && key === 'title') {
       const githubData = fieldValueData(githubValue)
       const githubTitle = typeof githubData === 'string' ? githubData : ''
@@ -191,16 +165,16 @@ function compareFrontmatter({
       `frontmatter:${key}`,
       topLevelFieldLabel(key, fields),
       'frontmatter',
-      githubValue,
-      bodyValue,
-      baselineValue,
+      comparableGithubValue,
+      comparableBodyValue,
+      comparableBaselineValue,
       hasBaseline,
     )
     if (change !== undefined) changes.push(change)
     const decision = getImportDecision(
-      githubValue,
-      bodyValue,
-      baselineValue,
+      comparableGithubValue,
+      comparableBodyValue,
+      comparableBaselineValue,
       hasBaseline,
     )
     if (decision.bodyChanged) {
@@ -208,8 +182,8 @@ function compareFrontmatter({
         id: `body:frontmatter:${key}`,
         label: topLevelFieldLabel(key, fields),
         kind: 'frontmatter',
-        githubValue: renderedValue(baselineValue),
-        bodyValue: renderedValue(bodyValue),
+        githubValue: renderedValue(comparableBaselineValue),
+        bodyValue: renderedValue(comparableBodyValue),
         conflict: decision.conflict,
       })
     }

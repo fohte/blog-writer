@@ -438,6 +438,64 @@ describe('compareArticlePublishBodies', () => {
     })
   })
 
+  it('keeps an unanchored replacement run together when block positions are ambiguous', async () => {
+    const comparison = await compareArticlePublishBodies({
+      baselineBody: blocks([
+        'A fictional first block.',
+        'A fictional second block.',
+      ]),
+      body: blocks(['A fictional first block.', 'An article-edited block.']),
+      format: 'markdown',
+      githubBody: blocks(['A remote-edited block.', 'A remote-added block.']),
+    })
+
+    expect(
+      bodyComparisonState(comparison, [
+        {},
+        { 'body:0': 'body' },
+        { 'body:0': 'github' },
+      ]),
+    ).toEqual({
+      bodies: [
+        blocks(['A remote-edited block.', 'A remote-added block.']),
+        blocks(['A fictional first block.', 'An article-edited block.']),
+        blocks(['A remote-edited block.', 'A remote-added block.']),
+      ],
+      changes: [
+        {
+          id: 'body:0',
+          label: '本文',
+          kind: 'body',
+          githubValue: blocks([
+            'A remote-edited block.',
+            'A remote-added block.',
+          ]),
+          bodyValue: blocks([
+            'A fictional first block.',
+            'An article-edited block.',
+          ]),
+          conflict: true,
+        },
+      ],
+      bodyChanges: [
+        {
+          id: 'body:content:0',
+          label: '本文',
+          kind: 'body',
+          githubValue: blocks([
+            'A fictional first block.',
+            'A fictional second block.',
+          ]),
+          bodyValue: blocks([
+            'A fictional first block.',
+            'An article-edited block.',
+          ]),
+          conflict: true,
+        },
+      ],
+    })
+  })
+
   it('requires a choice only when both sides edit the same block differently', async () => {
     const comparison = await compareArticlePublishBodies({
       baselineBody: blocks([
