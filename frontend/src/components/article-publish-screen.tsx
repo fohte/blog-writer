@@ -46,6 +46,7 @@ export function ArticlePublishScreen({
           client={client}
           destinations={destinations}
           doc={context.doc}
+          onBackToArticle={context.onBack}
         />
       ) : null}
     </ArticlePublishPage>

@@ -7,7 +7,6 @@ import {
 } from '@fohte/ui/select'
 import type { RefObject } from 'react'
 
-import { ArticlePublishFrontmatter } from '#components/article-publish-frontmatter'
 import { ArticlePublishSlug } from '#components/article-publish-slug'
 import type { ExportDestination } from '#lib/article-export-api'
 
@@ -23,17 +22,12 @@ type Props = {
   slug: string
   slugEditing: boolean
   targetFrontmatter: string
-  frontmatter: string
-  templateFrontmatter?: string | undefined
-  lockedDateLine?: string | undefined
-  dateUnavailable: boolean
   onDestinationChange: (destinationId: string) => void
   onDestinationSelectorOpenChange: (open: boolean) => void
   onRestoreDestinationFocus: () => void
   destinationChangeButtonRef?: RefObject<HTMLButtonElement | null> | undefined
   onSlugEditingChange: (editing: boolean) => void
   onSlugChange: (slug: string | undefined) => boolean
-  onFrontmatterChange: (frontmatter: string) => void
 }
 
 export function ArticlePublishDestinationDetails({
@@ -48,17 +42,12 @@ export function ArticlePublishDestinationDetails({
   slug,
   slugEditing,
   targetFrontmatter,
-  frontmatter,
-  templateFrontmatter,
-  lockedDateLine,
-  dateUnavailable,
   onDestinationChange,
   onDestinationSelectorOpenChange,
   onRestoreDestinationFocus,
   destinationChangeButtonRef,
   onSlugEditingChange,
   onSlugChange,
-  onFrontmatterChange,
 }: Props) {
   return (
     <dl
@@ -135,15 +124,6 @@ export function ArticlePublishDestinationDetails({
         onSlugChange={onSlugChange}
         pathTemplate={selectedDestination?.path_template ?? ''}
         slug={slug}
-      />
-
-      <ArticlePublishFrontmatter
-        dateUnavailable={dateUnavailable}
-        disabled={actionBusy}
-        frontmatter={frontmatter}
-        lockedDateLine={lockedDateLine}
-        onChange={onFrontmatterChange}
-        templateFrontmatter={templateFrontmatter}
       />
     </dl>
   )

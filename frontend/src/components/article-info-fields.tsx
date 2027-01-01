@@ -1,6 +1,7 @@
 import { Button } from '@fohte/ui/button'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 
+import { sortFields } from '#article/frontmatter-field-sort'
 import {
   type FrontmatterFieldType,
   type FrontmatterFieldValue,
@@ -30,23 +31,6 @@ type Props = {
     field: FrontmatterField,
     value: FrontmatterFieldValue,
   ) => boolean
-}
-
-const fieldOrder: Record<FrontmatterFieldType, number> = {
-  text: 0,
-  list: 1,
-  image: 2,
-}
-
-function sortFields(fields: FrontmatterField[]) {
-  return fields
-    .map((field, index) => ({ field, index }))
-    .sort(
-      (a, b) =>
-        fieldOrder[a.field.type] - fieldOrder[b.field.type] ||
-        a.index - b.index,
-    )
-    .map(({ field }) => field)
 }
 
 export function ArticleInfoFields({

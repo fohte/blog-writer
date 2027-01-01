@@ -18,6 +18,7 @@ const destinations: ExportDestination[] = [
     frontmatter_fields: [
       { key: 'sample-summary', label: '説明', type: 'text' },
       { key: 'sample-tags', label: 'タグ', type: 'list' },
+      { key: 'sample-cover', label: 'カバー', type: 'image' },
     ],
   },
   {
@@ -31,6 +32,11 @@ const destinations: ExportDestination[] = [
     frontmatter_fields: [],
   },
 ]
+
+const destinationsWithoutFields = destinations.map((destination) => ({
+  ...destination,
+  frontmatter_fields: [],
+}))
 
 const openFile = {
   path: 'posts/sample-entry.md',
@@ -52,6 +58,11 @@ const meta = {
     selectedDestinationId: 'sample-site',
     slug: 'sample-entry',
     frontmatter: 'title: {{ title }}\ndate: {{ date }}',
+    frontmatterValues: {
+      'sample-summary': 'A sample description',
+      'sample-tags': ['sample-one', 'sample-two'],
+      'sample-cover': undefined,
+    },
     targetFrontmatter: 'title: "Sample entry"\ndate: 2032-04-09',
     response: openFile,
     changeLines: [
@@ -68,6 +79,7 @@ const meta = {
     onContentOpenChange: () => {},
     onPublish: () => {},
     onStartPublication: () => {},
+    onBackToArticle: () => {},
     onPreviewOgpRetry: () => {},
     onPreviewOgpImageLoad: () => {},
     onPreviewOgpImageError: () => {},
@@ -108,7 +120,10 @@ const bodyOnlyImport: ArticlePublishImportChange = {
 
 export const Different: Story = {
   name: 'the article differs from the open pull request',
-  args: { frontmatter: 'title: "Sample entry"\ndate: 2032-04-09' },
+  args: {
+    destinations: destinationsWithoutFields,
+    frontmatter: 'title: "Sample entry"\ndate: 2032-04-09',
+  },
 }
 
 export const PublishGithub: Story = {

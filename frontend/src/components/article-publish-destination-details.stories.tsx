@@ -30,15 +30,11 @@ const meta = {
     slug: 'sample-entry',
     slugEditing: false,
     targetFrontmatter: 'title: "Sample entry"\ndate: 2032-04-09',
-    frontmatter: 'title: {{ title }}\ndate: {{ date }}',
-    templateFrontmatter: 'title: {{ title }}\ndate: {{ date }}',
-    dateUnavailable: false,
     onDestinationChange: () => undefined,
     onDestinationSelectorOpenChange: () => undefined,
     onRestoreDestinationFocus: () => undefined,
     onSlugEditingChange: () => undefined,
     onSlugChange: () => true,
-    onFrontmatterChange: () => undefined,
   },
 } satisfies Meta<typeof ArticlePublishDestinationDetails>
 
@@ -46,7 +42,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Selected: Story = {
-  name: 'the destination, slug, and frontmatter are ready to publish.',
+  name: 'the destination and slug are ready to publish.',
 }
 
 export const DestinationPickerOpen: Story = {

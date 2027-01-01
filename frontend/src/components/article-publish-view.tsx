@@ -11,6 +11,7 @@ import { getArticleExportTargetState } from '#article/export'
 import { ArticlePublishCheckFailure } from '#components/article-publish-check-failure'
 import { ArticlePublishDestinationDetails } from '#components/article-publish-destination-details'
 import { ArticlePublishFeedback } from '#components/article-publish-feedback'
+import { ArticlePublishMetadata } from '#components/article-publish-metadata'
 import { ArticlePublishOgpImage } from '#components/article-publish-ogp-image'
 import { ArticlePublishPrStatus } from '#components/article-publish-pr-status'
 import { ArticlePublishPreviewAction } from '#components/article-publish-preview-action'
@@ -33,6 +34,8 @@ export function ArticlePublishView({
   lockedDateLine,
   frontmatter,
   templateFrontmatter,
+  frontmatterValues,
+  frontmatterIssue,
   targetFrontmatter,
   response,
   publication,
@@ -77,6 +80,7 @@ export function ArticlePublishView({
   onImport = noopImport,
   onImportUndo = noopImport,
   onImportToggleExpanded = noopImportToggle,
+  onBackToArticle,
 }: ArticlePublishViewProps) {
   const [slugEditing, setSlugEditing] = useState(slug === '')
   const [destinationSelectorOpen, setDestinationSelectorOpen] = useState(
@@ -94,6 +98,7 @@ export function ArticlePublishView({
     targetFrontmatter,
   )
   const dateUnavailable = exportTargetState.dateIssue === 'missing'
+  const metadataInvalid = frontmatterIssue !== undefined
   const slugUnavailable = exportTargetState.slugIssue !== undefined
   const pull = response?.pull_request ?? undefined
   const publicationAwaitingRefresh = isAwaitingPublishedRefresh(
@@ -147,6 +152,7 @@ export function ArticlePublishView({
     isSlugEditing ||
     slugUnavailable ||
     dateUnavailable ||
+    metadataInvalid ||
     !canPublish
   const importNeedsDecision =
     !publicationRunning &&
@@ -203,7 +209,7 @@ export function ArticlePublishView({
     expandedIds: importExpandedIds,
     frontmatterFields: selectedDestination?.frontmatter_fields ?? [],
     imported: importCompleted,
-    isDifferent: !importNeedsDecision && isDifferent,
+    isDifferent: !importNeedsDecision && isDifferent && !metadataInvalid,
     lines: changeLines,
     onChoose: onImportChoice,
     onImport,
@@ -302,20 +308,16 @@ export function ArticlePublishView({
               {showDetails ? (
                 <ArticlePublishDestinationDetails
                   actionBusy={actionBusy}
-                  dateUnavailable={dateUnavailable}
                   destinationChangeButtonRef={destinationChangeButtonRef}
                   destinationSelectorOpen={destinationSelectorOpen}
                   destinationUnavailable={destinationUnavailable}
                   destinations={destinations}
-                  frontmatter={frontmatter}
-                  lockedDateLine={lockedDateLine}
                   articleIsPublished={articleIsPublished}
                   onDestinationSelectorOpenChange={setDestinationSelectorOpen}
                   onRestoreDestinationFocus={() => {
                     restoreDestinationFocus.current = true
                   }}
                   onDestinationChange={onDestinationChange}
-                  onFrontmatterChange={onFrontmatterChange}
                   onSlugChange={onSlugChange}
                   onSlugEditingChange={setSlugEditing}
                   publishedSlug={publishedSlug}
@@ -324,7 +326,22 @@ export function ArticlePublishView({
                   slug={slug}
                   slugEditing={isSlugEditing}
                   targetFrontmatter={targetFrontmatter}
+                />
+              ) : null}
+
+              {showDetails ? (
+                <ArticlePublishMetadata
+                  dateUnavailable={dateUnavailable}
+                  destinationId={selectedDestinationId}
+                  disabled={actionBusy}
+                  fields={selectedDestination?.frontmatter_fields ?? []}
+                  frontmatter={frontmatter}
+                  issue={frontmatterIssue}
+                  lockedDateLine={lockedDateLine}
+                  onBackToArticle={onBackToArticle}
+                  onChange={onFrontmatterChange}
                   templateFrontmatter={templateFrontmatter}
+                  values={frontmatterValues}
                 />
               ) : null}
 
@@ -398,10 +415,14 @@ export function ArticlePublishView({
                       type="button"
                       variant="solid"
                     >
-                      {getArticlePublishActionLabel(
-                        pullLabel,
-                        importNeedsDecision,
-                      )}
+                      {actionBusy
+                        ? pullLabel === undefined
+                          ? '作成しています…'
+                          : '更新しています…'
+                        : getArticlePublishActionLabel(
+                            pullLabel,
+                            importNeedsDecision,
+                          )}
                     </Button>
                   ) : null}
                   <ArticlePublishPreviewAction preview={preview} />
