@@ -26,6 +26,7 @@ type UndoState = {
 
 export function useArticlePublishImport({
   article,
+  body,
   bodyContent,
   client,
   destinationId,
@@ -37,6 +38,8 @@ export function useArticlePublishImport({
   pullRequestUrl,
 }: {
   article: Article
+  /** Compares this body instead of the live one, so that typing does not rerun the comparison. */
+  body?: string
   bodyContent: string | undefined
   client: SyncClientApi
   destinationId: string | undefined
@@ -71,7 +74,7 @@ export function useArticlePublishImport({
   const bodyText =
     bodyContent === undefined
       ? undefined
-      : stripLeadingNewlines(doc.getText('body').toJSON())
+      : stripLeadingNewlines(body ?? doc.getText('body').toJSON())
   const githubBodyText =
     githubParts === undefined
       ? undefined

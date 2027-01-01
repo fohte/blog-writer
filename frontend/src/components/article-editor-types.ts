@@ -33,6 +33,12 @@ export type ArticlePublishContext = ArticleEditorContext & {
   syncStatus: SyncState | undefined
   onBack: () => void
 }
+export type ArticleEditorNoticeContext = ArticleEditorContext & {
+  syncStatus: SyncState | undefined
+  /** Where the notice renders. Null until the editor has mounted it. */
+  slot: HTMLElement | null
+  onOpenPublish: () => void
+}
 type ArticleFileSyncIntegration = {
   enabled: boolean
   configurationError: string | undefined
@@ -42,6 +48,8 @@ type ArticlePublishIntegration = {
   active: boolean
   available: boolean
   screen: (context: ArticlePublishContext) => ReactNode
+  /** Rendered only while the publish screen is closed. */
+  notice?: ((context: ArticleEditorNoticeContext) => ReactNode) | undefined
   onOpen: () => void
   onClose: () => void
 }

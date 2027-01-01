@@ -1,6 +1,7 @@
 import { useParams, useRouter, useRouterState } from '@tanstack/react-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { ArticleEditorImportNotice } from '#components/article-editor-import-notice'
 import { ArticleFileSyncBanner } from '#components/article-file-sync-banner'
 import { ArticleFileSyncSection } from '#components/article-file-sync-section'
 import { ArticlePublishScreen } from '#components/article-publish-screen'
@@ -217,6 +218,18 @@ export function App() {
               })
             }
           }
+        },
+        notice: (context) => {
+          const article = articles.find(({ id }) => id === context.articleId)
+          return article && client && exportDestinations ? (
+            <ArticleEditorImportNotice
+              article={article}
+              articlePulls={articlePulls}
+              client={client}
+              context={context}
+              destinations={exportDestinations}
+            />
+          ) : null
         },
         screen: (context) => (
           <ArticlePublishScreen
