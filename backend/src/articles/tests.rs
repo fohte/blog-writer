@@ -196,6 +196,37 @@ async fn reflects_changes_between_searches(pool: AnyPool) -> TestResult {
     Ok(())
 }
 
+async fn reflects_edits_to_a_body_already_read(pool: AnyPool) -> TestResult {
+    let library = Library::new(&pool)?;
+    library.add("first", "First", 10).await?;
+    let doc = Doc::new();
+    append_body(&doc, "a needle");
+    library.save("first", &doc).await?;
+    let before = [
+        library.search("needle").await?,
+        library.search("thread").await?,
+    ];
+
+    let body = doc.get_or_insert_text("body");
+    let length = body.len(&doc.transact());
+    body.remove_range(&mut doc.transact_mut(), 0, length);
+    append_body(&doc, "a thread");
+    library.save("first", &doc).await?;
+    let after = [
+        library.search("needle").await?,
+        library.search("thread").await?,
+    ];
+
+    assert_eq!(
+        [before, after],
+        [
+            [found(&["first"]), found(&[])],
+            [found(&[]), found(&["first"])],
+        ]
+    );
+    Ok(())
+}
+
 async fn reads_unchanged_articles_only_once(pool: AnyPool) -> TestResult {
     let library = Library::new(&pool)?;
     library.add("first", "First", 10).await?;
@@ -243,6 +274,8 @@ database_tests! {
         leaves_stored_updates_untouched_over_postgres, leaves_stored_updates_untouched_over_sqlite;
     reflects_changes_between_searches =>
         reflects_changes_over_postgres, reflects_changes_over_sqlite;
+    reflects_edits_to_a_body_already_read =>
+        reflects_body_edits_over_postgres, reflects_body_edits_over_sqlite;
     reads_unchanged_articles_only_once =>
         reads_unchanged_articles_once_over_postgres, reads_unchanged_articles_once_over_sqlite;
 }
