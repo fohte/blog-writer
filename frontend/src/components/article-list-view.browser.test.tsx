@@ -220,52 +220,18 @@ describe('article list pull request state', () => {
 })
 
 describe('article list sync progress', () => {
-  it.each<[string, Parameters<typeof renderList>[0], string[]]>([
-    [
-      'counts synced articles while others are syncing',
-      {
-        articles: [firstArticle, secondArticle],
-        statuses: { first: 'synced', second: 'syncing' },
-      },
-      ['◐ 全記事を同期中 1 / 2 · 開ける記事から使えます'],
-    ],
-    [
-      'leaves trashed articles out of the count',
-      {
-        articles: [firstArticle, secondArticle, trashedArticle],
-        statuses: { first: 'synced', second: 'syncing', trashed: 'synced' },
-      },
-      ['◐ 全記事を同期中 1 / 2 · 開ける記事から使えます'],
-    ],
-    [
-      'hides once nothing is syncing',
-      {
-        articles: [firstArticle, secondArticle],
-        statuses: { first: 'synced', second: 'unsynced' },
-      },
-      [],
-    ],
-    [
-      'hides when only a trashed article is syncing',
-      {
-        articles: [firstArticle, trashedArticle],
-        statuses: { first: 'synced', trashed: 'syncing' },
-      },
-      [],
-    ],
-    [
-      'hides while offline',
-      {
-        articles: [firstArticle],
-        offline: true,
-        statuses: { first: 'syncing' },
-      },
-      [],
-    ],
-  ])('%s', (_name, props, expected) => {
-    renderList(props)
+  it('shows none while rows are syncing', () => {
+    renderList({
+      articles: [firstArticle, secondArticle],
+      statuses: { first: 'synced', second: 'syncing' },
+    })
 
-    expect(readProgress()).toEqual(expected)
+    const read = () => ({ lines: readProgress(), rows: readRows() })
+
+    expect(read()).toEqual({
+      lines: [],
+      rows: ['Second作成 2026-01-16⋯', 'First作成 2026-01-15⋯'],
+    })
   })
 })
 
@@ -431,7 +397,7 @@ describe('article list while offline', () => {
       'shows every row as usual once back online',
       false,
       [
-        'Third提案 5メモ 3 · 本文なし同期中作成 2026-01-17⋯',
+        'Third提案 5メモ 3 · 本文なし作成 2026-01-17⋯',
         'Second提案 5メモ 3 · 本文なし公開済み外部で変更あり作成 2026-01-16⋯',
         'First提案 5メモ 3 · 本文なし未同期作成 2026-01-15⋯',
       ],

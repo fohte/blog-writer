@@ -8,7 +8,7 @@ import { page, userEvent } from 'vitest/browser'
 import * as Y from 'yjs'
 
 import type { ArticlePublication } from '#article/article-publication'
-import { setBody } from '#article/index'
+import { readBody, setBody } from '#article/index'
 import type { Article, SyncClientApi } from '#lib/sync-client'
 import {
   ArticleWorkspace,
@@ -105,6 +105,8 @@ function renderWorkspace(
     updateArticleExportSettings: () => ok(undefined),
     recordSharedArticle: () => ok(undefined),
     listArticles: () => articles,
+    isLoadingLocalCopy: () => false,
+    readArticleBody: (id) => readBody(id === 'older' ? olderDoc : newerDoc),
     getArticleSummary: options.getArticleSummary ?? (() => undefined),
     getStatus: () => 'synced',
     getSyncedAt: () => undefined,
@@ -882,18 +884,29 @@ describe('article counts', () => {
     expect(readRequests()).toEqual({ onList: 1, onArticle: 1, returned: 2 })
   })
 
-  it('counts only the articles on this device while offline', () => {
+  it('counts from the copies on this device while offline', () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     const fetch = vi.fn()
     vi.stubGlobal('fetch', fetch)
+    const offlineFlags: (boolean | undefined)[] = []
 
-    renderWithCounts()
+    renderWorkspace(articles, undefined, undefined, undefined, {
+      getArticleSummary: (_id, _slugLocked, offline) => {
+        offlineFlags.push(offline)
+        return { memoCount: 7, bodyIsEmpty: false, proposalCount: 1 }
+      },
+    })
 
     const readOffline = () => ({
       counts: readCounts(),
+      offlineFlags: [...new Set(offlineFlags)],
       requests: fetch.mock.calls,
     })
-    expect(readOffline()).toEqual({ counts: [localLabels, []], requests: [] })
+    expect(readOffline()).toEqual({
+      counts: [localLabels, localLabels],
+      offlineFlags: [true],
+      requests: [],
+    })
   })
 })
 

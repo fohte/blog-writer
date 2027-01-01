@@ -13,6 +13,8 @@ export type InternalItem = {
 }
 
 export const MOVE_CONFLICT_TRANSACTION_ORIGIN = Symbol('move-conflict')
+/** For writes that receiving or reading an article makes, which are not edits by the writer. */
+export const AUTOMATIC_TRANSACTION_ORIGIN = Symbol('automatic')
 
 type InternalText = Y.Text & { _start: InternalItem | null }
 

@@ -2,14 +2,9 @@ import { err, errAsync, ok, okAsync, Result, ResultAsync } from 'neverthrow'
 import { v7 } from 'uuid'
 import * as Y from 'yjs'
 
-import { type ArticlePublication } from '#article/article-publication'
 import { readBody } from '#article/body'
 import { DEFAULT_ARTICLE_TITLE } from '#article/constants'
-import { listMemos } from '#article/memos'
-import { listPendingArticleMetadataProposals } from '#article/metadata-proposals'
-import { listPendingProposalSuggestions } from '#article/proposals'
-import { withoutOverlaps } from '#editor/suggestion-layer-range'
-import type { ArticleFileSyncStatus } from '#lib/file-sync-api'
+import { AUTOMATIC_TRANSACTION_ORIGIN } from '#article/yjs-internals'
 import { listIndexedArticles } from '#lib/sync-client-article-index'
 import {
   ARTICLE_INDEX_DOC_ID,
@@ -22,48 +17,39 @@ import {
 } from '#lib/sync-client-document'
 import { notReadyToCopy, prepareArticleCopy } from '#lib/sync-client-duplicate'
 import { SyncClientError, toSyncClientError } from '#lib/sync-client-errors'
-import { isAvailableLocally, markUnsent } from '#lib/sync-client-local-article'
+import {
+  isAvailableLocally,
+  markUnsent,
+  mayBeUnsent,
+} from '#lib/sync-client-local-article'
 import type { BeginSaveCheck } from '#lib/sync-client-save-check'
 import {
   lastSharedArticleOrigin,
   recordSharedArticle as recordSharedArticleInDocument,
 } from '#lib/sync-client-shared-article'
+import {
+  listStoredDocumentIds,
+  readStoredUpdates,
+} from '#lib/sync-client-storage'
+import { createStoredCopyReader } from '#lib/sync-client-stored-copies'
+import { summarizeArticle } from '#lib/sync-client-summary'
+import type {
+  Article,
+  ArticleExportSettings,
+  SyncClientApi,
+} from '#lib/sync-client-types'
 
 const EDIT_TIME_RESOLUTION_MS = 60_000
 
 export type SyncState = 'saved' | 'unsynced' | 'syncing' | 'synced'
 type AccessCheckResult = 'redirected' | 'reachable' | 'unreachable'
 
-export type Article = {
-  id: string
-  createdAt: number
-  /** Unset until the article is first edited. */
-  updatedAt?: number
-  /** Unset unless the article is in the trash. */
-  trashedAt?: number
-  title: string
-  syncFilePath?: string
-  syncFileHash?: string
-  syncFileStatus?: ArticleFileSyncStatus
-  exportDestinationId?: string
-  exportSlug?: string
-  exportFrontmatter?: string
-  publication?: ArticlePublication
-}
-
-export type TrashedArticle = Article & { trashedAt: number }
-
-export type ArticleSummary = {
-  memoCount: number
-  bodyIsEmpty: boolean
-  proposalCount: number
-}
-
-type ArticleExportSettings = {
-  exportDestinationId?: string | undefined
-  exportSlug?: string | undefined
-  exportFrontmatter?: string | undefined
-}
+export type {
+  Article,
+  ArticleSummary,
+  SyncClientApi,
+  TrashedArticle,
+} from '#lib/sync-client-types'
 
 export type SyncClientOptions = {
   createDoc: () => Y.Doc
@@ -77,42 +63,8 @@ export type SyncClientOptions = {
   createArticleId: () => string
   now: () => number
   checkAccessRedirect?: () => Promise<AccessCheckResult>
-}
-
-export interface SyncClientApi {
-  start(): ResultAsync<void, SyncClientError>
-  getArticleIndexState(): 'loading' | 'local' | 'synced'
-  openDocument(docId: string): Result<Y.Doc, SyncClientError>
-  createArticle(): Result<Article, SyncClientError>
-  duplicateArticle(id: string): ResultAsync<Article, SyncClientError>
-  trashArticle(id: string): Result<void, SyncClientError>
-  restoreArticle(id: string): Result<void, SyncClientError>
-  updateArticleTitle(id: string, title: string): Result<void, SyncClientError>
-  updateArticleExportSettings(
-    id: string,
-    settings: ArticleExportSettings,
-  ): Result<void, SyncClientError>
-  recordSharedArticle(
-    id: string,
-    destinationId: string,
-    pullRequestUrl: string | null,
-    content: string,
-  ): Result<void, SyncClientError>
-  listArticles(): Article[]
-  getStatus(docId: string): SyncState | undefined
-  getSyncedAt(docId: string): number | undefined
-  /** False while showing the article would show a blank one in its place. */
-  hasContent(docId: string): boolean
-  reconnect(docId: string): void
-  getConnectionFailureCount(docId: string): number
-  getArticleSummary(
-    id: string,
-    slugLocked?: boolean,
-  ): ArticleSummary | undefined
-  getError(): SyncClientError | undefined
-  requiresAuthentication(): boolean
-  subscribe(listener: () => void): () => void
-  destroy(): void
+  listStoredDocumentIds?: typeof listStoredDocumentIds
+  readStoredUpdates?: typeof readStoredUpdates
 }
 
 const defaultOptions: SyncClientOptions = {
@@ -149,19 +101,25 @@ class SyncClient implements SyncClientApi {
   private accessRequired = false
   private connectionEpoch = 0
   private authenticationCheckEpoch: number | undefined
+  /** The databases found at startup. Undefined if they could not be listed. */
+  private storedIds: ReadonlySet<string> | undefined
+  private readonly readStoredCopy: ReturnType<typeof createStoredCopyReader>
 
   private constructor(
     private readonly options: SyncClientOptions,
     private readonly index: SyncDocument,
   ) {
+    this.readStoredCopy = createStoredCopyReader(
+      options.readStoredUpdates ?? readStoredUpdates,
+      () => {
+        this.emitChange()
+      },
+    )
     this.documents.set(ARTICLE_INDEX_DOC_ID, index)
     this.subscribeToDocument(index)
     this.index.doc.on('update', () => {
       this.emitChange()
-      if (!this.started || this.destroyed) return
-      const result = this.openIndexedArticles()
-      if (result.isErr()) this.syncError = result.error
-      this.emitChange()
+      this.sendUnsentArticles()
     })
   }
 
@@ -175,14 +133,19 @@ class SyncClient implements SyncClientApi {
   }
 
   start() {
-    return okAsync(undefined).andThen(() => {
-      if (this.destroyed) return err(this.destroyedError())
-      this.started = true
-      const result = this.openIndexedArticles()
-      if (result.isErr()) this.syncError = result.error
-      this.emitChange()
-      return result
-    })
+    const list = this.options.listStoredDocumentIds ?? listStoredDocumentIds
+    return list()
+      .map((ids): ReadonlySet<string> | undefined => new Set(ids))
+      .orElse(() => okAsync(undefined))
+      .andThen((storedIds) => {
+        if (this.destroyed) return err(this.destroyedError())
+        this.storedIds = storedIds
+        this.started = true
+        const result = this.openUnsentArticles()
+        if (result.isErr()) this.syncError = result.error
+        this.emitChange()
+        return result
+      })
   }
 
   getArticleIndexState() {
@@ -298,6 +261,10 @@ class SyncClient implements SyncClientApi {
     return isAvailableLocally(docId, this.getSyncedAt(docId))
   }
 
+  isLoadingLocalCopy(docId: string) {
+    return this.documents.get(docId)?.persistence.synced === false
+  }
+
   reconnect(docId: string) {
     this.documents.get(docId)?.reconnect()
   }
@@ -306,34 +273,25 @@ class SyncClient implements SyncClientApi {
     return this.documents.get(docId)?.connectionFailureCount ?? 0
   }
 
-  getArticleSummary(id: string, slugLocked = false) {
-    const document = this.loadedDocument(id)
-    if (!document) return undefined
-    const articleData = this.index.doc
-      .getMap<Y.Map<unknown>>('articles')
-      .get(id)
-    const title = articleData?.get('title')
-    const slug = articleData?.get('exportSlug')
-    return {
-      proposalCount:
-        listPendingArticleMetadataProposals(
-          document.doc,
-          typeof title === 'string' ? title : DEFAULT_ARTICLE_TITLE,
-          typeof slug === 'string' ? slug : undefined,
-          slugLocked,
-        ).length +
-        withoutOverlaps(listPendingProposalSuggestions(document.doc)).length,
-      memoCount: listMemos(document.doc).filter(
-        ({ state }) => state.kind !== 'dismissed',
-      ).length,
-      bodyIsEmpty: readBody(document.doc).trim().length === 0,
-    }
+  getArticleSummary(id: string, slugLocked = false, offline = false) {
+    const doc = this.countableDoc(id, offline)
+    if (!doc) return undefined
+    const entry = this.index.doc.getMap<Y.Map<unknown>>('articles').get(id)
+    return summarizeArticle(doc, entry, slugLocked)
   }
 
-  /** Undefined while content is still loading or arriving from the server, because reading it then would miss part of the article. */
-  private loadedDocument(id: string) {
+  readArticleBody(id: string) {
+    const doc = this.documents.get(id)?.doc ?? this.readStoredCopy(id)
+    return doc ? readBody(doc) : ''
+  }
+
+  /** Undefined unless all of the content is at hand, because counting it would otherwise miss some. */
+  private countableDoc(id: string, offline: boolean) {
     const document = this.documents.get(id)
-    return document?.settled === true ? document : undefined
+    if (!document) return offline ? this.readStoredCopy(id) : undefined
+    // Offline, nothing arrives beyond the local copy.
+    const complete = offline ? document.persistence.synced : document.settled
+    return complete && this.hasContent(id) ? document.doc : undefined
   }
 
   getError() {
@@ -401,9 +359,12 @@ class SyncClient implements SyncClientApi {
   }
 
   private observeArticleEdits(id: string, doc: Y.Doc) {
-    // shortcut: move-conflict housekeeping is also local and counts as an edit, tag it with an origin if it reorders the list noticeably.
     doc.on('update', (_update, _origin, _doc, transaction) => {
-      if (!transaction.local || transaction.origin === lastSharedArticleOrigin)
+      if (
+        !transaction.local ||
+        transaction.origin === lastSharedArticleOrigin ||
+        transaction.origin === AUTOMATIC_TRANSACTION_ORIGIN
+      )
         return
       const entry = this.index.doc.getMap<Y.Map<unknown>>('articles').get(id)
       if (entry) this.markEdited(entry)
@@ -439,6 +400,8 @@ class SyncClient implements SyncClientApi {
       if (event === 'connected') {
         this.connectionEpoch += 1
         this.accessRequired = false
+        // Another tab can close with edits unsent without changing the index.
+        if (document === this.index) this.sendUnsentArticles()
       }
 
       this.emitChange()
@@ -469,9 +432,18 @@ class SyncClient implements SyncClientApi {
       })
   }
 
-  private openIndexedArticles() {
+  private sendUnsentArticles() {
+    if (!this.started || this.destroyed) return
+    const result = this.openUnsentArticles()
+    if (result.isErr()) this.syncError = result.error
+    this.emitChange()
+  }
+
+  /** Opening an article connects it, which sends what the server lacks. */
+  private openUnsentArticles() {
     let firstError: SyncClientError | undefined
     for (const article of this.listArticles()) {
+      if (!mayBeUnsent(article.id, this.storedIds)) continue
       const result = this.openDocument(article.id)
       if (result.isErr() && firstError === undefined) firstError = result.error
     }

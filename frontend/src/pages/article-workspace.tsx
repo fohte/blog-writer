@@ -1,7 +1,6 @@
 import { useState } from 'react'
 
 import { getArticlePublicationView } from '#article/article-publication'
-import { readBody } from '#article/index'
 import type { ArticleEditorIntegrationProps } from '#components/article-editor-view'
 import { ArticleListView } from '#components/article-list-view'
 import { useArticleBodySearch } from '#hooks/use-article-body-search'
@@ -167,13 +166,11 @@ export function ArticleWorkspace({
       onSortOrderChange={setSortOrder}
       offline={!online}
       isArticleOnDevice={(id) => client?.hasContent(id) ?? false}
-      readArticleBody={(id) =>
-        client?.openDocument(id).map(readBody).unwrapOr('') ?? ''
-      }
+      readArticleBody={(id) => client?.readArticleBody(id) ?? ''}
       readArticlePull={readArticlePull}
       // A document open in this tab is newer than the server's counts.
       readArticleSummary={(id, slugLocked) =>
-        client?.getArticleSummary(id, slugLocked) ??
+        client?.getArticleSummary(id, slugLocked, !online) ??
         (online ? counts.read(id, slugLocked) : undefined)
       }
       onReloadCounts={counts.failed ? counts.reload : undefined}

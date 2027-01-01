@@ -7,6 +7,7 @@ import {
 import { type MoveRecord, moveRecordId } from '#article/move-conflict-source'
 import { locate } from '#article/move-conflict-source-index'
 import {
+  AUTOMATIC_TRANSACTION_ORIGIN,
   internalItems,
   MOVE_CONFLICT_TRANSACTION_ORIGIN,
   type TrackedId,
@@ -111,7 +112,7 @@ export function cleanupMoveRecords(doc: Y.Doc, now = Date.now()): void {
       if (removed.some((id) => key.startsWith(`${id}/`)))
         restorations.delete(key)
     }
-  })
+  }, AUTOMATIC_TRANSACTION_ORIGIN)
 }
 
 function moveDecisionKey(recordId: string, conflictId: string): string {
@@ -379,7 +380,7 @@ function deleteVisibleIds(doc: Y.Doc, ids: TrackedId[]): void {
     for (const [start, length] of ranges.toReversed()) {
       text.delete(start, length)
     }
-  }, MOVE_CONFLICT_TRANSACTION_ORIGIN)
+  }, AUTOMATIC_TRANSACTION_ORIGIN)
 }
 
 function observeMoveRecords(doc: Y.Doc): () => void {
@@ -387,18 +388,20 @@ function observeMoveRecords(doc: Y.Doc): () => void {
   const records = getMoveRecords(doc)
   const acks = getMoveAcks(doc)
   const currentRecords = records.toArray()
-  for (const record of currentRecords) {
-    if (
-      record.copy[0] !== doc.clientID &&
-      acks.get(moveAckKey(record, doc.clientID)) === undefined
-    ) {
-      // A persisted move can predate observers, so begin tracking from this loaded state.
-      acks.set(
-        moveAckKey(record, doc.clientID),
-        Y.getState(doc.store, doc.clientID),
-      )
+  doc.transact(() => {
+    for (const record of currentRecords) {
+      if (
+        record.copy[0] !== doc.clientID &&
+        acks.get(moveAckKey(record, doc.clientID)) === undefined
+      ) {
+        // A persisted move can predate observers, so begin tracking from this loaded state.
+        acks.set(
+          moveAckKey(record, doc.clientID),
+          Y.getState(doc.store, doc.clientID),
+        )
+      }
     }
-  }
+  }, AUTOMATIC_TRANSACTION_ORIGIN)
   let knownRecordIds = new Set(currentRecords.map(moveRecordId))
   const observe = (transaction: Y.Transaction) => {
     if (
@@ -433,10 +436,12 @@ function observeMoveRecords(doc: Y.Doc): () => void {
         )
       }
       if (recordWasAdded) {
-        getMoveAcks(doc).set(
-          moveAckKey(record, doc.clientID),
-          Y.getState(doc.store, doc.clientID),
-        )
+        doc.transact(() => {
+          getMoveAcks(doc).set(
+            moveAckKey(record, doc.clientID),
+            Y.getState(doc.store, doc.clientID),
+          )
+        }, AUTOMATIC_TRANSACTION_ORIGIN)
       }
     }
     cleanupMoveRecords(doc)

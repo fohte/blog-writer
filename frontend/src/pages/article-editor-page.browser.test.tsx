@@ -98,6 +98,8 @@ async function renderEditorAndPublish(
       },
       recordSharedArticle: () => ok(undefined),
       listArticles: () => [liveArticle],
+      isLoadingLocalCopy: () => false,
+      readArticleBody: () => '',
       getArticleSummary: () => undefined,
       getStatus: () => 'synced',
       getSyncedAt: () => undefined,

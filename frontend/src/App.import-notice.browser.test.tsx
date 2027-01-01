@@ -180,6 +180,8 @@ const client: SyncClientApi = {
   },
   recordSharedArticle: () => ok(undefined),
   listArticles: () => [state.article],
+  isLoadingLocalCopy: () => false,
+  readArticleBody: () => '',
   getArticleSummary: () => undefined,
   getStatus: () => state.syncStatus,
   getSyncedAt: () => undefined,

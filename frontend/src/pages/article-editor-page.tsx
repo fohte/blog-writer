@@ -14,6 +14,7 @@ import { ArticleInfoFields } from '#components/article-info-fields'
 import {
   useArticleContent,
   useArticleOpening,
+  useClientValue,
 } from '#hooks/use-article-opening'
 import { fetchOgp } from '#lib/ogp-api'
 import type { Article, SyncClientApi, SyncState } from '#lib/sync-client'
@@ -60,6 +61,9 @@ export function ArticleEditorPage({
   const hasContent = useArticleContent(client, article.id)
   const waiting = !hasContent && error === undefined
   const opening = useArticleOpening(client, article.id, waiting)
+  const loadingCopy = useClientValue(client, () =>
+    client.isLoadingLocalCopy(article.id),
+  )
 
   useEffect(() => {
     setDoc(undefined)
@@ -82,7 +86,7 @@ export function ArticleEditorPage({
       slugLocked={slugLocked}
       publicationStatus={publicationStatus}
       publicationFailure={publicationFailure}
-      doc={hasContent ? doc : undefined}
+      doc={hasContent && !loadingCopy ? doc : undefined}
       opening={waiting ? opening : undefined}
       editorExtensions={editorExtensions}
       fetchOgp={getOgp}
@@ -162,7 +166,7 @@ export function ArticleEditorPage({
       requiresAuthentication={requiresAuthentication}
       status={
         error === undefined
-          ? doc === undefined
+          ? doc === undefined || loadingCopy
             ? { kind: 'loading' }
             : undefined
           : { kind: 'error', message: error }

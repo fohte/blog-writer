@@ -341,6 +341,22 @@ describe('opening an article that is on this device', () => {
     expect(readScreen()).toEqual(editor(''))
   })
 
+  it('shows no editor until the copy on this device has been read', () => {
+    localCopiesLoaded = false
+    setOnline(false)
+    markUnsent(article.id)
+    openArticle()
+    const beforeLoad = readScreen()
+    loadLocalCopies()
+
+    const readScreens = () => [beforeLoad, readScreen()]
+
+    expect(readScreens()).toEqual([
+      { ...blank, titleField: article.title, loading: true },
+      editor(''),
+    ])
+  })
+
   it('keeps the editor when the connection drops and the record is gone', () => {
     markUnsent(article.id)
     openArticle()

@@ -60,7 +60,7 @@ const articles: Article[] = [
   },
   {
     id: 'article-d',
-    title: 'A draft that is syncing',
+    title: 'A draft that has not been started',
     createdAt: Date.UTC(2025, 10, 20, 8),
   },
 ]
@@ -75,7 +75,7 @@ const trashedArticle: Article = {
 const statuses = {
   'article-a': 'synced',
   'article-b': 'unsynced',
-  'article-d': 'syncing',
+  'article-d': 'unsynced',
 } as const
 
 const runningArticle: Article = {
@@ -239,19 +239,6 @@ export const PublishedWithOpenPull: Story = {
       url: 'https://github.com/example/site/pull/14',
       published: true,
     }),
-  },
-}
-
-export const SyncProgress: Story = {
-  name: 'the list counts the synchronized articles while the rest are still in progress.',
-  args: {
-    articles,
-    statuses: {
-      'article-a': 'synced',
-      'article-b': 'syncing',
-      'article-c': 'syncing',
-      'article-d': 'syncing',
-    },
   },
 }
 

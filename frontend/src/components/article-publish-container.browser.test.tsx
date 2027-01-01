@@ -364,6 +364,8 @@ function renderPublish(
       return ok(undefined)
     },
     listArticles: () => [article],
+    isLoadingLocalCopy: () => false,
+    readArticleBody: () => '',
     getArticleSummary: () => undefined,
     getStatus: () => undefined,
     getSyncedAt: () => undefined,

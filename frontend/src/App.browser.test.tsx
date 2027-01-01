@@ -180,6 +180,8 @@ async function renderApp(
     updateArticleExportSettings: () => ok(undefined),
     recordSharedArticle: () => ok(undefined),
     listArticles: () => syncState.articles,
+    isLoadingLocalCopy: () => false,
+    readArticleBody: () => '',
     getArticleSummary: () => undefined,
     getStatus: () => 'synced' as const,
     getSyncedAt: () => undefined,
