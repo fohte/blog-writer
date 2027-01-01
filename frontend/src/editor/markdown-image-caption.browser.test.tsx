@@ -11,6 +11,32 @@ import { markdownImageCaptionStateField } from '#editor/markdown-image-caption-s
 import { nextFrame } from '#test-support/browser.test-support.test'
 
 describe('Markdown image captions', () => {
+  function interruptParsingDuring(action: () => void) {
+    const originalNow = Date.now.bind(Date)
+    let calls = 0
+    const dateNow = vi.spyOn(Date, 'now').mockImplementation(() => {
+      return originalNow() + ++calls * 1_000
+    })
+    try {
+      action()
+    } finally {
+      dateNow.mockRestore()
+    }
+  }
+
+  function dispatchCaptionInput(input: HTMLTextAreaElement, value: string) {
+    input.value = value
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+
+  function hasImageAt(view: EditorView, from: number) {
+    const cursor = syntaxTree(view.state).cursor()
+    while (cursor.next()) {
+      if (cursor.name === 'Image' && cursor.from === from) return true
+    }
+    return false
+  }
+
   it('renders the caption and uses the image URL when the caption contains a URL', () => {
     const source =
       '![A caption with https://caption.example.test/path](https://image.example.test/photo.png)'
@@ -57,6 +83,92 @@ describe('Markdown image captions', () => {
       body: `${markdown}\n\n![${escapedCaption}](https://image.example.test/photo.png)`,
       firstCaption: 'same',
       secondCaption: '日本語 [a] \\ <b> & `c`',
+    })
+  })
+
+  it('updates the second standalone image caption after parsing stops during the first edit', () => {
+    const tail = Array.from(
+      { length: 12_000 },
+      (_, index) => `paragraph ${String(index)}`,
+    ).join('\n\n')
+    const firstImage = '![first](https://image.example.test/first.png)'
+    const secondImage = '![second](https://image.example.test/second.png)'
+    const source = `${firstImage}\n\n${secondImage}\n\n${tail}`
+    const secondImageFrom = source.indexOf(secondImage)
+    const { body, content } = mountMarkdownEditor(source, [], undefined, {
+      initialSelection: { anchor: secondImageFrom - 1 },
+    })
+    if (!content) throw new Error('The image editor did not mount')
+    const inputs = content.querySelectorAll<HTMLTextAreaElement>(
+      'figcaption textarea',
+    )
+    const firstInput = inputs[0]
+    const secondInput = inputs[1]
+    const view = EditorView.findFromDOM(content)
+    if (!firstInput || !secondInput || !view)
+      throw new Error('The image caption inputs did not mount')
+
+    firstInput.focus()
+    interruptParsingDuring(() => {
+      dispatchCaptionInput(firstInput, 'edited first')
+    })
+    const secondImageWasUnparsed = !hasImageAt(view, secondImageFrom + 7)
+    secondInput.focus()
+    dispatchCaptionInput(secondInput, 'edited second')
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      firstCaption: firstInput.value,
+      secondCaption: secondInput.value,
+      secondImageWasUnparsed,
+    })
+    expect(readOutput()).toEqual({
+      body: `![edited first](https://image.example.test/first.png)\n\n![edited second](https://image.example.test/second.png)\n\n${tail}`,
+      firstCaption: 'edited first',
+      secondCaption: 'edited second',
+      secondImageWasUnparsed: true,
+    })
+  })
+
+  it('updates a lower image caption after an edit leaves the parse incomplete above it', async () => {
+    const leadingText = Array.from(
+      { length: 12_000 },
+      (_, index) => `paragraph ${String(index)}`,
+    ).join('\n\n')
+    const image = '![before](https://image.example.test/bottom.png)'
+    const source = `${leadingText}\n\n${image}`
+    const imageFrom = source.indexOf(image)
+    const { body, content } = mountMarkdownEditor(source, [], undefined, {
+      initialSelection: { anchor: 0 },
+    })
+    if (!content) throw new Error('The image editor did not mount')
+    const view = EditorView.findFromDOM(content)
+    if (!view) throw new Error('The Markdown editor did not mount')
+    view.dispatch({
+      effects: EditorView.scrollIntoView(imageFrom, { y: 'center' }),
+    })
+    await nextFrame()
+    const input = content.querySelector<HTMLTextAreaElement>(
+      'figcaption textarea',
+    )
+    if (!input) throw new Error('The image caption did not mount')
+
+    interruptParsingDuring(() => {
+      body.insert(0, 'Edited ')
+    })
+    const imageWasUnparsed = !hasImageAt(view, imageFrom + 'Edited '.length)
+    input.focus()
+    dispatchCaptionInput(input, 'edited below')
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      caption: input.value,
+      imageWasUnparsed,
+    })
+    expect(readOutput()).toEqual({
+      body: `Edited ${leadingText}\n\n![edited below](https://image.example.test/bottom.png)`,
+      caption: 'edited below',
+      imageWasUnparsed: true,
     })
   })
 

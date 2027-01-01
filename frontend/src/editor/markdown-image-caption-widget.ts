@@ -1,4 +1,4 @@
-import { syntaxTree } from '@codemirror/language'
+import { forceParsing, syntaxTree } from '@codemirror/language'
 import { type EditorState, Transaction } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
 
@@ -228,15 +228,19 @@ function focusCaption(
   bodyMouseDownCleanupByView.get(view)?.()
   bodyMouseDownCleanupByView.delete(view)
   const active = view.state.field(markdownImageCaptionStateField)
-  const resolved = currentImageForCaption(view, id, image.src, occurrence)
+  let resolved = currentImageForCaption(view, id, image.src, occurrence)
+  if (resolved === null) {
+    forceParsing(view, view.state.doc.length, Infinity)
+    resolved = currentImageForCaption(view, id, image.src, occurrence)
+  }
   const input = document.activeElement
   rememberMarkdownImageCaptionDraft(
     view,
     id,
     input instanceof HTMLTextAreaElement ? input : undefined,
   )
-  if (active?.id === id && resolved === null) return
-  const current = resolved ?? image
+  if (resolved === null) return
+  const current = resolved
   const selected = selectionTouches(view.state, current.from, current.lineTo)
   view.dispatch({
     effects: markdownImageCaptionEffect.of({

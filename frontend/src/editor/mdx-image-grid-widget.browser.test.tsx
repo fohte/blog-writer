@@ -8,6 +8,32 @@ import { markdownImageCaptionStateField } from '#editor/markdown-image-caption-s
 import { nextFrame } from '#test-support/browser.test-support.test'
 
 describe('ImageGrid image captions', () => {
+  function interruptParsingDuring(action: () => void) {
+    const originalNow = Date.now.bind(Date)
+    let calls = 0
+    const dateNow = vi.spyOn(Date, 'now').mockImplementation(() => {
+      return originalNow() + ++calls * 1_000
+    })
+    try {
+      action()
+    } finally {
+      dateNow.mockRestore()
+    }
+  }
+
+  function dispatchCaptionInput(input: HTMLTextAreaElement, value: string) {
+    input.value = value
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+
+  function hasImageAt(view: EditorView, from: number) {
+    const cursor = syntaxTree(view.state).cursor()
+    while (cursor.next()) {
+      if (cursor.name === 'Image' && cursor.from === from) return true
+    }
+    return false
+  }
+
   it('renders a caption for each Markdown image but not for an HTML image in a grid', () => {
     const source = [
       'intro',
@@ -139,6 +165,66 @@ describe('ImageGrid image captions', () => {
       focusedSecond: true,
       secondInputPreserved: true,
       secondValue: 'edited second',
+    })
+  })
+
+  it('updates the second grid caption after parsing stops during the first edit', () => {
+    const tail = Array.from(
+      { length: 1_000 },
+      (_, index) => `paragraph ${String(index)}`,
+    ).join('\n\n')
+    const source = [
+      'intro',
+      '',
+      '<ImageGrid>',
+      '![first](https://image.example.test/first.png)',
+      '![second](https://image.example.test/second.png)',
+      '</ImageGrid>',
+      '',
+      tail,
+    ].join('\n')
+    const secondImageFrom = source.indexOf('![second]')
+    const { body, content } = mountMarkdownEditor(source, [], undefined, {
+      initialSelection: { anchor: source.indexOf('<ImageGrid>') - 1 },
+    })
+    if (!content) throw new Error('The image grid did not mount')
+    const inputs = content.querySelectorAll<HTMLTextAreaElement>(
+      '.cm-markdown-block-widget figure figcaption textarea',
+    )
+    const firstInput = inputs[0]
+    const secondInput = inputs[1]
+    const view = EditorView.findFromDOM(content)
+    if (!firstInput || !secondInput || !view)
+      throw new Error('The grid caption inputs did not mount')
+
+    firstInput.focus()
+    interruptParsingDuring(() => {
+      dispatchCaptionInput(firstInput, 'edited first')
+    })
+    const secondImageWasUnparsed = !hasImageAt(view, secondImageFrom + 7)
+    secondInput.focus()
+    dispatchCaptionInput(secondInput, 'edited second')
+
+    const readOutput = () => ({
+      body: body.toJSON(),
+      firstCaption: firstInput.value,
+      secondCaption: secondInput.value,
+      secondImageWasUnparsed,
+    })
+    expect(readOutput()).toEqual({
+      body: [
+        'intro',
+        '',
+        '<ImageGrid>',
+        '![edited first](https://image.example.test/first.png)',
+        '![edited second](https://image.example.test/second.png)',
+        '</ImageGrid>',
+        '',
+        tail,
+      ].join('\n'),
+      firstCaption: 'edited first',
+      secondCaption: 'edited second',
+      secondImageWasUnparsed: true,
     })
   })
 
