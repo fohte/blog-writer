@@ -168,6 +168,74 @@ describe('local article record', () => {
     },
   )
 
+  it('keeps a received stored copy received', async () => {
+    storeCopy('Stored draft\n')
+    storage.setItem(`blog-writer.local-article.${ARTICLE_ID}`, 'received')
+    await open(createClient())
+
+    expect(recordOf()).toEqual('received')
+  })
+
+  it('confirms again on the connection after one that closed too early', async () => {
+    const serverDoc = new Y.Doc()
+    const doc = await open(createClient())
+    setBody(doc, 'Offline draft\n')
+    const first = articleSocket()
+    first.connect(serverDoc)
+    first.handle(serverDoc, 2)
+    first.drop()
+    const second = await vi.waitFor(() => {
+      const socket = FakeSocket.opened.at(-1)
+      if (!socket || socket === first) throw new Error('not reconnected')
+      return socket
+    })
+    second.connect(serverDoc)
+    second.handle(serverDoc, 1)
+    const beforeConfirmation = recordOf()
+    second.handle(serverDoc)
+
+    const readOutput = () => ({ beforeConfirmation, after: recordOf() })
+    expect(readOutput()).toEqual({
+      beforeConfirmation: 'unsent',
+      after: 'received',
+    })
+  })
+
+  it('does not take messages from another tab as a confirmation', async () => {
+    const doc = await open(createClient())
+    setBody(doc, 'Offline draft\n')
+    await open(createClient())
+
+    expect(recordOf()).toEqual('unsent')
+  })
+
+  it('duplicates an article received here before the confirmation arrived', async () => {
+    const serverDoc = new Y.Doc()
+    setBody(serverDoc, 'Server draft\n')
+    const client = createClient()
+    await open(client)
+    articleSocket().connect(serverDoc)
+    articleSocket().handle(serverDoc, 1)
+    articleSocket().drop()
+    const index = client.openDocument('article-index')._unsafeUnwrap()
+    const entry = new Y.Map<unknown>()
+    entry.set('title', 'Sample title')
+    index.getMap('articles').set(ARTICLE_ID, entry)
+    nextArticleId = 'sample-copy'
+    const copy = await client.duplicateArticle(ARTICLE_ID)
+
+    const readOutput = () => ({
+      copied: copy.isOk(),
+      source: recordOf(),
+      copy: recordOf('sample-copy'),
+    })
+    expect(readOutput()).toEqual({
+      copied: true,
+      source: null,
+      copy: 'unsent',
+    })
+  })
+
   it('records nothing for an article this device never received', async () => {
     await open(createClient())
     articleSocket().drop()

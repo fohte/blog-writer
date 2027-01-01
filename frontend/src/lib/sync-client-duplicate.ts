@@ -28,11 +28,12 @@ const settle = (document: SyncDocument) =>
 /**
  * Returns a writer copying the source's content, without research, proposals or
  * sharing history, into a new document. Waits until the source settles, and errs
- * if it is not synced and not on this device.
+ * if this tab never synced it and it is not on this device.
  */
 export const prepareArticleCopy = (id: string, source: SyncDocument) =>
   ResultAsync.fromSafePromise(settle(source)).andThen(() => {
-    if (source.status !== 'synced' && !isOnDevice(id))
+    // What this tab received has no record until the server confirms it.
+    if (source.syncedAt === undefined && !isOnDevice(id))
       return err(notReadyToCopy(id))
     return ok((copy: Y.Doc) => {
       Y.applyUpdate(copy, Y.encodeStateAsUpdate(source.doc))
