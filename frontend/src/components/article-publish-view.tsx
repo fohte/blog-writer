@@ -43,6 +43,7 @@ export function ArticlePublishView({
   publicationRequestSlug,
   publicationRefreshPending = false,
   publicationRequestFailure,
+  publicationRequestRejection,
   changeLines,
   hasChanges,
   remoteStatus,
@@ -444,6 +445,7 @@ export function ArticlePublishView({
           publication={publication}
           refreshPending={publicationRefreshPending}
           requestFailure={publicationRequestFailure}
+          requestRejection={publicationRequestRejection}
           requestPending={publicationRequestPending}
           requestSlug={publicationRequestSlug}
           response={response}

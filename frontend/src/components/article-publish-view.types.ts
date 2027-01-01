@@ -2,6 +2,7 @@ import type {
   ArticlePublication,
   PublicationFailure,
 } from '#article/article-publication'
+import type { ArticlePublishStartRejection } from '#components/article-publish-start-rejection'
 import type { ArticlePreviewOgpState } from '#hooks/use-article-preview-ogp'
 import type {
   ArticleFileResponse,
@@ -27,6 +28,7 @@ export type ArticlePublishViewProps = {
   publicationRequestSlug?: string | undefined
   publicationRefreshPending?: boolean | undefined
   publicationRequestFailure?: PublicationFailure | undefined
+  publicationRequestRejection?: ArticlePublishStartRejection | undefined
   changeLines: ArticleFileSyncChangedLine[]
   hasChanges?: boolean | undefined
   remoteStatus: 'idle' | 'checking' | 'ready' | 'failed'
