@@ -45,7 +45,7 @@ describe('useSyncClient', () => {
       },
     ],
   ])(
-    'keeps a duplication error through sync changes until %s an article',
+    'keeps a duplication error apart from the sync error until %s an article',
     async (_name, runNextAction) => {
       let notify = () => {}
       const client: Partial<SyncClientApi> = {
@@ -65,7 +65,7 @@ describe('useSyncClient', () => {
         trashArticle: () => ok(undefined),
         restoreArticle: () => ok(undefined),
         listArticles: () => [],
-        getError: () => undefined,
+        getError: () => new SyncClientError('A sync error', undefined),
         requiresAuthentication: () => false,
         subscribe: (listener) => {
           notify = listener
@@ -85,15 +85,20 @@ describe('useSyncClient', () => {
         return Promise.resolve()
       })
 
+      const currentErrors = () => ({
+        error: hook?.error,
+        actionError: hook?.actionError,
+      })
+
       await act(() => {
         hook?.duplicateArticle(article.id)
         return Promise.resolve()
       })
-      const afterDuplicate = hook?.actionError
+      const afterDuplicate = currentErrors()
       act(() => {
         notify()
       })
-      const afterSyncChange = hook?.actionError
+      const afterSyncChange = currentErrors()
       await act(() => {
         if (hook) runNextAction(hook)
         return Promise.resolve()
@@ -102,12 +107,16 @@ describe('useSyncClient', () => {
       const readErrors = () => ({
         afterDuplicate,
         afterSyncChange,
-        afterNextAction: hook?.actionError,
+        afterNextAction: currentErrors(),
       })
+      const failed = {
+        error: 'A sync error',
+        actionError: 'The article is not ready to copy',
+      }
       expect(readErrors()).toEqual({
-        afterDuplicate: 'The article is not ready to copy',
-        afterSyncChange: 'The article is not ready to copy',
-        afterNextAction: undefined,
+        afterDuplicate: failed,
+        afterSyncChange: failed,
+        afterNextAction: { error: 'A sync error', actionError: undefined },
       })
       act(() => {
         root.unmount()

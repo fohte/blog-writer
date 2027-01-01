@@ -308,12 +308,20 @@ describe('sync and action errors', () => {
       (alert) => alert.textContent,
     )
 
-  it('shows a failed list action on the list and not on the article screen', async () => {
+  it.each([
+    {
+      name: 'a failed list action on the list and not on the article screen',
+      errors: { error: 'A sync error', actionError: 'An action error' },
+      expectedOnList: ['An action error'],
+    },
+    {
+      name: 'a sync error on both the list and the article screen',
+      errors: { error: 'A sync error' },
+      expectedOnList: ['A sync error'],
+    },
+  ])('shows $name', async ({ errors, expectedOnList }) => {
     installAppFetch()
-    await renderApp(doc, '/', false, {
-      error: 'A sync error',
-      actionError: 'An action error',
-    })
+    await renderApp(doc, '/', false, errors)
     const onList = readAlerts()
 
     await openArticle()
@@ -321,7 +329,7 @@ describe('sync and action errors', () => {
     await waitFor(() => {
       const readOutput = () => ({ onList, onArticle: readAlerts() })
       expect(readOutput()).toEqual({
-        onList: ['An action error'],
+        onList: expectedOnList,
         onArticle: ['A sync error'],
       })
     })
