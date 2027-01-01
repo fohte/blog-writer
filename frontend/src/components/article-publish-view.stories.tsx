@@ -14,7 +14,11 @@ const destinations: ExportDestination[] = [
     article_url_template: 'https://blog.example.test/posts/{slug}',
     format: 'markdown',
     frontmatter_template: 'title: {{ title }}\ndate: {{ date }}',
-    frontmatter_fields: [],
+    frontmatter_fields: [
+      { key: 'sample-summary', label: 'Summary', type: 'text' },
+      { key: 'sample-tags', label: 'Topics', type: 'list' },
+      { key: 'sample-cover', label: 'Cover', type: 'image' },
+    ],
   },
   {
     id: 'alternate-site',
@@ -27,6 +31,11 @@ const destinations: ExportDestination[] = [
     frontmatter_fields: [],
   },
 ]
+
+const destinationsWithoutFields = destinations.map((destination) => ({
+  ...destination,
+  frontmatter_fields: [],
+}))
 
 const openFile = {
   path: 'posts/sample-entry.md',
@@ -48,6 +57,11 @@ const meta = {
     selectedDestinationId: 'sample-site',
     slug: 'sample-entry',
     frontmatter: 'title: {{ title }}\ndate: {{ date }}',
+    frontmatterValues: {
+      'sample-summary': 'A sample description',
+      'sample-tags': ['sample-one', 'sample-two'],
+      'sample-cover': undefined,
+    },
     targetFrontmatter: 'title: "Sample entry"\ndate: 2032-04-09',
     response: openFile,
     changeLines: [
@@ -64,6 +78,7 @@ const meta = {
     onContentOpenChange: () => {},
     onPublish: () => {},
     onStartPublication: () => {},
+    onBackToArticle: () => {},
     onPreviewOgpRetry: () => {},
     onPreviewOgpImageLoad: () => {},
     onPreviewOgpImageError: () => {},
@@ -75,7 +90,10 @@ type Story = StoryObj<typeof meta>
 
 export const Different: Story = {
   name: 'the article differs from the open pull request',
-  args: { frontmatter: 'title: "Sample entry"\ndate: 2032-04-09' },
+  args: {
+    destinations: destinationsWithoutFields,
+    frontmatter: 'title: "Sample entry"\ndate: 2032-04-09',
+  },
 }
 
 const runningPublication: ArticlePublication = {
@@ -147,11 +165,13 @@ export const PublishedWithoutDate: Story = {
 
 export const TemplateFrontmatter: Story = {
   name: 'the frontmatter keeps its title and date markers',
+  args: { destinations: destinationsWithoutFields },
 }
 
 export const StaticFrontmatter: Story = {
   name: 'the frontmatter has no template markers',
   args: {
+    destinations: destinationsWithoutFields,
     frontmatter: 'title: "Release notes"\ndate: "2026-01-15"',
     targetFrontmatter: 'title: "Release notes"\ndate: "2026-01-15"',
   },
@@ -416,6 +436,7 @@ export const MissingDate: Story = {
 export const PublishedTitleTemplate: Story = {
   name: 'the saved title marker explains its exported value',
   args: {
+    destinations: destinationsWithoutFields,
     frontmatter: 'title: {{ title }}\ndate: "2026-01-15"',
     targetFrontmatter: 'title: "Sample entry"\ndate: "2026-01-15"',
   },

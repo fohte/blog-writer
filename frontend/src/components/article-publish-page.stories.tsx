@@ -13,7 +13,9 @@ const destinations: ExportDestination[] = [
     article_url_template: null,
     format: 'markdown',
     frontmatter_template: 'title: {{ title }}',
-    frontmatter_fields: [],
+    frontmatter_fields: [
+      { key: 'sample-summary', label: 'Summary', type: 'text' },
+    ],
   },
 ]
 
@@ -21,6 +23,7 @@ const publishForm = (
   <ArticlePublishView
     destinations={destinations}
     frontmatter="title: {{ title }}"
+    frontmatterValues={{ 'sample-summary': undefined }}
     targetFrontmatter={'title: "Sample article"'}
     response={{
       path: 'posts/sample-post.md',
@@ -51,6 +54,7 @@ const publishForm = (
     onPreviewOgpImageError={() => {}}
     onContentOpenChange={() => {}}
     onSlugChange={() => true}
+    onBackToArticle={() => {}}
     selectedDestinationId="sample-site"
     slug="sample-post"
   />

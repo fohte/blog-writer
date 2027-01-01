@@ -2,6 +2,8 @@ import type {
   ArticlePublication,
   PublicationFailure,
 } from '#article/article-publication'
+import type { FrontmatterFieldValue } from '#article/frontmatter-fields'
+import type { PublishFrontmatterIssue } from '#article/publish-frontmatter-fields'
 import type { ArticlePublishStartRejection } from '#components/article-publish-start-rejection'
 import type { ArticlePreviewOgpState } from '#hooks/use-article-preview-ogp'
 import type {
@@ -21,6 +23,8 @@ export type ArticlePublishViewProps = {
   lockedDateLine?: string | undefined
   frontmatter: string
   templateFrontmatter?: string | undefined
+  frontmatterValues: Record<string, FrontmatterFieldValue>
+  frontmatterIssue?: PublishFrontmatterIssue | undefined
   targetFrontmatter: string
   response?: ArticleFileResponse | undefined
   publication?: ArticlePublication | undefined
@@ -51,4 +55,5 @@ export type ArticlePublishViewProps = {
   onContentOpenChange: (open: boolean) => void
   onPublish: () => void
   onStartPublication: () => void
+  onBackToArticle: () => void
 }

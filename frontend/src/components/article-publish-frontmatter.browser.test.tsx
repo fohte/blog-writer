@@ -17,7 +17,6 @@ function renderFrontmatter(frontmatter: string) {
     return (
       <dl>
         <ArticlePublishFrontmatter
-          dateUnavailable={false}
           frontmatter={value}
           lockedDateLine="date: 2031-01-02"
           onChange={(next) => {
