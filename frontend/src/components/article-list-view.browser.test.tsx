@@ -273,7 +273,7 @@ describe('article list search', () => {
   const readResults = () =>
     [
       ...host.querySelectorAll('main > p, main h2, main h2 ~ *, main li'),
-      // The count is the last line, beside the other lines a span leads.
+      // `main > div > span` also matches the sort label, so keep only the count.
       ...[...host.querySelectorAll('main > div > span')].filter((element) =>
         element.textContent.endsWith(' 件'),
       ),
@@ -342,6 +342,23 @@ describe('article list search', () => {
     })
 
     expect(readResults()).toEqual(expected)
+  })
+
+  it('searches again from the failure line', () => {
+    const onRetryBodySearch = vi.fn<() => void>()
+    renderList({
+      articles: [firstArticle],
+      searchQuery: 'absent',
+      bodySearch: { status: 'failed' },
+      onRetryBodySearch,
+    })
+
+    act(() => {
+      const retry = host.querySelector('[role="alert"]')?.nextElementSibling
+      if (retry instanceof HTMLButtonElement) retry.click()
+    })
+
+    expect(onRetryBodySearch.mock.calls.length).toEqual(1)
   })
 })
 

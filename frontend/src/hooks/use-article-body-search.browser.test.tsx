@@ -95,7 +95,16 @@ describe('useArticleBodySearch', () => {
     })
   })
 
-  it('drops the previous matches and ignores a late answer when the query changes', async () => {
+  it('drops the previous matches when the query changes', async () => {
+    render('beans')
+    await wait(300)
+    await respond(0, found('first'))
+    render('compost')
+
+    expect(read().search).toEqual({ status: 'searching' })
+  })
+
+  it('ignores a late answer to the previous query', async () => {
     render('beans')
     await wait(300)
     render('compost')
