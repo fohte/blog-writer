@@ -8,7 +8,17 @@ import {
   isAwaitingPublishedRefresh,
   type PublicationFailure,
 } from '#article/article-publication'
-import { formatLocalDate } from '#article/format-local-date'
+import {
+  type ArticlePublishPublicationTarget,
+  ciDetail,
+  isWaitingForCi,
+  targetForToday,
+  targetPath,
+} from '#components/article-publish-publication-utils'
+import {
+  type ArticlePublishStartRejection,
+  ArticlePublishStartRejectionView,
+} from '#components/article-publish-start-rejection'
 import type { ArticleFileResponse } from '#lib/article-export-api'
 
 type Props = {
@@ -16,6 +26,7 @@ type Props = {
   requestPending?: boolean | undefined
   requestSlug?: string | undefined
   requestFailure?: PublicationFailure | undefined
+  requestRejection?: ArticlePublishStartRejection | undefined
   refreshPending?: boolean | undefined
   destinationId?: string | undefined
   pathTemplate?: string | undefined
@@ -44,6 +55,7 @@ export function ArticlePublishPublication({
   requestPending = false,
   requestSlug,
   requestFailure,
+  requestRejection,
   refreshPending = false,
   destinationId,
   pathTemplate,
@@ -92,7 +104,7 @@ export function ArticlePublishPublication({
     !active &&
     !completed &&
     !(failure.kind === 'article_changed' && hasChanges === false)
-  const target: { date?: string; slug: string } | undefined =
+  const target: ArticlePublishPublicationTarget | undefined =
     publication !== undefined && active
       ? articlePathTarget(pathTemplate ?? '', publication.path)
       : published === null
@@ -143,6 +155,9 @@ export function ArticlePublishPublication({
       : [{ label: 'ファイル名', value: filePath }]),
   ]
 
+  if (requestRejection !== undefined) {
+    return <ArticlePublishStartRejectionView rejection={requestRejection} />
+  }
   if (initialCheck && !active) return null
 
   const articleChangedFailure =
@@ -266,49 +281,6 @@ export function ArticlePublishPublication({
         ) : null}
       </div>
     </section>
-  )
-}
-
-function targetForToday(pathTemplate: string | undefined, slug: string) {
-  if (pathTemplate === undefined) return undefined
-  const date = formatLocalDate(Date.now())
-  if (pathTemplate.includes('{date}')) return { date, slug }
-  return { slug }
-}
-
-function targetPath(
-  pathTemplate: string | undefined,
-  target: { date?: string; slug: string },
-) {
-  return (pathTemplate ?? '')
-    .replaceAll('{date}', target.date ?? '')
-    .replaceAll('{slug}', target.slug)
-}
-
-function ciDetail(publication: ArticlePublication | undefined) {
-  if (!isWaitingForCi(publication)) return undefined
-  const count =
-    publication.checks_total > 0
-      ? `${String(publication.checks_done)} / ${String(publication.checks_total)} 件`
-      : undefined
-  return publication.waiting_for_generated_commits
-    ? {
-        label: 'CI がコミットを足したので、待ち直しています',
-        ...(count === undefined ? {} : { count }),
-      }
-    : {
-        label: 'CI の完了を待っています',
-        ...(count === undefined ? {} : { count }),
-      }
-}
-
-function isWaitingForCi(
-  publication: ArticlePublication | undefined,
-): publication is ArticlePublication {
-  return (
-    publication !== undefined &&
-    (publication.stage === 'ci_wait' ||
-      (publication.is_update && publication.stage === 'reflection'))
   )
 }
 

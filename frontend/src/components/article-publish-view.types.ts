@@ -4,6 +4,7 @@ import type {
 } from '#article/article-publication'
 import type { FrontmatterFieldValue } from '#article/frontmatter-fields'
 import type { PublishFrontmatterIssue } from '#article/publish-frontmatter-fields'
+import type { ArticlePublishStartRejection } from '#components/article-publish-start-rejection'
 import type { ArticlePreviewOgpState } from '#hooks/use-article-preview-ogp'
 import type {
   ArticleFileResponse,
@@ -31,6 +32,8 @@ export type ArticlePublishViewProps = {
   publicationRequestSlug?: string | undefined
   publicationRefreshPending?: boolean | undefined
   publicationRequestFailure?: PublicationFailure | undefined
+  publicationRequestRejection?: ArticlePublishStartRejection | undefined
+  publicationRequestRejection?: ArticlePublishStartRejection | undefined
   changeLines: ArticleFileSyncChangedLine[]
   hasChanges?: boolean | undefined
   remoteStatus: 'idle' | 'checking' | 'ready' | 'failed'
