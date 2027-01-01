@@ -415,6 +415,7 @@ function sideSeparator(
 
 export function joinBlocks(
   blocks: BodyBlock[],
+  baselineSequence: BlockSequence,
   bodySequence: BlockSequence,
   githubSequence: BlockSequence,
   bodyMapping: Map<number, number>,
@@ -440,16 +441,45 @@ export function joinBlocks(
         previous === undefined
           ? undefined
           : sideSeparator(previous, block, 'body', bodySequence, bodyMapping)
-      const leading =
-        githubSeparator ??
-        bodySeparator ??
-        (previous === undefined
-          ? block.index === 0
-            ? block.leading
-            : block.source === 'body'
-              ? bodySequence.prefix
-              : githubSequence.prefix
-          : '\n\n')
+      const baselineSeparator =
+        previous?.baselineIndex !== undefined &&
+        block.baselineIndex === previous.baselineIndex + 1
+          ? baselineSequence.blocks[block.baselineIndex]?.leading
+          : undefined
+      const githubReplacedBlock =
+        previous !== undefined &&
+        [previous, block].some((candidate) => {
+          if (candidate.baselineIndex === undefined) return false
+          const githubIndex = sideIndex(candidate, 'github', githubMapping)
+          const baselineBlock = baselineSequence.blocks[candidate.baselineIndex]
+          const githubBlock =
+            githubIndex === undefined
+              ? undefined
+              : githubSequence.blocks[githubIndex]
+          return (
+            baselineBlock !== undefined &&
+            githubBlock !== undefined &&
+            baselineBlock.value !== githubBlock.value
+          )
+        })
+      const useBodySeparator =
+        githubSeparator !== undefined &&
+        baselineSeparator !== undefined &&
+        githubSeparator === baselineSeparator &&
+        bodySeparator !== undefined &&
+        bodySeparator !== baselineSeparator &&
+        !githubReplacedBlock
+      const leading = useBodySeparator
+        ? bodySeparator
+        : (githubSeparator ??
+          bodySeparator ??
+          (previous === undefined
+            ? block.index === 0
+              ? block.leading
+              : block.source === 'body'
+                ? bodySequence.prefix
+                : githubSequence.prefix
+            : '\n\n'))
       return `${leading}${block.content}`
     })
     .join('')

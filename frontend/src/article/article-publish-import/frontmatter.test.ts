@@ -344,6 +344,19 @@ describe('mergeFrontmatter', () => {
     ).toEqual({ frontmatter: 'details: Remote', title: undefined })
   })
 
+  it('deletes a final field and its trailing document comment', () => {
+    const github =
+      'summary: A shared summary\ndetails: A remote detail\n# A fictional trailing note'
+    const body = 'summary: A shared summary'
+    const baseline = 'summary: A shared summary\ndetails: A shared detail'
+
+    expect(
+      mergeFrontmatter(github, body, baseline, false, {
+        'frontmatter:details': 'body',
+      }),
+    ).toEqual({ frontmatter: 'summary: A shared summary\n', title: undefined })
+  })
+
   it('adds a non-final body field without duplicating the following GitHub field', () => {
     const github = 'summary: Shared\ndetails: Remote'
     const body = 'summary: Shared\nlabel: Local\ndetails: Shared'

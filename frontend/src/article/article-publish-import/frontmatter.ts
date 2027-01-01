@@ -40,7 +40,10 @@ function unwrap(value: unknown): unknown {
   return isFieldValue(value) ? value.value : value
 }
 
-function collectComments(node: unknown, comments: string[] = []): string[] {
+export function collectComments(
+  node: unknown,
+  comments: string[] = [],
+): string[] {
   if (typeof node !== 'object' || node === null) return comments
   if ('commentBefore' in node && typeof node.commentBefore === 'string')
     comments.push(node.commentBefore)

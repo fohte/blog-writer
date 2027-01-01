@@ -135,6 +135,35 @@ describe('compareArticlePublishBodies', () => {
         'A GitHub-appended paragraph.',
       ].join('\n'),
     },
+    {
+      name: 'a body-only boundary change survives a neighboring GitHub edit',
+      baselineBody: [
+        '## A fictional heading.',
+        'A fictional first paragraph.',
+        '',
+        'A fictional second paragraph.',
+      ].join('\n'),
+      body: [
+        '## A fictional heading.',
+        '',
+        'A fictional first paragraph.',
+        '',
+        'A fictional second paragraph.',
+      ].join('\n'),
+      githubBody: [
+        '## A fictional heading.',
+        'A fictional first paragraph.',
+        '',
+        'A GitHub-edited second paragraph.',
+      ].join('\n'),
+      expectedBody: [
+        '## A fictional heading.',
+        '',
+        'A fictional first paragraph.',
+        '',
+        'A GitHub-edited second paragraph.',
+      ].join('\n'),
+    },
   ])('keeps source spacing for $name', async (example) => {
     const comparison = await compareArticlePublishBodies({
       baselineBody: example.baselineBody,

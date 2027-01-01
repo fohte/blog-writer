@@ -52,12 +52,13 @@ function lineEnd(source: string, offset: number): number {
   return nextLine === -1 ? source.length : nextLine + 1
 }
 
-function fieldSourceRange(
-  pair: YamlPair,
-  source: string,
-  includesDocumentCommentBefore = false,
-  includesDocumentCommentAfter = false,
-) {
+function fieldSourceRange(entry: SourceField) {
+  const {
+    pair,
+    source,
+    includesDocumentCommentBefore,
+    includesDocumentCommentAfter,
+  } = entry
   const keyStart = nodeRange(pair.key)?.[0]
   const range = pairRange(pair, source)
   if (keyStart === undefined || range === undefined) return undefined
@@ -113,18 +114,8 @@ export function replaceField(
   githubEntry: SourceField,
   bodyEntry: SourceField,
 ): SourceEdit | undefined {
-  const githubRange = fieldSourceRange(
-    githubEntry.pair,
-    githubSource,
-    githubEntry.includesDocumentCommentBefore,
-    githubEntry.includesDocumentCommentAfter,
-  )
-  const bodyRange = fieldSourceRange(
-    bodyEntry.pair,
-    bodyEntry.source,
-    bodyEntry.includesDocumentCommentBefore,
-    bodyEntry.includesDocumentCommentAfter,
-  )
+  const githubRange = fieldSourceRange({ ...githubEntry, source: githubSource })
+  const bodyRange = fieldSourceRange(bodyEntry)
   if (githubRange === undefined || bodyRange === undefined) return undefined
   const githubField = githubSource.slice(githubRange.start, githubRange.end)
   const bodyField = bodyEntry.source.slice(bodyRange.start, bodyRange.end)
@@ -140,18 +131,8 @@ export function replaceFieldKeepingGithubValue(
   githubEntry: SourceField,
   bodyEntry: SourceField,
 ): SourceEdit | undefined {
-  const githubRange = fieldSourceRange(
-    githubEntry.pair,
-    githubSource,
-    githubEntry.includesDocumentCommentBefore,
-    githubEntry.includesDocumentCommentAfter,
-  )
-  const bodyRange = fieldSourceRange(
-    bodyEntry.pair,
-    bodyEntry.source,
-    bodyEntry.includesDocumentCommentBefore,
-    bodyEntry.includesDocumentCommentAfter,
-  )
+  const githubRange = fieldSourceRange({ ...githubEntry, source: githubSource })
+  const bodyRange = fieldSourceRange(bodyEntry)
   const githubValueRange = nodeRange(githubEntry.pair.value)
   const bodyValueRange = nodeRange(bodyEntry.pair.value)
   if (
@@ -188,23 +169,13 @@ export function deleteField(
   source: string,
   entry: SourceField,
 ): SourceEdit | undefined {
-  const range = fieldSourceRange(
-    entry.pair,
-    source,
-    entry.includesDocumentCommentBefore,
-    entry.includesDocumentCommentAfter,
-  )
+  const range = fieldSourceRange({ ...entry, source })
   if (range === undefined) return undefined
   return { ...range, replacement: '' }
 }
 
 export function fieldSource(entry: SourceField): string | undefined {
-  const range = fieldSourceRange(
-    entry.pair,
-    entry.source,
-    entry.includesDocumentCommentBefore,
-    entry.includesDocumentCommentAfter,
-  )
+  const range = fieldSourceRange(entry)
   return range === undefined
     ? undefined
     : entry.source.slice(range.start, range.end)

@@ -1,18 +1,20 @@
 import { Button } from '@fohte/ui/button'
 import type { RefObject } from 'react'
 import { useRef } from 'react'
-import { isSeq, parseDocument } from 'yaml'
 
 import { getArticlePublishActionLabel } from '#article/article-publish-action-label'
 import type {
   ArticlePublishImportChange,
   ArticlePublishImportChoice,
 } from '#article/article-publish-import'
+import {
+  getArticlePublishImportDiffLines,
+  getArticlePublishImportFieldType,
+  getArticlePublishImportListValue,
+} from '#article/article-publish-import/view-data'
 import { ArticlePublishDiffView } from '#components/article-publish-diff-view'
 import { useMeasuredLineClamp } from '#hooks/use-measured-line-clamp'
 import type { ExportDestination } from '#lib/article-export-api'
-import type { ArticleFileSyncChangedLine } from '#lib/article-file-sync-diff-lines'
-import { getArticleFileSyncChangedLines } from '#lib/article-file-sync-diff-lines'
 
 type Pull = { number: number; url: string }
 
@@ -44,88 +46,6 @@ type Props = {
   onUndo: () => void
 }
 
-function getFieldType(
-  change: ArticlePublishImportChange,
-  frontmatterFields: Props['frontmatterFields'],
-) {
-  if (change.kind !== 'frontmatter') return undefined
-  const key = change.id.startsWith('body:frontmatter:')
-    ? change.id.slice('body:frontmatter:'.length)
-    : change.id.slice('frontmatter:'.length)
-  return frontmatterFields.find((field) => field.key === key)?.type
-}
-
-function listItems(value: string | undefined): string[] | undefined {
-  if (value === undefined) return []
-  const document = parseDocument(value)
-  const parsed: unknown =
-    document.errors.length === 0 ? document.toJSON() : undefined
-  return isStringArray(parsed) ? parsed : undefined
-}
-
-function getChangeDiffLines(
-  changes: ArticlePublishImportChange[],
-  frontmatterFields: Props['frontmatterFields'],
-  bodyChanges = false,
-): (ArticleFileSyncChangedLine & { presentation?: 'tag' | undefined })[] {
-  return changes.flatMap((change) => {
-    const fieldType = getFieldType(change, frontmatterFields)
-    const originalValue = bodyChanges ? change.githubValue : change.bodyValue
-    const modifiedValue = bodyChanges ? change.bodyValue : change.githubValue
-    const originalList =
-      fieldType === 'list' ? listItems(originalValue) : undefined
-    const modifiedList =
-      fieldType === 'list' ? listItems(modifiedValue) : undefined
-    const hasRenderedListComment =
-      originalList !== undefined &&
-      modifiedList !== undefined &&
-      originalList.length === modifiedList.length &&
-      originalList.every((item, index) => item === modifiedList[index]) &&
-      originalValue !== modifiedValue
-    const isTagDiff =
-      originalList !== undefined &&
-      modifiedList !== undefined &&
-      !hasRenderedListComment
-    const original =
-      originalList !== undefined && !hasRenderedListComment
-        ? originalList.join('\n')
-        : (originalValue ?? '')
-    const modified =
-      modifiedList !== undefined && !hasRenderedListComment
-        ? modifiedList.join('\n')
-        : (modifiedValue ?? '')
-    return getArticleFileSyncChangedLines(original, modified)
-      .filter(
-        ({ kind, text }) =>
-          text !== '' ||
-          (kind === 'removed'
-            ? originalValue !== undefined && originalValue !== ''
-            : modifiedValue !== undefined && modifiedValue !== ''),
-      )
-      .map((line) => ({
-        ...line,
-        presentation: isTagDiff ? ('tag' as const) : undefined,
-      }))
-  })
-}
-
-function isStringArray(value: unknown): value is string[] {
-  return (
-    Array.isArray(value) &&
-    value.every((item: unknown) => typeof item === 'string')
-  )
-}
-
-function hasYamlComments(node: unknown): boolean {
-  if (typeof node !== 'object' || node === null) return false
-  if (
-    ('comment' in node && typeof node.comment === 'string') ||
-    ('commentBefore' in node && typeof node.commentBefore === 'string')
-  )
-    return true
-  return isSeq(node) && node.items.some(hasYamlComments)
-}
-
 function ChoiceOption({
   change,
   side,
@@ -145,7 +65,7 @@ function ChoiceOption({
 }) {
   const id = `${change.id}:${side}`
   const value = side === 'github' ? change.githubValue : change.bodyValue
-  const fieldType = getFieldType(change, frontmatterFields)
+  const fieldType = getArticlePublishImportFieldType(change, frontmatterFields)
   const expanded = expandedIds.includes(id)
   const valueRef = useRef<HTMLSpanElement>(null)
   const remainingLines = useMeasuredLineClamp(
@@ -223,21 +143,17 @@ function Value({
 }) {
   const codeBlock = /^\s*(?:```|~~~)/u.test(value ?? '')
   const mutedValue = muted || value === undefined
-  const document =
-    fieldType === 'list' && value !== undefined
-      ? parseDocument(value)
-      : undefined
-  const listValue: unknown =
-    document?.errors.length === 0 ? document.toJSON() : undefined
-  const hasListComments =
-    document !== undefined &&
-    (typeof document.commentBefore === 'string' ||
-      typeof document.comment === 'string' ||
-      hasYamlComments(document.contents))
-  if (isStringArray(listValue) && !hasListComments) {
+  const listValue =
+    fieldType === 'list' ? getArticlePublishImportListValue(value) : undefined
+  if (
+    value !== undefined &&
+    listValue !== undefined &&
+    listValue.items !== undefined &&
+    !listValue.hasComments
+  ) {
     return (
       <span className="flex flex-wrap gap-1.5 py-0.5">
-        {listValue.map((item, index) => (
+        {listValue.items.map((item, index) => (
           <span
             className={`bg-article-info-tag px-2 py-1 font-mono text-xs leading-none ${muted ? 'text-muted-foreground-strong' : 'text-foreground'}`}
             key={`${item}-${String(index)}`}
@@ -414,11 +330,11 @@ export function ArticlePublishImportNotice({
     )
   }
 
-  const githubDiffLines = getChangeDiffLines(
+  const githubDiffLines = getArticlePublishImportDiffLines(
     changes.filter((change) => !change.conflict),
     frontmatterFields,
   )
-  const bodyDiffLines = getChangeDiffLines(
+  const bodyDiffLines = getArticlePublishImportDiffLines(
     bodyChanges.filter((change) => !change.conflict),
     frontmatterFields,
     true,

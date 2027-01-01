@@ -1426,6 +1426,50 @@ describe('ArticlePublishContainer', () => {
     })
   })
 
+  it('keeps a list item comment visible when the GitHub list also grows', async () => {
+    const body = 'A shared fictional paragraph.'
+    const baselineFrontmatter = [
+      'title: "Sample article"',
+      'date: "2032-04-09"',
+      'tags:',
+      '  - shared-tag',
+    ].join('\n')
+    const githubFrontmatter = [
+      'title: "Sample article"',
+      'date: "2032-04-09"',
+      'tags:',
+      '  - shared-tag # Keep this tag note',
+      '  - github-only-tag',
+    ].join('\n')
+    const tagDestination: ExportDestination = {
+      ...destination,
+      frontmatter_fields: [{ key: 'tags', label: 'Tags', type: 'list' }],
+    }
+    fileResponses.push(
+      response(fileResponse({ content: contentFor(body, githubFrontmatter) })),
+    )
+    renderPublish(
+      {},
+      {
+        article: { ...article, exportFrontmatter: baselineFrontmatter },
+        baselineContent: contentFor(body, baselineFrontmatter),
+        body,
+        destinations: [tagDestination],
+      },
+    )
+    await waitForButton('本文に取り込む')
+
+    expectState(readImportDiffState('GitHub での変更'), {
+      summary: '+3 −1',
+      rows: [
+        { marker: '-', text: '  "shared-tag"' },
+        { marker: '+', text: '  "shared-tag",' },
+        { marker: '+', text: '  "github-only-tag"' },
+        { marker: '+', text: '# Keep this tag note' },
+      ],
+    })
+  })
+
   it('shows list item comments in the conflict choices', async () => {
     const body = 'A shared fictional paragraph.'
     const baselineFrontmatter = [
