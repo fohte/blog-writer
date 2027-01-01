@@ -3,6 +3,7 @@ type SourceField = {
   pair: YamlPair
   source: string
   includesDocumentCommentBefore: boolean
+  includesDocumentCommentAfter: boolean
 }
 export type SourceEdit = { start: number; end: number; replacement: string }
 
@@ -55,6 +56,7 @@ function fieldSourceRange(
   pair: YamlPair,
   source: string,
   includesDocumentCommentBefore = false,
+  includesDocumentCommentAfter = false,
 ) {
   const keyStart = nodeRange(pair.key)?.[0]
   const range = pairRange(pair, source)
@@ -88,7 +90,12 @@ function fieldSourceRange(
       break
     }
   }
-  return { start, end: lineEnd(source, range.end) }
+  return {
+    start,
+    end: includesDocumentCommentAfter
+      ? source.length
+      : lineEnd(source, range.end),
+  }
 }
 
 function preserveGithubLineEnding(
@@ -110,11 +117,13 @@ export function replaceField(
     githubEntry.pair,
     githubSource,
     githubEntry.includesDocumentCommentBefore,
+    githubEntry.includesDocumentCommentAfter,
   )
   const bodyRange = fieldSourceRange(
     bodyEntry.pair,
     bodyEntry.source,
     bodyEntry.includesDocumentCommentBefore,
+    bodyEntry.includesDocumentCommentAfter,
   )
   if (githubRange === undefined || bodyRange === undefined) return undefined
   const githubField = githubSource.slice(githubRange.start, githubRange.end)
@@ -135,11 +144,13 @@ export function replaceFieldKeepingGithubValue(
     githubEntry.pair,
     githubSource,
     githubEntry.includesDocumentCommentBefore,
+    githubEntry.includesDocumentCommentAfter,
   )
   const bodyRange = fieldSourceRange(
     bodyEntry.pair,
     bodyEntry.source,
     bodyEntry.includesDocumentCommentBefore,
+    bodyEntry.includesDocumentCommentAfter,
   )
   const githubValueRange = nodeRange(githubEntry.pair.value)
   const bodyValueRange = nodeRange(bodyEntry.pair.value)
@@ -181,6 +192,7 @@ export function deleteField(
     entry.pair,
     source,
     entry.includesDocumentCommentBefore,
+    entry.includesDocumentCommentAfter,
   )
   if (range === undefined) return undefined
   return { ...range, replacement: '' }
@@ -191,6 +203,7 @@ export function fieldSource(entry: SourceField): string | undefined {
     entry.pair,
     entry.source,
     entry.includesDocumentCommentBefore,
+    entry.includesDocumentCommentAfter,
   )
   return range === undefined
     ? undefined

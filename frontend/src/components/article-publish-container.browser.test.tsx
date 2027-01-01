@@ -1426,6 +1426,72 @@ describe('ArticlePublishContainer', () => {
     })
   })
 
+  it('shows list item comments in the conflict choices', async () => {
+    const body = 'A shared fictional paragraph.'
+    const baselineFrontmatter = [
+      'title: "Sample article"',
+      'date: "2032-04-09"',
+      'tags:',
+      '  - shared-tag',
+    ].join('\n')
+    const githubFrontmatter = [
+      'title: "Sample article"',
+      'date: "2032-04-09"',
+      'tags:',
+      '  - shared-tag # Keep this tag note',
+    ].join('\n')
+    const articleFrontmatter = [
+      'title: "Sample article"',
+      'date: "2032-04-09"',
+      'tags:',
+      '  - shared-tag',
+      '  - article-only-tag',
+    ].join('\n')
+    const tagDestination: ExportDestination = {
+      ...destination,
+      frontmatter_fields: [{ key: 'tags', label: 'Tags', type: 'list' }],
+    }
+    fileResponses.push(
+      response(fileResponse({ content: contentFor(body, githubFrontmatter) })),
+    )
+    renderPublish(
+      {},
+      {
+        article: { ...article, exportFrontmatter: articleFrontmatter },
+        baselineContent: contentFor(body, baselineFrontmatter),
+        body,
+        destinations: [tagDestination],
+      },
+    )
+    await waitForButton('取り込まずに PR を更新')
+
+    expectState(
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          'section[aria-label="公開先からの変更"] [role="radio"]',
+        ),
+      ].map((radio) => ({
+        label: radio.getAttribute('aria-label'),
+        text: radio.querySelector('.whitespace-pre-wrap')?.textContent ?? null,
+        tags: [...radio.querySelectorAll('.bg-article-info-tag')].map(
+          ({ textContent }) => textContent,
+        ),
+      })),
+      [
+        {
+          label: 'GitHub の内容を残す',
+          text: ['[', '  "shared-tag"', ']', '# Keep this tag note'].join('\n'),
+          tags: [],
+        },
+        {
+          label: '本文の内容を残す',
+          text: null,
+          tags: ['shared-tag', 'article-only-tag'],
+        },
+      ],
+    )
+  })
+
   it('keeps conflicts out of both diff boxes and combines the import guidance', async () => {
     const baselineContent = contentFor('A shared fictional paragraph.')
     const githubContent = contentFor('A GitHub-only fictional edit.')
@@ -1463,7 +1529,7 @@ describe('ArticlePublishContainer', () => {
         choices: 2,
         skipBorderColor: 'rgb(161, 161, 170)',
         guidance:
-          'あと 1 件選ぶと、取り込めます。 取り込むと、ほかの変更はどちらも残ります。取り込まずに更新すると、GitHub での変更は PR から消えます。',
+          'あと 1 件選ぶと、取り込めます。取り込むと、ほかの変更はどちらも残ります。取り込まずに更新すると、GitHub での変更は PR から消えます。',
       },
     )
   })
@@ -1612,7 +1678,7 @@ describe('ArticlePublishContainer', () => {
       [
         '! PR #14 と本文の両方に変更があります。 内容を見る',
         '同じ所の変更が 1 件あります。残す方を選んでください。',
-        'あと 1 件選ぶと、取り込めます。 取り込むと、ほかの変更はどちらも残ります。取り込まずに更新すると、GitHub での変更は PR から消えます。',
+        'あと 1 件選ぶと、取り込めます。取り込むと、ほかの変更はどちらも残ります。取り込まずに更新すると、GitHub での変更は PR から消えます。',
         'この記事には OG 画像がありません。',
       ],
     )
@@ -1739,6 +1805,32 @@ describe('ArticlePublishContainer', () => {
         { background: 'rgb(38, 38, 38)', color: 'rgb(250, 250, 250)' },
         { background: 'rgb(38, 38, 38)', color: 'rgb(161, 161, 170)' },
       ],
+    )
+  })
+
+  it('renders deleted conflict values in muted text', async () => {
+    const baselineContent = contentFor(
+      'A shared fictional paragraph.\n\nA stable fictional paragraph.',
+    )
+    const githubContent = contentFor('A stable fictional paragraph.')
+    fileResponses.push(response(fileResponse({ content: githubContent })))
+    renderPublish(
+      {},
+      {
+        baselineContent,
+        body: 'A locally edited fictional paragraph.\n\nA stable fictional paragraph.',
+      },
+    )
+    await waitForButton('取り込まずに PR を更新')
+
+    expectState(
+      [...document.querySelectorAll<HTMLElement>('[role="radio"] span')]
+        .filter(({ textContent }) => textContent === '消しました')
+        .map((value) => ({
+          text: value.textContent,
+          color: getComputedStyle(value).color,
+        })),
+      [{ text: '消しました', color: 'rgb(161, 161, 170)' }],
     )
   })
 
@@ -4675,7 +4767,7 @@ describe('ArticlePublishContainer', () => {
       {
         summary: '! 公開済みの記事と本文の両方に変更があります。 内容を見る',
         warning:
-          'あと 1 件選ぶと、取り込めます。 取り込むと、どちらの変更も残ります。取り込まずに公開すると、GitHub での変更は消えます。',
+          'あと 1 件選ぶと、取り込めます。取り込むと、どちらの変更も残ります。取り込まずに公開すると、GitHub での変更は消えます。',
       },
     )
   })

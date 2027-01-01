@@ -388,10 +388,37 @@ export function selectSequence(
     : raw
 }
 
+function sideIndex(
+  block: BodyBlock,
+  side: BodyBlock['source'],
+  mapping: Map<number, number>,
+): number | undefined {
+  if (block.source === side) return block.index
+  return block.baselineIndex === undefined
+    ? undefined
+    : mapping.get(block.baselineIndex)
+}
+
+function sideSeparator(
+  previous: BodyBlock,
+  current: BodyBlock,
+  side: BodyBlock['source'],
+  sequence: BlockSequence,
+  mapping: Map<number, number>,
+): string | undefined {
+  const previousIndex = sideIndex(previous, side, mapping)
+  const currentIndex = sideIndex(current, side, mapping)
+  if (previousIndex === undefined || currentIndex !== previousIndex + 1)
+    return undefined
+  return sequence.blocks[currentIndex]?.leading
+}
+
 export function joinBlocks(
   blocks: BodyBlock[],
   bodySequence: BlockSequence,
   githubSequence: BlockSequence,
+  bodyMapping: Map<number, number>,
+  githubMapping: Map<number, number>,
 ): string {
   const first = blocks[0]
   const last = blocks.at(-1)
@@ -399,19 +426,30 @@ export function joinBlocks(
   const output = blocks
     .map((block, index) => {
       const previous = blocks[index - 1]
-      const leading =
+      const githubSeparator =
         previous === undefined
+          ? undefined
+          : sideSeparator(
+              previous,
+              block,
+              'github',
+              githubSequence,
+              githubMapping,
+            )
+      const bodySeparator =
+        previous === undefined
+          ? undefined
+          : sideSeparator(previous, block, 'body', bodySequence, bodyMapping)
+      const leading =
+        githubSeparator ??
+        bodySeparator ??
+        (previous === undefined
           ? block.index === 0
             ? block.leading
             : block.source === 'body'
               ? bodySequence.prefix
               : githubSequence.prefix
-          : (previous.source === block.source &&
-                block.index === previous.index + 1) ||
-              (previous.baselineIndex !== undefined &&
-                block.baselineIndex === previous.baselineIndex + 1)
-            ? block.leading
-            : '\n\n'
+          : '\n\n')
       return `${leading}${block.content}`
     })
     .join('')

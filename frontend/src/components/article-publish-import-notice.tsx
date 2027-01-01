@@ -1,7 +1,7 @@
 import { Button } from '@fohte/ui/button'
 import type { RefObject } from 'react'
 import { useRef } from 'react'
-import { parseDocument } from 'yaml'
+import { isSeq, parseDocument } from 'yaml'
 
 import { getArticlePublishActionLabel } from '#article/article-publish-action-label'
 import type {
@@ -116,6 +116,16 @@ function isStringArray(value: unknown): value is string[] {
   )
 }
 
+function hasYamlComments(node: unknown): boolean {
+  if (typeof node !== 'object' || node === null) return false
+  if (
+    ('comment' in node && typeof node.comment === 'string') ||
+    ('commentBefore' in node && typeof node.commentBefore === 'string')
+  )
+    return true
+  return isSeq(node) && node.items.some(hasYamlComments)
+}
+
 function ChoiceOption({
   change,
   side,
@@ -212,13 +222,19 @@ function Value({
   textRef?: RefObject<HTMLSpanElement | null> | undefined
 }) {
   const codeBlock = /^\s*(?:```|~~~)/u.test(value ?? '')
+  const mutedValue = muted || value === undefined
   const document =
     fieldType === 'list' && value !== undefined
       ? parseDocument(value)
       : undefined
   const listValue: unknown =
     document?.errors.length === 0 ? document.toJSON() : undefined
-  if (isStringArray(listValue)) {
+  const hasListComments =
+    document !== undefined &&
+    (typeof document.commentBefore === 'string' ||
+      typeof document.comment === 'string' ||
+      hasYamlComments(document.contents))
+  if (isStringArray(listValue) && !hasListComments) {
     return (
       <span className="flex flex-wrap gap-1.5 py-0.5">
         {listValue.map((item, index) => (
@@ -235,7 +251,7 @@ function Value({
   return (
     <span
       ref={textRef}
-      className={`${expanded ? '' : 'line-clamp-6'} whitespace-pre-wrap break-words text-sm leading-relaxed ${codeBlock ? 'font-mono' : ''} ${muted ? 'text-muted-foreground-strong' : ''}`}
+      className={`${expanded ? '' : 'line-clamp-6'} whitespace-pre-wrap break-words text-sm leading-relaxed ${codeBlock ? 'font-mono' : ''} ${mutedValue ? 'text-muted-foreground-strong' : ''}`}
     >
       {value ?? '消しました'}
     </span>
@@ -478,7 +494,7 @@ export function ArticlePublishImportNotice({
       {unresolvedCount > 0 || showSkipWarning ? (
         <p className="text-sm leading-relaxed text-muted-foreground-strong">
           {unresolvedCount > 0
-            ? `あと ${String(unresolvedCount)} 件選ぶと、取り込めます。 `
+            ? `あと ${String(unresolvedCount)} 件選ぶと、取り込めます。`
             : null}
           {showSkipWarning ? (
             <>

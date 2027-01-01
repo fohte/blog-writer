@@ -13,6 +13,7 @@ import {
   makeFieldChange,
   mapEntries,
   mergeFrontmatter,
+  renderedComparisonValues,
   renderedValue,
   sameValue,
   topLevelFieldLabel,
@@ -178,12 +179,14 @@ function compareFrontmatter({
       hasBaseline,
     )
     if (decision.bodyChanged) {
+      const [renderedBaselineValue, renderedBodyValue] =
+        renderedComparisonValues(comparableBaselineValue, comparableBodyValue)
       bodyChanges.push({
         id: `body:frontmatter:${key}`,
         label: topLevelFieldLabel(key, fields),
         kind: 'frontmatter',
-        githubValue: renderedValue(comparableBaselineValue),
-        bodyValue: renderedValue(comparableBodyValue),
+        githubValue: renderedBaselineValue,
+        bodyValue: renderedBodyValue,
         conflict: decision.conflict,
       })
     }

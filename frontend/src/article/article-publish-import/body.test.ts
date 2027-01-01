@@ -85,6 +85,67 @@ describe('compareArticlePublishBodies', () => {
     })
   })
 
+  it.each([
+    {
+      name: 'a GitHub edit precedes an article-retained block',
+      baselineBody: blocks([
+        'A fictional first paragraph.',
+        'A fictional second paragraph.',
+      ]),
+      body: 'A fictional second paragraph.',
+      githubBody: blocks([
+        'A GitHub-edited first paragraph.',
+        'A fictional second paragraph.',
+      ]),
+      expectedBody: blocks([
+        'A GitHub-edited first paragraph.',
+        'A fictional second paragraph.',
+      ]),
+    },
+    {
+      name: 'a GitHub replacement keeps its paragraph boundary',
+      baselineBody: '## A fictional heading.\nA fictional paragraph.',
+      body: '## A fictional heading.\nA fictional paragraph.',
+      githubBody: 'A GitHub lead paragraph.\n\nA fictional paragraph.',
+      expectedBody: 'A GitHub lead paragraph.\n\nA fictional paragraph.',
+    },
+    {
+      name: 'a body insertion keeps spacing before an unchanged block',
+      baselineBody: '## A fictional heading.\nA fictional paragraph.',
+      body: [
+        '## A fictional heading.',
+        '',
+        'An article-only paragraph.',
+        '',
+        'A fictional paragraph.',
+      ].join('\n'),
+      githubBody: [
+        '## A fictional heading.',
+        'A fictional paragraph.',
+        '',
+        'A GitHub-appended paragraph.',
+      ].join('\n'),
+      expectedBody: [
+        '## A fictional heading.',
+        '',
+        'An article-only paragraph.',
+        '',
+        'A fictional paragraph.',
+        '',
+        'A GitHub-appended paragraph.',
+      ].join('\n'),
+    },
+  ])('keeps source spacing for $name', async (example) => {
+    const comparison = await compareArticlePublishBodies({
+      baselineBody: example.baselineBody,
+      body: example.body,
+      format: 'markdown',
+      githubBody: example.githubBody,
+    })
+
+    expect(comparison.buildBody({})).toEqual(example.expectedBody)
+  })
+
   it('keeps paragraph spacing when independent edits follow a heading', async () => {
     const comparison = await compareArticlePublishBodies({
       baselineBody:

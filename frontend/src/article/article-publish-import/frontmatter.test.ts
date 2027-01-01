@@ -90,6 +90,16 @@ describe('mergeFrontmatter', () => {
     ).toEqual({ frontmatter: body, title: undefined })
   })
 
+  it('keeps a trailing document comment with the last selected body field', () => {
+    const github = 'summary: A shared summary'
+    const body = 'summary: A shared summary\n# A fictional pending note'
+
+    expect(mergeFrontmatter(github, body, github, false, {})).toEqual({
+      frontmatter: body,
+      title: undefined,
+    })
+  })
+
   it('detects a GitHub-only comment change on a field', () => {
     const baseline = mapEntries('summary: A fictional summary # Earlier note')
     const body = mapEntries('summary: A fictional summary # Earlier note')

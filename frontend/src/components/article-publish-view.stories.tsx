@@ -207,7 +207,7 @@ export const PublishGithubMany: Story = {
       },
       {
         id: 'body:code-conflict',
-        label: 'コード',
+        label: '本文',
         kind: 'body',
         githubValue: [
           '```ts',
@@ -262,7 +262,10 @@ export const PublishGithubMany: Story = {
     ],
     importBodyChanges: [bodyOnlyImport],
     importBodyChanged: true,
-    importChoices: {},
+    importChoices: {
+      'frontmatter:sample-summary': 'github',
+      'frontmatter:sample-tags': 'body',
+    },
     importCanApply: false,
     hasGithubImportChanges: true,
   },

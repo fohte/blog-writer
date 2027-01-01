@@ -190,7 +190,13 @@ export async function compareArticlePublishBodies({
         bodyMapping,
       )
       return normalizeOutput(
-        joinBlocks(output, bodySequence, githubSequence),
+        joinBlocks(
+          output,
+          bodySequence,
+          githubSequence,
+          bodyMapping,
+          githubMapping,
+        ),
         format,
       )
     },

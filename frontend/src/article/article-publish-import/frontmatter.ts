@@ -21,6 +21,7 @@ type FieldValue = {
   readonly source: string
   readonly pair: YamlPair
   readonly includesDocumentCommentBefore: boolean
+  readonly includesDocumentCommentAfter: boolean
 }
 
 type YamlPair = { key: unknown; value: unknown }
@@ -102,8 +103,12 @@ function parseEntries(source: string) {
       pair,
       includesDocumentCommentBefore ? [documentCommentBefore] : [],
     )
-    if (index === pairs.length - 1 && typeof document.comment === 'string')
-      comments.push(document.comment)
+    const documentCommentAfter =
+      index === pairs.length - 1 && typeof document.comment === 'string'
+        ? document.comment
+        : undefined
+    const includesDocumentCommentAfter = documentCommentAfter !== undefined
+    if (documentCommentAfter !== undefined) comments.push(documentCommentAfter)
     const value: unknown = pair.value?.toJSON()
     entries.set(key, {
       marker: fieldValueMarker,
@@ -112,6 +117,7 @@ function parseEntries(source: string) {
       source,
       pair,
       includesDocumentCommentBefore,
+      includesDocumentCommentAfter,
     } satisfies FieldValue)
   }
   return { document, entries }
@@ -180,6 +186,28 @@ export function renderedValue(value: unknown): string | undefined {
   return JSON.stringify(value, null, 2)
 }
 
+function renderedSourceValue(value: unknown): string | undefined {
+  if (!isFieldValue(value) || !isScalar(value.pair.value))
+    return renderedValue(value)
+  const range = nodeRange(value.pair.value)
+  if (range === undefined) return renderedValue(value)
+  return renderedValue({
+    ...value,
+    value: value.source.slice(range[0], range[1]),
+  })
+}
+
+export function renderedComparisonValues(
+  left: unknown,
+  right: unknown,
+): [string | undefined, string | undefined] {
+  const renderedLeft = renderedValue(left)
+  const renderedRight = renderedValue(right)
+  if (renderedLeft !== renderedRight || sameValue(left, right))
+    return [renderedLeft, renderedRight]
+  return [renderedSourceValue(left), renderedSourceValue(right)]
+}
+
 export function topLevelFieldLabel(
   key: string,
   fields: { key: string; label: string }[],
@@ -223,12 +251,16 @@ export function makeFieldChange(
   )
   if (!decision.githubChanged || sameValue(githubValue, bodyValue))
     return undefined
+  const [renderedGithubValue, renderedBodyValue] = renderedComparisonValues(
+    githubValue,
+    bodyValue,
+  )
   return {
     id,
     label,
     kind,
-    githubValue: renderedValue(githubValue),
-    bodyValue: renderedValue(bodyValue),
+    githubValue: renderedGithubValue,
+    bodyValue: renderedBodyValue,
     conflict: decision.conflict,
   }
 }
