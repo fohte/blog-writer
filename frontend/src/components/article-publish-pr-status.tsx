@@ -58,7 +58,7 @@ export function ArticlePublishPrStatus({
 
   if (initialCheck && remoteStatus === 'failed') {
     return (
-      <section aria-label="PR" className="flex flex-col items-start gap-3">
+      <section aria-label="PR" className="flex flex-col gap-3">
         <ArticlePublishCheckFailure message={checkError} onRetry={onRetry} />
       </section>
     )

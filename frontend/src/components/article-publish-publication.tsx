@@ -37,7 +37,7 @@ type DetailItem = {
 }
 
 const ACTION_BUTTON_CLASS =
-  'article-publish-action-text h-12 w-full md:article-publish-action-text-desktop md:h-9 md:w-auto'
+  'article-publish-action-text h-12 w-full md:article-publish-action-text-desktop md:h-9 md:w-auto md:self-start'
 
 export function ArticlePublishPublication({
   publication,
@@ -388,7 +388,7 @@ function ProgressStep({
         <span className="min-w-0">
           <span>{detail.label}</span>
           {detail.count === undefined ? null : (
-            <span className="ml-2.5 text-xs text-muted-foreground-strong">
+            <span className="ml-2.5 whitespace-nowrap text-xs text-muted-foreground-strong">
               {detail.count}
             </span>
           )}
