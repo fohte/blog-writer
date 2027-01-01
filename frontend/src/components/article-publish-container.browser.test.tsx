@@ -1762,6 +1762,16 @@ describe('ArticlePublishContainer', () => {
         throw new Error('Waiting for the ready preview link')
       }
     })
+    await waitForReact(() => {
+      if (
+        ![...document.querySelectorAll('p')].some(
+          ({ textContent }) =>
+            textContent === 'この記事には OG 画像がありません。',
+        )
+      ) {
+        throw new Error('Waiting for the missing OG image notice')
+      }
+    })
 
     expectState(
       [...document.querySelectorAll('section[aria-label="PR"] p')].map(
