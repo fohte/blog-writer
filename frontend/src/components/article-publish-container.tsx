@@ -9,15 +9,13 @@ import { readBody } from '#article/body'
 import {
   createArticleFrontmatter,
   createArticleFrontmatterForPublish,
-  exportArticleBody,
 } from '#article/export'
 import { preserveMdxBodySpelling } from '#article/preserve-destination-spelling'
-import type {
-  BodyExportState,
-  BodySpellingState,
-} from '#components/article-publish-container-types'
+import type { BodySpellingState } from '#components/article-publish-container-types'
 import { ArticlePublishView } from '#components/article-publish-view'
 import { useArticlePreviewOgp } from '#hooks/use-article-preview-ogp'
+import { useArticlePublication } from '#hooks/use-article-publication'
+import { useArticlePublishBody } from '#hooks/use-article-publish-body'
 import { useArticlePublishRemote } from '#hooks/use-article-publish-remote'
 import type { ArticlePulls } from '#hooks/use-article-pulls'
 import { useRecordSharedArticle } from '#hooks/use-record-shared-article'
@@ -71,7 +69,6 @@ export function ArticlePublishContainer({
       : { exportDestinationId: autoSelectDestination.id },
   )
   const [body, setBody] = useState(() => readBody(doc))
-  const [bodyExport, setBodyExport] = useState<BodyExportState>()
   const [bodySpellingState, setBodySpellingState] =
     useState<BodySpellingState>()
   const [
@@ -81,7 +78,6 @@ export function ArticlePublishContainer({
   const [actionBusy, setActionBusy] = useState(false)
   const [actionError, setActionError] = useState<string>()
   const [contentOpen, setContentOpen] = useState(false)
-  const bodyExportId = useRef(0)
   const actionRequestId = useRef(0)
   const resolvedFrontmatter = createArticleFrontmatter(
     frontmatter,
@@ -96,14 +92,13 @@ export function ArticlePublishContainer({
   const destinationUnavailable =
     article.exportDestinationId !== undefined && !savedDestinationExists
   const destinationFormat = selectedDestination?.format
-  const bodyExportIsCurrent =
-    bodyExport !== undefined &&
-    bodyExport.body === body &&
-    bodyExport.format === destinationFormat
+  const { bodyExport, bodyError } = useArticlePublishBody({
+    body,
+    format: destinationFormat,
+  })
 
   useEffect(() => {
     return () => {
-      bodyExportId.current += 1
       actionRequestId.current += 1
     }
   }, [])
@@ -150,7 +145,7 @@ export function ArticlePublishContainer({
     previewEnabled:
       selectedDestination !== undefined &&
       selectedDestination.article_url_template !== null,
-    comparisonReady: bodyExportIsCurrent && bodyExport.status === 'ready',
+    comparisonReady: bodyExport?.status === 'ready',
     frontmatter: resolvedFrontmatter,
     slug,
   })
@@ -164,8 +159,7 @@ export function ArticlePublishContainer({
   const hasCurrentBodySpelling =
     destinationFormat === 'mdx' &&
     remoteContent != null &&
-    bodyExportIsCurrent &&
-    bodyExport.status === 'ready' &&
+    bodyExport?.status === 'ready' &&
     bodySpellingState?.body === bodyExport.content &&
     bodySpellingState.remoteContent === remoteContent
   const bodySpellingIsCurrent =
@@ -173,12 +167,9 @@ export function ArticlePublishContainer({
     remoteContent == null ||
     hasCurrentBodySpelling
   const comparisonBodyIsReady =
-    bodyExportIsCurrent &&
-    bodyExport.status === 'ready' &&
-    bodySpellingIsCurrent
+    bodyExport?.status === 'ready' && bodySpellingIsCurrent
   const comparisonBodyIsSettled =
-    bodyExportIsCurrent &&
-    (bodyExport.status === 'failed' || comparisonBodyIsReady)
+    bodyExport?.status === 'failed' || comparisonBodyIsReady
   const bodySpelling = hasCurrentBodySpelling
     ? bodySpellingState.content
     : undefined
@@ -233,43 +224,10 @@ export function ArticlePublishContainer({
   }, [comparisonBodyIsSettled, remote.response, remote.status])
 
   useEffect(() => {
-    if (destinationFormat === undefined) {
-      setBodyExport(undefined)
-      return
-    }
-    const currentExportId = bodyExportId.current + 1
-    bodyExportId.current = currentExportId
-    setBodyExport({ body, format: destinationFormat, status: 'pending' })
-    void exportArticleBody(body, destinationFormat).match(
-      (content) => {
-        if (bodyExportId.current === currentExportId) {
-          setBodyExport({
-            body,
-            format: destinationFormat,
-            status: 'ready',
-            content,
-          })
-        }
-      },
-      (exportError) => {
-        if (bodyExportId.current === currentExportId) {
-          setBodyExport({
-            body,
-            format: destinationFormat,
-            status: 'failed',
-            error: exportError.message,
-          })
-        }
-      },
-    )
-  }, [body, destinationFormat])
-
-  useEffect(() => {
     if (
       destinationFormat !== 'mdx' ||
       remoteContent == null ||
-      !bodyExportIsCurrent ||
-      bodyExport.status !== 'ready'
+      bodyExport?.status !== 'ready'
     ) {
       setBodySpellingState(undefined)
       return
@@ -291,18 +249,24 @@ export function ArticlePublishContainer({
     return () => {
       cancelled = true
     }
-  }, [bodyExport, bodyExportIsCurrent, destinationFormat, remoteContent])
+  }, [bodyExport, destinationFormat, remoteContent])
 
-  const bodyError =
-    bodyExportIsCurrent && bodyExport.status === 'failed'
-      ? bodyExport.error
-      : undefined
   const changeLines =
     content === undefined || remote.response === undefined
       ? []
       : getArticleFileSyncChangedLines(remote.response.content ?? '', content)
   const hasChanges =
     remote.status === 'ready' ? publishComparison.hasChanges : undefined
+  const publication = useArticlePublication({
+    articleId: article.id,
+    publication: article.publication,
+    destinationId: selectedDestinationId,
+    target,
+    hasChanges,
+    actionBusy,
+    remote,
+    articlePulls,
+  })
   useRecordSharedArticle({
     articleId: article.id,
     client,
@@ -425,8 +389,7 @@ export function ArticlePublishContainer({
         const refreshedBodySpelling =
           destinationFormat === 'mdx' &&
           refreshed.response.content != null &&
-          bodyExportIsCurrent &&
-          bodyExport.status === 'ready'
+          bodyExport?.status === 'ready'
             ? await preserveMdxBodySpelling(
                 bodyExport.content,
                 refreshed.response.content,
@@ -482,6 +445,7 @@ export function ArticlePublishContainer({
         updateSettings({ frontmatter: next })
       }}
       onPublish={() => void handlePublish()}
+      onStartPublication={() => void publication.start()}
       onRetry={() => void remote.refresh()}
       onSlugChange={(value) => {
         setContentOpen(true)
@@ -494,6 +458,11 @@ export function ArticlePublishContainer({
       onPreviewOgpImageError={previewOgp.onImageError}
       remoteStatus={remote.status}
       response={remote.response}
+      publication={article.publication}
+      publicationRequestPending={publication.pending}
+      publicationRequestSlug={publication.requestSlug}
+      publicationRefreshPending={publication.refreshPending}
+      publicationRequestFailure={publication.requestFailure}
       checkError={remote.error}
       hasChanges={hasChanges}
       selectedDestinationId={selectedDestinationId}
