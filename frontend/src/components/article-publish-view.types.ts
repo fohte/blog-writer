@@ -2,6 +2,10 @@ import type {
   ArticlePublication,
   PublicationFailure,
 } from '#article/article-publication'
+import type {
+  ArticlePublishImportChange,
+  ArticlePublishImportChoice,
+} from '#article/article-publish-import'
 import type { ArticlePreviewOgpState } from '#hooks/use-article-preview-ogp'
 import type {
   ArticleFileResponse,
@@ -36,6 +40,17 @@ export type ArticlePublishViewProps = {
   actionError?: string | undefined
   bodyError?: string | undefined
   canPublish?: boolean | undefined
+  importChecking?: boolean | undefined
+  importChanges?: ArticlePublishImportChange[] | undefined
+  importBodyChanges?: ArticlePublishImportChange[] | undefined
+  importChoices?:
+    Record<string, ArticlePublishImportChoice | undefined> | undefined
+  importBodyChanged?: boolean | undefined
+  importCompleted?: boolean | undefined
+  importUndoAvailable?: boolean | undefined
+  importCanApply?: boolean | undefined
+  hasGithubImportChanges?: boolean | undefined
+  importExpandedIds?: string[] | undefined
   contentOpen?: boolean | undefined
   preview?: ArticlePreview | undefined
   previewOgpState?: ArticlePreviewOgpState | undefined
@@ -49,4 +64,9 @@ export type ArticlePublishViewProps = {
   onContentOpenChange: (open: boolean) => void
   onPublish: () => void
   onStartPublication: () => void
+  onImportChoice?:
+    ((id: string, choice: ArticlePublishImportChoice) => void) | undefined
+  onImport?: (() => void) | undefined
+  onImportUndo?: (() => void) | undefined
+  onImportToggleExpanded?: ((id: string) => void) | undefined
 }

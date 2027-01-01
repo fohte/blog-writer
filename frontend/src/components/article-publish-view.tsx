@@ -9,13 +9,14 @@ import {
 import { useEffect, useRef, useState } from 'react'
 
 import { isAwaitingPublishedRefresh } from '#article/article-publication'
+import { getArticlePublishActionLabel } from '#article/article-publish-action-label'
 import {
   formatArticleFileUpdatedAt,
   formatPublishedArticleDate,
 } from '#article/article-publish-content'
 import { getArticleExportTargetState } from '#article/export'
 import { ArticlePublishCheckFailure } from '#components/article-publish-check-failure'
-import { ArticlePublishDiffView } from '#components/article-publish-diff-view'
+import { ArticlePublishFeedback } from '#components/article-publish-feedback'
 import { ArticlePublishFrontmatter } from '#components/article-publish-frontmatter'
 import { ArticlePublishOgpImage } from '#components/article-publish-ogp-image'
 import { ArticlePublishPrStatus } from '#components/article-publish-pr-status'
@@ -25,6 +26,10 @@ import { ArticlePublishSlug } from '#components/article-publish-slug'
 import type { ArticlePublishViewProps } from '#components/article-publish-view.types'
 
 export type { ArticlePublishViewProps }
+
+const noopImportChoice = () => undefined
+const noopImport = () => undefined
+const noopImportToggle = () => undefined
 
 export function ArticlePublishView({
   destinations,
@@ -52,6 +57,16 @@ export function ArticlePublishView({
   actionError,
   bodyError,
   canPublish = false,
+  importChecking = false,
+  importChanges = [],
+  importBodyChanges = [],
+  importChoices = {},
+  importBodyChanged = false,
+  importCompleted = false,
+  importUndoAvailable = false,
+  importCanApply = false,
+  hasGithubImportChanges = false,
+  importExpandedIds = [],
   contentOpen = false,
   preview,
   previewOgpState,
@@ -65,6 +80,10 @@ export function ArticlePublishView({
   onContentOpenChange,
   onPublish,
   onStartPublication,
+  onImportChoice = noopImportChoice,
+  onImport = noopImport,
+  onImportUndo = noopImport,
+  onImportToggleExpanded = noopImportToggle,
 }: ArticlePublishViewProps) {
   const [slugEditing, setSlugEditing] = useState(slug === '')
   const isSlugEditing = slugEditing && !publishedSlug
@@ -129,6 +148,12 @@ export function ArticlePublishView({
     remoteStatus === 'ready' && hasChanges === false && pull === undefined
   const isDifferent =
     !publicationRunning && remoteStatus === 'ready' && hasChanges === true
+  const importNeedsDecision =
+    !publicationRunning &&
+    remoteStatus === 'ready' &&
+    (importChecking || importChanges.length > 0)
+  const importNoticeVisible =
+    !publicationRunning && (importNeedsDecision || importCompleted)
   const showPrIntroduction =
     !publicationRunning &&
     sameOpenPull === undefined &&
@@ -159,7 +184,12 @@ export function ArticlePublishView({
       restoreDestinationFocus.current = false
       button.focus()
     }
-  }, [destinationSelectorOpen, remoteStatus, selectedDestinationId])
+  }, [
+    destinationSelectorOpen,
+    initialCheck,
+    remoteStatus,
+    selectedDestinationId,
+  ])
 
   if (
     initialCheck &&
@@ -358,9 +388,25 @@ export function ArticlePublishView({
                 </p>
               ) : null}
 
-              {isDifferent && changeLines.length > 0 ? (
-                <ArticlePublishDiffView lines={changeLines} />
-              ) : null}
+              <ArticlePublishFeedback
+                bodyChanged={importBodyChanged}
+                bodyChanges={importBodyChanges}
+                canImport={importCanApply}
+                changes={importChanges}
+                checking={importChecking}
+                choices={importChoices}
+                expandedIds={importExpandedIds}
+                imported={importCompleted}
+                isDifferent={!importNeedsDecision && isDifferent}
+                lines={changeLines}
+                onChoose={onImportChoice}
+                onImport={onImport}
+                onToggleExpanded={onImportToggleExpanded}
+                onUndo={onImportUndo}
+                showImport={importNoticeVisible}
+                skipAction={pullLabel === undefined ? 'create' : 'update'}
+                undoAvailable={importUndoAvailable}
+              />
 
               {actionBusy ? (
                 <p
@@ -402,9 +448,10 @@ export function ArticlePublishView({
                       type="button"
                       variant="solid"
                     >
-                      {pullLabel === undefined
-                        ? 'PR を作成'
-                        : `${pullLabel} を更新`}
+                      {getArticlePublishActionLabel(
+                        pullLabel,
+                        importNeedsDecision,
+                      )}
                     </Button>
                   ) : null}
                   <ArticlePublishPreviewAction preview={preview} />
@@ -434,7 +481,8 @@ export function ArticlePublishView({
             pull?.state === 'open' &&
             response?.sha !== null &&
             response?.sha !== undefined &&
-            !actionBusy
+            !actionBusy &&
+            !importNeedsDecision
           }
           destinationId={selectedDestinationId}
           hasChanges={hasChanges}
@@ -449,6 +497,7 @@ export function ArticlePublishView({
           response={response}
           remoteStatus={remoteStatus}
           slug={exportTargetState.target?.slug ?? slug}
+          hasGithubImportChanges={hasGithubImportChanges}
         />
       </div>
     </>

@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
 import type { ArticlePublication } from '#article/article-publication'
+import type { ArticlePublishImportChange } from '#article/article-publish-import'
 import sampleOgpImageUrl from '#components/article-publish-ogp-image-fixture.svg?url'
 import { ArticlePublishView } from '#components/article-publish-view'
 import type { ExportDestination } from '#lib/article-export-api'
@@ -73,9 +74,155 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
+const githubOnlyImport: ArticlePublishImportChange = {
+  id: 'body:0',
+  label: '本文',
+  kind: 'body',
+  githubValue: 'A fictional paragraph updated on GitHub.',
+  bodyValue: 'An earlier fictional paragraph.',
+  conflict: false,
+}
+
+const conflictedSummary: ArticlePublishImportChange = {
+  id: 'frontmatter:summary',
+  label: '概要',
+  kind: 'frontmatter',
+  githubValue: 'A fictional summary edited on GitHub.',
+  bodyValue: 'A different fictional summary edited in the article.',
+  conflict: true,
+}
+
 export const Different: Story = {
   name: 'the article differs from the open pull request',
   args: { frontmatter: 'title: "Sample entry"\ndate: 2032-04-09' },
+}
+
+export const PublishGithub: Story = {
+  name: 'the open pull request has a GitHub change to import',
+  args: {
+    importChanges: [githubOnlyImport],
+    importCanApply: true,
+  },
+}
+
+export const PublishGithubBoth: Story = {
+  name: 'both sides changed one field and ask for a choice',
+  args: {
+    importChanges: [conflictedSummary],
+    importBodyChanged: true,
+    importCanApply: false,
+  },
+}
+
+export const PublishGithubMany: Story = {
+  name: 'several frontmatter and body changes need choices',
+  args: {
+    importChanges: [
+      conflictedSummary,
+      {
+        id: 'body:1',
+        label: '本文',
+        kind: 'body',
+        githubValue: 'A fictional paragraph from GitHub.',
+        bodyValue: 'A different fictional paragraph from the article.',
+        conflict: true,
+      },
+      {
+        id: 'frontmatter:topics',
+        label: 'topics',
+        kind: 'frontmatter',
+        githubValue: 'A fictional list of topics.',
+        bodyValue: 'An earlier fictional list of topics.',
+        conflict: true,
+      },
+    ],
+    importBodyChanged: true,
+    importCanApply: false,
+  },
+}
+
+export const PublishGithubChosen: Story = {
+  name: 'the author selected which side to keep for the conflict',
+  args: {
+    importChanges: [conflictedSummary],
+    importBodyChanged: true,
+    importChoices: { 'frontmatter:summary': 'github' },
+    importCanApply: true,
+  },
+}
+
+export const PublishImported: Story = {
+  name: 'the GitHub changes were imported and can be undone',
+  args: {
+    importCompleted: true,
+    importUndoAvailable: true,
+    hasChanges: false,
+    canPublish: false,
+  },
+}
+
+export const PublishImportedDiff: Story = {
+  name: 'the import finished while article changes remain',
+  args: {
+    importCompleted: true,
+    importUndoAvailable: true,
+    importBodyChanged: true,
+    hasChanges: true,
+    canPublish: true,
+  },
+}
+
+export const PublishReviseGithub: Story = {
+  name: 'a published article has a GitHub change to import',
+  args: {
+    importChanges: [githubOnlyImport],
+    importCanApply: true,
+    response: {
+      ...openFile,
+      published: { path: 'posts/sample-entry.md', date: '2032-04-09' },
+      pull_request: { ...openFile.pull_request, state: 'merged' },
+    },
+  },
+}
+
+export const PublishReviseGithubBoth: Story = {
+  name: 'a published article has a conflict between both sides',
+  args: {
+    importChanges: [conflictedSummary],
+    importBodyChanged: true,
+    importCanApply: false,
+    response: {
+      ...openFile,
+      published: { path: 'posts/sample-entry.md', date: '2032-04-09' },
+      pull_request: { ...openFile.pull_request, state: 'merged' },
+    },
+  },
+}
+
+export const PublishPrChanged: Story = {
+  name: 'production publication stops after the pull request article changes',
+  args: {
+    importChanges: [githubOnlyImport],
+    importCanApply: false,
+    hasChanges: true,
+    canPublish: false,
+    hasGithubImportChanges: true,
+    publicationRequestFailure: {
+      kind: 'article_changed',
+      details: 'The article file changed after publication started.',
+      paths: ['posts/sample-entry.md'],
+      checks: [],
+    },
+  },
+}
+
+export const ImportComparisonRunning: Story = {
+  name: 'PR updates stay disabled while remote changes are checked',
+  args: {
+    importChecking: true,
+    hasChanges: true,
+    canPublish: false,
+  },
 }
 
 const runningPublication: ArticlePublication = {
@@ -224,6 +371,8 @@ export const PublicationRunning: Story = {
       url: 'https://preview.example.test/sample-entry',
     },
     previewOgpState: { status: 'ready', imageUrl: sampleOgpImageUrl },
+    importCompleted: true,
+    importUndoAvailable: true,
   },
 }
 
