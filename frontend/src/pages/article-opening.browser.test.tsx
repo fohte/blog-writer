@@ -27,7 +27,6 @@ class FakeProvider {
   synced = false
   wsconnected = false
   wsconnecting = true
-  connectCount = 0
   private close = () => {}
   private status: (event: { status: 'connected' }) => void = () => {}
   private sync: (isSynced: boolean) => void = () => {}
@@ -46,13 +45,10 @@ class FakeProvider {
     this.sync = listener
   }
 
-  connect() {
-    this.connectCount += 1
-  }
-
   destroy() {}
 
   fail() {
+    this.wsconnecting = false
     act(() => {
       this.close()
     })
@@ -72,12 +68,41 @@ class FakeProvider {
 let host: HTMLDivElement
 let root: Root
 let client: SyncClientApi
-let providers: Map<string, FakeProvider>
+let providers: Map<string, FakeProvider[]>
+let localCopiesLoaded: boolean
+let localCopyListeners: (() => void)[]
+let connectionBlocked: boolean
 
+/** The latest connection to `docId`. */
 function provider(docId: string) {
-  const found = providers.get(docId)
+  const found = providers.get(docId)?.at(-1)
   if (!found) throw new Error(`No connection for ${docId}`)
   return found
+}
+
+function connectionCount(docId: string) {
+  return providers.get(docId)?.length ?? 0
+}
+
+function loadLocalCopies() {
+  localCopiesLoaded = true
+  act(() => {
+    for (const listener of localCopyListeners) listener()
+  })
+}
+
+function openUnindexedArticle() {
+  act(() => {
+    root.render(
+      <UnindexedArticlePage
+        articleId={article.id}
+        client={client}
+        onBack={() => {}}
+        onLoginAgain={() => {}}
+        requiresAuthentication={false}
+      />,
+    )
+  })
 }
 
 function setOnline(online: boolean) {
@@ -159,12 +184,23 @@ beforeEach(async () => {
   document.body.append(host)
   root = createRoot(host)
   providers = new Map()
+  localCopiesLoaded = true
+  localCopyListeners = []
+  connectionBlocked = false
   client = createSyncClient({
     createDoc: () => new Y.Doc(),
-    createPersistence: () => ({ synced: true, on: () => {} }),
+    createPersistence: () => ({
+      get synced() {
+        return localCopiesLoaded
+      },
+      on: (_event, listener) => {
+        localCopyListeners.push(listener)
+      },
+    }),
     createWebsocketProvider: (_url, docId, doc) => {
+      if (connectionBlocked) throw new Error('Connection blocked')
       const created = new FakeProvider(doc)
-      providers.set(docId, created)
+      providers.set(docId, [...(providers.get(docId) ?? []), created])
       return created
     },
     createArticleId: () => article.id,
@@ -197,59 +233,78 @@ describe('opening an article that is not on this device', () => {
 
   it('offers to load again after a failure, until the body arrives', async () => {
     openArticle()
-    const connection = provider(article.id)
-    connection.fail()
+    provider(article.id).fail()
     const afterFailure = readScreen()
     await retry()
     const afterRetry = readScreen()
-    const attemptsOnRetry = connection.connectCount
-    connection.fail()
+    const connectionsAfterRetry = connectionCount(article.id)
+    provider(article.id).fail()
     const afterSecondFailure = readScreen()
-    connection.deliver('Written elsewhere.')
+    provider(article.id).deliver('Written elsewhere.')
 
     const readOutput = () => ({
-      attemptsOnRetry,
+      connectionsAfterRetry,
       screens: [afterFailure, afterRetry, afterSecondFailure, readScreen()],
     })
 
     expect(readOutput()).toEqual({
-      attemptsOnRetry: 1,
+      connectionsAfterRetry: 2,
       screens: [failed, loading, failed, editor('Written elsewhere.')],
     })
   })
 
   it('reconnects right away instead of reporting an earlier failure', () => {
     client.openDocument(article.id)
-    const connection = provider(article.id)
-    connection.fail()
+    provider(article.id).fail()
     openArticle()
 
     const readOutput = () => ({
-      attempts: connection.connectCount,
+      connections: connectionCount(article.id),
       screen: readScreen(),
     })
 
-    expect(readOutput()).toEqual({ attempts: 1, screen: loading })
+    expect(readOutput()).toEqual({ connections: 2, screen: loading })
   })
 
   it('loads once back online', () => {
     setOnline(false)
     openArticle()
+    provider(article.id).fail()
     const whileOffline = readScreen()
-    const attemptsWhileOffline = provider(article.id).connectCount
+    const connectionsWhileOffline = connectionCount(article.id)
     setOnline(true)
 
     const readOutput = () => ({
-      attemptsWhileOffline,
-      attemptsAfter: provider(article.id).connectCount,
+      connectionsWhileOffline,
+      connectionsAfter: connectionCount(article.id),
       screens: [whileOffline, readScreen()],
     })
 
     expect(readOutput()).toEqual({
-      attemptsWhileOffline: 0,
-      attemptsAfter: 1,
+      connectionsWhileOffline: 1,
+      connectionsAfter: 2,
       screens: [offline, loading],
     })
+  })
+
+  it('offers to load again when no connection could be created', async () => {
+    localCopiesLoaded = false
+    connectionBlocked = true
+    openArticle()
+    loadLocalCopies()
+    const afterFailure = readScreen()
+    connectionBlocked = false
+    await retry()
+    const afterRetry = readScreen()
+    provider(article.id).deliver('Written elsewhere.')
+
+    const readScreens = () => [afterFailure, afterRetry, readScreen()]
+
+    expect(readScreens()).toEqual([
+      failed,
+      loading,
+      editor('Written elsewhere.'),
+    ])
   })
 })
 
@@ -274,18 +329,24 @@ describe('opening an article that is on this device', () => {
 })
 
 describe('opening an article the index does not list', () => {
+  it('does not call it offline before the local index has loaded', () => {
+    localCopiesLoaded = false
+    setOnline(false)
+    openUnindexedArticle()
+    provider(ARTICLE_INDEX_DOC_ID).fail()
+    const beforeLoad = readScreen()
+    loadLocalCopies()
+
+    const readScreens = () => [beforeLoad, readScreen()]
+
+    expect(readScreens()).toEqual([
+      { ...blank, loading: true },
+      { ...offline, heading: null },
+    ])
+  })
+
   it('waits on the index, with no title to show', async () => {
-    act(() => {
-      root.render(
-        <UnindexedArticlePage
-          articleId={article.id}
-          client={client}
-          onBack={() => {}}
-          onLoginAgain={() => {}}
-          requiresAuthentication={false}
-        />,
-      )
-    })
+    openUnindexedArticle()
     const waiting = readScreen()
     provider(ARTICLE_INDEX_DOC_ID).fail()
     const afterFailure = readScreen()

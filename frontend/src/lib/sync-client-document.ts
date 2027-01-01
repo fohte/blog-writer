@@ -30,8 +30,6 @@ export interface WebsocketConnection {
     }) => void,
   ): void
   onSync(listener: (isSynced: boolean) => void): void
-  /** Connects right away instead of waiting for the next automatic attempt. */
-  connect(): void
   destroy(): void
 }
 
@@ -92,11 +90,10 @@ export const createWebsocketConnection = (
     onConnectionClose: (listener) => provider.on('connection-close', listener),
     onStatus: (listener) => provider.on('status', listener),
     onSync: (listener) => provider.on('sync', listener),
-    connect: () => {
-      provider.connect()
-    },
     destroy: () => {
       provider.destroy()
+      // Its timer would otherwise run until the document is destroyed.
+      provider.awareness.destroy()
     },
   }
 }
@@ -187,7 +184,6 @@ const makeSyncDocument = (
   let connectionStatus: 'connected' | 'connecting' | 'disconnected' =
     'disconnected'
   let isSynced = false
-  let connectionHasFailed = false
   let connectionFailureCount = 0
   let destroyed = false
   const listeners = new Set<
@@ -211,7 +207,7 @@ const makeSyncDocument = (
       return
     }
     if (connectionStatus === 'connecting') {
-      setStatus(connectionHasFailed ? 'unsynced' : 'syncing')
+      setStatus(connectionFailureCount > 0 ? 'unsynced' : 'syncing')
       return
     }
     if (connectionStatus === 'connected') {
@@ -249,7 +245,8 @@ const makeSyncDocument = (
       if (!localReady) return false
       if (status === 'synced') return true
       return (
-        status === 'unsynced' && (provider !== undefined || connectionHasFailed)
+        status === 'unsynced' &&
+        (provider !== undefined || connectionFailureCount > 0)
       )
     },
     get connectionFailureCount() {
@@ -257,15 +254,21 @@ const makeSyncDocument = (
     },
     reconnect() {
       if (destroyed) return
-      if (provider) provider.connect()
+      if (provider) {
+        if (provider.wsconnected || provider.wsconnecting) return
+        // Calling y-websocket's connect() here would leave the pending retry
+        // scheduled and start a second series of retries, so replace it.
+        provider.destroy()
+        provider = undefined
+      }
       // Until the local copy is loaded, loading it connects.
-      else if (persistence.synced)
-        this.connectProvider().match(
-          () => undefined,
-          (error) => {
-            this.notifyError(error)
-          },
-        )
+      else if (!persistence.synced) return
+      this.connectProvider().match(
+        () => undefined,
+        (error) => {
+          this.notifyError(error)
+        },
+      )
     },
     connectProvider() {
       if (destroyed || provider) return ok(undefined)
@@ -286,7 +289,6 @@ const makeSyncDocument = (
             })
             nextProvider.onConnectionClose(() => {
               connectionStatus = 'disconnected'
-              connectionHasFailed = true
               connectionFailureCount += 1
               refreshStatus()
               emit('connection-close')
@@ -303,7 +305,6 @@ const makeSyncDocument = (
       )
     },
     notifyError(error) {
-      connectionHasFailed = true
       connectionFailureCount += 1
       emit('error', error)
     },
