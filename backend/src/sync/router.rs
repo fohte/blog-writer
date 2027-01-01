@@ -21,11 +21,7 @@ async fn sync_document(
     upgrade: WebSocketUpgrade,
 ) -> Response {
     let Some(sync) = state.sync else {
-        return AppError::Client {
-            status: axum::http::StatusCode::SERVICE_UNAVAILABLE,
-            message: "Synchronization is not configured".to_owned(),
-        }
-        .into_response();
+        return AppError::SyncUnavailable.into_response();
     };
     let document = match sync.open_document(doc_id).await {
         Ok(document) => document,

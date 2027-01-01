@@ -14,6 +14,7 @@ use super::{
     database::{self, DatabaseError, DatabaseKind},
     protocol,
 };
+use crate::articles::ArticleCache;
 
 #[derive(Debug, Error)]
 pub enum SyncError {
@@ -42,6 +43,7 @@ struct SyncServiceInner {
     pool: AnyPool,
     kind: DatabaseKind,
     documents: Mutex<HashMap<String, Arc<DocumentSlot>>>,
+    article_cache: Mutex<ArticleCache>,
 }
 
 struct DocumentSlot {
@@ -80,6 +82,7 @@ impl SyncService {
                 pool,
                 kind,
                 documents: Mutex::new(HashMap::new()),
+                article_cache: Mutex::default(),
             }),
         })
     }
@@ -132,6 +135,19 @@ impl SyncService {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::downgrade(&inner);
 
         Ok(SyncDocument { inner })
+    }
+
+    pub(crate) fn article_cache(&self) -> &Mutex<ArticleCache> {
+        &self.inner.article_cache
+    }
+
+    /// Reads the stored document without opening or compacting it.
+    pub(crate) async fn read_document(&self, doc_id: &str) -> Result<(Doc, i64), SyncError> {
+        Ok(database::load(&self.inner.pool, self.inner.kind, doc_id).await?)
+    }
+
+    pub(crate) async fn latest_update_ids(&self) -> Result<HashMap<String, i64>, SyncError> {
+        Ok(database::latest_update_ids(&self.inner.pool).await?)
     }
 
     pub(crate) async fn mutate_documents<F, T, E>(

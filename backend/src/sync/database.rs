@@ -1,4 +1,6 @@
-use sqlx::{AnyPool, ConnectOptions, Row};
+use std::collections::HashMap;
+
+use sqlx::{AnyPool, ConnectOptions, Row, any::AnyRow};
 use thiserror::Error;
 use yrs::{
     Any, Doc, Map, MapRef, Out, ReadTxn, StateVector, TextPrelim, Transact, Update,
@@ -67,24 +69,7 @@ pub(super) async fn load_and_compact(
         .bind(doc_id)
         .fetch_all(&mut *transaction)
         .await?;
-    let doc = Doc::new();
-    for row in &rows {
-        let update_id = row.try_get::<i64, _>(0)?;
-        let update_data = row.try_get::<Vec<u8>, _>(1)?;
-        match Update::decode_v1(&update_data) {
-            Ok(update) => {
-                if let Err(error) = doc.transact_mut().apply_update(update) {
-                    tracing::warn!(doc_id, update_id, %error, "skipping unappliable synchronization update");
-                }
-            }
-            Err(error) => {
-                tracing::warn!(doc_id, update_id, %error, "skipping undecodable synchronization update");
-            }
-        }
-    }
-
-    migrate_memos(&doc);
-    migrate_premise(&doc);
+    let doc = decode_rows(doc_id, &rows)?;
 
     if !rows.is_empty() {
         let compacted = doc
@@ -102,6 +87,57 @@ pub(super) async fn load_and_compact(
     }
     transaction.commit().await?;
 
+    Ok(doc)
+}
+
+/// Reads a document without compacting its rows, along with the last `update_id` read
+/// (0 when there are no rows).
+pub(super) async fn load(
+    pool: &AnyPool,
+    kind: DatabaseKind,
+    doc_id: &str,
+) -> Result<(Doc, i64), DatabaseError> {
+    let rows = sqlx::query(kind.select_updates())
+        .bind(doc_id)
+        .fetch_all(pool)
+        .await?;
+    let last_update_id = match rows.last() {
+        Some(row) => row.try_get(0)?,
+        None => 0,
+    };
+    Ok((decode_rows(doc_id, &rows)?, last_update_id))
+}
+
+pub(super) async fn latest_update_ids(
+    pool: &AnyPool,
+) -> Result<HashMap<String, i64>, DatabaseError> {
+    let rows = sqlx::query("SELECT doc_id, MAX(update_id) FROM sync_updates GROUP BY doc_id")
+        .fetch_all(pool)
+        .await?;
+    rows.iter()
+        .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)))
+        .collect()
+}
+
+fn decode_rows(doc_id: &str, rows: &[AnyRow]) -> Result<Doc, DatabaseError> {
+    let doc = Doc::new();
+    for row in rows {
+        let update_id = row.try_get::<i64, _>(0)?;
+        let update_data = row.try_get::<Vec<u8>, _>(1)?;
+        match Update::decode_v1(&update_data) {
+            Ok(update) => {
+                if let Err(error) = doc.transact_mut().apply_update(update) {
+                    tracing::warn!(doc_id, update_id, %error, "skipping unappliable synchronization update");
+                }
+            }
+            Err(error) => {
+                tracing::warn!(doc_id, update_id, %error, "skipping undecodable synchronization update");
+            }
+        }
+    }
+
+    migrate_memos(&doc);
+    migrate_premise(&doc);
     Ok(doc)
 }
 

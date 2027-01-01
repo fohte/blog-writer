@@ -7,9 +7,10 @@ use yrs::{
     Update, updates::decoder::Decode,
 };
 
+use super::ARTICLE_INDEX_ID;
 use super::headings::{Heading, derive_headings};
-use super::{ARTICLE_INDEX_ID, DEFAULT_ARTICLE_TITLE};
 use crate::{
+    articles::{self, ArticleIndexEntry, ArticleSummary, map_string},
     local_file_sync::sha256_hex,
     sync::{SyncError, SyncService},
 };
@@ -46,14 +47,6 @@ impl McpReadError {
             other => other,
         }
     }
-}
-
-#[derive(Debug, Clone, Serialize, JsonSchema)]
-pub(super) struct ArticleSummary {
-    pub id: String,
-    pub title: String,
-    pub created_at: i64,
-    pub updated_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -134,25 +127,12 @@ pub(super) async fn list_articles(
     sync: &SyncService,
     query: Option<&str>,
 ) -> Result<Vec<ArticleSummary>, McpReadError> {
-    let mut summaries = read_index(sync).await?;
-    summaries.sort_by(|left, right| {
-        left.created_at
-            .cmp(&right.created_at)
-            .then_with(|| left.id.cmp(&right.id))
-    });
-
-    let Some(query) = query.filter(|query| !query.is_empty()) else {
-        return Ok(summaries);
-    };
-    let query = query.to_lowercase();
-    let mut matches = Vec::new();
-    for article in summaries {
-        let body = read_body_text(sync, &article.id).await?;
-        if article.title.to_lowercase().contains(&query) || body.to_lowercase().contains(&query) {
-            matches.push(article);
-        }
+    match query.filter(|query| !query.is_empty()) {
+        Some(query) => articles::search(sync, query)
+            .await
+            .map_err(|error| McpReadError::Sync(error.source).with_article_id(error.doc_id)),
+        None => Ok(articles::sorted_summaries(read_index_entries(sync).await?)),
     }
-    Ok(matches)
 }
 
 pub(super) async fn get_body(
@@ -234,19 +214,6 @@ pub(super) async fn get_memo(
     })
 }
 
-async fn read_index(sync: &SyncService) -> Result<Vec<ArticleSummary>, McpReadError> {
-    Ok(read_index_entries(sync)
-        .await?
-        .into_iter()
-        .map(|entry| entry.summary)
-        .collect())
-}
-
-struct ArticleIndexEntry {
-    summary: ArticleSummary,
-    export_slug: Option<String>,
-}
-
 async fn read_index_entries(sync: &SyncService) -> Result<Vec<ArticleIndexEntry>, McpReadError> {
     let document = sync
         .open_document(ARTICLE_INDEX_ID.to_owned())
@@ -254,29 +221,7 @@ async fn read_index_entries(sync: &SyncService) -> Result<Vec<ArticleIndexEntry>
         .map_err(|error| McpReadError::Sync(error).with_article_id(ARTICLE_INDEX_ID))?;
     let doc = decode_document(&document.encode_state().await, OffsetKind::Bytes)
         .map_err(|error| error.with_article_id(ARTICLE_INDEX_ID))?;
-    let transaction = doc.transact();
-    let Some(articles) = transaction.get_map("articles") else {
-        return Ok(Vec::new());
-    };
-    Ok(articles
-        .iter(&transaction)
-        .filter_map(|(id, value)| {
-            let entry = MapRef::try_from(value).ok()?;
-            if entry.get(&transaction, "trashedAt").is_some() {
-                return None;
-            }
-            Some(ArticleIndexEntry {
-                summary: ArticleSummary {
-                    id: id.to_string(),
-                    title: map_string(&entry, &transaction, "title")
-                        .unwrap_or_else(|| DEFAULT_ARTICLE_TITLE.to_owned()),
-                    created_at: map_number(&entry, &transaction, "createdAt").unwrap_or_default(),
-                    updated_at: map_number(&entry, &transaction, "updatedAt"),
-                },
-                export_slug: map_string(&entry, &transaction, "exportSlug"),
-            })
-        })
-        .collect())
+    Ok(articles::index_entries(&doc))
 }
 
 async fn read_article_index_entry(
@@ -443,24 +388,9 @@ fn read_proposals<T: ReadTxn>(transaction: &T, map_name: &str) -> Vec<Proposal> 
     result
 }
 
-fn map_string<T: ReadTxn>(map: &MapRef, transaction: &T, key: &str) -> Option<String> {
-    match map.get(transaction, key)? {
-        Out::Any(Any::String(value)) => Some(value.to_string()),
-        _ => None,
-    }
-}
-
 fn map_bool<T: ReadTxn>(map: &MapRef, transaction: &T, key: &str) -> Option<bool> {
     match map.get(transaction, key)? {
         Out::Any(Any::Bool(value)) => Some(value),
-        _ => None,
-    }
-}
-
-fn map_number<T: ReadTxn>(map: &MapRef, transaction: &T, key: &str) -> Option<i64> {
-    match map.get(transaction, key)? {
-        Out::Any(Any::Number(Number::Int(value))) => Some(value),
-        Out::Any(Any::Number(Number::Float(value))) if value.fract() == 0.0 => Some(value as i64),
         _ => None,
     }
 }

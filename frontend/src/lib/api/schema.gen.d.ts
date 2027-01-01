@@ -4,6 +4,22 @@
  */
 
 export interface paths {
+  '/api/articles/search': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get: operations['search_articles']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/articles/{article_id}/file-sync': {
     parameters: {
       query?: never
@@ -459,6 +475,9 @@ export interface components {
     SaveSourceBodyRequest: {
       body: string
     }
+    SearchArticlesResponse: {
+      article_ids: string[]
+    }
     SetArticleFileRequest: {
       path: string
     }
@@ -484,6 +503,47 @@ export interface components {
 }
 export type $defs = Record<string, never>
 export interface operations {
+  search_articles: {
+    parameters: {
+      query: {
+        /** @description Term matched against article titles and bodies, ignoring case. */
+        query: string
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Matching articles, oldest first */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SearchArticlesResponse']
+        }
+      }
+      /** @description Search failed */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Synchronization is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   get_article_file: {
     parameters: {
       query?: never

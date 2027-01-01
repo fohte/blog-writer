@@ -9,6 +9,54 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/articles/search": {
+      "get": {
+        "operationId": "search_articles",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "description": "Term matched against article titles and bodies, ignoring case.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching articles, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchArticlesResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Search failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Synchronization is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/articles/{article_id}/file-sync": {
       "get": {
         "operationId": "get_article_file",
@@ -1914,6 +1962,18 @@
         "properties": {
           "body": {
             "type": "string"
+          }
+        }
+      },
+      "SearchArticlesResponse": {
+        "type": "object",
+        "required": ["article_ids"],
+        "properties": {
+          "article_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
