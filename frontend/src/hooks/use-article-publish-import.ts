@@ -69,7 +69,9 @@ export function useArticlePublishImport({
       ? undefined
       : splitArticleContent(baselineContent)
   const bodyText =
-    bodyParts === undefined ? undefined : stripLeadingNewlines(bodyParts.body)
+    bodyContent === undefined
+      ? undefined
+      : stripLeadingNewlines(doc.getText('body').toJSON())
   const githubBodyText =
     githubParts === undefined
       ? undefined
@@ -314,7 +316,9 @@ export function useArticlePublishImport({
       expectedTitle: nextTitle ?? previousTitle,
       expectedFrontmatter: frontmatter,
     }
-    expectedSettingsObservedRef.current = false
+    expectedSettingsObservedRef.current =
+      (nextTitle ?? previousTitle) === previousTitle &&
+      frontmatter === previousFrontmatter
     undoStateRef.current = undo
     const changes = diff(body.toJSON(), nextBody)
     doc.transact(() => {

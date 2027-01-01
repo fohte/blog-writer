@@ -1,17 +1,32 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
+import type { ArticlePublishImportChange } from '#article/article-publish-import'
 import { ArticlePublishImportNotice } from '#components/article-publish-import-notice'
+
+const frontmatterFields = [
+  { key: 'sample-summary', type: 'text' },
+  { key: 'sample-tags', type: 'list' },
+] as const
+
+const summaryConflict: ArticlePublishImportChange = {
+  id: 'frontmatter:sample-summary',
+  label: '説明',
+  kind: 'frontmatter',
+  githubValue: '公開先側で更新した、架空の記事の説明です。',
+  bodyValue: '本文側で更新した、別の架空の記事の説明です。',
+  conflict: true,
+}
 
 const meta = {
   component: ArticlePublishImportNotice,
   args: {
     changes: [
       {
-        id: 'frontmatter:summary',
-        label: '概要',
-        kind: 'frontmatter',
-        githubValue: 'A short fictional summary.',
-        bodyValue: 'An earlier fictional summary.',
+        id: 'body:0',
+        label: '本文',
+        kind: 'body',
+        githubValue: '公開先側にある架空の段落です。',
+        bodyValue: '本文にある架空の段落です。',
         conflict: false,
       },
     ],
@@ -21,32 +36,38 @@ const meta = {
     imported: false,
     undoAvailable: false,
     canImport: true,
-    onChoose: () => undefined,
+    frontmatterFields: [...frontmatterFields],
+    pull: { number: 42, url: 'https://github.com/example/blog/pull/42' },
+    publishedArticle: false,
     expandedIds: [],
+    onChoose: () => undefined,
     onToggleExpanded: () => undefined,
     onImport: () => undefined,
     onUndo: () => undefined,
+    onSkip: () => undefined,
+    canSkip: true,
   },
 } satisfies Meta<typeof ArticlePublishImportNotice>
 
 export default meta
 type Story = StoryObj<typeof meta>
 
-export const GithubChangesAreReadyToImport: Story = {
-  name: 'GitHub changes can be imported without a conflict',
+export const GitHubOnly: Story = {
+  name: 'the remote change can be imported or skipped for this pull request.',
 }
 
-export const ConflictingChangesNeedAChoice: Story = {
-  name: 'both sides changed the same summary differently',
+export const BothSides: Story = {
+  name: 'the same field changed on GitHub and in the article.',
   args: {
-    changes: [
+    changes: [summaryConflict],
+    bodyChanges: [
       {
-        id: 'frontmatter:summary',
-        label: '概要',
+        id: 'body:frontmatter:sample-summary',
+        label: '説明',
         kind: 'frontmatter',
-        githubValue: 'A new fictional summary.',
-        bodyValue: 'A different fictional summary.',
-        conflict: true,
+        githubValue: '前回そろえた架空の説明です。',
+        bodyValue: '本文側だけで変えた架空の説明です。',
+        conflict: false,
       },
     ],
     bodyChanged: true,
@@ -54,78 +75,55 @@ export const ConflictingChangesNeedAChoice: Story = {
   },
 }
 
-export const SeveralConflictsShowTheirNames: Story = {
-  name: 'several conflicts show each field name',
+export const ManyChoices: Story = {
+  name: 'several fields need a choice before the import can continue.',
   args: {
     changes: [
+      summaryConflict,
       {
-        id: 'frontmatter:summary',
-        label: '概要',
+        id: 'frontmatter:sample-tags',
+        label: 'タグ',
         kind: 'frontmatter',
-        githubValue: 'A new fictional summary.',
-        bodyValue: 'A different fictional summary.',
+        githubValue: '[\n  "sample-one",\n  "sample-two"\n]',
+        bodyValue: '[\n  "sample-one",\n  "sample-two",\n  "sample-three"\n]',
+        conflict: true,
+      },
+      {
+        id: 'body:0',
+        label: '本文',
+        kind: 'body',
+        githubValue: '消しました',
+        bodyValue: '本文に残っている架空の段落です。',
         conflict: true,
       },
       {
         id: 'body:1',
         label: '本文',
         kind: 'body',
-        githubValue: 'A fictional paragraph from GitHub.',
-        bodyValue: 'A different fictional paragraph.',
+        githubValue: '公開先側で更新した架空の段落です。',
+        bodyValue: '本文側で更新した別の架空の段落です。',
         conflict: true,
       },
+    ],
+    bodyChanges: [
       {
-        id: 'frontmatter:topics',
-        label: 'topics',
+        id: 'body:frontmatter:sample-summary',
+        label: '説明',
         kind: 'frontmatter',
-        githubValue: 'A fictional topic list.',
-        bodyValue: 'An earlier fictional topic list.',
-        conflict: true,
+        githubValue: '前回そろえた架空の説明です。',
+        bodyValue: '本文側だけで変えた架空の説明です。',
+        conflict: false,
       },
     ],
-    canImport: false,
-  },
-}
-
-export const LongChangesCanBeExpanded: Story = {
-  name: 'long changes show a separate expand control',
-  args: {
-    changes: [
-      {
-        id: 'body:2',
-        label: '本文',
-        kind: 'body',
-        githubValue: [
-          'A fictional first line.',
-          'A fictional second line.',
-          'A fictional third line.',
-          'A fictional fourth line.',
-          'A fictional fifth line.',
-          'A fictional sixth line.',
-          'A fictional seventh line.',
-          'A fictional eighth line.',
-        ].join('\n'),
-        bodyValue: 'An earlier fictional paragraph.',
-        conflict: true,
-      },
-    ],
-    canImport: false,
-  },
-}
-
-export const TheImportedChangesCanBeUndone: Story = {
-  name: 'the imported GitHub changes can be undone',
-  args: {
-    imported: true,
-    undoAvailable: true,
-  },
-}
-
-export const ImportedChangesLeaveLocalEdits: Story = {
-  name: 'the import is complete while local changes remain',
-  args: {
-    imported: true,
-    undoAvailable: true,
     bodyChanged: true,
+    canImport: false,
+  },
+}
+
+export const Imported: Story = {
+  name: 'the remote changes were imported and can be undone.',
+  args: {
+    imported: true,
+    undoAvailable: true,
   },
 }

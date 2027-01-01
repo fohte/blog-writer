@@ -21,8 +21,11 @@ const meta = {
     checking: false,
     skipAction: 'update',
     expandedIds: [],
+    frontmatterFields: [],
+    publishedArticle: false,
     onChoose: () => undefined,
     onImport: () => undefined,
+    onSkip: () => undefined,
     onUndo: () => undefined,
     onToggleExpanded: () => undefined,
   },
@@ -33,6 +36,7 @@ type Story = StoryObj<typeof meta>
 
 export const ExistingDifference: Story = {
   name: 'the usual article difference stays visible',
+  args: { canSkip: true },
 }
 
 export const GitHubImportDifference: Story = {
@@ -50,5 +54,6 @@ export const GitHubImportDifference: Story = {
         conflict: false,
       },
     ],
+    canSkip: true,
   },
 }

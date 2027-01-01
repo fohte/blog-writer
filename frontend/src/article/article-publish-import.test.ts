@@ -323,7 +323,7 @@ describe('compareArticlePublishImport', () => {
           frontmatter: [
             'title: "A fictional title"',
             'date: "2037-05-06"',
-            'summary: An article-only summary',
+            'summary: "An article-only summary"',
           ].join('\n'),
           body: 'A fictional paragraph.',
           title: undefined,
