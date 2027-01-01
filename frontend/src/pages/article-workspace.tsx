@@ -44,6 +44,7 @@ export function ArticleWorkspace({
   articleNotice,
   fileSync,
   publish,
+  articleInfo,
   onViewChange,
   readArticlePull,
   sourcesPanel,
@@ -72,6 +73,7 @@ export function ArticleWorkspace({
         articleNotice={articleNotice}
         fileSync={fileSync}
         publish={publish}
+        articleInfo={articleInfo}
         onLoginAgain={() => {
           window.location.reload()
         }}

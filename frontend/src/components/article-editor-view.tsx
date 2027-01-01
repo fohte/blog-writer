@@ -110,6 +110,7 @@ export function ArticleEditorView({
   syncFilePath,
   syncFileStatus = 'unset',
   publish,
+  belowSlug,
   sourcesPanel,
   onViewChange,
   syncStatus,
@@ -287,6 +288,7 @@ export function ArticleEditorView({
         empty={isEmpty}
         loading={status?.kind === 'loading'}
         mobile={isMobile}
+        belowSlug={belowSlug}
         published={published}
         onSlugChange={onSlugChange}
         onTitleChange={onTitleChange}
