@@ -403,6 +403,13 @@ beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   await page.viewport(1280, 800)
   window.localStorage.removeItem('blog-writer.article-editor.side-column-width')
+  // The list these tests pass through reads the article counts.
+  const browserFetch = window.fetch.bind(window)
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+    input === '/api/articles/summaries'
+      ? Promise.resolve(Response.json({ articles: [] }))
+      : browserFetch(input, init),
+  )
 })
 
 afterEach(() => {
