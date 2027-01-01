@@ -24,6 +24,8 @@ type Props = {
   expandedIds: string[]
   pull?: { number: number; url: string } | undefined
   publishedArticle: boolean
+  contentOpen?: boolean | undefined
+  onContentOpenChange?: ((open: boolean) => void) | undefined
   frontmatterFields: Pick<
     ExportDestination['frontmatter_fields'][number],
     'key' | 'type'
@@ -52,6 +54,8 @@ export function ArticlePublishFeedback({
   expandedIds,
   pull,
   publishedArticle,
+  contentOpen,
+  onContentOpenChange,
   frontmatterFields,
   onChoose,
   onImport,
@@ -70,10 +74,12 @@ export function ArticlePublishFeedback({
           checking={checking}
           changes={changes}
           choices={choices}
+          contentOpen={contentOpen}
           expandedIds={expandedIds}
           frontmatterFields={frontmatterFields}
           imported={imported}
           onChoose={onChoose}
+          onContentOpenChange={onContentOpenChange}
           onImport={onImport}
           onSkip={onSkip}
           onToggleExpanded={onToggleExpanded}

@@ -244,13 +244,15 @@ export function ArticlePublishPublication({
 
         {unavailable && !articleChangedFailure ? (
           <p className="text-sm leading-relaxed text-muted-foreground-strong">
-            {openPull
-              ? hasGithubImportChanges
-                ? 'GitHub での変更を取り込むか、PR を更新すると、公開できるようになります。'
-                : 'PR を更新すると、公開できるようになります。'
-              : hasGithubImportChanges
-                ? 'GitHub での変更を取り込むか、PR を作ると、公開できるようになります。'
-                : 'PR を作ると、公開できるようになります。'}
+            {published !== null && !openPull
+              ? 'PR を作ると、公開できるようになります。'
+              : openPull
+                ? hasGithubImportChanges
+                  ? 'GitHub での変更を取り込むか、PR を更新すると、公開できるようになります。'
+                  : 'PR を更新すると、公開できるようになります。'
+                : hasGithubImportChanges
+                  ? 'GitHub での変更を取り込むか、PR を作ると、公開できるようになります。'
+                  : 'PR を作ると、公開できるようになります。'}
             {published !== null
               ? '公開日時と URL は初回のまま変わりません。'
               : ''}

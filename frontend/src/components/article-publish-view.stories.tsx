@@ -72,6 +72,12 @@ const meta = {
     hasChanges: true,
     remoteStatus: 'ready',
     canPublish: true,
+    hasGithubImportChanges: false,
+    preview: {
+      status: 'ready',
+      url: 'https://preview.example.test/sample-entry',
+    },
+    previewOgpState: { status: 'ready', imageUrl: sampleOgpImageUrl },
     onDestinationChange: () => {},
     onSlugChange: () => true,
     onFrontmatterChange: () => {},
@@ -131,6 +137,7 @@ export const PublishGithub: Story = {
   args: {
     importChanges: [githubOnlyImport],
     importCanApply: true,
+    hasGithubImportChanges: true,
   },
   tags: ['desktop-only'],
 }
@@ -142,6 +149,7 @@ export const PublishGithubBoth: Story = {
     importBodyChanges: [bodyOnlyImport],
     importBodyChanged: true,
     importCanApply: false,
+    hasGithubImportChanges: true,
   },
   tags: ['desktop-only'],
 }
@@ -152,21 +160,57 @@ export const PublishGithubMany: Story = {
     importChanges: [
       conflictedSummary,
       {
-        id: 'body:1',
-        label: '本文',
-        kind: 'body',
-        githubValue:
-          '公開先で変えた架空の本文です。\n続けて表示する行です。\n三つ目の架空の行です。\n四つ目の架空の行です。\n五つ目の架空の行です。\n六つ目の架空の行です。\n残りの行を開いて確認できます。',
-        bodyValue:
-          '本文側で変えた別の架空の段落です。\n続けて表示する行です。\n三つ目の架空の行です。\n四つ目の架空の行です。\n五つ目の架空の行です。\n六つ目の架空の行です。\n本文側の残りの行です。',
-        conflict: true,
-      },
-      {
         id: 'frontmatter:sample-tags',
         label: 'タグ',
         kind: 'frontmatter',
         githubValue: '[\n  "sample-one",\n  "sample-two"\n]',
         bodyValue: '[\n  "sample-one",\n  "sample-two",\n  "sample-three"\n]',
+        conflict: true,
+      },
+      {
+        id: 'body:1',
+        label: '本文',
+        kind: 'body',
+        githubValue: [
+          '公開先で変えた架空の段落です。',
+          '二行目の補足です。',
+          '三行目の補足です。',
+          '四行目の補足です。',
+          '五行目の補足です。',
+          '六行目の補足です。',
+          '七行目の補足です。',
+          '八行目の補足です。',
+          '九行目の補足です。',
+          '十行目の補足です。',
+          '十一行目の補足です。',
+          '十二行目の補足です。',
+          '十三行目の補足です。',
+          '十四行目の補足です。',
+          '十五行目の補足です。',
+          '十六行目の補足です。',
+          '十七行目の補足です。',
+          '十八行目の補足です。',
+        ].join('\n'),
+        bodyValue: [
+          '本文側で変えた架空の段落です。',
+          '二行目の別の補足です。',
+          '三行目の別の補足です。',
+          '四行目の別の補足です。',
+          '五行目の別の補足です。',
+          '六行目の別の補足です。',
+          '七行目の別の補足です。',
+          '八行目の別の補足です。',
+          '九行目の別の補足です。',
+          '十行目の別の補足です。',
+          '十一行目の別の補足です。',
+          '十二行目の別の補足です。',
+          '十三行目の別の補足です。',
+          '十四行目の別の補足です。',
+          '十五行目の別の補足です。',
+          '十六行目の別の補足です。',
+          '十七行目の別の補足です。',
+          '十八行目の別の補足です。',
+        ].join('\n'),
         conflict: true,
       },
       {
@@ -180,7 +224,12 @@ export const PublishGithubMany: Story = {
     ],
     importBodyChanges: [bodyOnlyImport],
     importBodyChanged: true,
+    importChoices: {
+      'frontmatter:sample-summary': 'github',
+      'frontmatter:sample-tags': 'body',
+    },
     importCanApply: false,
+    hasGithubImportChanges: true,
   },
   tags: ['desktop-only'],
 }
@@ -193,6 +242,7 @@ export const PublishGithubChosen: Story = {
     importBodyChanged: true,
     importChoices: { 'frontmatter:sample-summary': 'github' },
     importCanApply: true,
+    hasGithubImportChanges: true,
   },
   tags: ['desktop-only'],
 }
@@ -226,6 +276,7 @@ export const PublishReviseGithub: Story = {
   args: {
     importChanges: [githubOnlyImport],
     importCanApply: true,
+    hasGithubImportChanges: true,
     response: {
       ...openFile,
       published: { path: 'posts/sample-entry.md', date: '2032-04-09' },
@@ -242,6 +293,7 @@ export const PublishReviseGithubBoth: Story = {
     importBodyChanges: [bodyOnlyImport],
     importBodyChanged: true,
     importCanApply: false,
+    hasGithubImportChanges: true,
     response: {
       ...openFile,
       published: { path: 'posts/sample-entry.md', date: '2032-04-09' },
@@ -255,7 +307,7 @@ export const PublishPrChanged: Story = {
   name: 'production publication stops after the pull request article changes',
   args: {
     importChanges: [githubOnlyImport],
-    importCanApply: false,
+    importCanApply: true,
     hasChanges: true,
     canPublish: false,
     hasGithubImportChanges: true,

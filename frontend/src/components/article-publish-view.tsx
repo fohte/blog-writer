@@ -160,8 +160,10 @@ export function ArticlePublishView({
     (importChecking || importChanges.length > 0)
   const importNoticeVisible =
     !publicationRunning && (importNeedsDecision || importCompleted)
+  const pendingImport = importNoticeVisible && !importCompleted
   const showPrIntroduction =
     !publicationRunning &&
+    !pendingImport &&
     (importCompleted ||
       (sameOpenPull === undefined && sameMergedPull === undefined))
   const showInvalidPublishAction =
@@ -170,15 +172,17 @@ export function ArticlePublishView({
     (slugUnavailable || dateUnavailable)
   const showDetails =
     !publicationRunning &&
-    (isDifferent ||
-      (contentOpen &&
-        (sameOpenPull !== undefined || sameMergedPull !== undefined)) ||
-      noPullAndNoChanges ||
-      (remoteStatus === 'ready' && hasChanges === undefined) ||
-      ((remoteStatus === 'checking' || remoteStatus === 'failed') &&
-        !initialCheck) ||
-      remoteStatus === 'idle' ||
-      importCompleted)
+    (pendingImport
+      ? contentOpen
+      : isDifferent ||
+        (contentOpen &&
+          (sameOpenPull !== undefined || sameMergedPull !== undefined)) ||
+        noPullAndNoChanges ||
+        (remoteStatus === 'ready' && hasChanges === undefined) ||
+        ((remoteStatus === 'checking' || remoteStatus === 'failed') &&
+          !initialCheck) ||
+        remoteStatus === 'idle' ||
+        importCompleted)
 
   useEffect(() => {
     if (publishedSlug) setSlugEditing(false)
@@ -196,11 +200,13 @@ export function ArticlePublishView({
     initialCheck,
     remoteStatus,
     selectedDestinationId,
+    showDetails,
   ])
 
   const feedbackProps: Parameters<typeof ArticlePublishFeedback>[0] = {
     bodyChanged: importBodyChanged,
     bodyChanges: importBodyChanges,
+    contentOpen,
     canImport: importCanApply,
     canSkip: !publishActionDisabled,
     changes: importChanges,
@@ -212,6 +218,7 @@ export function ArticlePublishView({
     isDifferent: !importNeedsDecision && isDifferent && !metadataInvalid,
     lines: changeLines,
     onChoose: onImportChoice,
+    onContentOpenChange,
     onImport,
     onSkip: onPublish,
     onToggleExpanded: onImportToggleExpanded,
@@ -305,6 +312,10 @@ export function ArticlePublishView({
                 />
               ) : null}
 
+              {pendingImport ? (
+                <ArticlePublishFeedback {...feedbackProps} />
+              ) : null}
+
               {showDetails ? (
                 <ArticlePublishDestinationDetails
                   actionBusy={actionBusy}
@@ -378,7 +389,7 @@ export function ArticlePublishView({
               <ArticlePublishFeedback
                 {...feedbackProps}
                 imported={false}
-                showImport={importNoticeVisible && !importCompleted}
+                showImport={false}
               />
 
               {actionBusy ? (

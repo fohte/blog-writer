@@ -449,6 +449,49 @@ function readImportNoticeState() {
   }
 }
 
+function readImportExpansionState() {
+  const notice = document.querySelector<HTMLElement>(
+    'section[aria-label="公開先からの変更"]',
+  )
+  const githubChoice = notice?.querySelector(
+    '[aria-label="GitHub の内容を残す"]',
+  )
+  const expansionButton =
+    githubChoice?.parentElement?.querySelector<HTMLButtonElement>(
+      'button[aria-expanded]',
+    )
+  const buttonText = expansionButton?.textContent ?? null
+  return {
+    buttonLabel:
+      buttonText === null
+        ? null
+        : buttonText.replace(/残りの \d+ 行を見る/u, '残りの N 行を見る'),
+    expanded: expansionButton?.getAttribute('aria-expanded') ?? null,
+    clamped: githubChoice?.querySelector('.line-clamp-6') !== null,
+    expansionInsideCard:
+      githubChoice?.parentElement?.contains(expansionButton ?? null) ?? false,
+  }
+}
+
+function readImportDiffState(title: string) {
+  const section = document.querySelector<HTMLElement>(
+    `section[aria-label="${title}"]`,
+  )
+  if (section === null) return null
+  return {
+    summary: section.querySelector(':scope > div > span')?.textContent ?? null,
+    rows: [...section.querySelectorAll(':scope > div:last-child > div')].map(
+      (row) => ({
+        marker:
+          row.querySelector('span[aria-hidden="true"]')?.textContent ?? null,
+        text:
+          row.querySelector('span:not([aria-hidden="true"])')?.textContent ??
+          null,
+      }),
+    ),
+  }
+}
+
 function readPublishedSlugState() {
   return {
     button: buttonState('PR #14 を更新'),
@@ -1208,6 +1251,132 @@ describe('ArticlePublishContainer', () => {
     )
   })
 
+  it('opens destination details from the GitHub change notice', async () => {
+    const baselineContent = contentFor('An earlier fictional paragraph.')
+    fileResponses.push(
+      response(
+        fileResponse({ content: contentFor('A GitHub fictional paragraph.') }),
+      ),
+    )
+    renderPublish(
+      {},
+      { baselineContent, body: 'An earlier fictional paragraph.' },
+    )
+    await waitForButton('本文に取り込む')
+
+    expectState(
+      {
+        notice: readImportNoticeState() !== null,
+        detailsVisible:
+          document.querySelector('section[aria-label="PR"] dl') !== null,
+        contentToggle: buttonState('内容を見る'),
+      },
+      {
+        notice: true,
+        detailsVisible: false,
+        contentToggle: { label: '内容を見る', disabled: false },
+      },
+    )
+
+    await clickButton('内容を見る')
+    await waitForReact(() => {
+      if (document.querySelector('section[aria-label="PR"] dl') === null) {
+        throw new Error('Waiting for publish details')
+      }
+    })
+
+    expectState(
+      {
+        notice: readImportNoticeState() !== null,
+        detailsVisible:
+          document.querySelector('section[aria-label="PR"] dl') !== null,
+        contentToggle: buttonState('内容を閉じる'),
+      },
+      {
+        notice: true,
+        detailsVisible: true,
+        contentToggle: { label: '内容を閉じる', disabled: false },
+      },
+    )
+  })
+
+  it('offers to expand a long wrapped choice without source line breaks', async () => {
+    const baselineContent = contentFor('A shared fictional paragraph.')
+    const longGithubParagraph = '公開先で更新した架空の説明です。'.repeat(32)
+    fileResponses.push(
+      response(fileResponse({ content: contentFor(longGithubParagraph) })),
+    )
+    renderPublish(
+      {},
+      {
+        baselineContent,
+        body: '本文側で更新した別の架空の段落です。',
+      },
+    )
+    await waitForButton('本文に取り込む')
+    await waitForReact(() => {
+      if (readImportExpansionState().buttonLabel === null) {
+        throw new Error('Waiting for the long choice expansion button')
+      }
+    })
+
+    expectState(readImportExpansionState(), {
+      buttonLabel: '残りの N 行を見る',
+      expanded: 'false',
+      clamped: true,
+      expansionInsideCard: true,
+    })
+
+    const githubChoice = document.querySelector<HTMLButtonElement>(
+      '[aria-label="GitHub の内容を残す"]',
+    )
+    const expansionButton =
+      githubChoice?.parentElement?.querySelector<HTMLButtonElement>(
+        'button[aria-expanded]',
+      )
+    if (expansionButton === null || expansionButton === undefined) {
+      throw new Error('Missing the long choice expansion button')
+    }
+    act(() => {
+      expansionButton.click()
+    })
+
+    expectState(readImportExpansionState(), {
+      buttonLabel: '折りたたむ',
+      expanded: 'true',
+      clamped: false,
+      expansionInsideCard: true,
+    })
+  })
+
+  it('shows only added frontmatter lines in the GitHub diff', async () => {
+    const baselineContent = contentFor('A shared fictional paragraph.')
+    const githubContent = contentFor(
+      'A shared fictional paragraph.',
+      `${articleFrontmatter}\nsummary: A newly added fictional summary`,
+    )
+    fileResponses.push(response(fileResponse({ content: githubContent })))
+    renderPublish(
+      {},
+      { baselineContent, body: 'A shared fictional paragraph.' },
+    )
+    await waitForButton('本文に取り込む')
+
+    expectState(
+      {
+        github: readImportDiffState('GitHub での変更'),
+        body: readImportDiffState('本文での変更'),
+      },
+      {
+        github: {
+          summary: '+1 −0',
+          rows: [{ marker: '+', text: 'A newly added fictional summary' }],
+        },
+        body: null,
+      },
+    )
+  })
+
   it('imports a selected GitHub change and restores the same notice with undo', async () => {
     const baselineContent = contentFor('A shared fictional paragraph.')
     const githubContent = contentFor('A GitHub fictional paragraph.')
@@ -1642,6 +1811,8 @@ describe('ArticlePublishContainer', () => {
     await waitForButton('元に戻す')
     await clickButton('元に戻す')
     await waitForButton('本文に取り込む')
+    await clickButton('内容を見る')
+    await waitForButton('YAML を開く')
     await clickButton('YAML を開く')
 
     expectState(
@@ -4025,6 +4196,83 @@ describe('ArticlePublishContainer', () => {
       {
         destinationRow: 'example/blog · main',
         slugChange: true,
+      },
+    )
+  })
+
+  it('keeps the first publication details when a published article has no open pull request', async () => {
+    fileResponses.push(
+      response(
+        fileResponse({
+          pull_request: null,
+          published: {
+            path: 'posts/sample-entry.md',
+            date: '2032-04-09T05:16:00+09:00',
+          },
+        }),
+      ),
+    )
+    renderPublish()
+    const expected =
+      'PR を作ると、公開できるようになります。公開日時と URL は初回のまま変わりません。'
+    await waitForReact(() => {
+      const section = document.querySelector('section[aria-label="本番公開"]')
+      const message = [...(section?.querySelectorAll('p') ?? [])].find(
+        ({ textContent }) => textContent === expected,
+      )?.textContent
+      if (message !== expected) {
+        throw new Error('Waiting for the published article publication copy')
+      }
+    })
+
+    expectState(
+      {
+        message: [
+          ...document.querySelectorAll('section[aria-label="本番公開"] p'),
+        ].find(({ textContent }) => textContent === expected)?.textContent,
+      },
+      { message: expected },
+    )
+  })
+
+  it('explains the two retained edits when a published article and its body changed', async () => {
+    const baselineContent = contentFor('An earlier fictional paragraph.')
+    const githubContent = contentFor('A GitHub fictional paragraph.')
+    fileResponses.push(
+      response(
+        fileResponse({
+          content: githubContent,
+          pull_request: null,
+          published: {
+            path: 'posts/sample-entry.md',
+            date: '2032-04-09T05:16:00+09:00',
+          },
+        }),
+      ),
+    )
+    renderPublish(
+      {},
+      {
+        body: 'An article-only fictional paragraph.',
+        baselineContent,
+      },
+    )
+    await waitForButton('取り込まずに PR を作成')
+    const summary = document.querySelector(
+      'section[aria-label="公開先からの変更"] > p',
+    )?.textContent
+    const warning = [
+      ...document.querySelectorAll('section[aria-label="公開先からの変更"] p'),
+    ].find(({ textContent }) =>
+      textContent.startsWith('取り込むと、どちらの変更も残ります。'),
+    )?.textContent
+
+    expectState(
+      { summary, warning },
+      {
+        summary: '! 公開済みの記事と本文の両方に変更があります。 内容を見る',
+        warning:
+          '取り込むと、どちらの変更も残ります。取り込まずに公開すると、GitHub での変更は消えます。',
       },
     )
   })
