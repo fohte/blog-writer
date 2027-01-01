@@ -123,4 +123,92 @@ describe('mergeFrontmatter', () => {
       title: undefined,
     })
   })
+
+  it.each([
+    {
+      name: 'a commented scalar',
+      github:
+        '# A fictional field note\nsummary: Shared # Earlier\ndetails: Remote',
+      body: '# A fictional field note\nsummary: Local # New\ndetails: Shared',
+      baseline:
+        '# A fictional field note\nsummary: Shared # Earlier\ndetails: Shared',
+      expected:
+        '# A fictional field note\nsummary: Local # New\ndetails: Remote',
+    },
+    {
+      name: 'a block scalar',
+      github:
+        '# A fictional field note\nsummary: >-\n  Shared\ndetails: Remote',
+      body: '# A fictional field note\nsummary: >-\n  Local\ndetails: Shared',
+      baseline:
+        '# A fictional field note\nsummary: >-\n  Shared\ndetails: Shared',
+      expected:
+        '# A fictional field note\nsummary: >-\n  Local\ndetails: Remote',
+    },
+    {
+      name: 'a block list',
+      github: '# A fictional field note\ntags:\n  - shared\ndetails: Remote',
+      body: '# A fictional field note\ntags:\n  - local\ndetails: Shared',
+      baseline: '# A fictional field note\ntags:\n  - shared\ndetails: Shared',
+      expected: '# A fictional field note\ntags:\n  - local\ndetails: Remote',
+    },
+  ])('replaces $name without changing the next field', (testCase) => {
+    expect(
+      mergeFrontmatter(
+        testCase.github,
+        testCase.body,
+        testCase.baseline,
+        false,
+        {},
+      ),
+    ).toEqual({ frontmatter: testCase.expected, title: undefined })
+  })
+
+  it.each([
+    {
+      name: 'a commented scalar',
+      field: 'summary: A fictional summary # Keep this note',
+    },
+    {
+      name: 'a block scalar',
+      field: 'summary: >-\n  A fictional summary',
+    },
+    {
+      name: 'a block list',
+      field: 'tags:\n  - fictional-tag',
+    },
+  ])('deletes $name without changing the next field', (testCase) => {
+    const github = `# A fictional field note\n${testCase.field}\ndetails: Remote`
+    const baseline = `# A fictional field note\n${testCase.field}\ndetails: Shared`
+
+    expect(
+      mergeFrontmatter(github, 'details: Shared', baseline, false, {}),
+    ).toEqual({ frontmatter: 'details: Remote', title: undefined })
+  })
+
+  it('adds a non-final body field without duplicating the following GitHub field', () => {
+    const github = 'summary: Shared\ndetails: Remote'
+    const body = 'summary: Shared\nlabel: Local\ndetails: Shared'
+    const baseline = 'summary: Shared\ndetails: Shared'
+
+    expect(mergeFrontmatter(github, body, baseline, false, {})).toEqual({
+      frontmatter: 'summary: Shared\ndetails: Remote\nlabel: Local\n',
+      title: undefined,
+    })
+  })
+
+  it("keeps the GitHub line break when replacing the body's final field", () => {
+    const github = 'summary: Shared\ndetails: Remote'
+    const body = 'summary: Local'
+    const baseline = 'summary: Shared\ndetails: Shared'
+
+    expect(
+      mergeFrontmatter(github, body, baseline, false, {
+        'frontmatter:details': 'github',
+      }),
+    ).toEqual({
+      frontmatter: 'summary: Local\ndetails: Remote',
+      title: undefined,
+    })
+  })
 })

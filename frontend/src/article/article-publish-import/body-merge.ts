@@ -22,7 +22,6 @@ export type BodyBlock = {
 type BlockSequence = {
   blocks: BodyBlock[]
   prefix: string
-  separator: string
   suffix: string
 }
 
@@ -67,13 +66,9 @@ export function makeSequence(
   const first = sourceBlocks[0]
   const prefix =
     first === undefined ? source : source.slice(0, first.contentFrom)
-  const separator =
-    sourceBlocks[1] === undefined
-      ? ''
-      : source.slice(sourceBlocks[1].from, sourceBlocks[1].contentFrom)
   const last = sourceBlocks.at(-1)
   const suffix = last === undefined ? '' : source.slice(last.contentTo, last.to)
-  return { blocks, prefix, separator, suffix }
+  return { blocks, prefix, suffix }
 }
 
 export function makeWholeSequence(
@@ -93,7 +88,6 @@ export function makeWholeSequence(
       },
     ],
     prefix: '',
-    separator: '',
     suffix: '',
   }
 }
@@ -224,34 +218,7 @@ export function makeRegions(hunks: BodyHunk[]): BodyRegion[] {
   )
 }
 
-function regionBlocks(
-  region: BodyRegion,
-  replacementHunks: BodyHunk[],
-  unchangedSequence: BlockSequence,
-  unchangedMapping: Map<number, number>,
-): BodyBlock[] {
-  const result: BodyBlock[] = []
-  let cursor = region.start
-  const unchanged = (from: number, to: number) => {
-    for (let index = from; index < to; index += 1) {
-      const sideIndex = unchangedMapping.get(index)
-      const block =
-        sideIndex === undefined
-          ? undefined
-          : unchangedSequence.blocks[sideIndex]
-      if (block !== undefined) result.push(block)
-    }
-  }
-  for (const hunk of replacementHunks) {
-    unchanged(cursor, hunk.start)
-    result.push(...hunk.replacement)
-    cursor = hunk.end
-  }
-  unchanged(cursor, region.end)
-  return result
-}
-
-export function appendGithubBlocks(
+function appendMappedBlocks(
   output: BodyBlock[],
   from: number,
   to: number,
@@ -264,6 +231,45 @@ export function appendGithubBlocks(
       sideIndex === undefined ? undefined : sequence.blocks[sideIndex]
     if (block !== undefined) output.push(block)
   }
+}
+
+function regionBlocks(
+  region: BodyRegion,
+  replacementHunks: BodyHunk[],
+  unchangedSequence: BlockSequence,
+  unchangedMapping: Map<number, number>,
+): BodyBlock[] {
+  const result: BodyBlock[] = []
+  let cursor = region.start
+  for (const hunk of replacementHunks) {
+    appendMappedBlocks(
+      result,
+      cursor,
+      hunk.start,
+      unchangedSequence,
+      unchangedMapping,
+    )
+    result.push(...hunk.replacement)
+    cursor = hunk.end
+  }
+  appendMappedBlocks(
+    result,
+    cursor,
+    region.end,
+    unchangedSequence,
+    unchangedMapping,
+  )
+  return result
+}
+
+export function appendGithubBlocks(
+  output: BodyBlock[],
+  from: number,
+  to: number,
+  sequence: BlockSequence,
+  mapping: Map<number, number>,
+) {
+  appendMappedBlocks(output, from, to, sequence, mapping)
 }
 
 export function sameBlocks(left: BodyBlock[], right: BodyBlock[]): boolean {
@@ -291,8 +297,9 @@ export function makeBodyChange(
     id,
     label: '本文',
     kind: 'body',
-    githubValue: renderedValue(githubValue),
-    bodyValue: renderedValue(bodyValue),
+    githubValue:
+      githubValue === undefined ? undefined : renderedValue(githubValue),
+    bodyValue: bodyValue === undefined ? undefined : renderedValue(bodyValue),
     conflict,
   }
 }
@@ -356,7 +363,6 @@ export function joinBlocks(
   const first = blocks[0]
   const last = blocks.at(-1)
   if (first === undefined || last === undefined) return ''
-  const separator = githubSequence.separator || bodySequence.separator || '\n\n'
   const output = blocks
     .map((block, index) => {
       const previous = blocks[index - 1]
@@ -365,10 +371,7 @@ export function joinBlocks(
           ? block.index === 0
             ? block.leading
             : githubSequence.prefix
-          : previous.source === block.source &&
-              block.index === previous.index + 1
-            ? block.leading
-            : separator
+          : block.leading || '\n\n'
       return `${leading}${block.content}`
     })
     .join('')

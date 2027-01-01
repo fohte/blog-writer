@@ -6,7 +6,55 @@ function blocks(values: string[]): string {
   return values.join('\n\n')
 }
 
+function bodyComparisonState(
+  comparison: Awaited<ReturnType<typeof compareArticlePublishBodies>>,
+  choices: Record<string, 'github' | 'body' | undefined>[] = [{}],
+) {
+  return {
+    bodies: choices.map((choice) => comparison.buildBody(choice)),
+    changes: comparison.changes,
+    bodyChanges: comparison.bodyChanges,
+  }
+}
+
 describe('compareArticlePublishBodies', () => {
+  it('keeps paragraph spacing when independent edits follow a heading', async () => {
+    const comparison = await compareArticlePublishBodies({
+      baselineBody:
+        '## A fictional heading.\nA fictional first paragraph.\n\nA fictional second paragraph.',
+      body: '## A fictional heading.\nA fictional first paragraph.\n\nAn article-edited second paragraph.',
+      format: 'markdown',
+      githubBody:
+        '## A fictional heading.\nA GitHub-edited first paragraph.\n\nA fictional second paragraph.',
+    })
+
+    expect(bodyComparisonState(comparison)).toEqual({
+      bodies: [
+        '## A fictional heading.\nA GitHub-edited first paragraph.\n\nAn article-edited second paragraph.',
+      ],
+      changes: [
+        {
+          id: 'body:0',
+          label: '本文',
+          kind: 'body',
+          githubValue: 'A GitHub-edited first paragraph.',
+          bodyValue: 'A fictional first paragraph.',
+          conflict: false,
+        },
+      ],
+      bodyChanges: [
+        {
+          id: 'body:content:0',
+          label: '本文',
+          kind: 'body',
+          githubValue: 'A fictional second paragraph.',
+          bodyValue: 'An article-edited second paragraph.',
+          conflict: false,
+        },
+      ],
+    })
+  })
+
   it('merges a remote insertion and deletion with an article edit', async () => {
     const comparison = await compareArticlePublishBodies({
       baselineBody: blocks([
@@ -30,27 +78,44 @@ describe('compareArticlePublishBodies', () => {
       ]),
     })
 
-    expect(comparison.buildBody({})).toBe(
-      blocks([
-        'A remote inserted block.',
-        'A fictional first block.',
-        'An article edited block.',
-        'A fictional third block.',
-      ]),
-    )
-    expect(comparison.changes.map(({ conflict }) => conflict)).toEqual([
-      false,
-      false,
-    ])
-    expect(
-      comparison.changes.map(({ githubValue, bodyValue }) => [
-        githubValue,
-        bodyValue,
-      ]),
-    ).toEqual([
-      ['A remote inserted block.', ''],
-      ['消しました', 'A fictional fourth block.'],
-    ])
+    expect(bodyComparisonState(comparison)).toEqual({
+      bodies: [
+        blocks([
+          'A remote inserted block.',
+          'A fictional first block.',
+          'An article edited block.',
+          'A fictional third block.',
+        ]),
+      ],
+      changes: [
+        {
+          id: 'body:0',
+          label: '本文',
+          kind: 'body',
+          githubValue: 'A remote inserted block.',
+          bodyValue: '',
+          conflict: false,
+        },
+        {
+          id: 'body:1',
+          label: '本文',
+          kind: 'body',
+          githubValue: undefined,
+          bodyValue: 'A fictional fourth block.',
+          conflict: false,
+        },
+      ],
+      bodyChanges: [
+        {
+          id: 'body:content:0',
+          label: '本文',
+          kind: 'body',
+          githubValue: 'A fictional second block.',
+          bodyValue: 'An article edited block.',
+          conflict: false,
+        },
+      ],
+    })
   })
 
   it('merges a remote append with an article edit without duplicating blocks', async () => {
@@ -74,15 +139,36 @@ describe('compareArticlePublishBodies', () => {
       ]),
     })
 
-    expect(comparison.buildBody({})).toBe(
-      blocks([
-        'A fictional first block.',
-        'An article edited block.',
-        'A fictional third block.',
-        'A remote appended block.',
-      ]),
-    )
-    expect(comparison.changes.map(({ conflict }) => conflict)).toEqual([false])
+    expect(bodyComparisonState(comparison)).toEqual({
+      bodies: [
+        blocks([
+          'A fictional first block.',
+          'An article edited block.',
+          'A fictional third block.',
+          'A remote appended block.',
+        ]),
+      ],
+      changes: [
+        {
+          id: 'body:0',
+          label: '本文',
+          kind: 'body',
+          githubValue: 'A remote appended block.',
+          bodyValue: '',
+          conflict: false,
+        },
+      ],
+      bodyChanges: [
+        {
+          id: 'body:content:0',
+          label: '本文',
+          kind: 'body',
+          githubValue: 'A fictional second block.',
+          bodyValue: 'An article edited block.',
+          conflict: false,
+        },
+      ],
+    })
   })
 
   it('keeps a one-sided remote move with an unrelated article edit', async () => {
@@ -105,17 +191,43 @@ describe('compareArticlePublishBodies', () => {
       ]),
     })
 
-    expect(comparison.buildBody({})).toBe(
-      blocks([
-        'An article edited block.',
-        'A fictional third block.',
-        'A fictional first block.',
-      ]),
-    )
-    expect(comparison.changes.map(({ conflict }) => conflict)).toEqual([
-      false,
-      false,
-    ])
+    expect(bodyComparisonState(comparison)).toEqual({
+      bodies: [
+        blocks([
+          'An article edited block.',
+          'A fictional third block.',
+          'A fictional first block.',
+        ]),
+      ],
+      changes: [
+        {
+          id: 'body:0',
+          label: '本文',
+          kind: 'body',
+          githubValue: undefined,
+          bodyValue: 'A fictional first block.',
+          conflict: false,
+        },
+        {
+          id: 'body:1',
+          label: '本文',
+          kind: 'body',
+          githubValue: 'A fictional first block.',
+          bodyValue: '',
+          conflict: false,
+        },
+      ],
+      bodyChanges: [
+        {
+          id: 'body:content:0',
+          label: '本文',
+          kind: 'body',
+          githubValue: 'A fictional second block.',
+          bodyValue: 'An article edited block.',
+          conflict: false,
+        },
+      ],
+    })
   })
 
   it('requires a choice only when both sides edit the same block differently', async () => {
@@ -138,46 +250,50 @@ describe('compareArticlePublishBodies', () => {
       ]),
     })
 
-    expect(comparison.changes).toEqual([
-      {
-        id: 'body:0',
-        label: '本文',
-        kind: 'body',
-        githubValue: 'A remote edited block.',
-        bodyValue: 'An article edited block.',
-        conflict: true,
-      },
-    ])
-    expect(comparison.bodyChanges).toEqual([
-      {
-        id: 'body:content:0',
-        label: '本文',
-        kind: 'body',
-        githubValue: 'A fictional second block.',
-        bodyValue: 'An article edited block.',
-        conflict: true,
-      },
-    ])
-    expect(comparison.buildBody({})).toBe(
-      blocks([
-        'A fictional first block.',
-        'A remote edited block.',
-        'A fictional third block.',
+    expect(
+      bodyComparisonState(comparison, [
+        {},
+        { 'body:0': 'body' },
+        { 'body:0': 'github' },
       ]),
-    )
-    expect(comparison.buildBody({ 'body:0': 'body' })).toBe(
-      blocks([
-        'A fictional first block.',
-        'An article edited block.',
-        'A fictional third block.',
-      ]),
-    )
-    expect(comparison.buildBody({ 'body:0': 'github' })).toBe(
-      blocks([
-        'A fictional first block.',
-        'A remote edited block.',
-        'A fictional third block.',
-      ]),
-    )
+    ).toEqual({
+      bodies: [
+        blocks([
+          'A fictional first block.',
+          'A remote edited block.',
+          'A fictional third block.',
+        ]),
+        blocks([
+          'A fictional first block.',
+          'An article edited block.',
+          'A fictional third block.',
+        ]),
+        blocks([
+          'A fictional first block.',
+          'A remote edited block.',
+          'A fictional third block.',
+        ]),
+      ],
+      changes: [
+        {
+          id: 'body:0',
+          label: '本文',
+          kind: 'body',
+          githubValue: 'A remote edited block.',
+          bodyValue: 'An article edited block.',
+          conflict: true,
+        },
+      ],
+      bodyChanges: [
+        {
+          id: 'body:content:0',
+          label: '本文',
+          kind: 'body',
+          githubValue: 'A fictional second block.',
+          bodyValue: 'An article edited block.',
+          conflict: true,
+        },
+      ],
+    })
   })
 })

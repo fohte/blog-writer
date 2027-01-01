@@ -119,18 +119,18 @@ export function sameValue(left: unknown, right: unknown): boolean {
   return stableString(left.comments) === stableString(right.comments)
 }
 
-export function renderedValue(value: unknown): string {
+export function renderedValue(value: unknown): string | undefined {
   if (isFieldValue(value)) {
     const rendered = renderedValue(value.value)
     if (value.comments.length === 0) return rendered
     return [
-      rendered,
+      ...(rendered === undefined ? [] : [rendered]),
       ...value.comments.flatMap((comment) =>
         comment.split(/\r?\n/u).map((line) => `#${line}`),
       ),
     ].join('\n')
   }
-  if (value === undefined) return '消しました'
+  if (value === undefined) return undefined
   if (typeof value === 'string') return value
   return JSON.stringify(value, null, 2)
 }
@@ -249,6 +249,7 @@ function lineStart(source: string, offset: number): number {
 }
 
 function lineEnd(source: string, offset: number): number {
+  if (offset > 0 && source[offset - 1] === '\n') return offset
   const nextLine = source.indexOf('\n', offset)
   return nextLine === -1 ? source.length : nextLine + 1
 }
@@ -294,10 +295,17 @@ function replaceField(
   const githubRange = fieldSourceRange(githubPair, githubSource)
   const bodyRange = fieldSourceRange(bodyPair, bodySource)
   if (githubRange === undefined || bodyRange === undefined) return undefined
+  const githubField = githubSource.slice(githubRange.start, githubRange.end)
+  const bodyField = bodySource.slice(bodyRange.start, bodyRange.end)
+  const githubLineEnding = githubField.match(/\r?\n$/u)?.[0]
+  const replacement =
+    githubLineEnding === undefined || /\r?\n$/u.test(bodyField)
+      ? bodyField
+      : `${bodyField}${githubLineEnding}`
   return {
     start: githubRange.start,
     end: githubRange.end,
-    replacement: bodySource.slice(bodyRange.start, bodyRange.end),
+    replacement,
   }
 }
 

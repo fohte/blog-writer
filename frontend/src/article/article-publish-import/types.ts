@@ -4,8 +4,8 @@ export type ArticlePublishImportChange = {
   id: string
   label: string
   kind: 'title' | 'frontmatter' | 'body'
-  githubValue: string
-  bodyValue: string
+  githubValue: string | undefined
+  bodyValue: string | undefined
   conflict: boolean
 }
 

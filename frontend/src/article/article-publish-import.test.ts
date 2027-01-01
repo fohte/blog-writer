@@ -311,7 +311,7 @@ describe('compareArticlePublishImport', () => {
           id: 'body:frontmatter:summary',
           label: '概要',
           kind: 'frontmatter',
-          githubValue: '消しました',
+          githubValue: undefined,
           bodyValue: 'An article-only summary',
           conflict: false,
         },
