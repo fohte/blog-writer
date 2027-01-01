@@ -132,7 +132,6 @@ async fn matches_titles_and_bodies(pool: AnyPool) -> TestResult {
     append_body(&body, "Before the RELEASE");
     library.save("older-b", &body).await?;
     library.save("older-a", &body).await?;
-    let rows = stored_rows(&pool).await?;
 
     assert_eq!(
         (
@@ -140,16 +139,28 @@ async fn matches_titles_and_bodies(pool: AnyPool) -> TestResult {
             library.search("notes").await?,
             library.search("missing").await?,
             library.search("%20%20").await?,
-            stored_rows(&pool).await?,
         ),
         (
             found(&["older-a", "older-b", "newer"]),
             found(&["newer"]),
             found(&[]),
             found(&[]),
-            rows,
         )
     );
+    Ok(())
+}
+
+async fn leaves_stored_updates_untouched(pool: AnyPool) -> TestResult {
+    let library = Library::new(&pool)?;
+    library.add("first", "First", 10).await?;
+    let body = Doc::new();
+    append_body(&body, "a needle");
+    library.save("first", &body).await?;
+    let rows = stored_rows(&pool).await?;
+
+    library.search("needle").await?;
+
+    assert_eq!(stored_rows(&pool).await?, rows);
     Ok(())
 }
 
@@ -228,6 +239,8 @@ macro_rules! database_tests {
 database_tests! {
     matches_titles_and_bodies =>
         matches_titles_and_bodies_over_postgres, matches_titles_and_bodies_over_sqlite;
+    leaves_stored_updates_untouched =>
+        leaves_stored_updates_untouched_over_postgres, leaves_stored_updates_untouched_over_sqlite;
     reflects_changes_between_searches =>
         reflects_changes_over_postgres, reflects_changes_over_sqlite;
     reads_unchanged_articles_only_once =>
