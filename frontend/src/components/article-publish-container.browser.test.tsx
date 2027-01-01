@@ -1650,6 +1650,34 @@ describe('ArticlePublishContainer', () => {
     )
   })
 
+  it('shows a disabled progress label on the import skip action while updating', async () => {
+    const baselineContent = contentFor('A shared fictional paragraph.')
+    const githubContent = contentFor('A GitHub fictional paragraph.')
+    fileResponses.push(response(fileResponse({ content: githubContent })))
+    pendingPostResponse = new Promise<Response>((resolve) => {
+      resolvePostResponse = resolve
+    })
+    renderPublish(
+      {},
+      {
+        baselineContent,
+        body: 'A shared fictional paragraph.',
+      },
+    )
+    await waitForButton('取り込まずに PR を更新')
+    await clickButton('取り込まずに PR を更新')
+    await waitForReact(() => {
+      if (requests.filter(({ method }) => method === 'POST').length !== 1) {
+        throw new Error('Waiting for the pull request update')
+      }
+    })
+
+    expectState(buttonState('更新しています…'), {
+      label: '更新しています…',
+      disabled: true,
+    })
+  })
+
   it('renders code block conflict choices in a monospace face', async () => {
     const baselineContent = contentFor('```ts\nconst version = 1\n```')
     const githubContent = contentFor('```ts\nconst version = 2\n```')
@@ -1728,7 +1756,7 @@ describe('ArticlePublishContainer', () => {
     )
   })
 
-  it('hides preview and OG image without an open pull request', () => {
+  it('renders preview props without filtering them by pull request state', () => {
     const previewUrl = 'https://preview.example.test/sample-entry'
     const ogpImageUrl = 'https://preview.example.test/sample-image.png'
     const props: ArticlePublishViewProps = {
@@ -1787,10 +1815,11 @@ describe('ArticlePublishContainer', () => {
       {
         prParagraphs: [
           '記事の PR を GitHub に作り、更新します。読者にはまだ見えません。',
+          'preview と OG 画像は、いま PR に入っている内容です。',
         ],
-        previewLink: null,
-        ogpImage: null,
-        ogpImageLink: null,
+        previewLink: 'preview を開く ↗',
+        ogpImage: ogpImageUrl,
+        ogpImageLink: ogpImageUrl,
       },
     )
   })

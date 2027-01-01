@@ -102,7 +102,6 @@ export function ArticlePublishView({
   const metadataInvalid = frontmatterIssue !== undefined
   const slugUnavailable = exportTargetState.slugIssue !== undefined
   const pull = response?.pull_request ?? undefined
-  const visiblePreview = pull?.state === 'open' ? preview : undefined
   const publicationAwaitingRefresh = isAwaitingPublishedRefresh(
     publication,
     publicationRefreshPending,
@@ -211,6 +210,7 @@ export function ArticlePublishView({
     contentOpen,
     canImport: importCanApply,
     canSkip: !publishActionDisabled,
+    actionBusy,
     changes: importChanges,
     checking: importChecking,
     choices: importChoices,
@@ -387,10 +387,7 @@ export function ArticlePublishView({
               ) : null}
 
               {actionBusy ? (
-                <p
-                  className="text-sm text-muted-foreground-strong"
-                  role="status"
-                >
+                <p className="sr-only" role="status">
                   {pullLabel === undefined
                     ? 'PR を作成しています…'
                     : `${pullLabel} を更新しています…`}
@@ -427,20 +424,20 @@ export function ArticlePublishView({
                         : getArticlePublishActionLabel(pullLabel)}
                     </Button>
                   ) : null}
-                  <ArticlePublishPreviewAction preview={visiblePreview} />
+                  <ArticlePublishPreviewAction preview={preview} />
                 </div>
               ) : null}
 
               {isDifferent &&
               !importNeedsDecision &&
-              visiblePreview?.status === 'ready' ? (
+              preview?.status === 'ready' ? (
                 <p className="text-sm leading-relaxed text-muted-foreground-strong">
                   preview と OG 画像は、いま PR に入っている内容です。
                 </p>
               ) : null}
               <ArticlePublishOgpImage
                 onRetry={onPreviewOgpRetry}
-                preview={visiblePreview}
+                preview={preview}
                 state={previewOgpState}
                 onImageLoad={onPreviewOgpImageLoad}
                 onImageError={onPreviewOgpImageError}

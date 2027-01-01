@@ -103,11 +103,6 @@ const meta = {
     remoteStatus: 'ready',
     canPublish: true,
     hasGithubImportChanges: false,
-    preview: {
-      status: 'ready',
-      url: 'https://preview.example.test/sample-entry',
-    },
-    previewOgpState: { status: 'ready', imageUrl: sampleOgpImageUrl },
     onDestinationChange: () => {},
     onSlugChange: () => true,
     onFrontmatterChange: () => {},
@@ -320,8 +315,6 @@ export const PublishReviseGithub: Story = {
       published: { path: 'posts/sample-entry.md', date: '2032-04-09' },
       pull_request: null,
     },
-    preview: undefined,
-    previewOgpState: undefined,
   },
   tags: ['desktop-only'],
 }
@@ -339,8 +332,6 @@ export const PublishReviseGithubBoth: Story = {
       published: { path: 'posts/sample-entry.md', date: '2032-04-09' },
       pull_request: null,
     },
-    preview: undefined,
-    previewOgpState: undefined,
   },
   tags: ['desktop-only'],
 }
@@ -526,7 +517,6 @@ export const SameAsOpenPull: Story = {
   args: {
     changeLines: [],
     hasChanges: false,
-    previewOgpState: undefined,
   },
 }
 
@@ -710,7 +700,6 @@ export const PreviewReady: Story = {
       status: 'ready',
       url: 'https://preview.example.test/sample-entry',
     },
-    previewOgpState: undefined,
   },
 }
 

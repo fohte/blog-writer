@@ -27,6 +27,7 @@ type Props = {
   undoAvailable: boolean
   canImport: boolean
   checking?: boolean | undefined
+  actionBusy?: boolean | undefined
   showSkipWarning?: boolean | undefined
   skipAction?: 'create' | 'update' | undefined
   canSkip?: boolean | undefined
@@ -282,6 +283,7 @@ export function ArticlePublishImportNotice({
   undoAvailable,
   canImport,
   checking = false,
+  actionBusy = false,
   showSkipWarning = false,
   skipAction = 'update',
   pull,
@@ -400,10 +402,14 @@ export function ArticlePublishImportNotice({
             type="button"
             variant="outline"
           >
-            {getArticlePublishActionLabel(
-              skipAction === 'update' ? 'PR' : undefined,
-              true,
-            )}
+            {actionBusy
+              ? skipAction === 'update'
+                ? '更新しています…'
+                : '作成しています…'
+              : getArticlePublishActionLabel(
+                  skipAction === 'update' ? 'PR' : undefined,
+                  true,
+                )}
           </Button>
         )}
       </div>
