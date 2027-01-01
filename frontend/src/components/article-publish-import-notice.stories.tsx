@@ -92,7 +92,7 @@ export const ManyChoices: Story = {
         id: 'body:0',
         label: '本文',
         kind: 'body',
-        githubValue: '消しました',
+        githubValue: undefined,
         bodyValue: '本文に残っている架空の段落です。',
         conflict: true,
       },

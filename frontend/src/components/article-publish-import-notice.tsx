@@ -3,6 +3,7 @@ import type { RefObject } from 'react'
 import { useRef } from 'react'
 import { parseDocument } from 'yaml'
 
+import { getArticlePublishActionLabel } from '#article/article-publish-action-label'
 import type {
   ArticlePublishImportChange,
   ArticlePublishImportChoice,
@@ -54,8 +55,8 @@ function getFieldType(
   return frontmatterFields.find((field) => field.key === key)?.type
 }
 
-function listItems(value: string): string[] | undefined {
-  if (value === '消しました') return []
+function listItems(value: string | undefined): string[] | undefined {
+  if (value === undefined) return []
   const document = parseDocument(value)
   const parsed: unknown =
     document.errors.length === 0 ? document.toJSON() : undefined
@@ -76,16 +77,12 @@ function getChangeDiffLines(
     const modifiedList =
       fieldType === 'list' ? listItems(modifiedValue) : undefined
     const isTagDiff = originalList !== undefined && modifiedList !== undefined
-    const original =
-      originalList?.join('\n') ??
-      (originalValue === '消しました' ? '' : originalValue)
-    const modified =
-      modifiedList?.join('\n') ??
-      (modifiedValue === '消しました' ? '' : modifiedValue)
+    const original = originalList?.join('\n') ?? originalValue ?? ''
+    const modified = modifiedList?.join('\n') ?? modifiedValue ?? ''
     return getArticleFileSyncChangedLines(original, modified)
       .filter(
         (line) =>
-          originalValue !== '消しました' ||
+          originalValue !== undefined ||
           line.kind !== 'removed' ||
           line.text !== '',
       )
@@ -127,7 +124,7 @@ function ChoiceOption({
   const valueRef = useRef<HTMLSpanElement>(null)
   const remainingLines = useMeasuredLineClamp(
     valueRef,
-    value,
+    value ?? '消しました',
     expanded,
     fieldType !== 'list',
   )
@@ -189,12 +186,15 @@ function Value({
   fieldType,
   textRef,
 }: {
-  value: string
+  value: string | undefined
   expanded: boolean
   fieldType?: Props['frontmatterFields'][number]['type'] | undefined
   textRef?: RefObject<HTMLSpanElement | null> | undefined
 }) {
-  const document = fieldType === 'list' ? parseDocument(value) : undefined
+  const document =
+    fieldType === 'list' && value !== undefined
+      ? parseDocument(value)
+      : undefined
   const listValue: unknown =
     document?.errors.length === 0 ? document.toJSON() : undefined
   if (isStringArray(listValue)) {
@@ -214,9 +214,9 @@ function Value({
   return (
     <span
       ref={textRef}
-      className={`${expanded ? '' : 'line-clamp-6'} whitespace-pre-wrap break-words text-sm leading-relaxed ${value === '消しました' ? 'text-muted-foreground-strong' : ''}`}
+      className={`${expanded ? '' : 'line-clamp-6'} whitespace-pre-wrap break-words text-sm leading-relaxed ${value === undefined ? 'text-muted-foreground-strong' : ''}`}
     >
-      {value}
+      {value ?? '消しました'}
     </span>
   )
 }
@@ -427,9 +427,10 @@ export function ArticlePublishImportNotice({
             type="button"
             variant="outline"
           >
-            {skipAction === 'update'
-              ? '取り込まずに PR を更新'
-              : '取り込まずに PR を作成'}
+            {getArticlePublishActionLabel(
+              skipAction === 'update' ? 'PR' : undefined,
+              true,
+            )}
           </Button>
         )}
       </div>

@@ -10,7 +10,8 @@ import {
 import { getArticleExportTargetState } from '#article/export'
 import { ArticlePublishCheckFailure } from '#components/article-publish-check-failure'
 import { ArticlePublishDestinationDetails } from '#components/article-publish-destination-details'
-import { ArticlePublishFeedback } from '#components/article-publish-feedback'
+import { ArticlePublishDiffView } from '#components/article-publish-diff-view'
+import { ArticlePublishImportNotice } from '#components/article-publish-import-notice'
 import { ArticlePublishMetadata } from '#components/article-publish-metadata'
 import { ArticlePublishOgpImage } from '#components/article-publish-ogp-image'
 import { ArticlePublishPrStatus } from '#components/article-publish-pr-status'
@@ -203,7 +204,7 @@ export function ArticlePublishView({
     showDetails,
   ])
 
-  const feedbackProps: Parameters<typeof ArticlePublishFeedback>[0] = {
+  const importNoticeProps: Parameters<typeof ArticlePublishImportNotice>[0] = {
     bodyChanged: importBodyChanged,
     bodyChanges: importBodyChanges,
     contentOpen,
@@ -215,8 +216,6 @@ export function ArticlePublishView({
     expandedIds: importExpandedIds,
     frontmatterFields: selectedDestination?.frontmatter_fields ?? [],
     imported: importCompleted,
-    isDifferent: !importNeedsDecision && isDifferent && !metadataInvalid,
-    lines: changeLines,
     onChoose: onImportChoice,
     onContentOpenChange,
     onImport,
@@ -225,7 +224,7 @@ export function ArticlePublishView({
     onUndo: onImportUndo,
     publishedArticle: articleIsPublished && pull?.state !== 'open',
     pull,
-    showImport: importNoticeVisible,
+    showSkipWarning: !importCompleted,
     skipAction: pullLabel === undefined ? 'create' : 'update',
     undoAvailable: importUndoAvailable,
   }
@@ -305,15 +304,8 @@ export function ArticlePublishView({
                 onRetry={onRetry}
               />
 
-              {importNoticeVisible && importCompleted ? (
-                <ArticlePublishFeedback
-                  {...feedbackProps}
-                  isDifferent={false}
-                />
-              ) : null}
-
-              {pendingImport ? (
-                <ArticlePublishFeedback {...feedbackProps} />
+              {importNoticeVisible ? (
+                <ArticlePublishImportNotice {...importNoticeProps} />
               ) : null}
 
               {showDetails ? (
@@ -386,11 +378,12 @@ export function ArticlePublishView({
                 </p>
               ) : null}
 
-              <ArticlePublishFeedback
-                {...feedbackProps}
-                imported={false}
-                showImport={false}
-              />
+              {isDifferent &&
+              !importNeedsDecision &&
+              !metadataInvalid &&
+              changeLines.length > 0 ? (
+                <ArticlePublishDiffView lines={changeLines} />
+              ) : null}
 
               {actionBusy ? (
                 <p
@@ -430,10 +423,7 @@ export function ArticlePublishView({
                         ? pullLabel === undefined
                           ? '作成しています…'
                           : '更新しています…'
-                        : getArticlePublishActionLabel(
-                            pullLabel,
-                            importNeedsDecision,
-                          )}
+                        : getArticlePublishActionLabel(pullLabel)}
                     </Button>
                   ) : null}
                   <ArticlePublishPreviewAction preview={preview} />

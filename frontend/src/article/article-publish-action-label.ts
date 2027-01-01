@@ -1,6 +1,6 @@
 export function getArticlePublishActionLabel(
   pullLabel: string | undefined,
-  skipImport: boolean,
+  skipImport = false,
 ) {
   if (skipImport)
     return pullLabel === undefined
