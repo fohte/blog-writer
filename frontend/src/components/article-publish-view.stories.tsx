@@ -32,6 +32,11 @@ const destinations: ExportDestination[] = [
   },
 ]
 
+const destinationsWithoutFields = destinations.map((destination) => ({
+  ...destination,
+  frontmatter_fields: [],
+}))
+
 const openFile = {
   path: 'posts/sample-entry.md',
   content: '---\ntitle: "Sample entry"\ndate: 2032-04-09\n---\n\nOld body',
@@ -85,7 +90,10 @@ type Story = StoryObj<typeof meta>
 
 export const Different: Story = {
   name: 'the article differs from the open pull request',
-  args: { frontmatter: 'title: "Sample entry"\ndate: 2032-04-09' },
+  args: {
+    destinations: destinationsWithoutFields,
+    frontmatter: 'title: "Sample entry"\ndate: 2032-04-09',
+  },
 }
 
 const runningPublication: ArticlePublication = {
@@ -157,11 +165,13 @@ export const PublishedWithoutDate: Story = {
 
 export const TemplateFrontmatter: Story = {
   name: 'the frontmatter keeps its title and date markers',
+  args: { destinations: destinationsWithoutFields },
 }
 
 export const StaticFrontmatter: Story = {
   name: 'the frontmatter has no template markers',
   args: {
+    destinations: destinationsWithoutFields,
     frontmatter: 'title: "Release notes"\ndate: "2026-01-15"',
     targetFrontmatter: 'title: "Release notes"\ndate: "2026-01-15"',
   },
@@ -426,6 +436,7 @@ export const MissingDate: Story = {
 export const PublishedTitleTemplate: Story = {
   name: 'the saved title marker explains its exported value',
   args: {
+    destinations: destinationsWithoutFields,
     frontmatter: 'title: {{ title }}\ndate: "2026-01-15"',
     targetFrontmatter: 'title: "Sample entry"\ndate: "2026-01-15"',
   },
