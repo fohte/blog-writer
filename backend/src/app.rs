@@ -10,6 +10,7 @@ use utoipa::{OpenApi, openapi::OpenApi as ApiDocument};
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::{
+    articles,
     config::ExportConfig,
     error::{AppError, ErrorResponse},
     export::{self, ExportError, ExportService, PublicationService},
@@ -167,6 +168,7 @@ fn router_with_frontend_fallback(
 fn api_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .merge(health::router())
+        .merge(articles::router())
         .merge(images::router())
         .merge(export::router())
         .merge(ogp::router())

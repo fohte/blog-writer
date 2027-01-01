@@ -4,9 +4,6 @@ mod source;
 mod timestamp;
 mod writer;
 
-const ARTICLE_INDEX_ID: &str = "article-index";
-const DEFAULT_ARTICLE_TITLE: &str = "Untitled article";
-
 #[cfg(test)]
 mod tests;
 
@@ -24,8 +21,12 @@ use rmcp::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{app::AppState, sync::SyncService};
-use reader::{ArticleDetail, ArticleSummary, BodyContent, McpReadError, MemoContent};
+use crate::{
+    app::AppState,
+    articles::{ARTICLE_INDEX_ID, ArticleSummary, DEFAULT_ARTICLE_TITLE},
+    sync::SyncService,
+};
+use reader::{ArticleDetail, BodyContent, McpReadError, MemoContent};
 use source::{AddSourceOutput, AddSourceParams};
 use writer::{
     CreateArticleOutput, CreateArticleParams, CreateMemoOutput, CreateMemoParams, McpWriteError,

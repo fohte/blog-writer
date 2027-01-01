@@ -18,6 +18,8 @@ pub enum AppError {
     ExportUnavailable,
     #[error("Source body storage is not configured")]
     SourceBodyStorageUnavailable,
+    #[error("Synchronization is not configured")]
+    SyncUnavailable,
     #[error("Article file synchronization is not configured")]
     FileSyncUnavailable,
     #[error("{message}")]
@@ -78,6 +80,10 @@ impl IntoResponse for AppError {
             Self::SourceBodyStorageUnavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Source body storage is not configured".to_owned(),
+            ),
+            Self::SyncUnavailable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Synchronization is not configured".to_owned(),
             ),
             Self::FileSyncUnavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,
