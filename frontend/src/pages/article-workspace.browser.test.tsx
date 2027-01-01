@@ -339,6 +339,50 @@ describe('article list', () => {
     })
   })
 
+  it('places the desktop failure banner at the start of the article column', async () => {
+    const article: Article = {
+      ...olderArticle,
+      exportDestinationId: 'sample-site',
+      exportSlug: 'published-entry',
+    }
+    renderWorkspace(
+      [article],
+      () => undefined,
+      {
+        active: false,
+        available: true,
+        onClose: () => {},
+        onOpen: () => {},
+        screen: () => null,
+      },
+      makePublication('failed'),
+    )
+
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: OLDER_TITLE }))
+    })
+    await vi.waitFor(() => {
+      expect(host.querySelector('[role="alert"]')).not.toBeNull()
+    })
+
+    const readBannerPlacement = () => {
+      const articleElement = host.querySelector('article')
+      const banner =
+        articleElement?.querySelector('[role="alert"]')?.parentElement
+      return {
+        isFirstChild: articleElement?.firstElementChild === banner,
+        fillsArticleWidth:
+          articleElement !== null &&
+          banner !== undefined &&
+          banner !== null &&
+          articleElement.getBoundingClientRect().width ===
+            banner.getBoundingClientRect().width,
+      }
+    }
+    const expectedPlacement = { isFirstChild: true, fillsArticleWidth: true }
+    expect(readBannerPlacement()).toEqual(expectedPlacement)
+  })
+
   it('shows the failure banner on the phone only while the body panel is open', async () => {
     await page.viewport(375, 812)
     const article: Article = {

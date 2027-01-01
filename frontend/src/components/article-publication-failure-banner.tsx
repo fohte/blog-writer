@@ -26,7 +26,7 @@ export function ArticlePublicationFailureBanner({
       className={
         mobile
           ? 'flex flex-col gap-2.5 border-b border-foreground px-4 py-2.5 text-sm leading-relaxed'
-          : 'mx-auto my-6 flex max-w-151 items-center gap-3.5 border border-foreground px-3.5 py-2.5 text-sm leading-relaxed'
+          : 'flex items-center gap-3.5 border border-foreground px-3.5 py-2.5 text-sm leading-relaxed'
       }
     >
       <p className={mobile ? '' : 'min-w-0 flex-1'} role="alert">

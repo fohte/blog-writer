@@ -15,6 +15,13 @@ const meta = {
     mobile: false,
     onOpenPublish: () => {},
   },
+  decorators: [
+    (Story) => (
+      <div className="mx-auto w-full max-w-175">
+        <Story />
+      </div>
+    ),
+  ],
 } satisfies Meta<typeof ArticlePublicationFailureBanner>
 
 export default meta

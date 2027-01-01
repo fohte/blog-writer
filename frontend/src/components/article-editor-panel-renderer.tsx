@@ -21,9 +21,11 @@ type MetadataProposals = ReturnType<typeof useArticleMetadataProposals>
 
 type BodyPanelProps = {
   body: Y.Text | undefined
+  belowSlug?: ReactNode | undefined
   doc: Y.Doc | undefined
   editorRef: RefObject<MarkdownEditorHandle | null>
   editorViewExtensions: Extension[]
+  failureBanner?: ReactNode | undefined
   fetchOgp: ArticleEditorViewProps['fetchOgp']
   history: MoveHistory | undefined
   isEmpty: boolean
@@ -42,9 +44,11 @@ type BodyPanelProps = {
 
 export function renderArticleEditorBodyPanel({
   body,
+  belowSlug,
   doc,
   editorRef,
   editorViewExtensions,
+  failureBanner,
   fetchOgp,
   history,
   isEmpty,
@@ -65,6 +69,8 @@ export function renderArticleEditorBodyPanel({
       empty={isEmpty}
       loading={loading}
       mobile={mobile}
+      belowSlug={belowSlug}
+      failureBanner={failureBanner}
       slugLocked={slugLocked}
       publicationStatus={
         publicationStatus === 'running' ? 'running' : undefined
@@ -122,23 +128,22 @@ export function renderArticleEditorOutlinePanel({
   view,
   writingOutline,
 }: OutlinePanelProps): ReactNode {
-  if (!context || !view) return null
-  const onHeadingSelected = () => {
-    if (context.isMobile) context.closePanel()
-  }
-  const outlineMobile = context.isMobile && selectedPanel === 'outline'
   const writing = writingOutline ? { onOpenBody: leaveOutlineMode } : undefined
   return (
     <>
       {writingOutline ? <OutlineModeIntro title={title} /> : null}
-      <ArticleOutline
-        doc={context.doc}
-        history={context.history}
-        mobile={outlineMobile}
-        onHeadingSelected={onHeadingSelected}
-        view={view}
-        writing={writing}
-      />
+      {context && view ? (
+        <ArticleOutline
+          doc={context.doc}
+          history={context.history}
+          mobile={context.isMobile && selectedPanel === 'outline'}
+          onHeadingSelected={() => {
+            if (context.isMobile) context.closePanel()
+          }}
+          view={view}
+          writing={writing}
+        />
+      ) : null}
     </>
   )
 }
