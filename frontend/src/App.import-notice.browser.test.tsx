@@ -143,10 +143,11 @@ let remoteContent: string | null
 let remoteFailure: boolean
 let settingsFailure: boolean
 let fileReads: number
+let indexState: ReturnType<SyncClientApi['getArticleIndexState']>
 
 const client: SyncClientApi = {
   start: () => okAsync(undefined),
-  getArticleIndexState: () => 'synced',
+  getArticleIndexState: () => indexState,
   openDocument: () => ok(doc),
   createArticle: () => ok(article),
   duplicateArticle: () => ok(article),
@@ -348,6 +349,7 @@ beforeEach(async () => {
   remoteContent = changed
   remoteFailure = false
   settingsFailure = false
+  indexState = 'synced'
   fileReads = 0
   comparisons.started = 0
   comparisons.finished = 0
@@ -496,32 +498,58 @@ describe('the notice of changes on GitHub in the editor', () => {
     ])
   })
 
-  it('compares only after the article has synced', async () => {
-    publishState({ syncStatus: 'syncing' })
+  async function readAroundSync(
+    delay: () => void,
+    finish: () => void,
+  ): Promise<ReturnType<typeof readEditor>[]> {
+    delay()
     await renderApp()
     await flush()
     await flush()
-    const beforeSync = readEditor()
+    const before = readEditor()
 
-    await change(() => {
-      publishState({ syncStatus: 'synced' })
-    })
+    await change(finish)
     await waitForNotice(githubNotice)
+    return [before, readEditor()]
+  }
 
-    expect(beforeSync).toEqual({
-      notice: null,
-      fileReads: 0,
-      comparisons: 0,
-      alerts: 0,
-      path: editorPath,
-    })
-    expect(readEditor()).toEqual({
-      notice: githubNotice,
-      fileReads: 1,
-      comparisons: 1,
-      alerts: 0,
-      path: editorPath,
-    })
+  it.each([
+    {
+      name: 'the article',
+      delay: () => {
+        publishState({ syncStatus: 'syncing' })
+      },
+      finish: () => {
+        publishState({ syncStatus: 'synced' })
+      },
+    },
+    {
+      name: 'the article list',
+      delay: () => {
+        indexState = 'local'
+      },
+      finish: () => {
+        indexState = 'synced'
+        publishState({ article: { ...state.article } })
+      },
+    },
+  ])('compares only after $name has synced', async ({ delay, finish }) => {
+    expect(await readAroundSync(delay, finish)).toStrictEqual([
+      {
+        notice: null,
+        fileReads: 0,
+        comparisons: 0,
+        alerts: 0,
+        path: editorPath,
+      },
+      {
+        notice: githubNotice,
+        fileReads: 1,
+        comparisons: 1,
+        alerts: 0,
+        path: editorPath,
+      },
+    ])
   })
 
   it.each([
@@ -582,7 +610,7 @@ describe('the notice of changes on GitHub in the editor', () => {
     })
   })
 
-  it('imports the changes and restores them on undo', async () => {
+  async function importAndUndo() {
     await renderApp()
     await waitForNotice(githubNotice)
     const before = readArticle()
@@ -593,11 +621,16 @@ describe('the notice of changes on GitHub in the editor', () => {
 
     await click('元に戻す')
     await waitForNotice(githubNotice)
+    return { before, imported, restored: readArticle(), fileReads }
+  }
 
-    expect(before).toEqual(originalArticle)
-    expect(imported).toEqual(importedArticle)
-    expect(readArticle()).toEqual(originalArticle)
-    expect(fileReads).toBe(1)
+  it('imports the changes and restores them on undo', async () => {
+    expect(await importAndUndo()).toEqual({
+      before: originalArticle,
+      imported: importedArticle,
+      restored: originalArticle,
+      fileReads: 1,
+    })
   })
 
   it('drops the undo after an edit', async () => {
@@ -630,8 +663,14 @@ describe('the notice of changes on GitHub in the editor', () => {
     })
     await flush()
 
-    expect(fileReads).toBe(2)
-    expect(readNotice()).toEqual(null)
+    // On open, for the baseline the import wrote, and on reopen.
+    expect(readEditor()).toEqual({
+      notice: null,
+      fileReads: 2,
+      comparisons: 3,
+      alerts: 0,
+      path: editorPath,
+    })
   })
 
   it('opens publishing without touching the body when the import fails', async () => {
@@ -649,7 +688,11 @@ describe('the notice of changes on GitHub in the editor', () => {
     expect(readArticle()).toEqual(originalArticle)
   })
 
-  it('reads the destination again after returning from publishing', async () => {
+  function readLocation() {
+    return { fileReads, path: router.state.location.pathname }
+  }
+
+  async function publishAndReturn() {
     await renderApp()
     await waitForNotice(githubNotice)
 
@@ -658,8 +701,7 @@ describe('the notice of changes on GitHub in the editor', () => {
       expect(fileReads).toBe(2)
     })
     await flush()
-    const publishingReads = fileReads
-    const publishingPath = router.state.location.pathname
+    const publishing = readLocation()
 
     remoteContent = synced
     await change(() => {
@@ -669,11 +711,15 @@ describe('the notice of changes on GitHub in the editor', () => {
       expect(fileReads).toBe(3)
     })
     await flush()
+    return { publishing, returned: readLocation(), notice: readNotice() }
+  }
 
-    expect(publishingReads).toBe(2)
-    expect(publishingPath).toBe(`${editorPath}/export`)
-    expect(fileReads).toBe(3)
-    expect(readNotice()).toEqual(null)
+  it('reads the destination again after returning from publishing', async () => {
+    expect(await publishAndReturn()).toEqual({
+      publishing: { fileReads: 2, path: `${editorPath}/export` },
+      returned: { fileReads: 3, path: editorPath },
+      notice: null,
+    })
   })
 
   it('keeps the undo while switching panels on a phone', async () => {
