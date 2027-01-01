@@ -5,6 +5,7 @@ import { readBody } from '#article/index'
 import type { ArticleEditorIntegrationProps } from '#components/article-editor-view'
 import { ArticleListView } from '#components/article-list-view'
 import { useArticleBodySearch } from '#hooks/use-article-body-search'
+import { useArticleCounts } from '#hooks/use-article-counts'
 import type { ArticlePulls } from '#hooks/use-article-pulls'
 import { useOnline } from '#hooks/use-online'
 import type { ArticleSortOrder } from '#lib/select-articles'
@@ -64,6 +65,12 @@ export function ArticleWorkspace({
   const [searchQuery, setSearchQuery] = useState('')
   const [sortOrder, setSortOrder] = useState<ArticleSortOrder>('edited')
   const online = useOnline()
+  const counts = useArticleCounts(
+    articles,
+    online &&
+      selectedArticleId === null &&
+      articles.some(({ trashedAt }) => trashedAt === undefined),
+  )
   const selectArticle = (id: string | undefined) => {
     onOpenArticle(id)
   }
@@ -143,9 +150,12 @@ export function ArticleWorkspace({
         client?.openDocument(id).map(readBody).unwrapOr('') ?? ''
       }
       readArticlePull={readArticlePull}
+      // A document open in this tab is newer than the server's counts.
       readArticleSummary={(id, slugLocked) =>
-        client?.getArticleSummary(id, slugLocked)
+        client?.getArticleSummary(id, slugLocked) ??
+        (online ? counts.read(id, slugLocked) : undefined)
       }
+      onReloadCounts={counts.failed ? counts.reload : undefined}
       requiresAuthentication={requiresAuthentication}
       searchQuery={searchQuery}
       sortOrder={sortOrder}

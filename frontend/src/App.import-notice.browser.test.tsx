@@ -247,6 +247,7 @@ function handleFetch(input: RequestInfo | URL) {
     }
     return Response.json(response)
   }
+  if (url === '/api/articles/summaries') return Response.json({ articles: [] })
   return Response.json({ enabled: false })
 }
 

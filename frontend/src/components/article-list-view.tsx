@@ -37,6 +37,8 @@ export interface ArticleListViewProps {
   loading?: boolean | undefined
   duplicatingIds?: readonly string[] | undefined
   duplicateFailure?: DuplicateFailure | undefined
+  /** Set while reading the memo and proposal counts has failed. */
+  onReloadCounts?: (() => void) | undefined
   canCreate: boolean
   readArticleBody: (id: string) => string
   readArticleSummary: (
@@ -77,6 +79,7 @@ export function ArticleListView({
   loading = false,
   duplicatingIds = [],
   duplicateFailure,
+  onReloadCounts,
   canCreate,
   readArticleBody,
   readArticleSummary,
@@ -296,6 +299,14 @@ export function ArticleListView({
             onAction={() => {
               onDuplicateArticle(duplicateFailure.id)
             }}
+          />
+        ) : null}
+
+        {onReloadCounts !== undefined ? (
+          <ArticleListNotice
+            actionLabel="もう一度読み込む"
+            message="メモと提案の数を読み込めませんでした。"
+            onAction={onReloadCounts}
           />
         ) : null}
 
