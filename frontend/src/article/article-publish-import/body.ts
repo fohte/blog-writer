@@ -1,6 +1,6 @@
 import {
   analyzeRegion,
-  appendGithubBlocks,
+  appendBodyBlocks,
   type BodyBlock,
   diffSequence,
   displayValue,
@@ -170,29 +170,24 @@ export async function compareArticlePublishBodies({
       const output: BodyBlock[] = []
       let cursor = 0
       for (const region of regions) {
-        appendGithubBlocks(
+        appendBodyBlocks(
           output,
           cursor,
           region.start,
-          githubSequence,
-          githubMapping,
+          bodySequence,
+          bodyMapping,
         )
         output.push(
-          ...selectedRegionBlocks(
-            region,
-            choices[region.changeId ?? ''],
-            githubSequence,
-            githubMapping,
-          ),
+          ...selectedRegionBlocks(region, choices[region.changeId ?? '']),
         )
         cursor = region.end
       }
-      appendGithubBlocks(
+      appendBodyBlocks(
         output,
         cursor,
         baselineSequence.blocks.length,
-        githubSequence,
-        githubMapping,
+        bodySequence,
+        bodyMapping,
       )
       return normalizeOutput(
         joinBlocks(output, bodySequence, githubSequence),

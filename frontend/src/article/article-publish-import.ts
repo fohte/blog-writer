@@ -7,6 +7,8 @@ import {
   compareArticlePublishBodies,
 } from '#article/article-publish-import/body'
 import {
+  commentsOnlyValue,
+  fieldValueData,
   getImportDecision,
   makeFieldChange,
   mapEntries,
@@ -14,6 +16,7 @@ import {
   renderedValue,
   sameValue,
   topLevelFieldLabel,
+  withFieldValueData,
 } from '#article/article-publish-import/frontmatter'
 import type {
   ArticlePublishImportChange,
@@ -106,27 +109,68 @@ function compareFrontmatter({
     ...(baselineEntries?.keys() ?? []),
   ])
   for (const key of keys) {
-    if (key === 'date') continue
     const githubValue = githubEntries.get(key)
     const bodyValue = bodyEntries.get(key)
     const baselineValue = baselineEntries?.get(key)
-    if (titleIsTemplate && key === 'title') {
-      const githubTitle = typeof githubValue === 'string' ? githubValue : ''
-      const baselineTitle =
-        typeof baselineValue === 'string' ? baselineValue : ''
-      const decision = getImportDecision(
-        githubTitle,
-        title,
-        baselineTitle,
+    if (key === 'date') {
+      const githubComments = commentsOnlyValue(githubValue)
+      const bodyComments = commentsOnlyValue(bodyValue)
+      const baselineComments = commentsOnlyValue(baselineValue)
+      const change = makeFieldChange(
+        'frontmatter:date',
+        topLevelFieldLabel(key, fields),
+        'frontmatter',
+        githubComments,
+        bodyComments,
+        baselineComments,
         hasBaseline,
       )
-      if (decision.githubChanged && !sameValue(githubTitle, title)) {
+      if (change !== undefined) changes.push(change)
+      const decision = getImportDecision(
+        githubComments,
+        bodyComments,
+        baselineComments,
+        hasBaseline,
+      )
+      if (decision.bodyChanged) {
+        bodyChanges.push({
+          id: 'body:frontmatter:date',
+          label: topLevelFieldLabel(key, fields),
+          kind: 'frontmatter',
+          githubValue: renderedValue(baselineComments),
+          bodyValue: renderedValue(bodyComments),
+          conflict: decision.conflict,
+        })
+      }
+      continue
+    }
+    if (titleIsTemplate && key === 'title') {
+      const githubData = fieldValueData(githubValue)
+      const githubTitle = typeof githubData === 'string' ? githubData : ''
+      const bodyValueWithTitle = withFieldValueData(bodyValue, title)
+      const baselineData = fieldValueData(baselineValue)
+      const baselineTitle = typeof baselineData === 'string' ? baselineData : ''
+      const githubValueWithTitle = withFieldValueData(githubValue, githubTitle)
+      const baselineValueWithTitle = withFieldValueData(
+        baselineValue,
+        baselineTitle,
+      )
+      const decision = getImportDecision(
+        githubValueWithTitle,
+        bodyValueWithTitle,
+        baselineValueWithTitle,
+        hasBaseline,
+      )
+      if (
+        decision.githubChanged &&
+        !sameValue(githubValueWithTitle, bodyValueWithTitle)
+      ) {
         changes.push({
           id: 'title',
           label: 'タイトル',
           kind: 'title',
-          githubValue: githubTitle,
-          bodyValue: title,
+          githubValue: renderedValue(githubValueWithTitle),
+          bodyValue: renderedValue(bodyValueWithTitle),
           conflict: decision.conflict,
         })
       }
@@ -135,8 +179,8 @@ function compareFrontmatter({
           id: 'body:title',
           label: 'タイトル',
           kind: 'title',
-          githubValue: renderedValue(baselineTitle),
-          bodyValue: title,
+          githubValue: renderedValue(baselineValueWithTitle),
+          bodyValue: renderedValue(bodyValueWithTitle),
           conflict: decision.conflict,
         })
       }

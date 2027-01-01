@@ -17,6 +17,33 @@ const summaryConflict: ArticlePublishImportChange = {
   conflict: true,
 }
 
+const githubOnly: ArticlePublishImportChange = {
+  id: 'body:github-only',
+  label: '本文',
+  kind: 'body',
+  githubValue: 'A revised fictional paragraph from GitHub.',
+  bodyValue: 'An earlier fictional paragraph from the shared version.',
+  conflict: false,
+}
+
+const bodyOnly: ArticlePublishImportChange = {
+  id: 'body:body-only',
+  label: '本文',
+  kind: 'body',
+  githubValue: undefined,
+  bodyValue: 'A paragraph added only in the article.',
+  conflict: false,
+}
+
+const paragraphConflict: ArticlePublishImportChange = {
+  id: 'body:paragraph-conflict',
+  label: '本文',
+  kind: 'body',
+  githubValue: 'A paragraph changed on the fictional destination.',
+  bodyValue: 'A different paragraph changed in the fictional article.',
+  conflict: true,
+}
+
 const meta = {
   component: ArticlePublishImportNotice,
   args: {
@@ -34,6 +61,7 @@ const meta = {
     choices: {},
     bodyChanged: false,
     imported: false,
+    showSkipWarning: true,
     undoAvailable: false,
     canImport: true,
     frontmatterFields: [...frontmatterFields],
@@ -57,28 +85,20 @@ export const GitHubOnly: Story = {
 }
 
 export const BothSides: Story = {
-  name: 'the same field changed on GitHub and in the article.',
+  name: 'both sides changed one paragraph and ask for a choice.',
   args: {
-    changes: [summaryConflict],
-    bodyChanges: [
-      {
-        id: 'body:frontmatter:sample-summary',
-        label: '説明',
-        kind: 'frontmatter',
-        githubValue: '前回そろえた架空の説明です。',
-        bodyValue: '本文側だけで変えた架空の説明です。',
-        conflict: false,
-      },
-    ],
+    changes: [githubOnly, paragraphConflict],
+    bodyChanges: [bodyOnly],
     bodyChanged: true,
     canImport: false,
   },
 }
 
 export const ManyChoices: Story = {
-  name: 'several fields need a choice before the import can continue.',
+  name: 'independent changes and four conflicts are shown together.',
   args: {
     changes: [
+      githubOnly,
       summaryConflict,
       {
         id: 'frontmatter:sample-tags',
@@ -89,32 +109,23 @@ export const ManyChoices: Story = {
         conflict: true,
       },
       {
-        id: 'body:0',
+        id: 'body:code-conflict',
+        label: 'コード',
+        kind: 'body',
+        githubValue: '```ts\nconst source = "github"\n```',
+        bodyValue: '```ts\nconst source = "article"\n```',
+        conflict: true,
+      },
+      {
+        id: 'body:deleted-paragraph',
         label: '本文',
         kind: 'body',
         githubValue: undefined,
         bodyValue: '本文に残っている架空の段落です。',
         conflict: true,
       },
-      {
-        id: 'body:1',
-        label: '本文',
-        kind: 'body',
-        githubValue: '公開先側で更新した架空の段落です。',
-        bodyValue: '本文側で更新した別の架空の段落です。',
-        conflict: true,
-      },
     ],
-    bodyChanges: [
-      {
-        id: 'body:frontmatter:sample-summary',
-        label: '説明',
-        kind: 'frontmatter',
-        githubValue: '前回そろえた架空の説明です。',
-        bodyValue: '本文側だけで変えた架空の説明です。',
-        conflict: false,
-      },
-    ],
+    bodyChanges: [bodyOnly],
     bodyChanged: true,
     canImport: false,
   },

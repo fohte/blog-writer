@@ -1,4 +1,4 @@
-import { isMap, isScalar, isSeq, parseDocument } from 'yaml'
+import { isAlias, isMap, isScalar, isSeq, parseDocument } from 'yaml'
 
 import type {
   ArticlePublishImportChange,
@@ -11,6 +11,7 @@ type FieldValue = {
   readonly comments: string[]
   readonly source: string
   readonly pair: YamlPair
+  readonly includesDocumentCommentBefore: boolean
 }
 
 type YamlPair = { key: unknown; value: unknown }
@@ -53,17 +54,47 @@ function collectComments(node: unknown, comments: string[] = []): string[] {
   return comments
 }
 
+function containsAnchorOrAlias(node: unknown): boolean {
+  if (isAlias(node)) return true
+  if (typeof node !== 'object' || node === null) return false
+  if ('anchor' in node && typeof node.anchor === 'string') return true
+  if ('key' in node && 'value' in node)
+    return containsAnchorOrAlias(node.key) || containsAnchorOrAlias(node.value)
+  if (isMap(node))
+    return node.items.some(
+      (pair) =>
+        containsAnchorOrAlias(pair.key) || containsAnchorOrAlias(pair.value),
+    )
+  if (isSeq(node)) return node.items.some(containsAnchorOrAlias)
+  return false
+}
+
 function parseEntries(source: string) {
   const document = parseDocument(source)
   if (document.errors.length > 0) return undefined
   if (document.contents != null && !isMap(document.contents)) return undefined
+  if (
+    isMap(document.contents) &&
+    (document.contents.flow === true ||
+      containsAnchorOrAlias(document.contents))
+  )
+    return undefined
   const entries = new Map<string, FieldValue>()
   const pairs = isMap(document.contents) ? document.contents.items : []
   for (const [index, pair] of pairs.entries()) {
     if (!isScalar(pair.key) || typeof pair.key.value !== 'string')
       return undefined
     const key = pair.key.value
-    const comments = collectComments(pair)
+    const documentCommentBefore =
+      typeof document.commentBefore === 'string'
+        ? document.commentBefore
+        : undefined
+    const includesDocumentCommentBefore =
+      index === 0 && documentCommentBefore !== undefined
+    const comments = collectComments(
+      pair,
+      includesDocumentCommentBefore ? [documentCommentBefore] : [],
+    )
     if (index === pairs.length - 1 && typeof document.comment === 'string')
       comments.push(document.comment)
     const value: unknown = pair.value?.toJSON()
@@ -73,6 +104,7 @@ function parseEntries(source: string) {
       comments,
       source,
       pair,
+      includesDocumentCommentBefore,
     } satisfies FieldValue)
   }
   return { document, entries }
@@ -81,12 +113,19 @@ function parseEntries(source: string) {
 export function mapEntries(source: string): Map<string, unknown> | undefined {
   const parsed = parseEntries(source)
   if (parsed === undefined) return undefined
-  return new Map(
-    [...parsed.entries].map(([key, value]) => [
-      key,
-      key === 'title' ? unwrap(value) : value,
-    ]),
-  )
+  return new Map([...parsed.entries].map(([key, value]) => [key, value]))
+}
+
+export function fieldValueData(value: unknown): unknown {
+  return unwrap(value)
+}
+
+export function withFieldValueData(value: unknown, data: unknown): unknown {
+  return isFieldValue(value) ? { ...value, value: data } : data
+}
+
+export function commentsOnlyValue(value: unknown): unknown {
+  return isFieldValue(value) ? { ...value, value: undefined } : undefined
 }
 
 function stableString(value: unknown): string {
@@ -194,13 +233,41 @@ export function replaceTitleTemplate(
 ): string {
   if (!titleIsTemplate) return frontmatter
   const document = parseDocument(frontmatter)
+  if (
+    isMap(document.contents) &&
+    (document.contents.flow === true ||
+      containsAnchorOrAlias(document.contents))
+  )
+    return frontmatter
   if (document.errors.length === 0 && isMap(document.contents)) {
     const pair = document.contents.items.find(
       (item) => isScalar(item.key) && item.key.value === 'title',
     )
-    const range = nodeRange(pair?.value)
-    if (range !== undefined) {
-      return `${frontmatter.slice(0, range[0])}{{ title }}${frontmatter.slice(range[1])}`
+    const keyRange = nodeRange(pair?.key)
+    const valueRange = nodeRange(pair?.value)
+    if (keyRange !== undefined) {
+      const lineEndOffset = frontmatter.indexOf('\n', keyRange[1])
+      const colon = frontmatter.indexOf(':', keyRange[1])
+      if (colon !== -1 && (lineEndOffset === -1 || colon < lineEndOffset)) {
+        const replaceStart = colon + 1
+        if (valueRange !== undefined) {
+          const rawValue = frontmatter.slice(replaceStart, valueRange[1])
+          const suffix = frontmatter.slice(valueRange[1])
+          const lineEnding = rawValue.match(/\r?\n$/u)?.[0]
+          const replacement = ` {{ title }}${
+            lineEnding !== undefined && !suffix.startsWith('\n')
+              ? lineEnding
+              : ''
+          }`
+          return `${frontmatter.slice(0, replaceStart)}${replacement}${suffix}`
+        }
+
+        const lineEnd =
+          lineEndOffset === -1 ? frontmatter.length : lineEndOffset
+        const lineTail = frontmatter.slice(replaceStart, lineEnd)
+        const comment = /[ \t]*(#.*)$/u.exec(lineTail)?.[0] ?? ''
+        return `${frontmatter.slice(0, replaceStart)} {{ title }}${comment}${frontmatter.slice(lineEnd)}`
+      }
     }
   }
   return frontmatter.replace(
@@ -254,7 +321,11 @@ function lineEnd(source: string, offset: number): number {
   return nextLine === -1 ? source.length : nextLine + 1
 }
 
-function fieldSourceRange(pair: YamlPair, source: string) {
+function fieldSourceRange(
+  pair: YamlPair,
+  source: string,
+  includesDocumentCommentBefore = false,
+) {
   const keyStart = nodeRange(pair.key)?.[0]
   const range = pairRange(pair, source)
   if (keyStart === undefined || range === undefined) return undefined
@@ -265,12 +336,16 @@ function fieldSourceRange(pair: YamlPair, source: string) {
     key !== null &&
     'commentBefore' in key &&
     typeof key.commentBefore === 'string'
-  if (hasCommentsBefore) {
+  if (hasCommentsBefore || includesDocumentCommentBefore) {
     let includedComment = false
     while (start > 0) {
       const previousLineEnd = start - 1
       const previousLineStart = lineStart(source, previousLineEnd)
       const previousLine = source.slice(previousLineStart, previousLineEnd)
+      if (includesDocumentCommentBefore && previousLine.trim() === '') {
+        start = previousLineStart
+        continue
+      }
       if (/^[ \t]*#/u.test(previousLine)) {
         includedComment = true
         start = previousLineStart
@@ -288,15 +363,22 @@ function fieldSourceRange(pair: YamlPair, source: string) {
 
 function replaceField(
   githubSource: string,
-  githubPair: YamlPair,
-  bodyPair: YamlPair,
-  bodySource: string,
+  githubEntry: FieldValue,
+  bodyEntry: FieldValue,
 ): SourceEdit | undefined {
-  const githubRange = fieldSourceRange(githubPair, githubSource)
-  const bodyRange = fieldSourceRange(bodyPair, bodySource)
+  const githubRange = fieldSourceRange(
+    githubEntry.pair,
+    githubSource,
+    githubEntry.includesDocumentCommentBefore,
+  )
+  const bodyRange = fieldSourceRange(
+    bodyEntry.pair,
+    bodyEntry.source,
+    bodyEntry.includesDocumentCommentBefore,
+  )
   if (githubRange === undefined || bodyRange === undefined) return undefined
   const githubField = githubSource.slice(githubRange.start, githubRange.end)
-  const bodyField = bodySource.slice(bodyRange.start, bodyRange.end)
+  const bodyField = bodyEntry.source.slice(bodyRange.start, bodyRange.end)
   const githubLineEnding = githubField.match(/\r?\n$/u)?.[0]
   const replacement =
     githubLineEnding === undefined || /\r?\n$/u.test(bodyField)
@@ -309,15 +391,71 @@ function replaceField(
   }
 }
 
-function deleteField(source: string, pair: YamlPair): SourceEdit | undefined {
-  const range = fieldSourceRange(pair, source)
+function replaceFieldKeepingGithubValue(
+  githubSource: string,
+  githubEntry: FieldValue,
+  bodyEntry: FieldValue,
+): SourceEdit | undefined {
+  const githubRange = fieldSourceRange(
+    githubEntry.pair,
+    githubSource,
+    githubEntry.includesDocumentCommentBefore,
+  )
+  const bodyRange = fieldSourceRange(
+    bodyEntry.pair,
+    bodyEntry.source,
+    bodyEntry.includesDocumentCommentBefore,
+  )
+  const githubValueRange = nodeRange(githubEntry.pair.value)
+  const bodyValueRange = nodeRange(bodyEntry.pair.value)
+  if (
+    githubRange === undefined ||
+    bodyRange === undefined ||
+    githubValueRange === undefined ||
+    bodyValueRange === undefined
+  )
+    return undefined
+
+  const bodyField = bodyEntry.source.slice(bodyRange.start, bodyRange.end)
+  const bodyValueStart = bodyValueRange[0] - bodyRange.start
+  const bodyValueEnd = bodyValueRange[1] - bodyRange.start
+  const githubValue = githubSource.slice(
+    githubValueRange[0],
+    githubValueRange[1],
+  )
+  const replacement =
+    bodyField.slice(0, bodyValueStart) +
+    githubValue +
+    bodyField.slice(bodyValueEnd)
+  return {
+    start: githubRange.start,
+    end: githubRange.end,
+    replacement,
+  }
+}
+
+function deleteField(
+  source: string,
+  entry: FieldValue,
+): SourceEdit | undefined {
+  const range = fieldSourceRange(
+    entry.pair,
+    source,
+    entry.includesDocumentCommentBefore,
+  )
   if (range === undefined) return undefined
   return { ...range, replacement: '' }
 }
 
-function fieldSource(pair: YamlPair, source: string) {
-  const range = fieldSourceRange(pair, source)
-  return range === undefined ? undefined : source.slice(range.start, range.end)
+function fieldSource(entry: FieldValue) {
+  const range = fieldSourceRange(
+    entry.pair,
+    entry.source,
+    entry.includesDocumentCommentBefore,
+  )
+  return range === undefined
+    ? undefined
+    : entry.source.slice(range.start, range.end)
 }
 
 export function mergeFrontmatter(
@@ -369,11 +507,33 @@ export function mergeFrontmatter(
   let importedTitle: string | undefined
 
   for (const key of keys) {
-    if (key === 'date') continue
     const githubValue = github.get(key)
     const bodyValue = body.get(key)
     const baselineValue = baseline?.get(key)
     const choiceId = key === titleKey ? 'title' : `frontmatter:${key}`
+    if (key === 'date') {
+      const decision = getImportDecision(
+        commentsOnlyValue(githubValue),
+        commentsOnlyValue(bodyValue),
+        commentsOnlyValue(baselineValue),
+        baseline !== undefined,
+        choices[choiceId],
+      )
+      if (decision.side === 'body') {
+        const githubEntry = isFieldValue(githubValue) ? githubValue : undefined
+        const bodyEntry = isFieldValue(bodyValue) ? bodyValue : undefined
+        if (githubEntry !== undefined && bodyEntry !== undefined) {
+          const edit = replaceFieldKeepingGithubValue(
+            githubFrontmatter,
+            githubEntry,
+            bodyEntry,
+          )
+          if (edit === undefined) return undefined
+          edits.push(edit)
+        }
+      }
+      continue
+    }
     const decision = getImportDecision(
       githubValue,
       bodyValue,
@@ -386,6 +546,15 @@ export function mergeFrontmatter(
       const title = unwrap(selected)
       if (decision.side === 'github' && typeof title === 'string')
         importedTitle = title
+      if (decision.side === 'body') {
+        const githubEntry = isFieldValue(githubValue) ? githubValue : undefined
+        const bodyEntry = isFieldValue(bodyValue) ? bodyValue : undefined
+        if (githubEntry !== undefined && bodyEntry !== undefined) {
+          const edit = replaceField(githubFrontmatter, githubEntry, bodyEntry)
+          if (edit === undefined) return undefined
+          edits.push(edit)
+        }
+      }
       continue
     }
     if (decision.side !== 'body') continue
@@ -393,20 +562,15 @@ export function mergeFrontmatter(
     const githubEntry = isFieldValue(githubValue) ? githubValue : undefined
     const bodyEntry = isFieldValue(bodyValue) ? bodyValue : undefined
     if (githubEntry !== undefined && bodyEntry !== undefined) {
-      const edit = replaceField(
-        githubFrontmatter,
-        githubEntry.pair,
-        bodyEntry.pair,
-        bodyEntry.source,
-      )
+      const edit = replaceField(githubFrontmatter, githubEntry, bodyEntry)
       if (edit === undefined) return undefined
       edits.push(edit)
     } else if (githubEntry !== undefined) {
-      const edit = deleteField(githubFrontmatter, githubEntry.pair)
+      const edit = deleteField(githubFrontmatter, githubEntry)
       if (edit === undefined) return undefined
       edits.push(edit)
     } else if (bodyEntry !== undefined) {
-      const added = fieldSource(bodyEntry.pair, bodyEntry.source)
+      const added = fieldSource(bodyEntry)
       if (added === undefined) return undefined
       additions.push(added)
     }

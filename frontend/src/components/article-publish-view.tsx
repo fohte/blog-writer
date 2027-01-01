@@ -102,6 +102,7 @@ export function ArticlePublishView({
   const metadataInvalid = frontmatterIssue !== undefined
   const slugUnavailable = exportTargetState.slugIssue !== undefined
   const pull = response?.pull_request ?? undefined
+  const visiblePreview = pull?.state === 'open' ? preview : undefined
   const publicationAwaitingRefresh = isAwaitingPublishedRefresh(
     publication,
     publicationRefreshPending,
@@ -165,8 +166,9 @@ export function ArticlePublishView({
   const showPrIntroduction =
     !publicationRunning &&
     !pendingImport &&
-    (importCompleted ||
-      (sameOpenPull === undefined && sameMergedPull === undefined))
+    !(importCompleted && !isDifferent) &&
+    sameOpenPull === undefined &&
+    sameMergedPull === undefined
   const showInvalidPublishAction =
     !publicationRunning &&
     remoteStatus !== 'checking' &&
@@ -182,8 +184,7 @@ export function ArticlePublishView({
         (remoteStatus === 'ready' && hasChanges === undefined) ||
         ((remoteStatus === 'checking' || remoteStatus === 'failed') &&
           !initialCheck) ||
-        remoteStatus === 'idle' ||
-        importCompleted)
+        remoteStatus === 'idle')
 
   useEffect(() => {
     if (publishedSlug) setSlugEditing(false)
@@ -297,8 +298,8 @@ export function ArticlePublishView({
                 publication={publication}
                 hasChanges={hasChanges}
                 updatedAt={updatedAt}
-                sameOpenPull={importCompleted ? undefined : sameOpenPull}
-                sameMergedPull={importCompleted ? undefined : sameMergedPull}
+                sameOpenPull={sameOpenPull}
+                sameMergedPull={sameMergedPull}
                 contentOpen={contentOpen}
                 onContentOpenChange={onContentOpenChange}
                 onRetry={onRetry}
@@ -426,18 +427,20 @@ export function ArticlePublishView({
                         : getArticlePublishActionLabel(pullLabel)}
                     </Button>
                   ) : null}
-                  <ArticlePublishPreviewAction preview={preview} />
+                  <ArticlePublishPreviewAction preview={visiblePreview} />
                 </div>
               ) : null}
 
-              {isDifferent && preview?.status === 'ready' ? (
+              {isDifferent &&
+              !importNeedsDecision &&
+              visiblePreview?.status === 'ready' ? (
                 <p className="text-sm leading-relaxed text-muted-foreground-strong">
                   preview と OG 画像は、いま PR に入っている内容です。
                 </p>
               ) : null}
               <ArticlePublishOgpImage
                 onRetry={onPreviewOgpRetry}
-                preview={preview}
+                preview={visiblePreview}
                 state={previewOgpState}
                 onImageLoad={onPreviewOgpImageLoad}
                 onImageError={onPreviewOgpImageError}

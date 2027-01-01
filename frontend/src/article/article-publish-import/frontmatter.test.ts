@@ -5,6 +5,7 @@ import {
   mapEntries,
   mergeFrontmatter,
 } from '#article/article-publish-import/frontmatter'
+import { createArticleFrontmatter } from '#article/export'
 
 describe('mergeFrontmatter', () => {
   it('keeps untouched YAML comments, flow style, and field order', () => {
@@ -54,6 +55,18 @@ describe('mergeFrontmatter', () => {
     })
   })
 
+  it('replaces a document-leading comment with the selected body field', () => {
+    const github = '# A shared fictional note\n\nsummary: A remote summary'
+    const body = '# A local fictional note\n\nsummary: A shared summary'
+    const baseline = '# A shared fictional note\n\nsummary: A shared summary'
+
+    expect(
+      mergeFrontmatter(github, body, baseline, false, {
+        'frontmatter:summary': 'body',
+      }),
+    ).toEqual({ frontmatter: body, title: undefined })
+  })
+
   it('detects a GitHub-only comment change on a field', () => {
     const baseline = mapEntries('summary: A fictional summary # Earlier note')
     const body = mapEntries('summary: A fictional summary # Earlier note')
@@ -99,6 +112,48 @@ describe('mergeFrontmatter', () => {
       title: 'A fictional remote title',
     })
   })
+
+  it.each([
+    {
+      name: 'an inline comment',
+      source:
+        'title: "A fictional remote title" # Keep this title note\ntags: [one, two]',
+      expectedExport:
+        'title: "A fictional remote title" # Keep this title note\ntags: [one, two]',
+      title: 'A fictional remote title',
+    },
+    {
+      name: 'a folded block scalar',
+      source: 'title: >-\n  A fictional remote title\ntags: [one, two]',
+      expectedExport: 'title: "A fictional remote title"\ntags: [one, two]',
+      title: 'A fictional remote title',
+    },
+    {
+      name: 'a literal block scalar',
+      source: 'title: |\n  A fictional remote title\ntags: [one, two]',
+      expectedExport: 'title: "A fictional remote title\\n"\ntags: [one, two]',
+      title: 'A fictional remote title\n',
+    },
+    {
+      name: 'a scalar on the next line',
+      source: 'title:\n  A fictional remote title\ntags: [one, two]',
+      expectedExport: 'title: "A fictional remote title"\ntags: [one, two]',
+      title: 'A fictional remote title',
+    },
+  ])(
+    'exports a valid title after restoring the template from $name',
+    ({ source, expectedExport, title }) => {
+      const merged = mergeFrontmatter(source, '', undefined, true, {})
+
+      expect(
+        createArticleFrontmatter(
+          merged?.frontmatter ?? '',
+          merged?.title ?? title,
+          Date.UTC(2037, 4, 8, 12),
+        ),
+      ).toEqual(expectedExport)
+    },
+  )
 
   it('imports malformed YAML as one selectable frontmatter unit', () => {
     const github = [

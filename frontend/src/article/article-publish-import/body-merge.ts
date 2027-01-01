@@ -17,6 +17,7 @@ export type BodyBlock = {
   trailing: string
   index: number
   source: 'body' | 'github'
+  baselineIndex?: number
 }
 
 type BlockSequence = {
@@ -147,6 +148,36 @@ function findMatches(
   ]
 }
 
+function appendHunk(hunks: BodyHunk[], hunk: BodyHunk) {
+  const replacedCount = hunk.end - hunk.start
+  if (hunk.replacement.length !== replacedCount) {
+    hunks.push(hunk)
+    return
+  }
+
+  if (replacedCount <= 1) {
+    hunks.push({
+      ...hunk,
+      replacement: hunk.replacement.map((block, index) => ({
+        ...block,
+        baselineIndex: hunk.start + index,
+      })),
+    })
+    return
+  }
+
+  for (let index = 0; index < replacedCount; index += 1) {
+    const replacement = hunk.replacement[index]
+    if (replacement === undefined) continue
+    hunks.push({
+      ...hunk,
+      start: hunk.start + index,
+      end: hunk.start + index + 1,
+      replacement: [{ ...replacement, baselineIndex: hunk.start + index }],
+    })
+  }
+}
+
 export function diffSequence(
   baseline: BlockSequence,
   side: BlockSequence,
@@ -161,7 +192,7 @@ export function diffSequence(
   let sideFrom = 0
   for (const match of matches) {
     if (match.baseline > baselineFrom || match.side > sideFrom) {
-      hunks.push({
+      appendHunk(hunks, {
         side: sideName,
         start: baselineFrom,
         end: match.baseline,
@@ -172,7 +203,7 @@ export function diffSequence(
     sideFrom = match.side + 1
   }
   if (baselineFrom < baseline.blocks.length || sideFrom < side.blocks.length) {
-    hunks.push({
+    appendHunk(hunks, {
       side: sideName,
       start: baselineFrom,
       end: baseline.blocks.length,
@@ -229,7 +260,7 @@ function appendMappedBlocks(
     const sideIndex = mapping.get(index)
     const block =
       sideIndex === undefined ? undefined : sequence.blocks[sideIndex]
-    if (block !== undefined) output.push(block)
+    if (block !== undefined) output.push({ ...block, baselineIndex: index })
   }
 }
 
@@ -262,7 +293,7 @@ function regionBlocks(
   return result
 }
 
-export function appendGithubBlocks(
+export function appendBodyBlocks(
   output: BodyBlock[],
   from: number,
   to: number,
@@ -370,8 +401,15 @@ export function joinBlocks(
         previous === undefined
           ? block.index === 0
             ? block.leading
-            : githubSequence.prefix
-          : block.leading || '\n\n'
+            : block.source === 'body'
+              ? bodySequence.prefix
+              : githubSequence.prefix
+          : (previous.source === block.source &&
+                block.index === previous.index + 1) ||
+              (previous.baselineIndex !== undefined &&
+                block.baselineIndex === previous.baselineIndex + 1)
+            ? block.leading
+            : '\n\n'
       return `${leading}${block.content}`
     })
     .join('')
@@ -387,13 +425,11 @@ export function joinBlocks(
 export function selectedRegionBlocks(
   region: MergedRegion,
   choice: ArticlePublishImportChoice | undefined,
-  githubSequence: BlockSequence,
-  githubMapping: Map<number, number>,
 ): BodyBlock[] {
   if (region.conflict)
     return choice === 'body' ? region.bodyBlocks : region.githubBlocks
   if (region.githubHunks.length > 0) return region.githubBlocks
-  return regionBlocks(region, region.bodyHunks, githubSequence, githubMapping)
+  return region.bodyBlocks
 }
 
 function bodyWithMarkdownComments(source: string): string {

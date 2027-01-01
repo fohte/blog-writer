@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { ArticlePublication } from '#article/article-publication'
 import type { ArticlePublishImportChange } from '#article/article-publish-import'
 import sampleOgpImageUrl from '#components/article-publish-ogp-image-fixture.svg?url'
+import { ArticlePublishPage } from '#components/article-publish-page'
 import { ArticlePublishView } from '#components/article-publish-view'
 import type { ExportDestination } from '#lib/article-export-api'
 
@@ -38,6 +39,34 @@ const destinationsWithoutFields = destinations.map((destination) => ({
   frontmatter_fields: [],
 }))
 
+const renderDesktop: NonNullable<Meta<typeof ArticlePublishView>['render']> = (
+  args,
+) => (
+  <ArticlePublishPage
+    articleTitle="A sample article"
+    mobile={false}
+    onBack={() => {}}
+    onRetryDestinations={() => {}}
+    syncStatus="synced"
+  >
+    <ArticlePublishView {...args} />
+  </ArticlePublishPage>
+)
+
+const renderMobile: NonNullable<Meta<typeof ArticlePublishView>['render']> = (
+  args,
+) => (
+  <ArticlePublishPage
+    articleTitle="A sample article"
+    mobile
+    onBack={() => {}}
+    onRetryDestinations={() => {}}
+    syncStatus="synced"
+  >
+    <ArticlePublishView {...args} />
+  </ArticlePublishPage>
+)
+
 const openFile = {
   path: 'posts/sample-entry.md',
   content: '---\ntitle: "Sample entry"\ndate: 2032-04-09\n---\n\nOld body',
@@ -53,6 +82,7 @@ const openFile = {
 
 const meta = {
   component: ArticlePublishView,
+  render: renderDesktop,
   args: {
     destinations: [...destinations],
     selectedDestinationId: 'sample-site',
@@ -96,32 +126,39 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 const githubOnlyImport: ArticlePublishImportChange = {
-  id: 'body:0',
+  id: 'body:github-only',
   label: '本文',
   kind: 'body',
-  githubValue: 'A fictional paragraph updated on GitHub.',
-  bodyValue: 'An earlier fictional paragraph.',
+  githubValue: 'A revised fictional paragraph from GitHub.',
+  bodyValue: 'An earlier fictional paragraph from the shared version.',
   conflict: false,
+}
+
+const bodyOnlyImport: ArticlePublishImportChange = {
+  id: 'body:body-only',
+  label: '本文',
+  kind: 'body',
+  githubValue: undefined,
+  bodyValue: 'A paragraph added only in the article.',
+  conflict: false,
+}
+
+const conflictedParagraph: ArticlePublishImportChange = {
+  id: 'body:conflicted-paragraph',
+  label: '本文',
+  kind: 'body',
+  githubValue: 'A paragraph edited only on the fictional destination.',
+  bodyValue: 'A paragraph edited only in the fictional article.',
+  conflict: true,
 }
 
 const conflictedSummary: ArticlePublishImportChange = {
   id: 'frontmatter:sample-summary',
   label: '説明',
   kind: 'frontmatter',
-  githubValue:
-    '架空の記事の説明を公開先で更新しました。\nこの説明は画面で選ぶ内容を示します。\n一方の内容だけを取り込むと、\nほかの場所で行った変更は残ります。\n候補が長い場合も、\n先頭の行を見比べられます。\n残りの説明も、\n必要なら開いて確認できます。',
-  bodyValue:
-    '本文側で更新した別の架空の説明です。\n説明の候補を見比べて、\n公開先か本文の内容を選びます。\n別々の場所の変更は残ります。\nこの文章は、\n長い候補の表示を確認するために、\n複数行で用意しています。\n架空の説明は続きます。',
+  githubValue: 'A fictional summary edited on GitHub.',
+  bodyValue: 'A different fictional summary edited in the article.',
   conflict: true,
-}
-
-const bodyOnlyImport: ArticlePublishImportChange = {
-  id: 'body:frontmatter:sample-summary',
-  label: '説明',
-  kind: 'frontmatter',
-  githubValue: '前回そろえた架空の説明です。',
-  bodyValue: '本文側だけで変えた架空の説明です。',
-  conflict: false,
 }
 
 export const Different: Story = {
@@ -143,9 +180,9 @@ export const PublishGithub: Story = {
 }
 
 export const PublishGithubBoth: Story = {
-  name: 'both sides changed one field and ask for a choice',
+  name: 'both sides changed one paragraph and ask for a choice',
   args: {
-    importChanges: [conflictedSummary],
+    importChanges: [githubOnlyImport, conflictedParagraph],
     importBodyChanges: [bodyOnlyImport],
     importBodyChanged: true,
     importCanApply: false,
@@ -158,6 +195,7 @@ export const PublishGithubMany: Story = {
   name: 'several frontmatter and body changes need choices',
   args: {
     importChanges: [
+      githubOnlyImport,
       conflictedSummary,
       {
         id: 'frontmatter:sample-tags',
@@ -168,12 +206,12 @@ export const PublishGithubMany: Story = {
         conflict: true,
       },
       {
-        id: 'body:1',
-        label: '本文',
+        id: 'body:code-conflict',
+        label: 'コード',
         kind: 'body',
         githubValue: [
-          '公開先で変えた架空の段落です。',
-          '二行目の補足です。',
+          '```ts',
+          'const version = "github"',
           '三行目の補足です。',
           '四行目の補足です。',
           '五行目の補足です。',
@@ -189,11 +227,11 @@ export const PublishGithubMany: Story = {
           '十五行目の補足です。',
           '十六行目の補足です。',
           '十七行目の補足です。',
-          '十八行目の補足です。',
+          '```',
         ].join('\n'),
         bodyValue: [
-          '本文側で変えた架空の段落です。',
-          '二行目の別の補足です。',
+          '```ts',
+          'const version = "article"',
           '三行目の別の補足です。',
           '四行目の別の補足です。',
           '五行目の別の補足です。',
@@ -209,12 +247,12 @@ export const PublishGithubMany: Story = {
           '十五行目の別の補足です。',
           '十六行目の別の補足です。',
           '十七行目の別の補足です。',
-          '十八行目の別の補足です。',
+          '```',
         ].join('\n'),
         conflict: true,
       },
       {
-        id: 'body:2',
+        id: 'body:deleted-paragraph',
         label: '本文',
         kind: 'body',
         githubValue: undefined,
@@ -224,10 +262,7 @@ export const PublishGithubMany: Story = {
     ],
     importBodyChanges: [bodyOnlyImport],
     importBodyChanged: true,
-    importChoices: {
-      'frontmatter:sample-summary': 'github',
-      'frontmatter:sample-tags': 'body',
-    },
+    importChoices: {},
     importCanApply: false,
     hasGithubImportChanges: true,
   },
@@ -235,12 +270,12 @@ export const PublishGithubMany: Story = {
 }
 
 export const PublishGithubChosen: Story = {
-  name: 'the author selected which side to keep for the conflict',
+  name: 'the author selected which paragraph version to keep',
   args: {
-    importChanges: [conflictedSummary],
+    importChanges: [githubOnlyImport, conflictedParagraph],
     importBodyChanges: [bodyOnlyImport],
     importBodyChanged: true,
-    importChoices: { 'frontmatter:sample-summary': 'github' },
+    importChoices: { 'body:conflicted-paragraph': 'github' },
     importCanApply: true,
     hasGithubImportChanges: true,
   },
@@ -280,25 +315,29 @@ export const PublishReviseGithub: Story = {
     response: {
       ...openFile,
       published: { path: 'posts/sample-entry.md', date: '2032-04-09' },
-      pull_request: { ...openFile.pull_request, state: 'merged' },
+      pull_request: null,
     },
+    preview: undefined,
+    previewOgpState: undefined,
   },
   tags: ['desktop-only'],
 }
 
 export const PublishReviseGithubBoth: Story = {
-  name: 'a published article has a conflict between both sides',
+  name: 'a published article has changes on both sides without a conflict',
   args: {
-    importChanges: [conflictedSummary],
+    importChanges: [githubOnlyImport],
     importBodyChanges: [bodyOnlyImport],
     importBodyChanged: true,
-    importCanApply: false,
+    importCanApply: true,
     hasGithubImportChanges: true,
     response: {
       ...openFile,
       published: { path: 'posts/sample-entry.md', date: '2032-04-09' },
-      pull_request: { ...openFile.pull_request, state: 'merged' },
+      pull_request: null,
     },
+    preview: undefined,
+    previewOgpState: undefined,
   },
   tags: ['desktop-only'],
 }
@@ -309,7 +348,7 @@ export const PublishPrChanged: Story = {
     importChanges: [githubOnlyImport],
     importCanApply: true,
     hasChanges: true,
-    canPublish: false,
+    canPublish: true,
     hasGithubImportChanges: true,
     publicationRequestFailure: {
       kind: 'article_changed',
@@ -324,54 +363,63 @@ export const PublishPrChanged: Story = {
 export const PhonePublishGithub: Story = {
   name: 'the open pull request has a GitHub change to import on an iPhone.',
   args: { ...(PublishGithub.args ?? {}) },
+  render: renderMobile,
   tags: ['mobile-only'],
 }
 
 export const PhonePublishGithubBoth: Story = {
-  name: 'both sides changed one field on an iPhone and ask for a choice.',
+  name: 'both sides changed one paragraph on an iPhone and ask for a choice.',
   args: { ...(PublishGithubBoth.args ?? {}) },
+  render: renderMobile,
   tags: ['mobile-only'],
 }
 
 export const PhonePublishGithubMany: Story = {
   name: 'several changes need choices on an iPhone.',
   args: { ...(PublishGithubMany.args ?? {}) },
+  render: renderMobile,
   tags: ['mobile-only'],
 }
 
 export const PhonePublishGithubChosen: Story = {
   name: 'the selected conflict choice is ready to import on an iPhone.',
   args: { ...(PublishGithubChosen.args ?? {}) },
+  render: renderMobile,
   tags: ['mobile-only'],
 }
 
 export const PhonePublishImported: Story = {
   name: 'the GitHub changes were imported and can be undone on an iPhone.',
   args: { ...(PublishImported.args ?? {}) },
+  render: renderMobile,
   tags: ['mobile-only'],
 }
 
 export const PhonePublishImportedDiff: Story = {
   name: 'the import finished while article changes remain on an iPhone.',
   args: { ...(PublishImportedDiff.args ?? {}) },
+  render: renderMobile,
   tags: ['mobile-only'],
 }
 
 export const PhonePublishReviseGithub: Story = {
   name: 'a published article has a GitHub change to import on an iPhone.',
   args: { ...(PublishReviseGithub.args ?? {}) },
+  render: renderMobile,
   tags: ['mobile-only'],
 }
 
 export const PhonePublishReviseGithubBoth: Story = {
-  name: 'a published article has a conflict between both sides on an iPhone.',
+  name: 'a published article has independent changes on an iPhone.',
   args: { ...(PublishReviseGithubBoth.args ?? {}) },
+  render: renderMobile,
   tags: ['mobile-only'],
 }
 
 export const PhonePublishPrChanged: Story = {
   name: 'publication stops after the pull request changes on an iPhone.',
   args: { ...(PublishPrChanged.args ?? {}) },
+  render: renderMobile,
   tags: ['mobile-only'],
 }
 

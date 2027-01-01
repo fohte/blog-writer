@@ -400,6 +400,29 @@ date: "2026-01-16"`,
       `---\ntitle: 'A "quoted" title with ''apostrophes'''\ndate: '2031-04-07'\n---\n\nArticle body`,
     )
   })
+
+  it('preserves a quoted top-level list item while normalizing frontmatter', () => {
+    expect(
+      prependArticleFrontmatter(
+        'links:\n- url: "https://fictional.example/path"',
+        'Article body',
+      ),
+    ).toEqual(
+      '---\nlinks:\n- url: "https://fictional.example/path"\n---\n\nArticle body',
+    )
+  })
+
+  it('replaces a title template without dropping its inline comment', () => {
+    expect(
+      createArticleFrontmatter(
+        'title: {{ title }} # A fictional editorial note\ndate: {{ date }}',
+        'A fictional title',
+        Date.UTC(2037, 4, 8, 12),
+      ),
+    ).toEqual(
+      'title: "A fictional title" # A fictional editorial note\ndate: "2037-05-08"',
+    )
+  })
 })
 
 describe('getArticleExportTargetState', () => {

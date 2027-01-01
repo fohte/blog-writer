@@ -7,6 +7,10 @@ import {
 
 const fields = [{ key: 'summary', label: '概要' }]
 
+function articleContent(frontmatter: string) {
+  return `---\n${frontmatter}\n---\n\nA fictional paragraph.`
+}
+
 function comparisonState(
   comparison: Awaited<ReturnType<typeof compareArticlePublishImport>>,
   choices: Record<string, ArticlePublishImportChoice | undefined>[] = [{}],
@@ -331,6 +335,287 @@ describe('compareArticlePublishImport', () => {
       ],
     })
   })
+
+  it.each([
+    {
+      name: 'a leading comment separated by a blank line',
+      baselineFrontmatter: 'summary: A fictional summary',
+      bodyFrontmatter: 'summary: A fictional summary',
+      githubFrontmatter:
+        '# A fictional document note\n\nsummary: A fictional summary',
+      titleIsTemplate: false,
+      changes: [
+        {
+          id: 'frontmatter:summary',
+          label: '概要',
+          kind: 'frontmatter',
+          githubValue: 'A fictional summary\n# A fictional document note',
+          bodyValue: 'A fictional summary',
+          conflict: false,
+        },
+      ],
+      importedFrontmatter:
+        '# A fictional document note\n\nsummary: A fictional summary',
+    },
+    {
+      name: 'a title inline comment',
+      baselineFrontmatter: 'title: "A fictional title"',
+      bodyFrontmatter: 'title: "A fictional title"',
+      githubFrontmatter: 'title: "A fictional title" # A fictional title note',
+      titleIsTemplate: true,
+      changes: [
+        {
+          id: 'title',
+          label: 'タイトル',
+          kind: 'title',
+          githubValue: 'A fictional title\n# A fictional title note',
+          bodyValue: 'A fictional title',
+          conflict: false,
+        },
+      ],
+      importedFrontmatter: 'title: {{ title }} # A fictional title note',
+    },
+    {
+      name: 'a comment before the date field',
+      baselineFrontmatter: 'date: "2037-05-08"',
+      bodyFrontmatter: 'date: "2037-05-08"',
+      githubFrontmatter: '# A fictional date note\ndate: "2037-05-08"',
+      titleIsTemplate: false,
+      changes: [
+        {
+          id: 'frontmatter:date',
+          label: 'date',
+          kind: 'frontmatter',
+          githubValue: '# A fictional date note',
+          bodyValue: undefined,
+          conflict: false,
+        },
+      ],
+      importedFrontmatter: '# A fictional date note\ndate: "2037-05-08"',
+    },
+  ])(
+    'reports $name as a GitHub edit',
+    async ({
+      baselineFrontmatter,
+      bodyFrontmatter,
+      githubFrontmatter,
+      titleIsTemplate,
+      changes,
+      importedFrontmatter,
+    }) => {
+      const comparison = await compareArticlePublishImport({
+        baselineContent: articleContent(baselineFrontmatter),
+        bodyContent: articleContent(bodyFrontmatter),
+        githubContent: articleContent(githubFrontmatter),
+        format: 'markdown',
+        fields,
+        title: 'A fictional title',
+        titleIsTemplate,
+      })
+
+      expect(comparisonState(comparison)).toEqual({
+        changes,
+        hasGithubChanges: true,
+        hasBodyChanges: false,
+        bodyChanges: [],
+        canImport: true,
+        unresolvedCount: 0,
+        imports: [
+          {
+            frontmatter: importedFrontmatter,
+            body: 'A fictional paragraph.',
+            title: titleIsTemplate ? 'A fictional title' : undefined,
+          },
+        ],
+      })
+    },
+  )
+
+  it('ignores a date value change when its comments are unchanged', async () => {
+    const baselineFrontmatter = 'date: "2037-05-06"'
+    const bodyFrontmatter = 'date: "2037-05-07"'
+    const githubFrontmatter = 'date: "2037-05-08"'
+    const comparison = await compareArticlePublishImport({
+      baselineContent: articleContent(baselineFrontmatter),
+      bodyContent: articleContent(bodyFrontmatter),
+      githubContent: articleContent(githubFrontmatter),
+      format: 'markdown',
+      fields,
+      title: 'A fictional title',
+      titleIsTemplate: false,
+    })
+
+    expect(comparisonState(comparison)).toEqual({
+      changes: [],
+      hasGithubChanges: false,
+      hasBodyChanges: false,
+      bodyChanges: [],
+      canImport: true,
+      unresolvedCount: 0,
+      imports: [
+        {
+          frontmatter: githubFrontmatter,
+          body: 'A fictional paragraph.',
+          title: undefined,
+        },
+      ],
+    })
+  })
+
+  it('keeps the GitHub date value when importing the article date comment', async () => {
+    const comparison = await compareArticlePublishImport({
+      baselineContent: articleContent('date: "2037-05-06" # A shared note'),
+      bodyContent: articleContent('date: "2037-05-07" # A local note'),
+      githubContent: articleContent('date: "2037-05-08" # A remote note'),
+      format: 'markdown',
+      fields,
+      title: 'A fictional title',
+      titleIsTemplate: false,
+    })
+
+    expect(
+      comparisonState(comparison, [{}, { 'frontmatter:date': 'body' }]),
+    ).toEqual({
+      changes: [
+        {
+          id: 'frontmatter:date',
+          label: 'date',
+          kind: 'frontmatter',
+          githubValue: '# A remote note',
+          bodyValue: '# A local note',
+          conflict: true,
+        },
+      ],
+      hasGithubChanges: true,
+      hasBodyChanges: true,
+      bodyChanges: [
+        {
+          id: 'body:frontmatter:date',
+          label: 'date',
+          kind: 'frontmatter',
+          githubValue: '# A shared note',
+          bodyValue: '# A local note',
+          conflict: true,
+        },
+      ],
+      canImport: false,
+      unresolvedCount: 1,
+      imports: [
+        undefined,
+        {
+          frontmatter: 'date: "2037-05-08" # A local note',
+          body: 'A fictional paragraph.',
+          title: undefined,
+        },
+      ],
+    })
+  })
+
+  it('shows a comment added to a frontmatter list item', async () => {
+    const baselineFrontmatter = 'tags:\n  - shared-tag'
+    const githubFrontmatter = 'tags:\n  - shared-tag # A fictional item note'
+    const comparison = await compareArticlePublishImport({
+      baselineContent: articleContent(baselineFrontmatter),
+      bodyContent: articleContent(baselineFrontmatter),
+      githubContent: articleContent(githubFrontmatter),
+      format: 'markdown',
+      fields,
+      title: 'A fictional title',
+      titleIsTemplate: false,
+    })
+
+    expect(comparisonState(comparison)).toEqual({
+      changes: [
+        {
+          id: 'frontmatter:tags',
+          label: 'tags',
+          kind: 'frontmatter',
+          githubValue: '[\n  "shared-tag"\n]\n# A fictional item note',
+          bodyValue: '[\n  "shared-tag"\n]',
+          conflict: false,
+        },
+      ],
+      hasGithubChanges: true,
+      hasBodyChanges: false,
+      bodyChanges: [],
+      canImport: true,
+      unresolvedCount: 0,
+      imports: [
+        {
+          frontmatter: githubFrontmatter,
+          body: 'A fictional paragraph.',
+          title: undefined,
+        },
+      ],
+    })
+  })
+
+  it.each([
+    {
+      name: 'a flow-style top-level map',
+      baselineFrontmatter: '{summary: "A shared summary"}',
+      bodyFrontmatter: '{summary: "A local summary"}',
+      githubFrontmatter: '{summary: "A remote summary"}',
+    },
+    {
+      name: 'a YAML anchor and alias',
+      baselineFrontmatter:
+        'summary: &shared "A shared summary"\ndetails: *shared',
+      bodyFrontmatter: 'summary: &local "A local summary"\ndetails: *local',
+      githubFrontmatter:
+        'summary: &remote "A remote summary"\ndetails: *remote',
+    },
+  ])(
+    'treats $name as one selectable YAML change',
+    async ({ baselineFrontmatter, bodyFrontmatter, githubFrontmatter }) => {
+      const comparison = await compareArticlePublishImport({
+        baselineContent: articleContent(baselineFrontmatter),
+        bodyContent: articleContent(bodyFrontmatter),
+        githubContent: articleContent(githubFrontmatter),
+        format: 'markdown',
+        fields,
+        title: 'A fictional title',
+        titleIsTemplate: false,
+      })
+
+      expect(
+        comparisonState(comparison, [{}, { 'frontmatter:*': 'body' }]),
+      ).toEqual({
+        changes: [
+          {
+            id: 'frontmatter:*',
+            label: 'YAML',
+            kind: 'frontmatter',
+            githubValue: githubFrontmatter,
+            bodyValue: bodyFrontmatter,
+            conflict: true,
+          },
+        ],
+        hasGithubChanges: true,
+        hasBodyChanges: true,
+        bodyChanges: [
+          {
+            id: 'body:frontmatter:*',
+            label: 'YAML',
+            kind: 'frontmatter',
+            githubValue: baselineFrontmatter,
+            bodyValue: bodyFrontmatter,
+            conflict: true,
+          },
+        ],
+        canImport: false,
+        unresolvedCount: 1,
+        imports: [
+          undefined,
+          {
+            frontmatter: bodyFrontmatter,
+            body: 'A fictional paragraph.',
+            title: undefined,
+          },
+        ],
+      })
+    },
+  )
 
   it('keeps an article-only paragraph when GitHub changed only frontmatter', async () => {
     const comparison = await compareArticlePublishImport({

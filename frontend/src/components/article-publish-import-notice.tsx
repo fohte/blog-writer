@@ -76,15 +76,31 @@ function getChangeDiffLines(
       fieldType === 'list' ? listItems(originalValue) : undefined
     const modifiedList =
       fieldType === 'list' ? listItems(modifiedValue) : undefined
-    const isTagDiff = originalList !== undefined && modifiedList !== undefined
-    const original = originalList?.join('\n') ?? originalValue ?? ''
-    const modified = modifiedList?.join('\n') ?? modifiedValue ?? ''
+    const hasRenderedListComment =
+      originalList !== undefined &&
+      modifiedList !== undefined &&
+      originalList.length === modifiedList.length &&
+      originalList.every((item, index) => item === modifiedList[index]) &&
+      originalValue !== modifiedValue
+    const isTagDiff =
+      originalList !== undefined &&
+      modifiedList !== undefined &&
+      !hasRenderedListComment
+    const original =
+      originalList !== undefined && !hasRenderedListComment
+        ? originalList.join('\n')
+        : (originalValue ?? '')
+    const modified =
+      modifiedList !== undefined && !hasRenderedListComment
+        ? modifiedList.join('\n')
+        : (modifiedValue ?? '')
     return getArticleFileSyncChangedLines(original, modified)
       .filter(
-        (line) =>
-          originalValue !== undefined ||
-          line.kind !== 'removed' ||
-          line.text !== '',
+        ({ kind, text }) =>
+          text !== '' ||
+          (kind === 'removed'
+            ? originalValue !== undefined && originalValue !== ''
+            : modifiedValue !== undefined && modifiedValue !== ''),
       )
       .map((line) => ({
         ...line,
@@ -130,9 +146,10 @@ function ChoiceOption({
   )
 
   const selected = choice === side
+  const muted = choice !== undefined && !selected
   return (
     <div
-      className={`flex flex-col border ${selected ? 'border-foreground bg-card text-foreground' : 'border-border text-muted-foreground-strong'}`}
+      className={`flex flex-col border ${selected ? 'border-foreground bg-card text-foreground' : `border-border ${muted ? 'text-muted-foreground-strong' : 'text-foreground'}`}`}
     >
       <button
         aria-checked={selected}
@@ -157,6 +174,7 @@ function ChoiceOption({
           <Value
             expanded={expanded}
             fieldType={fieldType}
+            muted={muted}
             textRef={valueRef}
             value={value}
           />
@@ -184,13 +202,16 @@ function Value({
   value,
   expanded,
   fieldType,
+  muted,
   textRef,
 }: {
   value: string | undefined
   expanded: boolean
   fieldType?: Props['frontmatterFields'][number]['type'] | undefined
+  muted: boolean
   textRef?: RefObject<HTMLSpanElement | null> | undefined
 }) {
+  const codeBlock = /^\s*(?:```|~~~)/u.test(value ?? '')
   const document =
     fieldType === 'list' && value !== undefined
       ? parseDocument(value)
@@ -202,7 +223,7 @@ function Value({
       <span className="flex flex-wrap gap-1.5 py-0.5">
         {listValue.map((item, index) => (
           <span
-            className="bg-muted px-2 py-1 font-mono text-xs leading-none text-foreground"
+            className={`bg-article-info-tag px-2 py-1 font-mono text-xs leading-none ${muted ? 'text-muted-foreground-strong' : 'text-foreground'}`}
             key={`${item}-${String(index)}`}
           >
             {item}
@@ -214,7 +235,7 @@ function Value({
   return (
     <span
       ref={textRef}
-      className={`${expanded ? '' : 'line-clamp-6'} whitespace-pre-wrap break-words text-sm leading-relaxed ${value === undefined ? 'text-muted-foreground-strong' : ''}`}
+      className={`${expanded ? '' : 'line-clamp-6'} whitespace-pre-wrap break-words text-sm leading-relaxed ${codeBlock ? 'font-mono' : ''} ${muted ? 'text-muted-foreground-strong' : ''}`}
     >
       {value ?? '消しました'}
     </span>
@@ -228,6 +249,7 @@ function ChoiceGroup({
   frontmatterFields,
   onChoose,
   onToggleExpanded,
+  showLabel,
 }: {
   change: ArticlePublishImportChange
   choice: ArticlePublishImportChoice | undefined
@@ -235,6 +257,7 @@ function ChoiceGroup({
   frontmatterFields: Props['frontmatterFields']
   onChoose: Props['onChoose']
   onToggleExpanded: Props['onToggleExpanded']
+  showLabel: boolean
 }) {
   return (
     <div
@@ -242,7 +265,7 @@ function ChoiceGroup({
       className="flex min-w-0 flex-col gap-2"
       role="radiogroup"
     >
-      <h4 className="text-sm font-bold">{change.label}</h4>
+      {showLabel ? <h4 className="text-sm font-bold">{change.label}</h4> : null}
       {(['github', 'body'] as const).map((side) => {
         return (
           <ChoiceOption
@@ -350,7 +373,12 @@ export function ArticlePublishImportNotice({
             GitHub での変更を本文に取り込みました。
           </p>
           {undoAvailable ? (
-            <Button onClick={onUndo} type="button" variant="outline">
+            <Button
+              className="border-muted-foreground-strong"
+              onClick={onUndo}
+              type="button"
+              variant="outline"
+            >
               元に戻す
             </Button>
           ) : null}
@@ -370,8 +398,15 @@ export function ArticlePublishImportNotice({
     )
   }
 
-  const githubDiffLines = getChangeDiffLines(changes, frontmatterFields)
-  const bodyDiffLines = getChangeDiffLines(bodyChanges, frontmatterFields, true)
+  const githubDiffLines = getChangeDiffLines(
+    changes.filter((change) => !change.conflict),
+    frontmatterFields,
+  )
+  const bodyDiffLines = getChangeDiffLines(
+    bodyChanges.filter((change) => !change.conflict),
+    frontmatterFields,
+    true,
+  )
   const conflicts = changes.filter((change) => change.conflict)
   const unresolvedCount = conflicts.filter(
     (change) => choices[change.id] === undefined,
@@ -386,8 +421,13 @@ export function ArticlePublishImportNotice({
         publishedArticle={publishedArticle}
         pull={pull}
       />
-      <ArticlePublishDiffView lines={githubDiffLines} title="GitHub での変更" />
-      {bodyChanged ? (
+      {githubDiffLines.length > 0 ? (
+        <ArticlePublishDiffView
+          lines={githubDiffLines}
+          title="GitHub での変更"
+        />
+      ) : null}
+      {bodyDiffLines.length > 0 ? (
         <ArticlePublishDiffView lines={bodyDiffLines} title="本文での変更" />
       ) : null}
       {conflicts.length > 0 ? (
@@ -405,6 +445,7 @@ export function ArticlePublishImportNotice({
               key={change.id}
               onChoose={onChoose}
               onToggleExpanded={onToggleExpanded}
+              showLabel={conflicts.length > 1}
             />
           ))}
         </div>
@@ -421,7 +462,7 @@ export function ArticlePublishImportNotice({
         </Button>
         {onSkip === undefined ? null : (
           <Button
-            className="h-12 w-full md:h-9 md:w-auto"
+            className="h-12 w-full border-muted-foreground-strong md:h-9 md:w-auto"
             disabled={!canSkip}
             onClick={onSkip}
             type="button"
@@ -434,21 +475,23 @@ export function ArticlePublishImportNotice({
           </Button>
         )}
       </div>
-      {unresolvedCount > 0 ? (
-        <p className="text-xs leading-relaxed text-muted-foreground-strong">
-          あと {String(unresolvedCount)} 件選ぶと、取り込めます。
-        </p>
-      ) : null}
-      {showSkipWarning ? (
+      {unresolvedCount > 0 || showSkipWarning ? (
         <p className="text-sm leading-relaxed text-muted-foreground-strong">
-          {bodyChanged
-            ? publishedArticle
-              ? '取り込むと、どちらの変更も残ります。'
-              : '取り込むと、ほかの変更はどちらも残ります。'
+          {unresolvedCount > 0
+            ? `あと ${String(unresolvedCount)} 件選ぶと、取り込めます。 `
             : null}
-          {skipAction === 'update'
-            ? '取り込まずに更新すると、GitHub での変更は PR から消えます。'
-            : '取り込まずに公開すると、GitHub での変更は消えます。'}
+          {showSkipWarning ? (
+            <>
+              {bodyChanged
+                ? publishedArticle
+                  ? '取り込むと、どちらの変更も残ります。'
+                  : '取り込むと、ほかの変更はどちらも残ります。'
+                : null}
+              {skipAction === 'update'
+                ? '取り込まずに更新すると、GitHub での変更は PR から消えます。'
+                : '取り込まずに公開すると、GitHub での変更は消えます。'}
+            </>
+          ) : null}
         </p>
       ) : null}
     </section>

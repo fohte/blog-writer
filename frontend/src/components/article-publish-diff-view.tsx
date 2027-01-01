@@ -9,6 +9,8 @@ export function ArticlePublishDiffView({
   lines,
   title = '差分',
 }: ArticlePublishDiffViewProps) {
+  if (lines.length === 0) return null
+
   const added = lines.filter(({ kind }) => kind === 'added').length
   const removed = lines.filter(({ kind }) => kind === 'removed').length
 
@@ -32,7 +34,7 @@ export function ArticlePublishDiffView({
             </span>
             {presentation === 'tag' ? (
               <span className="min-w-0 font-mono">
-                <span className="inline-block bg-muted px-2 py-1 text-xs leading-none text-foreground">
+                <span className="inline-block bg-article-info-tag px-2 py-1 text-xs leading-none text-foreground">
                   {text}
                 </span>
               </span>

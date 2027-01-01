@@ -81,6 +81,7 @@ export function prependArticleFrontmatter(
 }
 
 function normalizeFrontmatterLine(line: string): string {
+  if (/^-[ \t]/u.test(line)) return line
   const match =
     /^([^#\s][^:]*:[ \t]*)("(?:\\.|[^"\\])*")([ \t]*(?:#.*)?)$/.exec(line)
   const prefix = match?.[1]
@@ -139,15 +140,17 @@ function replaceFrontmatterTemplateValue(
 ): string {
   return template.replace(
     articleFrontmatterTemplateValuePattern(name),
-    (_match, prefix: string) => `${prefix}${value}`,
+    (_match, prefix: string, suffix: string) => `${prefix}${value}${suffix}`,
   )
 }
 
 function articleFrontmatterTemplateValuePattern(
   name: 'title' | 'date',
 ): RegExp {
+  const suffix =
+    name === 'title' ? String.raw`([ \t]*(?:#.*)?)` : String.raw`([ \t]*)`
   return new RegExp(
-    String.raw`^((?!-[ \t])[^#\s][^:\n]*:[ \t]*)\{\{ ${name} \}\}[ \t]*$`,
+    String.raw`^((?!-[ \t])[^#\s][^:\n]*:[ \t]*)\{\{ ${name} \}\}${suffix}$`,
     'gm',
   )
 }
