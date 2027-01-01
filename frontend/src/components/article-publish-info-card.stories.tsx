@@ -12,9 +12,9 @@ type StoryArgs = {
 }
 
 const fields: Field[] = [
-  { key: 'sample-summary', label: '説明', type: 'text' },
-  { key: 'sample-tags', label: 'タグ', type: 'list' },
-  { key: 'sample-cover', label: '画像', type: 'image' },
+  { key: 'sample-summary', label: 'Summary', type: 'text' },
+  { key: 'sample-tags', label: 'Topics', type: 'list' },
+  { key: 'sample-cover', label: 'Cover', type: 'image' },
 ]
 
 const placeholderImage =
@@ -48,7 +48,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Ready: Story = {
-  name: '記事の説明、タグ、画像を表示しています',
+  name: '記事の情報カードを表示しています',
 }
 
 export const Empty: Story = {
@@ -94,9 +94,9 @@ export const RepeatedFields: Story = {
   args: {
     fields: [
       ...fields,
-      { key: 'sample-subtitle', label: '補足', type: 'text' },
-      { key: 'sample-more-tags', label: '分類', type: 'list' },
-      { key: 'sample-other-image', label: '別画像', type: 'image' },
+      { key: 'sample-subtitle', label: 'Caption', type: 'text' },
+      { key: 'sample-more-tags', label: 'Groups', type: 'list' },
+      { key: 'sample-other-image', label: 'Alternate art', type: 'image' },
     ],
     values: {
       'sample-summary': 'A concise description of this sample article.',

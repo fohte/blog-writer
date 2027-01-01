@@ -15,9 +15,9 @@ const destinations: ExportDestination[] = [
     format: 'markdown',
     frontmatter_template: 'title: {{ title }}\ndate: {{ date }}',
     frontmatter_fields: [
-      { key: 'sample-summary', label: '説明', type: 'text' },
-      { key: 'sample-tags', label: 'タグ', type: 'list' },
-      { key: 'sample-cover', label: '画像', type: 'image' },
+      { key: 'sample-summary', label: 'Summary', type: 'text' },
+      { key: 'sample-tags', label: 'Topics', type: 'list' },
+      { key: 'sample-cover', label: 'Cover', type: 'image' },
     ],
   },
   {

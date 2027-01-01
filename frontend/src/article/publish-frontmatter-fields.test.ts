@@ -6,9 +6,9 @@ import type { ExportDestination } from '#lib/article-export-api'
 type Field = ExportDestination['frontmatter_fields'][number]
 
 const fields: Field[] = [
-  { key: 'sample-summary', label: '説明', type: 'text' },
-  { key: 'sample-tags', label: 'タグ', type: 'list' },
-  { key: 'sample-cover', label: '画像', type: 'image' },
+  { key: 'sample-summary', label: 'Summary', type: 'text' },
+  { key: 'sample-tags', label: 'Topics', type: 'list' },
+  { key: 'sample-cover', label: 'Cover', type: 'image' },
 ]
 
 describe('readPublishFrontmatterFields', () => {
@@ -98,17 +98,17 @@ describe('readPublishFrontmatterFields', () => {
     {
       name: 'a non-text value in a text field',
       source: 'sample-summary: [one, two]\n',
-      expected: { ok: false, issue: { kind: 'text', label: '説明' } },
+      expected: { ok: false, issue: { kind: 'text', label: 'Summary' } },
     },
     {
       name: 'a non-list value in a list field',
       source: 'sample-tags: sample-one\n',
-      expected: { ok: false, issue: { kind: 'list', label: 'タグ' } },
+      expected: { ok: false, issue: { kind: 'list', label: 'Topics' } },
     },
     {
       name: 'a nested list item',
       source: 'sample-tags:\n  - [sample-one]\n',
-      expected: { ok: false, issue: { kind: 'list', label: 'タグ' } },
+      expected: { ok: false, issue: { kind: 'list', label: 'Topics' } },
     },
     {
       name: 'a referenced field value',

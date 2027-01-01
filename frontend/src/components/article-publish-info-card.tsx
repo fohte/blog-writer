@@ -1,3 +1,4 @@
+import { sortFields } from '#article/frontmatter-field-sort'
 import type { FrontmatterFieldValue } from '#article/frontmatter-fields'
 import type { FrontmatterFieldPreview } from '#components/article-info-field-view'
 import type { ExportDestination } from '#lib/article-export-api'
@@ -8,19 +9,6 @@ type Props = {
   fields: FrontmatterField[]
   values: Record<string, FrontmatterFieldValue>
   imagePreviews?: Record<string, FrontmatterFieldPreview | undefined>
-}
-
-const fieldOrder = { text: 0, list: 1, image: 2 } as const
-
-function sortFields(fields: FrontmatterField[]) {
-  return fields
-    .map((field, index) => ({ field, index }))
-    .sort(
-      (left, right) =>
-        fieldOrder[left.field.type] - fieldOrder[right.field.type] ||
-        left.index - right.index,
-    )
-    .map(({ field }) => field)
 }
 
 function textField(field: FrontmatterField, value: FrontmatterFieldValue) {
@@ -136,11 +124,16 @@ export function ArticlePublishInfoCard({
       className={`article-publish-info-card ${images.length === 0 ? 'article-publish-info-card-text-only' : 'article-publish-info-card-with-image'}`}
     >
       {images.length === 0 ? null : (
-        <div className="flex min-w-0 flex-col gap-3.5">
+        <div className="article-publish-info-card-image-column">
           {images.map((field) => (
-            <div className="min-w-0" key={field.key}>
+            <div
+              className="article-publish-info-card-image-field"
+              key={field.key}
+            >
               {images.length > 1 ? (
-                <p className="article-info-field-label">{field.label}</p>
+                <p className="article-info-field-label article-publish-info-card-image-label">
+                  {field.label}
+                </p>
               ) : null}
               {imageField(field, values[field.key], imagePreviews[field.key])}
             </div>

@@ -92,16 +92,6 @@ export function ArticlePublishContainer({
     ({ id }) => id === destinationId,
   )
   const selectedDestinationId = selectedDestination?.id
-  const frontmatterRead = useMemo(() => {
-    const fields = selectedDestination?.frontmatter_fields ?? []
-    return fields.length === 0
-      ? { ok: true as const, values: {} }
-      : readPublishFrontmatterFields(resolvedFrontmatter, fields)
-  }, [resolvedFrontmatter, selectedDestination])
-  const frontmatterIssue = frontmatterRead.ok
-    ? undefined
-    : frontmatterRead.issue
-  const frontmatterValues = frontmatterRead.ok ? frontmatterRead.values : {}
   const destinationUnavailable =
     article.exportDestinationId !== undefined && !savedDestinationExists
   const destinationFormat = selectedDestination?.format
@@ -221,6 +211,25 @@ export function ArticlePublishContainer({
     publishedDate === null || publishedDate === undefined
       ? undefined
       : `date: ${publishedDate}`
+  const frontmatterForView = frontmatterWithLockedDateLine(
+    frontmatter,
+    lockedDateLine,
+  )
+  const resolvedFrontmatterForView = createArticleFrontmatter(
+    frontmatterForView,
+    article.title,
+    frontmatterCreatedAt,
+  )
+  const frontmatterRead = useMemo(() => {
+    const fields = selectedDestination?.frontmatter_fields ?? []
+    return fields.length === 0
+      ? { ok: true as const, values: {} }
+      : readPublishFrontmatterFields(resolvedFrontmatterForView, fields)
+  }, [resolvedFrontmatterForView, selectedDestination])
+  const frontmatterIssue = frontmatterRead.ok
+    ? undefined
+    : frontmatterRead.issue
+  const frontmatterValues = frontmatterRead.ok ? frontmatterRead.values : {}
   const publishedPathMatchesTemplate =
     remote.response?.published !== null &&
     remote.response?.published !== undefined &&
@@ -446,7 +455,7 @@ export function ArticlePublishContainer({
         destinationUnavailable && selectedDestinationId === undefined
       }
       destinations={destinations}
-      frontmatter={frontmatterWithLockedDateLine(frontmatter, lockedDateLine)}
+      frontmatter={frontmatterForView}
       frontmatterValues={frontmatterValues}
       frontmatterIssue={frontmatterIssue}
       lockedDateLine={lockedDateLine}

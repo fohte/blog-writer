@@ -326,7 +326,6 @@ export function ArticlePublishView({
 
               {showDetails ? (
                 <ArticlePublishMetadata
-                  actionBusy={actionBusy}
                   dateUnavailable={dateUnavailable}
                   destinationId={selectedDestinationId}
                   disabled={actionBusy}

@@ -542,7 +542,10 @@ async function waitForPreviewPolling(expectedTimerCount = 1) {
   })
 }
 
-async function renderPublishedDatedArticle() {
+async function renderPublishedDatedArticle(
+  exportFrontmatter = 'title: {{ title }}\ndate: {{ date }}',
+  frontmatterFields: ExportDestination['frontmatter_fields'] = [],
+) {
   const datedDestination: ExportDestination = {
     ...destination,
     path_template: 'posts/{date}-{slug}.md',
@@ -576,18 +579,25 @@ async function renderPublishedDatedArticle() {
       }),
     ),
   )
-  renderPublish(
+  const screen = renderPublish(
     {},
     {
       article: {
         ...article,
-        exportFrontmatter: 'title: {{ title }}\ndate: {{ date }}',
+        exportFrontmatter,
       },
-      destinations: [datedDestination],
+      destinations: [
+        { ...datedDestination, frontmatter_fields: frontmatterFields },
+      ],
     },
   )
   await waitForButton('PR #14 を更新')
-  return { publishedDate }
+  return {
+    publishedDate,
+    updateArticle: (value: Article) => {
+      screen.updateArticle(value)
+    },
+  }
 }
 
 async function waitForText(selector: string, expected: string) {
@@ -709,8 +719,8 @@ describe('ArticlePublishContainer', () => {
     const infoDestination: ExportDestination = {
       ...destination,
       frontmatter_fields: [
-        { key: 'sample-summary', label: '説明', type: 'text' },
-        { key: 'sample-tags', label: 'タグ', type: 'list' },
+        { key: 'sample-summary', label: 'Summary', type: 'text' },
+        { key: 'sample-tags', label: 'Topics', type: 'list' },
       ],
     }
     fileResponses.push(
@@ -755,7 +765,7 @@ describe('ArticlePublishContainer', () => {
     const caretAfterInput = input.selectionStart
     await waitForText(
       '[role="alert"]',
-      '! 「説明」に文字以外の値が入っています。直すと、カードの表示に戻ります。',
+      '! 「Summary」に文字以外の値が入っています。直すと、カードの表示に戻ります。',
     )
 
     expectState(
@@ -819,7 +829,7 @@ describe('ArticlePublishContainer', () => {
     const infoDestination: ExportDestination = {
       ...destination,
       frontmatter_fields: [
-        { key: 'sample-summary', label: '説明', type: 'text' },
+        { key: 'sample-summary', label: 'Summary', type: 'text' },
       ],
     }
     fileResponses.push(response(fileResponse()))
@@ -905,7 +915,7 @@ describe('ArticlePublishContainer', () => {
       ...destination,
       path_template: 'posts/{date}-{slug}.md',
       frontmatter_fields: [
-        { key: 'sample-summary', label: '説明', type: 'text' },
+        { key: 'sample-summary', label: 'Summary', type: 'text' },
       ],
     }
     const invalidDateFrontmatter =
@@ -1923,6 +1933,50 @@ describe('ArticlePublishContainer', () => {
           },
         ],
         destinationButton: { label: '変更', disabled: false },
+      },
+    )
+  })
+
+  it('keeps YAML closed after switching from a destination without fields', async () => {
+    const articleWithoutFrontmatter = { ...article }
+    delete articleWithoutFrontmatter.exportFrontmatter
+    const destinationWithFields: ExportDestination = {
+      ...destination,
+      id: 'alternate-site',
+      repository: 'example/notes',
+      path_template: 'content/{slug}.md',
+      frontmatter_fields: [
+        { key: 'sample-summary', label: 'Summary', type: 'text' },
+      ],
+    }
+    renderPublish(
+      {},
+      {
+        article: articleWithoutFrontmatter,
+        destinations: [destination, destinationWithFields],
+      },
+    )
+    await waitForButton('PR #14 を更新')
+    await clickButton('変更')
+    await act(async () => {
+      await page.getByRole('option', { name: 'alternate-site' }).click()
+    })
+    await waitForReact(() => {
+      if (getFileRequestCount() !== 2)
+        throw new Error('Waiting for the selected destination')
+    })
+
+    expectState(
+      {
+        card: document.querySelector('section[aria-label="記事の情報"]')
+          ?.textContent,
+        textarea: document.querySelector('textarea'),
+        yaml: buttonState('YAML を開く'),
+      },
+      {
+        card: 'Summaryなし',
+        textarea: null,
+        yaml: { label: 'YAML を開く', disabled: false },
       },
     )
   })
@@ -3048,6 +3102,68 @@ describe('ArticlePublishContainer', () => {
         dateNote: 'date は初回の公開日時のまま変えられません。',
         templateNote:
           '{{ title }} は、書き出すときに記事のタイトルに変わります。',
+      },
+    )
+  })
+
+  it('reads the locked visible YAML when the published date is missing', async () => {
+    const { publishedDate, updateArticle } = await renderPublishedDatedArticle(
+      'title: {{ title }}\ndate: {{ date }}\nsample-summary: {{ title }}',
+      [{ key: 'sample-summary', label: 'Summary', type: 'text' }],
+    )
+    updateArticle({
+      ...article,
+      exportFrontmatter: 'title: {{ title }}\nsample-summary: {{ title }}',
+    })
+    await clickButton('YAML を開く')
+    await waitForReact(() => {
+      const textarea = document.querySelector<HTMLTextAreaElement>('textarea')
+      if (
+        textarea === null ||
+        !textarea.value.includes(`date: ${publishedDate}`)
+      ) {
+        throw new Error('Waiting for the published date to appear in YAML')
+      }
+    })
+    const textarea = document.querySelector<HTMLTextAreaElement>('textarea')
+
+    expectState(
+      {
+        card:
+          document.querySelector('section[aria-label="記事の情報"]')
+            ?.textContent ?? null,
+        frontmatter: textarea?.value,
+        issue: [...document.querySelectorAll('[role="alert"]')].map(
+          ({ textContent }) => textContent,
+        ),
+      },
+      {
+        card: 'Sample article',
+        frontmatter: `title: {{ title }}\nsample-summary: {{ title }}\ndate: ${publishedDate}`,
+        issue: [],
+      },
+    )
+  })
+
+  it('reports YAML errors on the locked visible line after duplicate dates are removed', async () => {
+    const { publishedDate } = await renderPublishedDatedArticle(
+      'title: {{ title }}\ndate: 2032-04-09\ndate: 2033-05-10\nsample-summary: Sample summary\nextra: "abc" def',
+      [{ key: 'sample-summary', label: 'Summary', type: 'text' }],
+    )
+    const textarea = document.querySelector<HTMLTextAreaElement>('textarea')
+
+    expectState(
+      {
+        card:
+          document.querySelector('section[aria-label="記事の情報"]')
+            ?.textContent ?? null,
+        frontmatter: textarea?.value,
+        issue: document.querySelector('[role="alert"]')?.textContent,
+      },
+      {
+        card: null,
+        frontmatter: `title: {{ title }}\ndate: ${publishedDate}\nsample-summary: Sample summary\nextra: "abc" def`,
+        issue: '! YAML の 4 行目を読めません。直すと、カードの表示に戻ります。',
       },
     )
   })

@@ -15,6 +15,9 @@ import {
   readFrontmatterFieldValue,
 } from '#article/frontmatter-yaml'
 
+export type { FrontmatterFieldReadError } from '#article/frontmatter-field-reader'
+export { readFrontmatterFields } from '#article/frontmatter-field-reader'
+
 export type FrontmatterFieldType = 'text' | 'list' | 'image'
 export type FrontmatterFieldValue = string | string[] | undefined
 
@@ -66,31 +69,6 @@ function nodeRange(node: unknown): [number, number, number] | undefined {
     typeof range[2] === 'number'
     ? [range[0], range[1], range[2]]
     : undefined
-}
-
-export function readFrontmatterFields(
-  source: string,
-  fields: FrontmatterField[],
-): Result<Record<string, FrontmatterFieldValue>, Error> {
-  const parsed = parseMap(source)
-  if (parsed.isErr()) return err(parsed.error)
-  if (parsed.value === undefined)
-    return ok(Object.fromEntries(fields.map(({ key }) => [key, undefined])))
-
-  const values: Record<string, FrontmatterFieldValue> = {}
-  for (const field of fields) {
-    const pair = findPair(parsed.value.map, field.key)
-    if (pair.isErr()) return err(pair.error)
-    if (
-      pair.value !== undefined &&
-      protectsReferencedFrontmatterValue(parsed.value.map, pair.value)
-    )
-      return err(new Error('別の YAML キーがこの値を参照しています。'))
-    const value = readFrontmatterFieldValue(pair.value?.value, field.type)
-    if (value.isErr()) return err(value.error)
-    values[field.key] = value.value
-  }
-  return ok(values)
 }
 
 function renderString(value: string) {

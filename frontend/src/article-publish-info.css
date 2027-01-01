@@ -6,8 +6,6 @@
 
 .article-publish-metadata {
   gap: 14px;
-  border: 1px solid #2a2a2a;
-  padding: 16px 18px;
 }
 
 .article-publish-info-card-content {
@@ -43,6 +41,7 @@
 .article-publish-info-card-image {
   box-sizing: border-box;
   display: flex;
+  flex: 1;
   min-height: 130px;
   align-items: center;
   justify-content: center;
@@ -51,10 +50,28 @@
 
 .article-publish-info-card-image-empty {
   min-height: 56px;
-  border-bottom: 1px solid #2a2a2a;
+  background: transparent;
   color: #a1a1aa;
   font-size: 12px;
   line-height: 1.7;
+}
+
+.article-publish-info-card-image-column {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.article-publish-info-card-image-field {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.article-publish-info-card-image-label {
+  padding: 12px 14px 0;
 }
 
 .article-publish-info-card-image-preview,
@@ -63,6 +80,7 @@
 }
 
 .article-publish-info-card-image-failure {
+  box-sizing: border-box;
   display: flex;
   width: 100%;
   min-height: 130px;
@@ -76,12 +94,19 @@
 }
 
 .article-publish-metadata-error {
-  border: 1px solid #ef4444;
-  color: #d4d4d8;
+  color: var(--foreground);
   font-size: 12px;
   line-height: 1.7;
-  padding: 12px 14px;
   width: 100%;
+}
+
+.article-publish-frontmatter-input {
+  padding: 9px 11px;
+  line-height: 1.7;
+}
+
+.article-publish-frontmatter-input[aria-invalid='true'] {
+  border-color: #ef4444;
 }
 
 @media (min-width: 48rem) {
@@ -98,18 +123,27 @@
   }
 
   .article-publish-info-card-image-empty {
-    border-right: 1px solid #2a2a2a;
-    border-bottom: 0;
+    min-height: 119px;
   }
 
   .article-publish-info-card-image-preview,
   .article-publish-info-card-image-loading,
   .article-publish-info-card-image-failure {
     height: 119px;
+    min-height: 119px;
   }
 
   .article-publish-info-card-content {
+    justify-content: space-between;
     gap: 12px;
     padding: 14px 16px;
+  }
+
+  .article-publish-info-card-image-column {
+    border-right: 1px solid #2a2a2a;
+  }
+
+  .article-publish-info-card-image-label {
+    padding: 14px 16px 0;
   }
 }

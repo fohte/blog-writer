@@ -50,7 +50,7 @@ export function ArticlePublishFrontmatter({
       <Textarea
         aria-describedby={description.length > 0 ? description : undefined}
         aria-invalid={invalid}
-        className={`min-h-25 w-full resize-y border-border bg-card px-2.5 py-1.5 font-mono text-base leading-relaxed font-normal text-foreground md:text-xs not-focus-visible:aria-invalid:ring-0 ${invalid ? 'border-destructive' : ''}`}
+        className={`article-publish-frontmatter-input min-h-25 w-full resize-y border-border bg-card font-mono text-base font-normal text-foreground md:text-xs not-focus-visible:aria-invalid:ring-0 ${invalid ? 'border-destructive' : ''}`}
         disabled={disabled}
         id={inputId}
         onChange={(event) => {
@@ -76,28 +76,32 @@ export function ArticlePublishFrontmatter({
         rows={4}
         value={frontmatter}
       />
-      {lockedDateLine !== undefined ? (
-        <p className="mt-1 text-xs leading-relaxed font-normal text-muted-foreground-strong">
-          date は初回の公開日時のまま変えられません。
-        </p>
-      ) : null}
-      {hasDateTemplate ? (
-        <p
-          className="text-xs leading-relaxed font-normal text-muted-foreground-strong"
-          id={templateNoteId}
-        >
-          <span className="font-mono">{'{{ title }}'}</span> と{' '}
-          <span className="font-mono">{'{{ date }}'}</span>{' '}
-          は、書き出すときに記事のタイトルと日付に変わります。
-        </p>
-      ) : hasTitleTemplate ? (
-        <p
-          className="text-xs leading-relaxed font-normal text-muted-foreground-strong"
-          id={templateNoteId}
-        >
-          <span className="font-mono">{'{{ title }}'}</span>{' '}
-          は、書き出すときに記事のタイトルに変わります。
-        </p>
+      {lockedDateLine !== undefined || hasTitleTemplate || hasDateTemplate ? (
+        <div className="mt-3.5 flex flex-col gap-3.5">
+          {hasDateTemplate ? (
+            <p
+              className="text-xs leading-relaxed font-normal text-muted-foreground-strong"
+              id={templateNoteId}
+            >
+              <span className="font-mono">{'{{ title }}'}</span> と{' '}
+              <span className="font-mono">{'{{ date }}'}</span>{' '}
+              は、書き出すときに記事のタイトルと日付に変わります。
+            </p>
+          ) : hasTitleTemplate ? (
+            <p
+              className="text-xs leading-relaxed font-normal text-muted-foreground-strong"
+              id={templateNoteId}
+            >
+              <span className="font-mono">{'{{ title }}'}</span>{' '}
+              は、書き出すときに記事のタイトルに変わります。
+            </p>
+          ) : null}
+          {lockedDateLine !== undefined ? (
+            <p className="text-xs leading-relaxed font-normal text-muted-foreground-strong">
+              date は初回の公開日時のまま変えられません。
+            </p>
+          ) : null}
+        </div>
       ) : null}
     </div>
   )

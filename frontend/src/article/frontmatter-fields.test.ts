@@ -148,6 +148,132 @@ describe('readFrontmatterFields', () => {
       ),
     ).toEqual({ error })
   })
+
+  it.each([
+    {
+      name: 'a syntax error at the parser position',
+      source: 'other: okay\nsample-text: "bad\\q"\n',
+      expected: { kind: 'yaml', reason: 'syntax', line: 2 },
+    },
+    {
+      name: 'an unclosed quote at the value start',
+      source: "other: okay\nsample-text: 'unfinished\n",
+      expected: { kind: 'yaml', reason: 'syntax', line: 2 },
+    },
+    {
+      name: 'an unclosed flow list at the value start',
+      source: 'other: okay\nsample-list: [\n  one,\n  two\n',
+      expected: { kind: 'yaml', reason: 'syntax', line: 2 },
+    },
+    {
+      name: 'a duplicate key at its second occurrence',
+      source: 'other: okay\nsample-text: first\nsample-text: second\n',
+      expected: { kind: 'yaml', reason: 'duplicate', line: 3 },
+    },
+    {
+      name: 'a root value at its content start',
+      source: '# note\nhello\n',
+      expected: { kind: 'yaml', reason: 'root', line: 2 },
+    },
+    {
+      name: 'a value referenced by another key',
+      source: '# note\nsample-text: &shared value\nother: *shared\n',
+      expected: { kind: 'yaml', reason: 'referenced-value', line: 2 },
+    },
+    {
+      name: 'a quoted scalar followed by another token',
+      source: `title: 'T'\ndate: 2032-04-09\nsummary: "abc" def\n`,
+      expected: { kind: 'yaml', reason: 'syntax', line: 3 },
+    },
+    {
+      name: 'tab indentation',
+      source: `title: 'T'\ndate: 2032-04-09\nsummary: body\n\tkey: value\n`,
+      expected: { kind: 'yaml', reason: 'syntax', line: 4 },
+    },
+    {
+      name: 'an over-indented key',
+      source: `title: 'T'\ndate: 2032-04-09\nsummary: 'body'\n    extra: value\n`,
+      expected: { kind: 'yaml', reason: 'syntax', line: 4 },
+    },
+    {
+      name: 'a list item with inconsistent indentation',
+      source: `title: 'T'\ndate: 2032-04-09\ntags:\n  - a\n - b\n`,
+      expected: { kind: 'yaml', reason: 'syntax', line: 5 },
+    },
+    {
+      name: 'a second document start marker',
+      source: `title: 'T'\ndate: 2032-04-09\n---\n`,
+      expected: { kind: 'yaml', reason: 'syntax', line: 3 },
+    },
+    {
+      name: 'a sequence after a leading blank line',
+      source: `\n- a\n`,
+      expected: { kind: 'yaml', reason: 'root', line: 2 },
+    },
+    {
+      name: 'a tilde root value',
+      source: '~\n',
+      expected: { kind: 'yaml', reason: 'root', line: 1 },
+    },
+    {
+      name: 'a null root value',
+      source: 'null\n',
+      expected: { kind: 'yaml', reason: 'root', line: 1 },
+    },
+  ])('returns structured details for $name', ({ source, expected }) => {
+    expect(
+      readFrontmatterFields(source, [textField]).match(
+        () => ({ kind: 'ok' }),
+        (error) =>
+          error.kind === 'yaml'
+            ? { kind: error.kind, reason: error.reason, line: error.line }
+            : { kind: error.kind, key: error.key, line: error.line },
+      ),
+    ).toEqual(expected)
+  })
+
+  it.each([
+    {
+      name: 'text field value',
+      field: textField,
+      source: 'other: okay\nsample-text: [one]\n',
+      expected: {
+        kind: 'field-type',
+        key: 'sample-text',
+        fieldType: 'text',
+        line: 2,
+      },
+    },
+    {
+      name: 'list field value',
+      field: listField,
+      source: 'other: okay\nsample-list: one\n',
+      expected: {
+        kind: 'field-type',
+        key: 'sample-list',
+        fieldType: 'list',
+        line: 2,
+      },
+    },
+  ])(
+    'returns structured details for a mismatched $name',
+    ({ field, source, expected }) => {
+      expect(
+        readFrontmatterFields(source, [field]).match(
+          () => ({ kind: 'ok' }),
+          (error) =>
+            error.kind === 'field-type'
+              ? {
+                  kind: error.kind,
+                  key: error.key,
+                  fieldType: error.fieldType,
+                  line: error.line,
+                }
+              : { kind: error.kind, reason: error.reason, line: error.line },
+        ),
+      ).toEqual(expected)
+    },
+  )
 })
 
 describe('updateFrontmatterField', () => {

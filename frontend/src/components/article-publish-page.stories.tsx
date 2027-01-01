@@ -14,7 +14,7 @@ const destinations: ExportDestination[] = [
     format: 'markdown',
     frontmatter_template: 'title: {{ title }}',
     frontmatter_fields: [
-      { key: 'sample-summary', label: '説明', type: 'text' },
+      { key: 'sample-summary', label: 'Summary', type: 'text' },
     ],
   },
 ]

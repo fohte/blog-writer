@@ -19,7 +19,6 @@ type Props = {
   lockedDateLine?: string | undefined
   dateUnavailable: boolean
   disabled?: boolean | undefined
-  actionBusy?: boolean | undefined
   initialYamlOpen?: boolean | undefined
   onChange: (frontmatter: string) => void
   onBackToArticle: () => void
@@ -43,15 +42,13 @@ export function ArticlePublishMetadata({
   lockedDateLine,
   dateUnavailable,
   disabled = false,
-  actionBusy = false,
   initialYamlOpen,
   onChange,
   onBackToArticle,
 }: Props) {
   const errorId = useId()
   const [yamlOpen, setYamlOpen] = useState(
-    initialYamlOpen ??
-      (fields.length === 0 || issue !== undefined || dateUnavailable),
+    initialYamlOpen ?? (issue !== undefined || dateUnavailable),
   )
   const previousIssue = useRef(issue !== undefined)
   const previousDateUnavailable = useRef(dateUnavailable)
@@ -82,8 +79,8 @@ export function ArticlePublishMetadata({
   }, [dateUnavailable, issue])
 
   useEffect(() => {
-    if (actionBusy) setYamlOpen(false)
-  }, [actionBusy])
+    if (disabled) setYamlOpen(false)
+  }, [disabled])
 
   const showIssue = issue !== undefined
   const showCard = hasFields && !showIssue
@@ -99,10 +96,10 @@ export function ArticlePublishMetadata({
         />
       ) : null}
       {hasFields && !showIssue ? (
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+        <div className="flex flex-wrap items-center gap-x-4.5 gap-y-1.5 text-xs">
           <button
-            className="text-muted-foreground-strong underline underline-offset-4 disabled:cursor-not-allowed disabled:text-muted-foreground-faint disabled:no-underline"
-            disabled={disabled || actionBusy}
+            className="text-muted-foreground-strong underline underline-offset-3 disabled:cursor-not-allowed disabled:text-muted-foreground-faint disabled:no-underline"
+            disabled={disabled}
             onClick={onBackToArticle}
             type="button"
           >
@@ -110,8 +107,8 @@ export function ArticlePublishMetadata({
           </button>
           <button
             aria-expanded={yamlOpen}
-            className="text-muted-foreground-strong underline underline-offset-4 disabled:cursor-not-allowed disabled:text-muted-foreground-faint disabled:no-underline"
-            disabled={disabled || actionBusy}
+            className="text-muted-foreground-strong underline underline-offset-3 disabled:cursor-not-allowed disabled:text-muted-foreground-faint disabled:no-underline"
+            disabled={disabled}
             onClick={() => {
               setYamlOpen((open) => !open)
             }}
@@ -123,7 +120,7 @@ export function ArticlePublishMetadata({
       ) : null}
       {showTextarea ? (
         <ArticlePublishFrontmatter
-          disabled={disabled || actionBusy}
+          disabled={disabled}
           frontmatter={frontmatter}
           invalid={showIssue || dateUnavailable}
           errorId={showIssue || dateUnavailable ? errorId : undefined}
@@ -135,7 +132,7 @@ export function ArticlePublishMetadata({
       {showIssue ? (
         <p
           aria-live="assertive"
-          className="article-publish-metadata-error border-destructive"
+          className="article-publish-metadata-error"
           id={errorId}
           role="alert"
         >
