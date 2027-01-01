@@ -459,7 +459,7 @@ describe('article list', () => {
     })
   })
 
-  it('asks the server for body matches without opening documents, and again after an article or an offline spell', async () => {
+  it('searches without opening documents, online and offline, and asks again after an article or an offline spell', async () => {
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
     const setOnline = (value: boolean) => {
       online.mockReturnValue(value)
@@ -499,8 +499,10 @@ describe('article list', () => {
     })
     await waitForSearches(2)
 
+    const openedBeforeOffline = openedIds.length
     setOnline(false)
     const offlineTitles = readList().titles
+    const openedWhileOffline = openedIds.slice(openedBeforeOffline)
     setOnline(true)
     await waitForSearches(3)
 
@@ -508,11 +510,13 @@ describe('article list', () => {
     const readResult = () => ({
       openedWhileSearching,
       offlineTitles,
+      openedWhileOffline,
       searches,
     })
     expect(readResult()).toEqual({
       openedWhileSearching: [],
       offlineTitles: [OLDER_TITLE],
+      openedWhileOffline: [],
       searches: [query, query, query],
     })
   })

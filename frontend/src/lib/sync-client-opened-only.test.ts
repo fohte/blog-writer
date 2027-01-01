@@ -2,10 +2,12 @@ import { errAsync, okAsync } from 'neverthrow'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
 
+import { removeEvidence } from '#article/evidence'
 import {
   addMemo,
   getMoveConflicts,
   moveBlock,
+  pruneEvidence,
   resolveMoveConflict,
   setBody,
 } from '#article/index'
@@ -326,6 +328,24 @@ describe('reading the copies on this device', () => {
     expect(readBodies()).toEqual(['A paragraph about beans.', ''])
   })
 
+  it('reads an article open in this tab as it is now', async () => {
+    const client = createClient()
+    await start(client)
+    const doc = client.openDocument('received')._unsafeUnwrap()
+    await Promise.resolve()
+    setBody(doc, 'A paragraph about peas.')
+
+    const readResult = () => ({
+      body: client.readArticleBody('received'),
+      reads,
+    })
+
+    expect(readResult()).toEqual({
+      body: 'A paragraph about peas.',
+      reads: [],
+    })
+  })
+
   it('has no counts for an article that could not be fetched', async () => {
     const client = createClient()
     await start(client)
@@ -444,5 +464,58 @@ describe('the edit time of an article with a block move record', () => {
 
     expect(readUpdatedAt()).toEqual([undefined, NOW])
     for (const source of [baseline, mover, other]) source.destroy()
+  })
+})
+
+describe('the edit time of an article with evidence', () => {
+  beforeEach(() => {
+    storeIndex('evidenced')
+    markUnsent('evidenced')
+    databases.set(
+      'evidenced',
+      encode((doc) => {
+        setBody(doc, 'A paragraph about compost.')
+        const body = doc.getText('body')
+        const position = (index: number): unknown =>
+          Y.relativePositionToJSON(
+            Y.createRelativePositionFromTypeIndex(body, index),
+          )
+        // Its source is gone, so pruning drops it.
+        doc.getMap('evidence').set(
+          'evidence',
+          new Y.Map<unknown>([
+            ['from', position(0)],
+            ['to', position(11)],
+            ['sourceId', 'removed-source'],
+            ['verdict', 'supported'],
+          ]),
+        )
+      }),
+    )
+  })
+
+  it.each<[string, (doc: Y.Doc) => void, number | undefined]>([
+    ['is left alone when stale evidence is pruned', pruneEvidence, undefined],
+    [
+      'moves when the writer removes evidence',
+      (doc) => {
+        removeEvidence(doc, 'evidence')
+      },
+      NOW,
+    ],
+  ])('%s', async (_name, remove, updatedAt) => {
+    const client = createClient()
+    await start(client)
+    const doc = client.openDocument('evidenced')._unsafeUnwrap()
+    await Promise.resolve()
+
+    remove(doc)
+
+    const readResult = () => ({
+      evidence: doc.getMap('evidence').size,
+      updatedAt: client.listArticles()[0]?.updatedAt,
+    })
+
+    expect(readResult()).toEqual({ evidence: 0, updatedAt })
   })
 })
