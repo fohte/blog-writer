@@ -25,8 +25,9 @@ const settle = (document: SyncDocument) =>
   })
 
 /**
- * Waits for the server's state, or the local one while unreachable, and returns
- * a function writing it into a new document.
+ * Returns a writer copying the source's content, without research, proposals or
+ * sharing history, into a new document. Waits until the source settles, and errs
+ * if it is not synced and this device holds nothing of it.
  */
 export const prepareArticleCopy = (id: string, source: SyncDocument) =>
   ResultAsync.fromSafePromise(settle(source)).andThen(() => {

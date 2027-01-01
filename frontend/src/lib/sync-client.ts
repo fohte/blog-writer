@@ -314,9 +314,7 @@ class SyncClient implements SyncClientApi {
   /** Undefined while content is still loading or arriving from the server, because reading it then would miss part of the article. */
   private loadedDocument(id: string) {
     const document = this.documents.get(id)
-    if (document?.persistence.synced !== true || document.status === 'syncing')
-      return undefined
-    return document
+    return document?.settled === true ? document : undefined
   }
 
   getError() {
