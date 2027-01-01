@@ -147,6 +147,8 @@ function readScreen() {
       null,
     alert: main?.querySelector('[role="alert"] p')?.textContent ?? null,
     body: main?.querySelector('.cm-content')?.textContent ?? null,
+    menu: host.querySelector('[aria-label="記事の操作"]') !== null,
+    memoField: host.querySelector('#new-memo') !== null,
   }
 }
 
@@ -157,6 +159,8 @@ const blank = {
   offline: null,
   alert: null,
   body: null,
+  menu: false,
+  memoField: false,
 }
 const loading = { ...blank, heading: article.title, loading: true }
 const failed = {
@@ -174,6 +178,8 @@ const editor = (body: string) => ({
   ...blank,
   titleField: article.title,
   body,
+  menu: true,
+  memoField: true,
 })
 
 beforeEach(async () => {
@@ -264,6 +270,24 @@ describe('opening an article that is not on this device', () => {
     })
 
     expect(readOutput()).toEqual({ connections: 2, screen: loading })
+  })
+
+  it.each([
+    ['still connecting', false],
+    ['open', true],
+  ])('keeps a connection that is %s', (_name, connected) => {
+    client.openDocument(article.id)
+    const connection = provider(article.id)
+    connection.wsconnected = connected
+    connection.wsconnecting = !connected
+    openArticle()
+
+    const readOutput = () => ({
+      connections: connectionCount(article.id),
+      screen: readScreen(),
+    })
+
+    expect(readOutput()).toEqual({ connections: 1, screen: loading })
   })
 
   it('loads once back online', () => {
