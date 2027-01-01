@@ -124,7 +124,7 @@ pub(crate) struct ArticleReadError {
     pub source: SyncError,
 }
 
-/// Locks the cache after bringing the index and every listed article up to date.
+/// Returns the locked cache, with the index and every listed article brought up to date.
 async fn refreshed_cache(
     sync: &SyncService,
 ) -> Result<MutexGuard<'_, ArticleCache>, ArticleReadError> {

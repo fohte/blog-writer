@@ -1531,7 +1531,7 @@
           },
           "proposal_count": {
             "type": "integer",
-            "description": "Pending suggestions for the body, title, and slug.",
+            "description": "Suggestions the editor would offer: pending body, title, and slug suggestions that still\napply and change something.",
             "minimum": 0
           },
           "slug_only_proposal_count": {

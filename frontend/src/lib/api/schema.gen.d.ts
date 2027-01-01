@@ -333,7 +333,10 @@ export interface components {
       id: string
       /** @description Memos that are not dismissed. */
       memo_count: number
-      /** @description Pending suggestions for the body, title, and slug. */
+      /**
+       * @description Suggestions the editor would offer: pending body, title, and slug suggestions that still
+       *     apply and change something.
+       */
       proposal_count: number
       /** @description The part of `proposal_count` that disappears while the slug is locked. */
       slug_only_proposal_count: number

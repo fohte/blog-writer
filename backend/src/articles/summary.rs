@@ -17,7 +17,8 @@ pub(super) struct ArticleCounts {
     /// Memos that are not dismissed.
     pub memo_count: usize,
     pub body_is_empty: bool,
-    /// Pending suggestions for the body, title, and slug.
+    /// Suggestions the editor would offer: pending body, title, and slug suggestions that still
+    /// apply and change something.
     pub proposal_count: usize,
     /// The part of `proposal_count` that disappears while the slug is locked.
     pub slug_only_proposal_count: usize,
@@ -38,7 +39,7 @@ pub(super) struct ArticleContent {
 
 impl ArticleContent {
     pub(super) fn read(doc: &Doc) -> Self {
-        // A position in an empty body refers to the root type, which has to exist to be resolved.
+        // An empty body may have no root type yet, but suggestions can still insert into it.
         let body = doc.get_or_insert_text("body");
         let transaction = doc.transact();
         let text = body.get_string(&transaction);

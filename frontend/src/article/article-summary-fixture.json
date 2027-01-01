@@ -93,6 +93,24 @@
         "from": { "item": { "client": 2, "clock": 9 }, "assoc": 0 },
         "to": { "item": { "client": 2, "clock": 8 }, "assoc": -1 }
       },
+      "second-insertion-at-start": {
+        "original": "",
+        "replacement": "まさに",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "item": { "client": 2, "clock": 9 }, "assoc": 0 },
+        "to": { "item": { "client": 2, "clock": 8 }, "assoc": -1 }
+      },
+      "insertion-at-body-start": {
+        "original": "",
+        "replacement": "前置き。",
+        "note": "A reason.",
+        "status": "pending",
+        "createdAt": "2027-01-01T00:00:00.000Z",
+        "from": { "tname": "body", "assoc": -1 },
+        "to": { "tname": "body", "assoc": -1 }
+      },
       "covering-the-insertion": {
         "original": "です",
         "replacement": "だ",
