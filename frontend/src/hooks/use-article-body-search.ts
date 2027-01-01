@@ -12,7 +12,9 @@ const SEARCH_DELAY_MS = 300
 
 /**
  * Asks the server which articles match `query`. Pass `undefined` while there is
- * nothing to ask. Passing a query again later asks again.
+ * nothing to ask. `search` stays `searching` until the answer for the current
+ * query arrives, including while it is `undefined`. Passing a query again later
+ * asks again.
  */
 export function useArticleBodySearch(query: string | undefined) {
   const [response, setResponse] = useState<{

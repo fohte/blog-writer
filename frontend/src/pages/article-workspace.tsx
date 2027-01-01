@@ -71,6 +71,7 @@ export function ArticleWorkspace({
   const editorShown = article !== undefined && client !== undefined
   const serverQuery = searchQuery.trim()
   // Dropping the query while an article is open makes the return to the list search again.
+  // shortcut: right after reconnecting, the search can run before offline edits reach the server, search again once they are synced if writers miss matches.
   const bodySearch = useArticleBodySearch(
     editorShown || !online || serverQuery === '' ? undefined : serverQuery,
   )
