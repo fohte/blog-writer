@@ -39,6 +39,12 @@ export const markUnsent = (articleId: string) => {
 
 export const isOnDevice = (articleId: string) => readRecord(articleId) !== null
 
+// What this tab received has no record until the server confirms it.
+export const isAvailableLocally = (
+  articleId: string,
+  syncedAt: number | undefined,
+) => syncedAt !== undefined || isOnDevice(articleId)
+
 /**
  * Records the edits made to the article and returns the save check for its
  * connections. Call before connecting waits on `persistence`, so that a stored

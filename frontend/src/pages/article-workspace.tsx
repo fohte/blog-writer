@@ -8,7 +8,7 @@ import type { ArticlePulls } from '#hooks/use-article-pulls'
 import { useOnline } from '#hooks/use-online'
 import type { ArticleSortOrder } from '#lib/select-articles'
 import type { Article, SyncClientApi, SyncState } from '#lib/sync-client'
-import { isOnDevice } from '#lib/sync-client-local-article'
+import { isAvailableLocally } from '#lib/sync-client-local-article'
 import type { DuplicateFailure } from '#lib/use-sync-client'
 import { ArticleEditorPage } from '#pages/article-editor-page'
 
@@ -128,8 +128,7 @@ export function ArticleWorkspace({
       onSortOrderChange={setSortOrder}
       offline={!online}
       isArticleOnDevice={(id) =>
-        // What this tab received has no record until the server confirms it.
-        isOnDevice(id) || client?.getSyncedAt(id) !== undefined
+        isAvailableLocally(id, client?.getSyncedAt(id))
       }
       readArticleBody={(id) =>
         client?.openDocument(id).map(readBody).unwrapOr('') ?? ''

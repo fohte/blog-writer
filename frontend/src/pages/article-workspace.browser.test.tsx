@@ -10,6 +10,7 @@ import * as Y from 'yjs'
 import type { ArticlePublication } from '#article/article-publication'
 import { setBody } from '#article/index'
 import type { Article, SyncClientApi } from '#lib/sync-client'
+import { markUnsent } from '#lib/sync-client-local-article'
 import {
   ArticleWorkspace,
   type ArticleWorkspaceProps,
@@ -38,6 +39,7 @@ let host: HTMLDivElement
 let root: Root
 let olderDoc: Y.Doc
 let newerDoc: Y.Doc
+let syncedAt: Record<string, number>
 let setExternalPublication: (value: ArticlePublication | undefined) => void
 
 function makePublication(
@@ -101,7 +103,7 @@ function renderWorkspace(
     listArticles: () => articles,
     getArticleSummary: () => undefined,
     getStatus: () => 'synced',
-    getSyncedAt: () => undefined,
+    getSyncedAt: (id) => syncedAt[id],
     getError: () => undefined,
     requiresAuthentication: () => false,
     subscribe: () => () => {},
@@ -188,6 +190,7 @@ beforeEach(async () => {
   root = createRoot(host)
   olderDoc = new Y.Doc()
   newerDoc = new Y.Doc()
+  syncedAt = {}
   setBody(olderDoc, 'A paragraph about compost.\n')
   setBody(newerDoc, 'A paragraph about beans.\n')
 })
@@ -199,6 +202,7 @@ afterEach(() => {
   host.remove()
   olderDoc.destroy()
   newerDoc.destroy()
+  localStorage.clear()
   vi.unstubAllGlobals()
 })
 
@@ -636,5 +640,34 @@ describe('article duplication status', () => {
       onArticle: { alert: null, progress: [] },
       after: onList,
     })
+  })
+})
+
+describe('article list while offline', () => {
+  it.each<[string, () => void, boolean]>([
+    [
+      'recorded on this device',
+      () => {
+        markUnsent(olderArticle.id)
+      },
+      true,
+    ],
+    [
+      'received by this tab but not recorded yet',
+      () => {
+        syncedAt = { [olderArticle.id]: Date.UTC(2026, 0, 2) }
+      },
+      true,
+    ],
+    ['neither recorded nor received', () => {}, false],
+  ])('decides whether an article %s opens', (_name, arrange, opens) => {
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    arrange()
+    renderWorkspace([olderArticle])
+
+    const row = host.querySelector<HTMLButtonElement>('main li button')
+    onLine.mockRestore()
+
+    expect(row?.disabled).toBe(!opens)
   })
 })
