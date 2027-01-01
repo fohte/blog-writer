@@ -288,3 +288,44 @@ export function publishArticle(
     'PR を作成できませんでした',
   )
 }
+
+export function startArticlePublication(
+  fetcher: typeof fetch,
+  destinationId: string,
+  articleId: string,
+  payload: { slug: string; published_at: string; sha: string },
+) {
+  return ResultAsync.fromPromise(
+    fetcher(
+      `/api/export/${encodeURIComponent(destinationId)}/articles/${encodeURIComponent(articleId)}/publication`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+    ),
+    (cause) => new ExportApiError('公開を開始できませんでした。', 0, { cause }),
+  ).andThen((response) => {
+    if (response.status === 202) return okAsync(undefined)
+    return ResultAsync.fromPromise(
+      response.json() as Promise<unknown>,
+      (cause) =>
+        new ExportApiError('公開を開始できませんでした。', response.status, {
+          cause,
+        }),
+    ).andThen((value) => {
+      const message =
+        isRecord(value) && typeof value['error'] === 'string'
+          ? value['error']
+          : `HTTP ${String(response.status)}`
+      return errAsync(
+        response.status === 409
+          ? new ExportConflictError()
+          : new ExportApiError(
+              `公開を開始できませんでした: ${message}`,
+              response.status,
+            ),
+      )
+    })
+  })
+}

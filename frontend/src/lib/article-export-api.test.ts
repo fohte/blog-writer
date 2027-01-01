@@ -9,6 +9,7 @@ import {
   getExportDestinations,
   getFrontmatterFieldImages,
   publishArticle,
+  startArticlePublication,
 } from '#lib/article-export-api'
 
 const destination = {
@@ -196,6 +197,79 @@ describe('getFrontmatterFieldImages', () => {
 })
 
 describe('article export requests', () => {
+  it('starts publication without reading a response body', async () => {
+    const fetcher = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response(null, { status: 202 })),
+    )
+    const result = await startArticlePublication(
+      fetcher,
+      'sample-site',
+      'sample-article',
+      {
+        slug: 'sample-entry',
+        published_at: '2032-04-09T05:16:00+09:00',
+        sha: 'fictional-file-sha',
+      },
+    ).match(
+      () => ({ result: 'ok' }),
+      (error) => ({ result: 'error', status: error.status }),
+    )
+
+    function readOutput() {
+      return { calls: fetcher.mock.calls, result }
+    }
+
+    expect(readOutput()).toEqual({
+      calls: [
+        [
+          '/api/export/sample-site/articles/sample-article/publication',
+          {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              slug: 'sample-entry',
+              published_at: '2032-04-09T05:16:00+09:00',
+              sha: 'fictional-file-sha',
+            }),
+          },
+        ],
+      ],
+      result: { result: 'ok' },
+    })
+  })
+
+  it.each([
+    ['invalid request', 400, false, 400],
+    ['already running', 423, false, 423],
+    ['server failure', 500, false, 500],
+    ['changed file', 409, true, 409],
+  ])(
+    'retains the %s status',
+    async (_name, status, conflict, expectedStatus) => {
+      const result = await startArticlePublication(
+        () =>
+          Promise.resolve(
+            Response.json({ error: 'request failed' }, { status }),
+          ),
+        'sample-site',
+        'sample-article',
+        {
+          slug: 'sample-entry',
+          published_at: '2032-04-09T05:16:00+09:00',
+          sha: 'fictional-file-sha',
+        },
+      ).match(
+        () => ({ conflict: false, status: null }),
+        (error) => ({
+          conflict: error instanceof ExportConflictError,
+          status: error.status,
+        }),
+      )
+
+      expect(result).toEqual({ conflict, status: expectedStatus })
+    },
+  )
+
   it('keeps the HTTP status when an error response is not JSON', async () => {
     const actual = await getExportArticleFile(
       () =>

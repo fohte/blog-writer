@@ -2,6 +2,7 @@ import { err, ok, okAsync, Result, ResultAsync } from 'neverthrow'
 import { v7 } from 'uuid'
 import * as Y from 'yjs'
 
+import { type ArticlePublication } from '#article/article-publication'
 import { readBody } from '#article/body'
 import { DEFAULT_ARTICLE_TITLE } from '#article/constants'
 import { listMemos } from '#article/memos'
@@ -50,6 +51,7 @@ export type Article = {
   exportDestinationId?: string
   exportSlug?: string
   exportFrontmatter?: string
+  publication?: ArticlePublication
 }
 
 export type TrashedArticle = Article & { trashedAt: number }

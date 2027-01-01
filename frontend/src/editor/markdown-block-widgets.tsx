@@ -34,17 +34,16 @@ import {
 import {
   childNodes,
   hasMarkdownTablePreview,
-  imageData,
   type MarkdownSyntaxNode,
   mermaidCodeText,
   selectionTouches,
 } from '#editor/markdown-block-widget-utils'
+import { createMarkdownImageCaptionBlockWidget } from '#editor/markdown-image-caption-block-widget'
 import {
   markdownImageCaptionEffect,
   markdownImageCaptionStateField,
 } from '#editor/markdown-image-caption-state'
 import {
-  createMarkdownImageCaptionWidget,
   rememberMarkdownImageCaptionBodyMouseDown,
   syncMarkdownImageCaptionInput,
 } from '#editor/markdown-image-caption-widget'
@@ -200,55 +199,19 @@ function buildBlockWidgetDecorations(
     }
 
     if (cursor.name === 'Image') {
-      const image = imageData(state, cursor.node)
-      const occurrence = image ? (imageOccurrences.get(image.src) ?? 0) : 0
-      if (image) imageOccurrences.set(image.src, occurrence + 1)
-      const insideImageGrid = image
-        ? mdxWidgets.imageGridRanges.some(
-            (grid) => image.from > grid.from && image.to < grid.to,
-          )
-        : false
-      if (image && !insideImageGrid) {
-        const range = { from: image.from, to: image.lineTo }
-        const excluded = isBlockWidgetExcluded(range, exclusions)
-        if (excluded) continue
-        const active = state.field(markdownImageCaptionStateField)
-        const activeForImage =
-          active?.range.from === image.nodeFrom ? active : null
-        const sourceVisible =
-          activeForImage === null &&
-          selectionTouches(state, range.from, range.to)
-        const baseId = `image-caption:${image.src}:${String(occurrence)}`
-        const id =
-          activeForImage?.id ??
-          (baseId === active?.id
-            ? `${baseId}:node:${String(image.nodeFrom)}`
-            : baseId)
-        const widget = createMarkdownImageCaptionWidget(
-          image,
-          id,
-          occurrence,
-          activeForImage !== null,
-        )
-        if (sourceVisible) {
-          const position = image.lineTo
-          decorations.push(
-            Decoration.widget({
-              widget,
-              block: true,
-              side: 1,
-            }).range(position),
-          )
-          sourceWidgets.push({ position, range, widget })
-        } else {
-          decorations.push(
-            Decoration.replace({
-              widget,
-              block: true,
-            }).range(image.from, image.lineTo),
-          )
-          ranges.push(range)
-        }
+      const captionWidget = createMarkdownImageCaptionBlockWidget(
+        state,
+        cursor.node,
+        mdxWidgets.imageCaptionData?.get(cursor.from),
+        mdxWidgets.imageGridRanges,
+        exclusions,
+        imageOccurrences,
+      )
+      if (captionWidget) {
+        decorations.push(captionWidget.decoration)
+        if (captionWidget.sourceWidget)
+          sourceWidgets.push(captionWidget.sourceWidget)
+        else ranges.push(captionWidget.range)
       }
     }
 

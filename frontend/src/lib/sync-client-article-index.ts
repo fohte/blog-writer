@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
 
+import { parseArticlePublication } from '#article/article-publication'
 import { DEFAULT_ARTICLE_TITLE, TRASH_RETENTION_MS } from '#article/constants'
 import type { ArticleFileSyncStatus } from '#lib/file-sync-api'
 import type { Article } from '#lib/sync-client'
@@ -30,6 +31,7 @@ export function listIndexedArticles(index: Y.Doc, now: number): Article[] {
       const exportDestinationId = entry.get('exportDestinationId')
       const exportSlug = entry.get('exportSlug')
       const exportFrontmatter = entry.get('exportFrontmatter')
+      const publication = parseArticlePublication(entry.get('publication'))
       return {
         id,
         createdAt: typeof createdAt === 'number' ? createdAt : 0,
@@ -44,6 +46,7 @@ export function listIndexedArticles(index: Y.Doc, now: number): Article[] {
           : {}),
         ...(typeof exportSlug === 'string' ? { exportSlug } : {}),
         ...(typeof exportFrontmatter === 'string' ? { exportFrontmatter } : {}),
+        ...(publication === undefined ? {} : { publication }),
       }
     })
     .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))

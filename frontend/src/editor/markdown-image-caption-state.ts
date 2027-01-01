@@ -1,4 +1,9 @@
-import { StateEffect, StateField, type Transaction } from '@codemirror/state'
+import {
+  MapMode,
+  StateEffect,
+  StateField,
+  type Transaction,
+} from '@codemirror/state'
 
 type MarkdownImageCaptionRange = Readonly<{ from: number; to: number }>
 
@@ -8,6 +13,12 @@ export type ActiveMarkdownImageCaption = Readonly<{
   initialAlt: string
   range: MarkdownImageCaptionRange
 }>
+
+export function hasMarkdownImageCaptionTarget(
+  active: ActiveMarkdownImageCaption | null,
+): active is ActiveMarkdownImageCaption {
+  return active !== null && active.range.to > active.range.from
+}
 
 type MarkdownImageCaptionEffect =
   | Readonly<{
@@ -45,6 +56,10 @@ function mapActiveCaption(
   active: ActiveMarkdownImageCaption,
   transaction: Transaction,
 ): ActiveMarkdownImageCaption {
+  const rangeFrom = transaction.changes.mapPos(active.range.from, 1)
+  const rangeWasDeleted =
+    transaction.changes.mapPos(active.range.from, 1, MapMode.TrackAfter) ===
+    null
   return {
     ...active,
     altRange: {
@@ -52,8 +67,10 @@ function mapActiveCaption(
       to: transaction.changes.mapPos(active.altRange.to, 1),
     },
     range: {
-      from: transaction.changes.mapPos(active.range.from, 1),
-      to: transaction.changes.mapPos(active.range.to, 1),
+      from: rangeFrom,
+      to: rangeWasDeleted
+        ? rangeFrom
+        : transaction.changes.mapPos(active.range.to, 1),
     },
   }
 }

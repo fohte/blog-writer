@@ -151,6 +151,13 @@ export function createMarkdownImageCaption(
   return element
 }
 
+export function destroyMarkdownImageCaptionPreview(preview: HTMLElement) {
+  const captions = [...preview.querySelectorAll<HTMLElement>('figcaption')]
+  queueMicrotask(() => {
+    for (const caption of captions) states.get(caption)?.props.onDetached()
+  })
+}
+
 export function updateMarkdownImageCaption(
   element: HTMLElement,
   props: MarkdownImageCaptionProps,

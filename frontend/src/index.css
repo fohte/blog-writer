@@ -320,6 +320,11 @@
   font-size: 13px;
 }
 
+@utility article-publish-active-step {
+  background-color: #fafafa;
+  color: #0a0a0a;
+}
+
 @utility article-publish-error {
   border: 1px solid var(--foreground);
   color: var(--foreground);
