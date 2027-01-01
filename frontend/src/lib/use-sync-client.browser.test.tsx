@@ -203,4 +203,47 @@ describe('useSyncClient', () => {
       root.unmount()
     })
   })
+
+  it('stops tracking a copy once it succeeds', async () => {
+    const client: Partial<SyncClientApi> = {
+      start: () => okAsync(undefined),
+      duplicateArticle: () => okAsync(article),
+      listArticles: () => [article],
+      getStatus: () => 'synced',
+      getError: () => undefined,
+      requiresAuthentication: () => false,
+      subscribe: () => () => true,
+      destroy: () => {},
+    }
+    createSyncClientMock.mockReturnValue(ok(client))
+    let hook: Hook | undefined
+    const Harness = () => {
+      hook = useSyncClient()
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    await act(() => {
+      root.render(<Harness />)
+      return Promise.resolve()
+    })
+
+    await act(() => {
+      hook?.duplicateArticle(article.id)
+      return Promise.resolve()
+    })
+
+    const readResult = () => ({
+      duplicatingIds: hook?.duplicatingIds,
+      actionError: hook?.actionError,
+      duplicateFailure: hook?.duplicateFailure,
+    })
+    expect(readResult()).toEqual({
+      duplicatingIds: [],
+      actionError: undefined,
+      duplicateFailure: undefined,
+    })
+    act(() => {
+      root.unmount()
+    })
+  })
 })

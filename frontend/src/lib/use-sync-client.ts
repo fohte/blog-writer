@@ -116,7 +116,9 @@ export function useSyncClient() {
     const finish = () => {
       setDuplicatingIds((ids) => ids.filter((other) => other !== id))
     }
-    void client.duplicateArticle(id).match(finish, () => {
+    void client.duplicateArticle(id).match(finish, (copyError) => {
+      // The notice does not say why, so keep the cause inspectable.
+      console.warn('Duplicating an article failed', copyError)
       finish()
       clearActionFailure()
       setDuplicateFailure({ id, title })

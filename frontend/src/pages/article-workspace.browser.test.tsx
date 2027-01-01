@@ -612,11 +612,13 @@ describe('article duplication status', () => {
     })
     const read = () => ({
       alert: host.querySelector('[role="alert"]')?.textContent ?? null,
-      progress: host.textContent.includes('◐ 複製中'),
+      progress: [...host.querySelectorAll('li span')]
+        .map((label) => label.textContent)
+        .filter((text) => text === '◐ 複製中'),
     })
     const onList = {
       alert: `! 「${OLDER_TITLE}」を複製できませんでした。`,
-      progress: true,
+      progress: ['◐ 複製中'],
     }
 
     const before = read()
@@ -631,7 +633,7 @@ describe('article duplication status', () => {
     const readResult = () => ({ before, onArticle, after: read() })
     expect(readResult()).toEqual({
       before: onList,
-      onArticle: { alert: null, progress: false },
+      onArticle: { alert: null, progress: [] },
       after: onList,
     })
   })
