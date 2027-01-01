@@ -81,6 +81,7 @@ function renderWorkspace(
   duplication: Partial<
     Pick<ArticleWorkspaceProps, 'duplicatingIds' | 'duplicateFailure'>
   > = {},
+  onOpenDocument: (id: string) => void = () => {},
 ) {
   const handlers = {
     onDuplicateArticle: vi.fn<(id: string) => void>(),
@@ -90,7 +91,10 @@ function renderWorkspace(
   const client: SyncClientApi = {
     start: () => okAsync(undefined),
     getArticleIndexState: () => 'synced',
-    openDocument: (id) => ok(id === 'older' ? olderDoc : newerDoc),
+    openDocument: (id) => {
+      onOpenDocument(id)
+      return ok(id === 'older' ? olderDoc : newerDoc)
+    },
     createArticle: () => ok(olderArticle),
     duplicateArticle: () => okAsync(olderArticle),
     trashArticle: () => ok(undefined),
@@ -199,6 +203,7 @@ afterEach(() => {
   host.remove()
   olderDoc.destroy()
   newerDoc.destroy()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -430,8 +435,39 @@ describe('article list', () => {
     })
   })
 
-  it('finds an article by its body text', async () => {
-    renderWorkspace()
+  it('asks the server for body matches without opening documents, and again after an article or an offline spell', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    const setOnline = (value: boolean) => {
+      online.mockReturnValue(value)
+      act(() => {
+        window.dispatchEvent(new Event(value ? 'online' : 'offline'))
+      })
+    }
+    const searches: string[] = []
+    const realFetch = window.fetch.bind(window)
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      if (
+        typeof input === 'string' &&
+        input.startsWith('/api/articles/search')
+      ) {
+        searches.push(input)
+        return Promise.resolve(Response.json({ article_ids: ['older'] }))
+      }
+      return realFetch(input, init)
+    })
+    const openedIds: string[] = []
+    renderWorkspace(articles, undefined, undefined, undefined, {}, (id) => {
+      openedIds.push(id)
+    })
+    // Not wrapped in act, which would hold the rerender back until the wait ends.
+    const waitForSearches = (count: number) =>
+      vi.waitFor(() => {
+        const read = () => ({
+          searches: searches.length,
+          titles: readList().titles,
+        })
+        expect(read()).toEqual({ searches: count, titles: [OLDER_TITLE] })
+      })
 
     await act(async () => {
       await userEvent.fill(
@@ -439,12 +475,32 @@ describe('article list', () => {
         'compost',
       )
     })
+    await waitForSearches(1)
+    const openedWhileSearching = [...openedIds]
 
-    expect(readList()).toEqual({
-      titles: [OLDER_TITLE],
-      sort: '最近編集した順',
-      query: 'compost',
-      searchFocused: true,
+    await act(async () => {
+      await userEvent.click(page.getByRole('button', { name: OLDER_TITLE }))
+    })
+    await act(async () => {
+      await userEvent.click(page.getByTitle('記事の一覧へ'))
+    })
+    await waitForSearches(2)
+
+    setOnline(false)
+    const offlineTitles = readList().titles
+    setOnline(true)
+    await waitForSearches(3)
+
+    const query = '/api/articles/search?query=compost'
+    const readResult = () => ({
+      openedWhileSearching,
+      offlineTitles,
+      searches,
+    })
+    expect(readResult()).toEqual({
+      openedWhileSearching: [],
+      offlineTitles: [OLDER_TITLE],
+      searches: [query, query, query],
     })
   })
 

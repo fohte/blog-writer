@@ -12,6 +12,7 @@ import { ArticleListRow } from '#components/article-list-row'
 import { ArticleTrashDialog } from '#components/article-trash-dialog'
 import { OfflineBanner } from '#components/offline-banner'
 import { ReauthenticationPrompt } from '#components/reauthentication-prompt'
+import type { ArticleBodySearch } from '#hooks/use-article-body-search'
 import type { ArticlePulls } from '#hooks/use-article-pulls'
 import { formatArticlePull } from '#lib/article-export-api'
 import { type ArticleSortOrder, selectArticles } from '#lib/select-articles'
@@ -27,6 +28,8 @@ export interface ArticleListViewProps {
   articles: Article[]
   statuses: Record<string, SyncState>
   searchQuery: string
+  /** The server's answer for the search text. Unused while offline or not searching. */
+  bodySearch: ArticleBodySearch
   sortOrder: ArticleSortOrder
   error?: string | undefined
   offline: boolean
@@ -42,6 +45,7 @@ export interface ArticleListViewProps {
   ) => ArticleSummary | undefined
   readArticlePull: ArticlePulls['read']
   onSearchQueryChange: (query: string) => void
+  onRetryBodySearch: () => void
   onSortOrderChange: (sortOrder: ArticleSortOrder) => void
   onCreateArticle: () => void
   onOpenArticle: (id: string) => void
@@ -65,6 +69,7 @@ export function ArticleListView({
   articles,
   statuses,
   searchQuery,
+  bodySearch,
   sortOrder,
   error,
   offline,
@@ -77,6 +82,7 @@ export function ArticleListView({
   readArticleSummary,
   readArticlePull,
   onSearchQueryChange,
+  onRetryBodySearch,
   onSortOrderChange,
   onCreateArticle,
   onOpenArticle,
@@ -93,12 +99,24 @@ export function ArticleListView({
   const trashedArticles = articles.filter(
     (article): article is TrashedArticle => article.trashedAt !== undefined,
   )
-  const visibleArticles = selectArticles(
+  const foundIds = new Set(
+    bodySearch.status === 'done' ? bodySearch.articleIds : [],
+  )
+  // shortcut: offline, every keystroke re-reads each article body, cache them per document if typing lags on a large collection.
+  const { titleMatches, bodyMatches } = selectArticles(
     activeArticles,
     searchQuery,
     sortOrder,
-    readArticleBody,
+    offline
+      ? (id, query) => readArticleBody(id).toLocaleLowerCase().includes(query)
+      : (id) => foundIds.has(id),
   )
+  const matchCount = titleMatches.length + bodyMatches.length
+  const bodySearchSettled = offline || bodySearch.status === 'done'
+  // Offline the section stays even without a match, to say what was searched.
+  const showsBodySection =
+    searchQuery.trim() !== '' &&
+    (offline || bodySearch.status !== 'done' || bodyMatches.length > 0)
   const syncedCount = activeArticles.filter(
     ({ id }) => statuses[id] === 'synced',
   ).length
@@ -123,6 +141,97 @@ export function ArticleListView({
       window.removeEventListener('keydown', focusSearch)
     }
   }, [])
+
+  const renderRows = (rows: Article[]) => (
+    <ul className="border-t border-border">
+      {rows.map(
+        ({
+          id,
+          title,
+          createdAt,
+          syncFileStatus,
+          exportDestinationId,
+          publication,
+        }) => {
+          const statusLabel =
+            syncFileStatus === 'external_changed'
+              ? '外部で変更あり'
+              : rowStatusLabels[statuses[id] ?? 'saved']
+          // shortcut: a remote edit arriving while the list stays open appears on the next render, subscribe to document updates if the stale count confuses writers.
+          const pull = readArticlePull(exportDestinationId, id)
+          const publicationView = getArticlePublicationView(
+            publication,
+            exportDestinationId,
+            pull,
+          )
+          const summary = readArticleSummary(id, publicationView.slugLocked)
+
+          return (
+            <ArticleListRow
+              createdAt={createdAt}
+              duplicating={duplicatingIds.includes(id)}
+              key={id}
+              onDuplicate={() => {
+                onDuplicateArticle(id)
+              }}
+              onOpen={() => {
+                onOpenArticle(id)
+              }}
+              onTrash={() => {
+                onTrashArticle(id)
+              }}
+              publicationLabel={
+                publicationView.status === 'running'
+                  ? '◐ 公開中'
+                  : publicationView.published
+                    ? '公開済み'
+                    : pull !== undefined
+                      ? formatArticlePull(pull)
+                      : undefined
+              }
+              summary={summary}
+              syncLabel={statusLabel}
+              title={title}
+            />
+          )
+        },
+      )}
+    </ul>
+  )
+
+  const renderBodySectionHeading = () => {
+    const heading = (
+      <h2 className="font-bold text-muted-foreground-strong">本文に一致</h2>
+    )
+    if (!offline && bodySearch.status === 'failed') {
+      return (
+        <ArticleListNotice
+          actionLabel="もう一度検索"
+          message="本文を検索できませんでした。"
+          onAction={onRetryBodySearch}
+        >
+          {heading}
+        </ArticleListNotice>
+      )
+    }
+    return (
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+        {heading}
+        {offline ? (
+          <span className="text-xs text-muted-foreground-strong">
+            オフラインのため、この端末で開いた記事だけを探しました。
+          </span>
+        ) : bodySearch.status === 'searching' ? (
+          <span
+            className="font-mono text-xs text-muted-foreground-strong"
+            role="status"
+          >
+            ◐ 検索中…
+          </span>
+        ) : null}
+      </div>
+    )
+  }
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -222,76 +331,21 @@ export function ArticleListView({
                 value={sortOrder}
               />
             </div>
-            {visibleArticles.length === 0 ? (
+            {matchCount === 0 && bodySearchSettled ? (
               <p className="border border-border px-3 py-4 text-sm">
                 一致する記事はありません
               </p>
-            ) : (
-              <ul className="border-t border-border">
-                {visibleArticles.map(
-                  ({
-                    id,
-                    title,
-                    createdAt,
-                    syncFileStatus,
-                    exportDestinationId,
-                    publication,
-                  }) => {
-                    const statusLabel =
-                      syncFileStatus === 'external_changed'
-                        ? '外部で変更あり'
-                        : rowStatusLabels[statuses[id] ?? 'saved']
-                    // shortcut: a remote edit arriving while the list stays open appears on the next render, subscribe to document updates if the stale count confuses writers.
-                    const pull = readArticlePull(exportDestinationId, id)
-                    const publicationView = getArticlePublicationView(
-                      publication,
-                      exportDestinationId,
-                      pull,
-                    )
-                    const summary = readArticleSummary(
-                      id,
-                      publicationView.slugLocked,
-                    )
-
-                    return (
-                      <ArticleListRow
-                        createdAt={createdAt}
-                        duplicating={duplicatingIds.includes(id)}
-                        key={id}
-                        onDuplicate={() => {
-                          onDuplicateArticle(id)
-                        }}
-                        onOpen={() => {
-                          onOpenArticle(id)
-                        }}
-                        onTrash={() => {
-                          onTrashArticle(id)
-                        }}
-                        publicationLabel={
-                          publicationView.status === 'running'
-                            ? '◐ 公開中'
-                            : publicationView.published
-                              ? '公開済み'
-                              : pull !== undefined
-                                ? formatArticlePull(pull)
-                                : undefined
-                        }
-                        summary={summary}
-                        syncLabel={statusLabel}
-                        title={title}
-                      />
-                    )
-                  },
-                )}
-              </ul>
-            )}
+            ) : null}
+            <div className="flex flex-col gap-3.5 empty:hidden">
+              {titleMatches.length > 0 ? renderRows(titleMatches) : null}
+              {showsBodySection ? renderBodySectionHeading() : null}
+              {bodyMatches.length > 0 ? renderRows(bodyMatches) : null}
+            </div>
           </>
         )}
 
         <div className="flex gap-4 text-xs text-muted-foreground-strong empty:hidden">
-          {activeArticles.length > 0 ? (
-            <span>{visibleArticles.length} 件</span>
-          ) : null}
+          {activeArticles.length > 0 ? <span>{matchCount} 件</span> : null}
           {trashedArticles.length > 0 ? (
             <button
               className="underline underline-offset-3"
