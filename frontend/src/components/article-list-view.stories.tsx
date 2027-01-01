@@ -15,6 +15,7 @@ const meta = {
     articles: [],
     statuses: {},
     searchQuery: '',
+    bodySearch: { status: 'done', articleIds: [] },
     sortOrder: 'edited',
     offline: false,
     isArticleOnDevice: allOnDevice,
@@ -24,6 +25,7 @@ const meta = {
     readArticleSummary: noSummary,
     readArticlePull: noPull,
     onSearchQueryChange: () => {},
+    onRetryBodySearch: () => {},
     onSortOrderChange: () => {},
     onCreateArticle: () => {},
     onOpenArticle: () => {},
@@ -127,14 +129,33 @@ export const SortedByCreation: Story = {
   args: { articles, statuses, sortOrder: 'created' },
 }
 
+const searchArgs = { articles, searchQuery: 'draft' }
+
+export const SearchingBodies: Story = {
+  name: 'the list shows the title matches while the server searches the bodies.',
+  args: { ...searchArgs, bodySearch: { status: 'searching' } },
+}
+
 export const SearchResults: Story = {
-  name: 'the list narrows to the article whose body contains the search text.',
+  name: 'the list adds the body matches under the title matches.',
   args: {
-    articles,
-    statuses,
-    searchQuery: 'compost',
+    ...searchArgs,
+    bodySearch: { status: 'done', articleIds: ['article-a', 'article-c'] },
+  },
+}
+
+export const BodySearchFailed: Story = {
+  name: 'the list offers to search again when the bodies could not be searched.',
+  args: { ...searchArgs, bodySearch: { status: 'failed' } },
+}
+
+export const OfflineSearch: Story = {
+  name: 'the list searches only the bodies on this device while offline.',
+  args: {
+    ...searchArgs,
+    offline: true,
     readArticleBody: (id) =>
-      id === 'article-c' ? 'Turning the compost on a weekend.' : '',
+      id === 'article-c' ? 'A draft about the weekend.' : '',
   },
 }
 

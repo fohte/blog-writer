@@ -5,25 +5,30 @@ export type ArticleSortOrder = 'edited' | 'created'
 const lastEditedAt = ({ updatedAt, createdAt }: Article) =>
   updatedAt ?? createdAt
 
+/**
+ * Splits the search matches into title matches and the remaining body matches.
+ * Every article is a title match when the query is blank.
+ */
 export function selectArticles(
   articles: Article[],
   query: string,
   sortOrder: ArticleSortOrder,
-  readBody: (id: string) => string,
-): Article[] {
+  matchesBody: (id: string, normalizedQuery: string) => boolean,
+): { titleMatches: Article[]; bodyMatches: Article[] } {
   const normalizedQuery = query.trim().toLocaleLowerCase()
-  // shortcut: every keystroke re-reads each article body, cache them per document if typing lags on a large collection.
-  const matches =
-    normalizedQuery === ''
-      ? articles
-      : articles.filter(
-          ({ id, title }) =>
-            title.toLocaleLowerCase().includes(normalizedQuery) ||
-            readBody(id).toLocaleLowerCase().includes(normalizedQuery),
-        )
-  return matches.toSorted(
+  const titleMatches: Article[] = []
+  const bodyMatches: Article[] = []
+  const sorted = articles.toSorted(
     sortOrder === 'created'
       ? (a, b) => a.createdAt - b.createdAt
       : (a, b) => lastEditedAt(b) - lastEditedAt(a),
   )
+  for (const article of sorted) {
+    if (article.title.toLocaleLowerCase().includes(normalizedQuery)) {
+      titleMatches.push(article)
+    } else if (matchesBody(article.id, normalizedQuery)) {
+      bodyMatches.push(article)
+    }
+  }
+  return { titleMatches, bodyMatches }
 }

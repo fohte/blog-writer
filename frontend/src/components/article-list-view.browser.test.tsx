@@ -32,6 +32,7 @@ function renderList(
   act(() => {
     root.render(
       <ArticleListView
+        bodySearch={{ status: 'done', articleIds: [] }}
         canCreate
         offline={false}
         isArticleOnDevice={() => true}
@@ -40,6 +41,7 @@ function renderList(
         onLoginAgain={() => {}}
         onOpenArticle={() => {}}
         onRestoreArticle={() => {}}
+        onRetryBodySearch={() => {}}
         onSearchQueryChange={() => {}}
         onSortOrderChange={() => {}}
         onTrashArticle={() => {}}
@@ -264,6 +266,100 @@ describe('article list sync progress', () => {
     renderList(props)
 
     expect(readProgress()).toEqual(expected)
+  })
+})
+
+describe('article list search', () => {
+  // The result area in reading order, then the count under the list.
+  const readResults = () =>
+    [
+      ...host.querySelectorAll('main > p, main h2, main h2 ~ *, main li'),
+      // `main > div > span` also matches the sort label, so keep only the count.
+      ...[...host.querySelectorAll('main > div > span')].filter((element) =>
+        element.textContent.endsWith(' 件'),
+      ),
+    ].map((element) => element.textContent)
+
+  const firstRow = 'First作成 2026-01-15⋯'
+  const secondRow = 'Second作成 2026-01-16⋯'
+  const offlineNote = 'オフラインのため、この端末で開いた記事だけを探しました。'
+  const noMatch = '一致する記事はありません'
+
+  it.each<[string, Partial<Parameters<typeof renderList>[0]>, string[]]>([
+    [
+      'adds the body matches the server found below the title matches',
+      {
+        searchQuery: 'first',
+        bodySearch: { status: 'done', articleIds: ['first', 'second'] },
+      },
+      [firstRow, '本文に一致', secondRow, '2 件'],
+    ],
+    [
+      'leaves out the body section without a body match',
+      { searchQuery: 'first' },
+      [firstRow, '1 件'],
+    ],
+    [
+      'reports no match once the server found nothing',
+      { searchQuery: 'absent' },
+      [noMatch, '0 件'],
+    ],
+    [
+      'ignores found articles that are trashed or not in the index',
+      {
+        searchQuery: 'absent',
+        bodySearch: { status: 'done', articleIds: ['trashed', 'unknown'] },
+      },
+      [noMatch, '0 件'],
+    ],
+    [
+      'does not report no match while searching',
+      { searchQuery: 'absent', bodySearch: { status: 'searching' } },
+      ['本文に一致', '◐ 検索中…', '0 件'],
+    ],
+    [
+      'does not report no match after a failure',
+      { searchQuery: 'absent', bodySearch: { status: 'failed' } },
+      ['本文に一致', '! 本文を検索できませんでした。', 'もう一度検索', '0 件'],
+    ],
+    [
+      'says offline that only this device was searched, even without a match',
+      { searchQuery: 'absent', offline: true },
+      [noMatch, '本文に一致', offlineNote, '0 件'],
+    ],
+    [
+      'searches the bodies on this device while offline',
+      {
+        searchQuery: 'compost',
+        offline: true,
+        readArticleBody: (id) => (id === 'second' ? 'Compost.' : ''),
+      },
+      ['本文に一致', offlineNote, secondRow, '1 件'],
+    ],
+  ])('%s', (_name, props, expected) => {
+    renderList({
+      articles: [firstArticle, secondArticle, trashedArticle],
+      ...props,
+    })
+
+    expect(readResults()).toEqual(expected)
+  })
+
+  it('searches again from the failure line', () => {
+    const onRetryBodySearch = vi.fn<() => void>()
+    renderList({
+      articles: [firstArticle],
+      searchQuery: 'absent',
+      bodySearch: { status: 'failed' },
+      onRetryBodySearch,
+    })
+
+    act(() => {
+      const retry = host.querySelector('[role="alert"]')?.nextElementSibling
+      if (retry instanceof HTMLButtonElement) retry.click()
+    })
+
+    expect(onRetryBodySearch.mock.calls.length).toEqual(1)
   })
 })
 
