@@ -5546,6 +5546,7 @@ describe('ArticlePublishContainer', () => {
       '.article-publish-ogp-image-state',
       'preview ができると表示します。',
     )
+    await waitForButton('PR #14 を更新')
     const publishButtonBeforeClick = buttonState('PR #14 を更新')
     await clickButton('PR #14 を更新')
 
@@ -5576,6 +5577,7 @@ describe('ArticlePublishContainer', () => {
     )
     renderPublish({}, { destinations: [previewDestination] })
     await waitForText('[role="status"]', '! preview を作れませんでした。')
+    await waitForButton('PR #14 を更新')
     const publishButtonBeforeClick = buttonState('PR #14 を更新')
     const hasOgpHeading = [...document.querySelectorAll('span')].some(
       ({ textContent }) => textContent === 'OG 画像',
@@ -5615,6 +5617,7 @@ describe('ArticlePublishContainer', () => {
     ogpResponses.push(ogpResponse(null, false))
     renderPublish({}, { destinations: [previewDestination] })
     await waitForButton('もう一度読み込む')
+    await waitForButton('PR #14 を更新')
     const publishButtonBeforeClick = buttonState('PR #14 を更新')
     const retryButtonBeforeClick = buttonState('もう一度読み込む')
     await clickButton('PR #14 を更新')
@@ -5658,6 +5661,7 @@ describe('ArticlePublishContainer', () => {
     dispatchOgpImageEventOnInsert('error')
     renderPublish({}, { destinations: [previewDestination] })
     await waitForButton('もう一度読み込む')
+    await waitForButton('PR #14 を更新')
     const publishButtonBeforeClick = buttonState('PR #14 を更新')
     const retryButtonBeforeClick = buttonState('もう一度読み込む')
     await clickButton('PR #14 を更新')
@@ -5704,6 +5708,7 @@ describe('ArticlePublishContainer', () => {
         throw new Error('Waiting for the OG image retry')
       }
     })
+    await waitForButton('PR #14 を更新')
 
     expectState(
       {
