@@ -779,8 +779,14 @@ describe('createSyncClient', () => {
   }
   const indexedCopyId = '018f0000-0000-7000-8000-000000000003'
 
-  /** A client knowing an article from the index without having its content. */
-  const createUnreceivedSource = (unavailableDocIds = new Set<string>()) => {
+  /** A client knowing an article from the index, holding at most `localBody` of it. */
+  const createIndexedSource = ({
+    localBody,
+    unavailableDocIds,
+  }: {
+    localBody?: string | undefined
+    unavailableDocIds?: Set<string>
+  } = {}) => {
     const index = new Y.Doc()
     index.getMap<Y.Map<unknown>>('articles').set(
       indexedSource.id,
@@ -789,38 +795,48 @@ describe('createSyncClient', () => {
         ['title', indexedSource.title],
       ]),
     )
-    const fixture = createFixture(
-      new Map([['article-index', Y.encodeStateAsUpdate(index)]]),
-      unavailableDocIds,
-    )
+    const saved = new Map([['article-index', Y.encodeStateAsUpdate(index)]])
     index.destroy()
+    if (localBody !== undefined) {
+      const local = new Y.Doc()
+      setBody(local, localBody)
+      saved.set(indexedSource.id, Y.encodeStateAsUpdate(local))
+      local.destroy()
+    }
+    const fixture = createFixture(saved, unavailableDocIds)
     fixture.setArticleId(indexedCopyId)
     return fixture
   }
 
   const receiveFromServer = (doc: Y.Doc, body: string) => {
     const server = new Y.Doc()
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(doc))
     setBody(server, body)
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(server), 'server')
     server.destroy()
   }
 
+  /** Runs every pending continuation, so a duplication that does not wait is over. */
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
   it.each([
-    ['the server has content', 'A paragraph.\n'],
-    ['the article is empty on the server', ''],
+    ['nothing of it is on this device', undefined, 'A paragraph.\n'],
+    ['an older body is on this device', 'An old one.\n', 'A paragraph.\n'],
+    ['it is empty on the server', undefined, ''],
   ])(
-    'duplicates an article missing from this device after syncing when %s',
-    async (_name, body) => {
-      const { client, providers } = createUnreceivedSource()
+    'duplicates an article after receiving it from the server when %s',
+    async (_name, localBody, serverBody) => {
+      const { client, providers } = createIndexedSource({ localBody })
 
       const result = client.duplicateArticle(indexedSource.id)
-      await Promise.resolve()
+      await flush()
       const provider = providers.find(({ docId }) => docId === indexedSource.id)
       provider?.emitStatus('connected')
+      await flush()
       const articlesWhileArriving = client.listArticles()
       receiveFromServer(
         client.openDocument(indexedSource.id)._unsafeUnwrap(),
-        body,
+        serverBody,
       )
       provider?.emitSync(true)
       const copy = (await result)._unsafeUnwrap()
@@ -840,7 +856,7 @@ describe('createSyncClient', () => {
             title: 'Sample article のコピー',
           },
         ],
-        copiedBody: body,
+        copiedBody: serverBody,
       })
       client.destroy()
     },
@@ -852,10 +868,10 @@ describe('createSyncClient', () => {
   ])(
     'does not duplicate an article missing from this device when %s',
     async (_name, unavailableDocIds) => {
-      const { client, providers } = createUnreceivedSource(unavailableDocIds)
+      const { client, providers } = createIndexedSource({ unavailableDocIds })
 
       const result = client.duplicateArticle(indexedSource.id)
-      await Promise.resolve()
+      await flush()
       providers
         .find(({ docId }) => docId === indexedSource.id)
         ?.emitConnectionClose()

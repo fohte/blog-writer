@@ -11,7 +11,8 @@ export function useSyncClient() {
   const [statuses, setStatuses] = useState<Record<string, SyncState>>({})
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string>()
-  // Kept apart from `error`, which every sync state change overwrites.
+  // Kept apart from `error`: every sync state change overwrites that one, and it
+  // also shows on the article screen, which has no action to clear this one.
   const [actionError, setActionError] = useState<string>()
   const [requiresAuthentication, setRequiresAuthentication] = useState(false)
 
@@ -95,7 +96,8 @@ export function useSyncClient() {
     statuses,
     client,
     ready,
-    error: actionError ?? error,
+    error,
+    actionError,
     requiresAuthentication,
     canCreate: client !== undefined && ready,
     createArticle,
