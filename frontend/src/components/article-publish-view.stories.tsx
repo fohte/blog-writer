@@ -80,6 +80,14 @@ const openFile = {
   published: null,
 } as const
 
+const readyPullPreview = {
+  preview: {
+    status: 'ready',
+    url: 'https://preview.example.test/sample-entry',
+  },
+  previewOgpState: { status: 'ready', imageUrl: sampleOgpImageUrl },
+} as const
+
 const meta = {
   component: ArticlePublishView,
   render: renderDesktop,
@@ -167,6 +175,7 @@ export const Different: Story = {
 export const PublishGithub: Story = {
   name: 'the open pull request has a GitHub change to import',
   args: {
+    ...readyPullPreview,
     importChanges: [githubOnlyImport],
     importCanApply: true,
     hasGithubImportChanges: true,
@@ -177,6 +186,7 @@ export const PublishGithub: Story = {
 export const PublishGithubBoth: Story = {
   name: 'both sides changed one paragraph and ask for a choice',
   args: {
+    ...readyPullPreview,
     importChanges: [githubOnlyImport, conflictedParagraph],
     importBodyChanges: [bodyOnlyImport],
     importBodyChanged: true,
@@ -189,6 +199,7 @@ export const PublishGithubBoth: Story = {
 export const PublishGithubMany: Story = {
   name: 'several frontmatter and body changes need choices',
   args: {
+    ...readyPullPreview,
     importChanges: [
       githubOnlyImport,
       conflictedSummary,
@@ -270,6 +281,7 @@ export const PublishGithubMany: Story = {
 export const PublishGithubChosen: Story = {
   name: 'the author selected which paragraph version to keep',
   args: {
+    ...readyPullPreview,
     importChanges: [githubOnlyImport, conflictedParagraph],
     importBodyChanges: [bodyOnlyImport],
     importBodyChanged: true,
@@ -283,6 +295,7 @@ export const PublishGithubChosen: Story = {
 export const PublishImported: Story = {
   name: 'the GitHub changes were imported and can be undone',
   args: {
+    ...readyPullPreview,
     importCompleted: true,
     importUndoAvailable: true,
     hasChanges: false,
@@ -294,6 +307,7 @@ export const PublishImported: Story = {
 export const PublishImportedDiff: Story = {
   name: 'the import finished while article changes remain',
   args: {
+    ...readyPullPreview,
     importCompleted: true,
     importUndoAvailable: true,
     importBodyChanged: true,
@@ -339,6 +353,7 @@ export const PublishReviseGithubBoth: Story = {
 export const PublishPrChanged: Story = {
   name: 'production publication stops after the pull request article changes',
   args: {
+    ...readyPullPreview,
     importChanges: [githubOnlyImport],
     importCanApply: true,
     hasChanges: true,
