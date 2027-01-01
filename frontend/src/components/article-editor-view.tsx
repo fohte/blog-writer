@@ -5,7 +5,6 @@ import { err, ok } from 'neverthrow'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { getBody } from '#article/index'
-import { ArticleBody } from '#components/article-body'
 import { ArticleEditorActionsMenu } from '#components/article-editor-actions-menu'
 import {
   getCachedEditorExtensions,
@@ -15,6 +14,13 @@ import {
 } from '#components/article-editor-document'
 import { ArticleEditorHeader } from '#components/article-editor-header'
 import { ArticleEditorMobileToolbar } from '#components/article-editor-mobile-toolbar'
+import {
+  createArticleEditorPanelRenderer,
+  renderArticleEditorBodyPanel,
+  renderArticleEditorMemoPanel,
+  renderArticleEditorOutlinePanel,
+  renderArticleEditorSourcesPanel,
+} from '#components/article-editor-panel-renderer'
 import { ArticleEditorSidePanel } from '#components/article-editor-side-panel'
 import {
   type ArticleEditorPanel,
@@ -22,10 +28,9 @@ import {
   EditorNotReadyError,
 } from '#components/article-editor-types'
 import { ArticleFileSyncDialog } from '#components/article-file-sync-dialog'
+import { ArticlePublicationFailureBanner } from '#components/article-publication-failure-banner'
 import { EditorStatusBarContainer } from '#components/editor-status-bar-container'
 import type { MarkdownEditorHandle } from '#components/markdown-editor'
-import { MarkdownEditor } from '#components/markdown-editor'
-import { OutlineModeIntro } from '#components/outline-mode-intro'
 import { ReauthenticationPrompt } from '#components/reauthentication-prompt'
 import { OUTLINE_COLUMN_WIDTH } from '#components/resizable-side-column'
 import {
@@ -40,10 +45,8 @@ import {
 import { useOutlineMode } from '#hooks/use-outline-mode'
 import { useVisualViewportArea } from '#hooks/use-visual-viewport-area'
 import { useWriteMemo } from '#hooks/use-write-memo'
-import { uploadArticleImage } from '#lib/article-image-api'
-import { MemoPanel } from '#memos/memo-panel'
 import { useMemoSnapshot } from '#memos/use-memos'
-import { ArticleOutline, createOutlineEditorExtension } from '#outline/index'
+import { createOutlineEditorExtension } from '#outline/index'
 
 export type {
   ArticleEditorContext,
@@ -98,6 +101,9 @@ export function ArticleEditorView({
   articleId,
   title,
   published = false,
+  slugLocked = published,
+  publicationStatus,
+  publicationFailure,
   doc,
   status,
   layout = 'responsive',
@@ -110,6 +116,7 @@ export function ArticleEditorView({
   syncFilePath,
   syncFileStatus = 'unset',
   publish,
+  belowSlug,
   sourcesPanel,
   onViewChange,
   syncStatus,
@@ -168,6 +175,7 @@ export function ArticleEditorView({
     title,
     slug,
     published,
+    slugLocked,
     view,
     presentation: isMobile ? 'sheet' : 'inline',
     onTitleChange,
@@ -238,92 +246,21 @@ export function ArticleEditorView({
       </ArticleFileSyncDialog>
     ) : null
   const openPublish = publish?.onOpen ?? (() => {})
+  const failureBanner =
+    publicationStatus === 'failed' &&
+    publicationFailure !== undefined &&
+    publish?.available === true ? (
+      <ArticlePublicationFailureBanner
+        failure={publicationFailure}
+        mobile={isMobile}
+        onOpenPublish={openPublish}
+      />
+    ) : null
 
   const handleViewChange = (nextView: EditorView | null) => {
     editorViewRef.current = nextView
     setView(nextView)
     onViewChange?.(nextView)
-  }
-
-  const renderPanel = (target: ArticleEditorPanel) => {
-    if (target === 'memo')
-      return doc ? (
-        <MemoPanel
-          doc={doc}
-          isMobile={isMobile}
-          onClose={() => {
-            setPanel('body')
-          }}
-        />
-      ) : null
-    if (target === 'outline') {
-      if (!context || !view) return null
-      const onHeadingSelected = () => {
-        if (isMobile) setPanel('body')
-      }
-      const mobile = isMobile && selectedPanel === 'outline'
-      const writing = writingOutline
-        ? { onOpenBody: leaveOutlineMode }
-        : undefined
-      return (
-        <ArticleOutline
-          doc={context.doc}
-          history={context.history}
-          mobile={mobile}
-          onHeadingSelected={onHeadingSelected}
-          view={view}
-          writing={writing}
-        />
-      )
-    }
-    if (target === 'sources')
-      return typeof sourcesPanel === 'function'
-        ? context
-          ? sourcesPanel(context)
-          : null
-        : (sourcesPanel ?? null)
-    return (
-      <ArticleBody
-        empty={isEmpty}
-        loading={status?.kind === 'loading'}
-        mobile={isMobile}
-        published={published}
-        onSlugChange={onSlugChange}
-        onTitleChange={onTitleChange}
-        slug={slug}
-        titleProposal={metadataProposals.titleProposal}
-        slugProposal={metadataProposals.slugProposal}
-        slugMarkerProposal={metadataProposals.slugMarkerProposal}
-        onNextSuggestion={metadataProposals.onNextSuggestion}
-        onNextSlugSuggestion={metadataProposals.onNextSlugSuggestion}
-        onWriteMemo={writeMemo}
-        title={title}
-      >
-        {doc && body && history ? (
-          <div
-            // On phones, the scroller extends past the text so the suggestion outline stays inside the page.
-            className={
-              isMobile
-                ? 'relative -mx-2.25 [&>[role=alert]]:mx-2.25'
-                : 'relative'
-            }
-          >
-            <MarkdownEditor
-              ariaLabel="本文"
-              // Desktop only: The negative margin offsets the editor's wide start padding, which holds the suggestion markers in the page margin.
-              className={isMobile ? 'min-h-96' : 'min-h-96 -ms-12'}
-              extensions={editorViewExtensions}
-              fetchOgp={fetchOgp}
-              history={history}
-              onViewChange={handleViewChange}
-              ref={editorRef}
-              text={body}
-              uploadArticleImage={uploadArticleImage}
-            />
-          </div>
-        ) : null}
-      </ArticleBody>
-    )
   }
 
   const availablePanels: Array<{
@@ -342,6 +279,42 @@ export function ArticleEditorView({
   const selectedPanel = availablePanels.some(({ value }) => value === panel)
     ? panel
     : 'body'
+  const renderPanel = createArticleEditorPanelRenderer({
+    body: renderArticleEditorBodyPanel({
+      body,
+      belowSlug,
+      doc,
+      editorRef,
+      editorViewExtensions,
+      failureBanner: isMobile ? undefined : failureBanner,
+      fetchOgp,
+      history,
+      isEmpty,
+      loading: status?.kind === 'loading',
+      metadataProposals,
+      mobile: isMobile,
+      onSlugChange,
+      onTitleChange,
+      onViewChange: handleViewChange,
+      onWriteMemo: writeMemo,
+      slugLocked,
+      publicationStatus,
+      slug,
+      title,
+    }),
+    memo: renderArticleEditorMemoPanel(doc, isMobile, () => {
+      setPanel('body')
+    }),
+    outline: renderArticleEditorOutlinePanel({
+      context,
+      leaveOutlineMode,
+      selectedPanel,
+      title,
+      view,
+      writingOutline,
+    }),
+    sources: renderArticleEditorSourcesPanel(sourcesPanel, context),
+  })
   const selectedSidePanel = sidePanels.some(({ value }) => value === panel)
     ? panel
     : 'memo'
@@ -398,6 +371,7 @@ export function ArticleEditorView({
                 onOpenFileSyncDialog={context.openFileSyncDialog}
                 onOpenPublish={openPublish}
                 publishAvailable={publish?.available ?? false}
+                publicationStatus={publicationStatus}
                 syncFilePath={syncFilePath}
                 syncFileStatus={syncFileStatus}
               />
@@ -407,6 +381,7 @@ export function ArticleEditorView({
           syncStatus={syncStatus}
           title={title}
         />
+        {isMobile && selectedPanel === 'body' ? failureBanner : null}
         <div className="flex flex-col gap-2 border-b border-border px-4 py-3 text-sm empty:hidden">
           {status?.kind === 'error' ? (
             <p className="text-destructive" role="alert">
@@ -465,7 +440,6 @@ export function ArticleEditorView({
                         : 'px-3 py-5'
                   }
                 >
-                  {writingOutline ? <OutlineModeIntro title={title} /> : null}
                   {renderPanel('outline')}
                 </div>
               </TabsPanel>

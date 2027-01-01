@@ -97,6 +97,10 @@ function render({
   title = 'Old title',
   slug,
   published = false,
+  slugLocked,
+  publicationStatus,
+  noDocument = false,
+  initialOutlineMode = false,
   layout = 'desktop',
   saves = true,
   titleSaves = saves,
@@ -105,6 +109,10 @@ function render({
   title?: string
   slug?: string
   published?: boolean
+  slugLocked?: boolean
+  publicationStatus?: 'running'
+  noDocument?: boolean
+  initialOutlineMode?: boolean
   layout?: 'desktop' | 'mobile'
   saves?: boolean
   titleSaves?: boolean
@@ -122,10 +130,16 @@ function render({
     return (
       <ArticleEditorView
         articleId="article-title-proposals"
-        doc={doc}
-        editorExtensions={() => [storedProposalExtension(doc)]}
+        doc={noDocument ? undefined : doc}
+        editorExtensions={
+          noDocument ? undefined : () => [storedProposalExtension(doc)]
+        }
+        initialOutlineMode={initialOutlineMode}
         layout={layout}
         published={published}
+        slugLocked={slugLocked}
+        publicationStatus={publicationStatus}
+        status={noDocument ? { kind: 'loading' } : undefined}
         onBack={() => {}}
         onSlugChange={(nextSlug) => {
           if (slugSaves) {
@@ -1837,6 +1851,60 @@ describe('slug and paired metadata suggestions in the article editor', () => {
     })
   })
 
+  it.each([
+    { decision: 'accepted', action: 'accepts' },
+    { decision: 'rejected', action: 'rejects' },
+  ] as const)(
+    'shows the hidden slug proposal again after the first publication unlocks it when the writer $action the title',
+    async ({ decision }) => {
+      writeTitleProposal('pair', { replacement: 'new-title' })
+      writeSlugProposal('pair', { replacement: 'new-slug' })
+      render({
+        slug: 'old-slug',
+        slugLocked: true,
+        publicationStatus: 'running',
+      })
+
+      await openFromInput()
+      if (decision === 'accepted') await press('{Tab}')
+      else await click('却下 Esc')
+      render({
+        title: decision === 'accepted' ? 'new-title' : 'Old title',
+        slug: 'old-slug',
+      })
+
+      const readPendingSlugProposal = () => ({
+        title: currentTitle,
+        slug: currentSlug,
+        marker:
+          host.querySelector('button[aria-label="slug の提案を開く"]') !== null,
+        titleStatuses: statuses('titleProposals'),
+        slugStatuses: statuses('slugProposals'),
+      })
+      expect(readPendingSlugProposal()).toEqual({
+        title: decision === 'accepted' ? 'new-title' : 'Old title',
+        slug: 'old-slug',
+        marker: true,
+        titleStatuses: { pair: decision },
+        slugStatuses: { pair: 'pending' },
+      })
+    },
+  )
+
+  it('shows the outline introduction while the article is loading', () => {
+    render({ noDocument: true, initialOutlineMode: true })
+
+    const readOutlineIntroduction = () => ({
+      title: host.querySelector('h1')?.textContent ?? null,
+      description: host.querySelector('header p')?.textContent ?? null,
+    })
+    expect(readOutlineIntroduction()).toEqual({
+      title: 'Old title',
+      description:
+        '見出しだけを表示しています。ここで書いた行は、そのまま本文の見出しになります。段落は畳まれているだけで消えません。',
+    })
+  })
+
   it('accepts only the title from a paired proposal and rejects its slug for a published article', async () => {
     writeTitleProposal('pair', { replacement: 'new-title' })
     writeSlugProposal('pair', { replacement: 'new-slug' })
@@ -1869,7 +1937,11 @@ describe('slug and paired metadata suggestions in the article editor', () => {
   it('keeps both parts of a published pair pending when saving the title fails', async () => {
     writeTitleProposal('pair', { replacement: 'new-title' })
     writeSlugProposal('pair', { replacement: 'new-slug' })
-    render({ saves: false, slug: 'old-slug', published: true })
+    render({
+      saves: false,
+      slug: 'old-slug',
+      published: true,
+    })
 
     await openFromInput()
     await press('{Tab}')

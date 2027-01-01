@@ -1,5 +1,6 @@
 import { EditorView } from '@codemirror/view'
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import { http, HttpResponse } from 'msw'
 import { useEffect, useMemo } from 'react'
 import * as Y from 'yjs'
 
@@ -10,7 +11,10 @@ import {
   type ArticleEditorViewProps,
 } from '#components/article-editor-view'
 import { ArticleFileSyncBannerView } from '#components/article-file-sync-banner-view'
+import { ArticleInfoFields } from '#components/article-info-fields'
 import { storedProposalExtension } from '#editor/stored-proposal-extension'
+import type { ExportDestination } from '#lib/article-export-api'
+import type { Article } from '#lib/sync-client'
 
 type StoryArgs = {
   layout: NonNullable<ArticleEditorViewProps['layout']>
@@ -23,7 +27,37 @@ type StoryArgs = {
   empty: boolean
   outlineMode: boolean
   phoneTypography: boolean
+  showArticleInfo: boolean
+  published: boolean
 }
+
+const articleInfoDestination: ExportDestination = {
+  id: 'sample-site',
+  repository: 'example/site',
+  base_branch: 'main',
+  path_template: 'posts/{slug}.md',
+  article_url_template: null,
+  format: 'markdown',
+  frontmatter_template:
+    'sample-summary: {{ title }}\nsample-labels: []\nsample-image: null',
+  frontmatter_fields: [
+    { key: 'sample-summary', label: 'Summary', type: 'text' },
+    { key: 'sample-labels', label: 'Labels', type: 'list' },
+    { key: 'sample-image', label: 'Cover', type: 'image' },
+  ],
+}
+
+const articleInfoArticle: Article = {
+  id: 'sample-article',
+  createdAt: 0,
+  title: 'A useful article',
+  exportDestinationId: 'sample-site',
+  exportFrontmatter:
+    "sample-summary: 'この記事の背景と手順を整理し、設計で迷った点や確認した結果をまとめます。あわせて、実装の進め方と次に見直す点も記録します。'\nsample-labels:\n  - 'sample-one'\n  - 'sample-two'\nsample-image: 'sample-file.svg'\n",
+}
+
+const articleInfoImage =
+  'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="240" height="126"%3E%3Crect width="240" height="126" fill="%23101010"/%3E%3Cpath d="M32 92 90 40l38 34 28-22 52 40" fill="none" stroke="%23fafafa" stroke-width="3"/%3E%3C/svg%3E'
 
 function ArticleEditorPreview({
   layout,
@@ -36,6 +70,8 @@ function ArticleEditorPreview({
   empty,
   outlineMode,
   phoneTypography,
+  showArticleInfo,
+  published,
 }: StoryArgs) {
   const doc = useMemo(() => {
     if (status !== 'ready') return undefined
@@ -129,6 +165,18 @@ function ArticleEditorPreview({
               )
             : undefined
         }
+        belowSlug={
+          showArticleInfo ? (
+            <ArticleInfoFields
+              article={articleInfoArticle}
+              destinations={[articleInfoDestination]}
+              destinationState="loaded"
+              onOpenPublish={() => {}}
+              onRetryDestinations={() => {}}
+              onSaveField={() => false}
+            />
+          ) : undefined
+        }
         fileSync={
           integrations
             ? {
@@ -140,11 +188,12 @@ function ArticleEditorPreview({
         }
         publish={{
           active: false,
-          available: integrations,
+          available: integrations || showArticleInfo,
           onClose: () => {},
           onOpen: () => {},
           screen: () => null,
         }}
+        published={published}
         initialOutlineMode={outlineMode}
         initialPanel={initialPanel}
         layout={layout}
@@ -203,6 +252,20 @@ const meta = {
     empty: false,
     outlineMode: false,
     phoneTypography: false,
+    showArticleInfo: false,
+    published: false,
+  },
+  parameters: {
+    msw: [
+      http.get(
+        '/api/export/:destinationId/frontmatter-fields/:key/images',
+        () =>
+          HttpResponse.json({
+            directory: 'sample/assets',
+            images: [{ name: 'sample-file.svg', url: articleInfoImage }],
+          }),
+      ),
+    ],
   },
 } satisfies Meta<StoryArgs>
 
@@ -211,6 +274,18 @@ type Story = StoryObj<typeof meta>
 
 export const Desktop: Story = {
   name: 'the desktop layout shows the outline, the article, and the memo tab side by side.',
+}
+
+export const DesktopWithArticleInfo: Story = {
+  name: 'the desktop editor shows article information below the slug.',
+  args: { showArticleInfo: true },
+  tags: ['desktop-only'],
+}
+
+export const DesktopPublishedWithArticleInfo: Story = {
+  name: 'the desktop editor keeps article information below a published slug.',
+  args: { published: true, showArticleInfo: true },
+  tags: ['desktop-only'],
 }
 
 export const DesktopWithIntegrations: Story = {
@@ -253,6 +328,23 @@ export const TabletLongOutline: Story = {
 export const MobileArticle: Story = {
   name: 'the mobile layout shows the article full screen with the toolbar at the bottom.',
   args: { layout: 'mobile', initialPanel: 'body' },
+}
+
+export const MobileArticleWithInfo: Story = {
+  name: 'the phone editor shows article information below the slug.',
+  args: { layout: 'mobile', initialPanel: 'body', showArticleInfo: true },
+  tags: ['mobile-only'],
+}
+
+export const MobilePublishedWithArticleInfo: Story = {
+  name: 'the phone editor keeps article information below a published slug.',
+  args: {
+    initialPanel: 'body',
+    layout: 'mobile',
+    published: true,
+    showArticleInfo: true,
+  },
+  tags: ['mobile-only'],
 }
 
 export const MobileTypography: Story = {

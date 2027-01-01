@@ -7,8 +7,19 @@ import {
   formatPublicationDate,
   isAwaitingPublishedRefresh,
   type PublicationFailure,
+  publicationFailureHeading,
 } from '#article/article-publication'
-import { formatLocalDate } from '#article/format-local-date'
+import {
+  type ArticlePublishPublicationTarget,
+  ciDetail,
+  isWaitingForCi,
+  targetForToday,
+  targetPath,
+} from '#components/article-publish-publication-utils'
+import {
+  type ArticlePublishStartRejection,
+  ArticlePublishStartRejectionView,
+} from '#components/article-publish-start-rejection'
 import type { ArticleFileResponse } from '#lib/article-export-api'
 
 type Props = {
@@ -16,6 +27,7 @@ type Props = {
   requestPending?: boolean | undefined
   requestSlug?: string | undefined
   requestFailure?: PublicationFailure | undefined
+  requestRejection?: ArticlePublishStartRejection | undefined
   refreshPending?: boolean | undefined
   destinationId?: string | undefined
   pathTemplate?: string | undefined
@@ -45,6 +57,7 @@ export function ArticlePublishPublication({
   requestPending = false,
   requestSlug,
   requestFailure,
+  requestRejection,
   refreshPending = false,
   destinationId,
   pathTemplate,
@@ -94,7 +107,7 @@ export function ArticlePublishPublication({
     !active &&
     !completed &&
     !(failure.kind === 'article_changed' && hasChanges === false)
-  const target: { date?: string; slug: string } | undefined =
+  const target: ArticlePublishPublicationTarget | undefined =
     publication !== undefined && active
       ? articlePathTarget(pathTemplate ?? '', publication.path)
       : published === null
@@ -145,6 +158,9 @@ export function ArticlePublishPublication({
       : [{ label: 'ファイル名', value: filePath }]),
   ]
 
+  if (requestRejection !== undefined) {
+    return <ArticlePublishStartRejectionView rejection={requestRejection} />
+  }
   if (initialCheck && !active) return null
 
   const articleChangedFailure =
@@ -276,49 +292,6 @@ export function ArticlePublishPublication({
   )
 }
 
-function targetForToday(pathTemplate: string | undefined, slug: string) {
-  if (pathTemplate === undefined) return undefined
-  const date = formatLocalDate(Date.now())
-  if (pathTemplate.includes('{date}')) return { date, slug }
-  return { slug }
-}
-
-function targetPath(
-  pathTemplate: string | undefined,
-  target: { date?: string; slug: string },
-) {
-  return (pathTemplate ?? '')
-    .replaceAll('{date}', target.date ?? '')
-    .replaceAll('{slug}', target.slug)
-}
-
-function ciDetail(publication: ArticlePublication | undefined) {
-  if (!isWaitingForCi(publication)) return undefined
-  const count =
-    publication.checks_total > 0
-      ? `${String(publication.checks_done)} / ${String(publication.checks_total)} 件`
-      : undefined
-  return publication.waiting_for_generated_commits
-    ? {
-        label: 'CI がコミットを足したので、待ち直しています',
-        ...(count === undefined ? {} : { count }),
-      }
-    : {
-        label: 'CI の完了を待っています',
-        ...(count === undefined ? {} : { count }),
-      }
-}
-
-function isWaitingForCi(
-  publication: ArticlePublication | undefined,
-): publication is ArticlePublication {
-  return (
-    publication !== undefined &&
-    (publication.stage === 'ci_wait' ||
-      (publication.is_update && publication.stage === 'reflection'))
-  )
-}
-
 function Details({ items }: { items: DetailItem[] }) {
   if (items.length === 0) return null
   return (
@@ -420,16 +393,7 @@ function FailureBox({
   hasGithubImportChanges: boolean
   onRetry: () => void
 }) {
-  const heading = {
-    check_failure: 'CI の check が失敗しました。',
-    unexpected_changes: 'PR に、この記事以外の変更が入っています。',
-    article_changed: '公開の途中で PR の記事が変わったため、公開を止めました。',
-    conflict: 'PR が公開先の変更とぶつかっています。',
-    pull_closed: 'PR が閉じられています。',
-    merge_rejected: 'GitHub がマージを受け付けませんでした。',
-    timeout: 'CI が 60 分以内に終わりませんでした。',
-    git_hub_connection: 'GitHub に接続できませんでした。',
-  }[failure.kind]
+  const heading = publicationFailureHeading(failure.kind)
   const extra = {
     check_failure: '公開は止まり、PR は残っています。',
     unexpected_changes:

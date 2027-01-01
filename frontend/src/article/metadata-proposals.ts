@@ -22,13 +22,13 @@ export function listPendingArticleMetadataProposals(
   doc: Y.Doc,
   title: string,
   slug: string | undefined,
-  published = false,
+  slugLocked = false,
 ): ArticleMetadataProposal[] {
   const titleProposals = withoutCurrentTitle(
     listPendingTitleProposals(doc),
     title,
   )
-  const slugProposals = published
+  const slugProposals = slugLocked
     ? []
     : withoutCurrentSlug(listPendingSlugProposals(doc), slug)
   const slugsById = new Map(
@@ -43,7 +43,7 @@ export function listPendingArticleMetadataProposals(
         id: proposal.id,
         note: proposal.note,
         title: proposal,
-        ...(!published && slugProposal ? { slug: slugProposal } : {}),
+        ...(!slugLocked && slugProposal ? { slug: slugProposal } : {}),
       }
     }),
     ...slugProposals

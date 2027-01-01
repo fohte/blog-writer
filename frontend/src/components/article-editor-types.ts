@@ -4,6 +4,11 @@ import type { Result } from 'neverthrow'
 import type { ReactNode } from 'react'
 import type * as Y from 'yjs'
 
+import type {
+  ArticlePublicationViewStatus,
+  PublicationFailure,
+} from '#article/article-publication'
+import type { ExportDestination } from '#lib/article-export-api'
 import type { ArticleFileSyncStatus } from '#lib/file-sync-api'
 import type { OgpFetcher } from '#lib/ogp-api'
 import type { SyncState } from '#lib/sync-client'
@@ -40,6 +45,12 @@ type ArticlePublishIntegration = {
   onOpen: () => void
   onClose: () => void
 }
+type ArticleInfoIntegration = {
+  state: 'loading' | 'disabled' | 'loaded' | 'error'
+  destinations: ExportDestination[]
+  onOpenPublish: () => void
+  onRetryDestinations: () => void
+}
 export class EditorNotReadyError extends Error {
   constructor() {
     super('The article editor is not ready')
@@ -51,6 +62,9 @@ export interface ArticleEditorViewProps {
   articleId: string
   title: string
   published?: boolean | undefined
+  slugLocked?: boolean | undefined
+  publicationStatus?: ArticlePublicationViewStatus
+  publicationFailure?: PublicationFailure | undefined
   doc?: Y.Doc | undefined
   status?: { kind: 'loading' } | { kind: 'error'; message: string } | undefined
   layout?: ArticleEditorLayout
@@ -66,6 +80,7 @@ export interface ArticleEditorViewProps {
   syncFilePath?: string | undefined
   syncFileStatus?: ArticleFileSyncStatus | undefined
   publish?: ArticlePublishIntegration | undefined
+  belowSlug?: ReactNode | undefined
   sourcesPanel?:
     ReactNode | ((context: ArticleEditorContext) => ReactNode) | undefined
   onViewChange?: ((view: EditorView | null) => void) | undefined
@@ -90,4 +105,6 @@ export type ArticleEditorIntegrationProps = Pick<
   | 'articleNotice'
   | 'onViewChange'
   | 'sourcesPanel'
->
+> & {
+  articleInfo?: ArticleInfoIntegration | undefined
+}

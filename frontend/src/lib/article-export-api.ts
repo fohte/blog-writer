@@ -7,12 +7,15 @@ export type ExportDestination = components['schemas']['DestinationResponse']
 export type ArticlePull = components['schemas']['ArticlePull']
 export type ArticleFileResponse = components['schemas']['ArticleFileResponse']
 export type ArticlePreview = components['schemas']['ArticlePreview']
+export type FrontmatterFieldImageListResponse =
+  components['schemas']['FrontmatterFieldImageListResponse']
 
 export class ExportApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
     options?: ErrorOptions,
+    readonly reason?: string,
   ) {
     super(message, options)
     this.name = 'ExportApiError'
@@ -114,6 +117,22 @@ function isArticlePreview(value: unknown): value is ArticlePreview {
   )
 }
 
+function isFrontmatterFieldImageList(
+  value: unknown,
+): value is FrontmatterFieldImageListResponse {
+  return (
+    isRecord(value) &&
+    typeof value['directory'] === 'string' &&
+    Array.isArray(value['images']) &&
+    value['images'].every(
+      (image) =>
+        isRecord(image) &&
+        typeof image['name'] === 'string' &&
+        typeof image['url'] === 'string',
+    )
+  )
+}
+
 function isPublishResponse(
   value: unknown,
 ): value is components['schemas']['PublishArticleResponse'] {
@@ -174,6 +193,20 @@ export function getExportDestinations(fetcher: typeof fetch) {
     {},
     isDestinationList,
     '公開先を読み込めませんでした',
+  )
+}
+
+export function getFrontmatterFieldImages(
+  fetcher: typeof fetch,
+  destinationId: string,
+  key: string,
+) {
+  return request(
+    fetcher,
+    `/api/export/${encodeURIComponent(destinationId)}/frontmatter-fields/${encodeURIComponent(key)}/images`,
+    {},
+    isFrontmatterFieldImageList,
+    '画像を読み込めませんでした',
   )
 }
 
@@ -292,6 +325,8 @@ export function startArticlePublication(
           : new ExportApiError(
               `公開を開始できませんでした: ${message}`,
               response.status,
+              undefined,
+              message,
             ),
       )
     })

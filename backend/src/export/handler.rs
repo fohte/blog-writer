@@ -55,6 +55,7 @@ pub struct ArticlePullListResponse {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct FrontmatterFieldImageListResponse {
+    pub directory: String,
     pub images: Vec<FrontmatterFieldImage>,
 }
 
@@ -217,7 +218,10 @@ pub async fn list_frontmatter_field_images(
         .await
         .map_err(map_export_error)?;
 
-    Ok(Json(FrontmatterFieldImageListResponse { images }))
+    Ok(Json(FrontmatterFieldImageListResponse {
+        directory: directory.to_owned(),
+        images,
+    }))
 }
 
 #[utoipa::path(

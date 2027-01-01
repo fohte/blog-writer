@@ -462,12 +462,40 @@ function readPublicationRetryState() {
   }
 }
 
-function readBadRequestPublicationState() {
+function readRejectedPublicationState() {
+  const section = document.querySelector('section[aria-label="本番公開"]')
   return {
+    step: section?.querySelector('span')?.textContent ?? null,
+    heading: section?.querySelector('h2')?.textContent ?? null,
+    paragraphs: [...(section?.querySelectorAll('p') ?? [])].map(
+      ({ textContent }) => textContent,
+    ),
+    details: [...(section?.querySelectorAll('dl') ?? [])].map(
+      ({ textContent }) => textContent,
+    ),
+    buttons: [...(section?.querySelectorAll('button') ?? [])].map(
+      ({ textContent }) => textContent,
+    ),
     publish: buttonState('本番公開する'),
     retry: buttonState('もう一度公開する'),
-    alert: document.querySelector('[role="alert"]')?.textContent ?? null,
     files: getFileRequestCount(),
+  }
+}
+
+function readPublicationAvailabilityState() {
+  return {
+    rejection: document.querySelector('[role="alert"]')?.textContent ?? null,
+    publish: buttonState('本番公開する'),
+    update: buttonState('PR #14 を更新'),
+    files: getFileRequestCount(),
+  }
+}
+
+function readPublicationActionsState() {
+  return {
+    rejection: document.querySelector('[role="alert"]')?.textContent ?? null,
+    publish: buttonState('本番公開する'),
+    retry: buttonState('もう一度公開する'),
   }
 }
 
@@ -4378,26 +4406,387 @@ describe('ArticlePublishContainer', () => {
     })
   })
 
-  it('refreshes the file after a 400 and leaves the retry available when it is still publishable', async () => {
+  it.each([
+    {
+      name: 'an existing article path',
+      error: 'The requested article path already contains another file',
+      expected: {
+        step: '2',
+        heading: '本番公開',
+        paragraphs: [
+          '! 同じ日付と slug の記事が、公開先にすでにあります。',
+          '公開は始まっていません。PR は残っています。',
+          'slug を変えて PR を更新してから、もう一度公開してください。',
+        ],
+        details: [],
+        buttons: [],
+        publish: null,
+        retry: null,
+        files: 2,
+      },
+    },
+    {
+      name: 'an invalid publication request',
+      error: 'Invalid publication slug, date, article file, or frontmatter',
+      expected: {
+        step: '2',
+        heading: '本番公開',
+        paragraphs: [
+          '! 記事の slug か YAML に、使えない内容があります。',
+          '公開は始まっていません。PR は残っています。',
+          'Invalid publication slug, date, article file, or frontmatter',
+          'slug か YAML を直して PR を更新してから、もう一度公開してください。',
+        ],
+        details: [],
+        buttons: [],
+        publish: null,
+        retry: null,
+        files: 2,
+      },
+    },
+  ])(
+    'shows the designed rejection state for $name',
+    async ({ error, expected }) => {
+      fileResponses.push(
+        response(fileResponse({ content: contentFor('# Sample body') })),
+        response(fileResponse({ content: contentFor('# Sample body') })),
+      )
+      postResponses.push(response({ error }, 400))
+      renderPublish()
+      await waitForButton('本番公開する')
+      await clickButton('本番公開する')
+      await waitForReact(() => {
+        if (buttonElement('本番公開する') !== undefined) {
+          throw new Error('Waiting for the publication rejection')
+        }
+      })
+
+      expect(readRejectedPublicationState()).toEqual(expected)
+    },
+  )
+
+  it('keeps the rejection while local body and slug edits are not in the pull request', async () => {
     fileResponses.push(
       response(fileResponse({ content: contentFor('# Sample body') })),
       response(fileResponse({ content: contentFor('# Sample body') })),
+    )
+    postResponses.push(
+      response(
+        {
+          error: 'Invalid publication slug, date, article file, or frontmatter',
+        },
+        400,
+      ),
+    )
+    const rendered = renderPublish()
+    await waitForButton('本番公開する')
+    await clickButton('本番公開する')
+    await waitForReact(() => {
+      if (document.querySelector('[role="alert"]') === null) {
+        throw new Error('Waiting for the publication rejection')
+      }
+    })
+
+    let resolveLocalRefresh: ((response: Response) => void) | undefined
+    pendingFileResponse = new Promise<Response>((resolve) => {
+      resolveLocalRefresh = resolve
+    })
+    rendered.updateBody('# Updated local body')
+    rendered.updateArticle({ ...article, exportSlug: 'updated-entry' })
+    await waitForText(
+      'section[aria-label="PR"] p[role="status"]',
+      '公開先と本文を比べています…',
+    )
+    act(() => {
+      resolveLocalRefresh?.(
+        Response.json(fileResponse({ content: contentFor('# Sample body') })),
+      )
+    })
+    await waitForReact(() => {
+      if (
+        document.querySelector('section[aria-label="PR"] p[role="status"]') !==
+          null ||
+        document.querySelector('[role="alert"]')?.textContent !==
+          '! 記事の slug か YAML に、使えない内容があります。'
+      ) {
+        throw new Error('Waiting for the local-edit refresh')
+      }
+    })
+
+    expect(readRejectedPublicationState()).toEqual({
+      step: '2',
+      heading: '本番公開',
+      paragraphs: [
+        '! 記事の slug か YAML に、使えない内容があります。',
+        '公開は始まっていません。PR は残っています。',
+        'Invalid publication slug, date, article file, or frontmatter',
+        'slug か YAML を直して PR を更新してから、もう一度公開してください。',
+      ],
+      details: [],
+      buttons: [],
+      publish: null,
+      retry: null,
+      files: 3,
+    })
+  })
+
+  it.each([
+    {
+      name: 'the path alone changes after the pull request update',
+      slug: 'updated-entry',
+      body: '# Sample body',
+      refreshOnLocalEdit: true,
+      refreshedFile: fileResponse({
+        content: contentFor('# Sample body'),
+        path: 'posts/updated-entry.md',
+      }),
+    },
+    {
+      name: 'only the blob SHA changes after the pull request update',
+      slug: 'sample-entry',
+      body: '# Updated local body',
+      refreshOnLocalEdit: false,
+      refreshedFile: fileResponse({
+        content: contentFor('# Updated local body'),
+        sha: 'fictional-updated-sha',
+      }),
+    },
+  ])(
+    'clears the rejection when $name',
+    async ({ body, refreshOnLocalEdit, refreshedFile, slug }) => {
+      const unchangedFile = fileResponse({
+        content: contentFor('# Sample body'),
+      })
+      fileResponses.push(
+        response(unchangedFile),
+        response(unchangedFile),
+        ...(refreshOnLocalEdit ? [response(unchangedFile)] : []),
+        response(refreshedFile),
+      )
+      postResponses.push(
+        response(
+          {
+            error:
+              'Invalid publication slug, date, article file, or frontmatter',
+          },
+          400,
+        ),
+      )
+      const rendered = renderPublish()
+      await waitForButton('本番公開する')
+      await clickButton('本番公開する')
+      await waitForReact(() => {
+        if (document.querySelector('[role="alert"]') === null) {
+          throw new Error('Waiting for the publication rejection')
+        }
+      })
+
+      if (slug !== 'sample-entry') {
+        rendered.updateArticle({ ...article, exportSlug: slug })
+      }
+      if (body !== '# Sample body') rendered.updateBody(body)
+      if (refreshOnLocalEdit) {
+        await waitForReact(() => {
+          if (
+            getFileRequestCount() !== 3 ||
+            document.querySelector('[role="alert"]') === null
+          ) {
+            throw new Error('Waiting for the unchanged pull request response')
+          }
+        })
+      }
+      await waitForButton('PR #14 を更新')
+      await clickButton('PR #14 を更新')
+      await waitForButton('本番公開する')
+
+      expect(readPublicationAvailabilityState()).toEqual({
+        rejection: null,
+        publish: { label: '本番公開する', disabled: false },
+        update: null,
+        files: refreshOnLocalEdit ? 4 : 3,
+      })
+    },
+  )
+
+  it('shows the rejection when refreshing the file after a 400 fails', async () => {
+    fileResponses.push(
+      response(fileResponse({ content: contentFor('# Sample body') })),
+      response({ error: 'file unavailable' }, 500),
+    )
+    postResponses.push(
+      response(
+        {
+          error: 'Invalid publication slug, date, article file, or frontmatter',
+        },
+        400,
+      ),
+    )
+    renderPublish()
+    await waitForButton('本番公開する')
+    await clickButton('本番公開する')
+    await waitForReact(() => {
+      if (
+        document.querySelector('section[aria-label="本番公開"] [role="alert"]')
+          ?.textContent !== '! 記事の slug か YAML に、使えない内容があります。'
+      ) {
+        throw new Error('Waiting for the publication rejection')
+      }
+    })
+
+    expect(readRejectedPublicationState()).toEqual({
+      step: '2',
+      heading: '本番公開',
+      paragraphs: [
+        '! 記事の slug か YAML に、使えない内容があります。',
+        '公開は始まっていません。PR は残っています。',
+        'Invalid publication slug, date, article file, or frontmatter',
+        'slug か YAML を直して PR を更新してから、もう一度公開してください。',
+      ],
+      details: [],
+      buttons: [],
+      publish: null,
+      retry: null,
+      files: 2,
+    })
+  })
+
+  it('does not show the rejection when the open pull request disappears during refresh', async () => {
+    fileResponses.push(
+      response(fileResponse({ content: contentFor('# Sample body') })),
+      response(fileResponse({ pull_request: null })),
     )
     postResponses.push(response({ error: 'request rejected' }, 400))
     renderPublish()
     await waitForButton('本番公開する')
     await clickButton('本番公開する')
+    await waitForButton('PR を作成')
     await waitForReact(() => {
-      if (getFileRequestCount() !== 2) {
-        throw new Error('Waiting for the article file refresh')
+      if (
+        document.querySelector('[role="alert"]') !== null ||
+        buttonState('本番公開する') !== null
+      ) {
+        throw new Error('Waiting for the missing pull request state')
       }
     })
 
-    expect(readBadRequestPublicationState()).toEqual({
-      publish: { label: '本番公開する', disabled: false },
+    expect(readPublicationActionsState()).toEqual({
+      rejection: null,
+      publish: null,
       retry: null,
-      alert: null,
+    })
+  })
+
+  it('restores an earlier publication failure after a rejected retry and pull request update', async () => {
+    const failedPublication = publicationState({
+      status: 'failed',
+      failure: {
+        kind: 'timeout',
+        details: '',
+        paths: [],
+        checks: [],
+      },
+    })
+    fileResponses.push(
+      response(fileResponse({ content: contentFor('# Sample body') })),
+      response(fileResponse({ content: contentFor('# Sample body') })),
+      response(fileResponse({ content: contentFor('# Sample body') })),
+      response(
+        fileResponse({
+          content: contentFor('# Sample body'),
+          path: 'posts/updated-entry.md',
+        }),
+      ),
+    )
+    postResponses.push(
+      response(
+        { error: 'The requested article path already contains another file' },
+        400,
+      ),
+    )
+    const rendered = renderPublish({ publication: failedPublication })
+    await waitForButton('もう一度公開する')
+    await clickButton('もう一度公開する')
+    await waitForReact(() => {
+      if (
+        document.querySelector('[role="alert"]')?.textContent !==
+        '! 同じ日付と slug の記事が、公開先にすでにあります。'
+      ) {
+        throw new Error('Waiting for the rejection to replace the failure')
+      }
+    })
+
+    expect(readRejectedPublicationState()).toEqual({
+      step: '2',
+      heading: '本番公開',
+      paragraphs: [
+        '! 同じ日付と slug の記事が、公開先にすでにあります。',
+        '公開は始まっていません。PR は残っています。',
+        'slug を変えて PR を更新してから、もう一度公開してください。',
+      ],
+      details: [],
+      buttons: [],
+      publish: null,
+      retry: null,
       files: 2,
+    })
+
+    rendered.updateArticle({
+      ...article,
+      exportSlug: 'updated-entry',
+      publication: failedPublication,
+    })
+    await waitForButton('PR #14 を更新')
+    await clickButton('PR #14 を更新')
+    await waitForButton('もう一度公開する')
+
+    expectState(readPublicationRetryState(), {
+      retry: { label: 'もう一度公開する', disabled: false },
+      message: '! CI が 60 分以内に終わりませんでした。',
+      publicationPosts: 1,
+    })
+  })
+
+  it('does not restore the rejection when another device publication fails', async () => {
+    fileResponses.push(
+      response(fileResponse({ content: contentFor('# Sample body') })),
+      response(fileResponse({ content: contentFor('# Sample body') })),
+      response(fileResponse({ content: contentFor('# Sample body') })),
+    )
+    postResponses.push(response({ error: 'request rejected' }, 400))
+    const rendered = renderPublish()
+    await waitForButton('本番公開する')
+    await clickButton('本番公開する')
+    await waitForReact(() => {
+      if (document.querySelector('[role="alert"]') === null) {
+        throw new Error('Waiting for the publication rejection')
+      }
+    })
+
+    rendered.updateArticle({ ...article, publication: publicationState() })
+    await waitForText('section[aria-label="本番公開"] h2', '本番公開しています')
+
+    rendered.updateArticle({
+      ...article,
+      publication: publicationState({
+        status: 'failed',
+        failure: {
+          kind: 'timeout',
+          details: '',
+          paths: [],
+          checks: [],
+        },
+      }),
+    })
+    await waitForText(
+      'section[aria-label="本番公開"] [role="alert"]',
+      '! CI が 60 分以内に終わりませんでした。',
+    )
+    await waitForButton('もう一度公開する')
+
+    expectState(readPublicationRetryState(), {
+      message: '! CI が 60 分以内に終わりませんでした。',
+      retry: { label: 'もう一度公開する', disabled: false },
+      publicationPosts: 1,
     })
   })
 

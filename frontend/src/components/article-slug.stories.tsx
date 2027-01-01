@@ -41,13 +41,25 @@ export const Configured: Story = {
 
 export const Published: Story = {
   name: 'the desktop editor shows that the article slug is published and locked.',
-  args: { published: true },
+  args: { locked: true },
   tags: ['desktop-only'],
 }
 
 export const PublishedPhone: Story = {
   name: 'the phone editor shows the published slug without an edit action.',
-  args: { mobile: true, published: true },
+  args: { mobile: true, locked: true },
+  tags: ['mobile-only'],
+}
+
+export const Publishing: Story = {
+  name: 'the desktop editor locks the slug while publication is running.',
+  args: { locked: true, publicationStatus: 'running' },
+  tags: ['desktop-only'],
+}
+
+export const PublishingPhone: Story = {
+  name: 'the phone editor shows a locked slug while publication is running.',
+  args: { mobile: true, locked: true, publicationStatus: 'running' },
   tags: ['mobile-only'],
 }
 

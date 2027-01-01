@@ -1,5 +1,6 @@
 import { useState } from 'react'
 
+import { getArticlePublicationView } from '#article/article-publication'
 import { readBody } from '#article/index'
 import type { ArticleEditorIntegrationProps } from '#components/article-editor-view'
 import { ArticleListView } from '#components/article-list-view'
@@ -44,6 +45,7 @@ export function ArticleWorkspace({
   articleNotice,
   fileSync,
   publish,
+  articleInfo,
   onViewChange,
   readArticlePull,
   sourcesPanel,
@@ -58,20 +60,26 @@ export function ArticleWorkspace({
   const article = articles.find(({ id }) => id === selectedArticleId)
 
   if (article && client) {
-    const published =
-      readArticlePull(article.exportDestinationId, article.id)?.published ??
-      false
+    const publicationView = getArticlePublicationView(
+      article.publication,
+      article.exportDestinationId,
+      readArticlePull(article.exportDestinationId, article.id),
+    )
     return (
       <ArticleEditorPage
         key={article.id}
         article={article}
-        published={published}
+        published={publicationView.published}
+        slugLocked={publicationView.slugLocked}
+        publicationStatus={publicationView.status}
+        publicationFailure={publicationView.failure}
         client={client}
         editorExtensions={editorExtensions}
         error={error}
         articleNotice={articleNotice}
         fileSync={fileSync}
         publish={publish}
+        articleInfo={articleInfo}
         onLoginAgain={() => {
           window.location.reload()
         }}
@@ -111,8 +119,8 @@ export function ArticleWorkspace({
         client?.openDocument(id).map(readBody).unwrapOr('') ?? ''
       }
       readArticlePull={readArticlePull}
-      readArticleSummary={(id, published) =>
-        client?.getArticleSummary(id, published)
+      readArticleSummary={(id, slugLocked) =>
+        client?.getArticleSummary(id, slugLocked)
       }
       requiresAuthentication={requiresAuthentication}
       searchQuery={searchQuery}

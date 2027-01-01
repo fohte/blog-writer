@@ -10,8 +10,10 @@ import { writeMemoKeyLabel } from '#lib/key-labels'
 type ArticleBodyProps = {
   title: string
   slug?: string | undefined
-  published?: boolean | undefined
+  slugLocked?: boolean | undefined
+  publicationStatus?: 'running' | undefined
   mobile?: boolean | undefined
+  failureBanner?: ReactNode | undefined
   onSlugChange: (slug: string | undefined) => boolean
   titleProposal?: ArticleMetadataProposalView | undefined
   slugProposal?: ArticleMetadataProposalView | undefined
@@ -21,6 +23,7 @@ type ArticleBodyProps = {
   loading: boolean
   empty: boolean
   children?: ReactNode
+  belowSlug?: ReactNode | undefined
   onTitleChange: (title: string) => void
   onWriteMemo: () => void
 }
@@ -30,8 +33,10 @@ const skeletonLineWidths = ['w-3/5', 'w-full', 'w-11/12', 'w-4/5', 'w-2/3']
 export function ArticleBody({
   title,
   slug,
-  published = false,
+  slugLocked = false,
+  publicationStatus,
   mobile = false,
+  failureBanner,
   onSlugChange,
   titleProposal,
   slugProposal,
@@ -41,6 +46,7 @@ export function ArticleBody({
   loading,
   empty,
   children,
+  belowSlug,
   onTitleChange,
   onWriteMemo,
 }: ArticleBodyProps) {
@@ -48,24 +54,29 @@ export function ArticleBody({
     <article
       className={`mx-auto flex w-full max-w-175 flex-col gap-4 ${mobile ? 'px-4' : ''}`}
     >
-      <ArticleTitle
-        belowTitle={
-          <ArticleSlug
-            mobile={mobile}
-            published={published}
-            onSlugChange={onSlugChange}
-            onNextSuggestion={onNextSlugSuggestion}
-            proposal={slugProposal}
-            markerProposal={slugMarkerProposal}
-            slug={slug}
-          />
-        }
-        mobile={mobile}
-        onTitleChange={onTitleChange}
-        onNextSuggestion={onNextSuggestion}
-        proposal={titleProposal}
-        title={title}
-      />
+      {failureBanner}
+      <div className="flex flex-col">
+        <ArticleTitle
+          belowTitle={
+            <ArticleSlug
+              mobile={mobile}
+              locked={slugLocked}
+              publicationStatus={publicationStatus}
+              onSlugChange={onSlugChange}
+              onNextSuggestion={onNextSlugSuggestion}
+              proposal={slugProposal}
+              markerProposal={slugMarkerProposal}
+              slug={slug}
+            />
+          }
+          mobile={mobile}
+          onTitleChange={onTitleChange}
+          onNextSuggestion={onNextSuggestion}
+          proposal={titleProposal}
+          title={title}
+        />
+        {belowSlug}
+      </div>
       {loading ? (
         <div aria-busy="true" className="flex flex-col gap-3" role="status">
           <span className="sr-only">記事を開いています</span>

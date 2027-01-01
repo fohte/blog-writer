@@ -6,6 +6,7 @@ import {
   type PublicationFailure,
   publicationFailure,
 } from '#article/article-publication'
+import type { ArticlePublishStartRejection } from '#components/article-publish-start-rejection'
 import type { useArticlePublishRemote } from '#hooks/use-article-publish-remote'
 import type { ArticlePulls } from '#hooks/use-article-pulls'
 import {
@@ -14,6 +15,26 @@ import {
 } from '#lib/article-export-api'
 
 type Remote = ReturnType<typeof useArticlePublishRemote>
+type RejectedRequest = ArticlePublishStartRejection & {
+  destinationId: string
+  pullNumber: number
+  path: string | null
+  sha: string
+}
+
+function matchesRejectedRequest(
+  rejectedRequest: RejectedRequest,
+  destinationId: string | undefined,
+  response: Remote['response'],
+) {
+  return (
+    rejectedRequest.destinationId === destinationId &&
+    response?.pull_request?.state === 'open' &&
+    rejectedRequest.pullNumber === response.pull_request.number &&
+    rejectedRequest.path === response.path &&
+    rejectedRequest.sha === response.sha
+  )
+}
 
 export function useArticlePublication({
   articleId,
@@ -44,6 +65,8 @@ export function useArticlePublication({
       }
     | undefined
   >()
+  const [rejectedRequestState, setRejectedRequestState] =
+    useState<RejectedRequest>()
   const requestId = useRef(0)
   const requestInFlight = useRef(false)
   const reloadPulls = articlePulls.reload
@@ -73,7 +96,29 @@ export function useArticlePublication({
     requestId.current += 1
     finishRequest()
     setRequestFailureState(undefined)
+    setRejectedRequestState(undefined)
   }, [finishRequest, publicationKey])
+
+  useEffect(() => {
+    if (
+      rejectedRequestState === undefined ||
+      matchesRejectedRequest(
+        rejectedRequestState,
+        destinationId,
+        remote.response,
+      )
+    ) {
+      return
+    }
+    setRejectedRequestState(undefined)
+  }, [
+    destinationId,
+    remote.response?.path,
+    remote.response?.pull_request?.number,
+    remote.response?.pull_request?.state,
+    remote.response?.sha,
+    rejectedRequestState,
+  ])
 
   useEffect(() => {
     if (
@@ -114,6 +159,7 @@ export function useArticlePublication({
     requestId.current = currentRequestId
     const sentDestinationId = destinationId
     const sentPullNumber = remote.response.pull_request.number
+    const sentPath = remote.response.path
     const sentSha = remote.response.sha
     const sentSlug = target.slug
     const publishedAt = publicationDateTime(new Date())
@@ -147,6 +193,18 @@ export function useArticlePublication({
       setRequestFailureState(undefined)
       await remote.refresh()
       if (requestId.current === currentRequestId) {
+        const message = result.error.reason ?? result.error.message
+        const rejection: ArticlePublishStartRejection =
+          message === 'The requested article path already contains another file'
+            ? { kind: 'article_path_exists' }
+            : { kind: 'invalid_request', message }
+        setRejectedRequestState({
+          ...rejection,
+          destinationId: sentDestinationId,
+          pullNumber: sentPullNumber,
+          path: sentPath,
+          sha: sentSha,
+        })
         finishRequest()
       }
       return
@@ -168,11 +226,17 @@ export function useArticlePublication({
     requestFailureState.pullNumber === remote.response.pull_request.number
       ? requestFailureState.failure
       : undefined
+  const requestRejection =
+    rejectedRequestState !== undefined &&
+    matchesRejectedRequest(rejectedRequestState, destinationId, remote.response)
+      ? rejectedRequestState
+      : undefined
 
   return {
     pending,
     requestSlug,
     requestFailure,
+    requestRejection,
     refreshPending,
     start,
   }

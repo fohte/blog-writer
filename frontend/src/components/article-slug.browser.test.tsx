@@ -10,24 +10,26 @@ import { ArticleSlug } from '#components/article-slug'
 let host: HTMLDivElement
 let root: Root
 let setExternalSlug: (slug: string | undefined) => void
-let setExternalPublished: (published: boolean) => void
+let setExternalLocked: (locked: boolean) => void
 let changes: Array<string | undefined>
 let saveSucceeds: boolean
 
 function renderSlug(
   initialSlug: string | undefined,
   mobile = false,
-  published = false,
+  locked = false,
+  publicationStatus?: 'running',
 ) {
   function Harness() {
     const [slug, setSlug] = useState(initialSlug)
-    const [isPublished, setIsPublished] = useState(published)
+    const [isLocked, setIsLocked] = useState(locked)
     setExternalSlug = setSlug
-    setExternalPublished = setIsPublished
+    setExternalLocked = setIsLocked
     return (
       <ArticleSlug
         mobile={mobile}
-        published={isPublished}
+        locked={isLocked}
+        publicationStatus={publicationStatus}
         onSlugChange={(nextSlug) => {
           changes.push(nextSlug)
           if (saveSucceeds) setSlug(nextSlug)
@@ -55,6 +57,13 @@ function readState() {
 
 function readClosedRowText() {
   return host.querySelector('.editor-slug-text')?.textContent
+}
+
+function readRunningSlugState() {
+  return {
+    row: readClosedRowText(),
+    editButton: host.querySelector('button[aria-label="slug を変更"]') !== null,
+  }
 }
 
 function readInvalidSlugOutput(
@@ -214,6 +223,18 @@ describe('article slug field', () => {
   it.each([
     ['desktop', false],
     ['phone', true],
+  ])('locks the %s slug with the running label', (_name, mobile) => {
+    renderSlug('sample-entry', mobile, true, 'running')
+
+    expect(readRunningSlugState()).toEqual({
+      row: 'slugsample-entry公開中',
+      editButton: false,
+    })
+  })
+
+  it.each([
+    ['desktop', false],
+    ['phone', true],
   ])('keeps the %s published slug out of edit mode', (_name, mobile) => {
     renderSlug('sample-entry', mobile, true)
 
@@ -247,7 +268,7 @@ describe('article slug field', () => {
     renderSlug('sample-entry')
 
     act(() => {
-      setExternalPublished(true)
+      setExternalLocked(true)
     })
 
     const readPublishedSlugState = () => ({

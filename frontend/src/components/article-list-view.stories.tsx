@@ -74,6 +74,33 @@ const statuses = {
   'article-d': 'syncing',
 } as const
 
+const runningArticle: Article = {
+  id: 'article-f',
+  title: 'A draft that is being published',
+  createdAt: Date.UTC(2025, 8, 12, 8),
+  exportDestinationId: 'sample-site',
+  publication: {
+    destination_id: 'sample-site',
+    pull_number: 18,
+    pull_url: 'https://github.com/example/site/pull/18',
+    slug: 'draft-entry',
+    date_to_apply: '2032-09-12T08:00:00+09:00',
+    path: 'posts/2032-09-12-draft-entry.md',
+    article_paths: ['posts/2032-09-12-draft-entry.md'],
+    is_update: false,
+    source_sha: 'fictional-source-sha',
+    desired_content_sha256: 'fictional-content-sha256',
+    started_at: Date.UTC(2032, 8, 12, 8),
+    confirmed_commit: null,
+    status: 'running',
+    stage: 'ci_wait',
+    checks_done: 2,
+    checks_total: 4,
+    waiting_for_generated_commits: false,
+    failure: null,
+  },
+}
+
 export const Empty: Story = {
   name: 'the list shows its empty state before any articles are created.',
 }
@@ -86,6 +113,11 @@ export const LoadingArticles: Story = {
 export const WithArticles: Story = {
   name: 'the list shows each title with its creation date and only the states that need attention, most recently edited first.',
   args: { articles, statuses },
+}
+
+export const PublicationRunning: Story = {
+  name: 'the list marks an article whose publication is running.',
+  args: { articles: [runningArticle] },
 }
 
 export const SortedByCreation: Story = {

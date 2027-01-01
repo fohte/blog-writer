@@ -442,6 +442,7 @@ export function ArticlePublishContainer({
       publicationRequestSlug={publication.requestSlug}
       publicationRefreshPending={publication.refreshPending}
       publicationRequestFailure={publication.requestFailure}
+      publicationRequestRejection={publication.requestRejection}
       checkError={remote.error}
       hasChanges={hasChanges}
       selectedDestinationId={selectedDestinationId}

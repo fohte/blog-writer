@@ -1772,8 +1772,11 @@
       },
       "FrontmatterFieldImageListResponse": {
         "type": "object",
-        "required": ["images"],
+        "required": ["directory", "images"],
         "properties": {
+          "directory": {
+            "type": "string"
+          },
           "images": {
             "type": "array",
             "items": {

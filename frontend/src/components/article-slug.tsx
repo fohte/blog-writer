@@ -14,10 +14,12 @@ import type { ArticleMetadataProposalView } from '#components/article-proposal-t
 import { SuggestionActionBar } from '#components/suggestion-action-bar'
 import { SuggestionDiff } from '#components/suggestion-diff'
 import { isNextSuggestionKey } from '#editor/suggestion-layer-navigation'
+import { isCompositionKey } from '#lib/is-composition-key'
 
 export type ArticleSlugProps = {
   slug?: string | undefined
-  published?: boolean | undefined
+  locked?: boolean | undefined
+  publicationStatus?: 'running' | undefined
   mobile?: boolean | undefined
   defaultEditing?: boolean | undefined
   proposal?: ArticleMetadataProposalView | undefined
@@ -28,15 +30,17 @@ export type ArticleSlugProps = {
 
 const slugError = '英数字と . _ - だけを使えます。先頭は英数字にしてください。'
 
-function isCompositionKey(event: KeyboardEvent<HTMLInputElement>) {
-  // Safari can report a composition-ending key with isComposing false; keyCode 229 still identifies it.
-  // eslint-disable-next-line @typescript-eslint/no-deprecated -- Safari reports keyCode 229 for some composition-ending keys.
-  return event.nativeEvent.isComposing || event.keyCode === 229
-}
-
-export function ArticleSlug({ published = false, ...props }: ArticleSlugProps) {
-  return published ? (
-    <PublishedArticleSlug slug={props.slug} mobile={props.mobile ?? false} />
+export function ArticleSlug({
+  locked = false,
+  publicationStatus,
+  ...props
+}: ArticleSlugProps) {
+  return locked ? (
+    <PublishedArticleSlug
+      mobile={props.mobile ?? false}
+      publicationStatus={publicationStatus}
+      slug={props.slug}
+    />
   ) : (
     <EditableArticleSlug {...props} />
   )
@@ -45,17 +49,20 @@ export function ArticleSlug({ published = false, ...props }: ArticleSlugProps) {
 function PublishedArticleSlug({
   slug,
   mobile,
+  publicationStatus,
 }: {
   slug: string | undefined
   mobile: boolean
+  publicationStatus: 'running' | undefined
 }) {
+  const label = publicationStatus === 'running' ? '公開中' : '公開済み'
   return mobile ? (
     <div className="editor-slug-text flex h-11 items-center gap-2.5 font-mono text-muted-foreground-strong">
       <span className="shrink-0">slug</span>
       <span className="min-w-0 truncate text-foreground">
         {slug ?? '未設定'}
       </span>
-      <span className="shrink-0 text-muted-foreground-strong">公開済み</span>
+      <span className="shrink-0 text-muted-foreground-strong">{label}</span>
     </div>
   ) : (
     <div className="editor-slug-text relative mt-2 flex min-h-7 items-center gap-2.5 font-mono text-muted-foreground-strong">
@@ -63,7 +70,7 @@ function PublishedArticleSlug({
       <span className="min-w-0 wrap-anywhere text-foreground">
         {slug ?? '未設定'}
       </span>
-      <span className="shrink-0 whitespace-nowrap">公開済み</span>
+      <span className="shrink-0 whitespace-nowrap">{label}</span>
     </div>
   )
 }

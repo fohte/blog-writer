@@ -7,6 +7,7 @@ import {
   getExportArticleFile,
   getExportArticlePreview,
   getExportDestinations,
+  getFrontmatterFieldImages,
   publishArticle,
   startArticlePublication,
 } from '#lib/article-export-api'
@@ -149,6 +150,48 @@ describe('getExportDestinations', () => {
     expect(actual).toEqual({
       result: 'error',
       message: '公開先を読み込めませんでした: 応答の形式が正しくありません。',
+    })
+  })
+})
+
+describe('getFrontmatterFieldImages', () => {
+  it('requests the current image list and returns its directory', async () => {
+    const response = {
+      directory: 'sample/assets',
+      images: [{ name: 'sample-image.svg', url: 'https://example.test/image' }],
+    }
+    const fetcher = vi.fn<typeof fetch>(() =>
+      Promise.resolve(Response.json(response)),
+    )
+
+    const actual = await getFrontmatterFieldImages(
+      fetcher,
+      'sample-site',
+      'image key',
+    ).match(
+      (value) => ({ result: 'ok', value }),
+      (error) => ({ result: 'error', message: error.message }),
+    )
+
+    expect(actual).toEqual({ result: 'ok', value: response })
+    expect(fetcher.mock.calls).toEqual([
+      ['/api/export/sample-site/frontmatter-fields/image%20key/images', {}],
+    ])
+  })
+
+  it('rejects an image list without its configured directory', async () => {
+    const actual = await getFrontmatterFieldImages(
+      () => Promise.resolve(Response.json({ images: [] })),
+      'sample-site',
+      'image-key',
+    ).match(
+      (value) => ({ result: 'ok', value }),
+      (error) => ({ result: 'error', message: error.message }),
+    )
+
+    expect(actual).toEqual({
+      result: 'error',
+      message: '画像を読み込めませんでした: 応答の形式が正しくありません。',
     })
   })
 })

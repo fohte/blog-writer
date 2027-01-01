@@ -22,6 +22,7 @@ type ArticleEditorActionsMenuProps = {
   syncFilePath?: string | undefined
   syncFileStatus: ArticleFileSyncStatus
   publishAvailable: boolean
+  publicationStatus?: 'running' | 'failed' | undefined
   onOpenFileSyncDialog: () => void
   onOpenPublish: () => void
   defaultOpen?: boolean | undefined
@@ -61,6 +62,7 @@ export function ArticleEditorActionsMenu({
   syncFilePath,
   syncFileStatus,
   publishAvailable,
+  publicationStatus,
   onOpenFileSyncDialog,
   onOpenPublish,
   defaultOpen = false,
@@ -119,11 +121,34 @@ export function ArticleEditorActionsMenu({
           : 'article-actions-menu-publish-desktop h-8 shrink-0 rounded-none border-foreground px-3.5 py-1.5 font-sans font-bold'
       }
       onClick={onOpenPublish}
+      aria-label={
+        publicationStatus === 'running'
+          ? '公開中'
+          : publicationStatus === 'failed'
+            ? '公開に失敗'
+            : undefined
+      }
       size={mobile ? 'default' : 'sm'}
       type="button"
       variant={mobile ? 'ghost' : 'outline'}
     >
-      公開
+      {publicationStatus === 'running' ? (
+        <>
+          <span aria-hidden="true" className="font-mono font-normal">
+            ◐
+          </span>{' '}
+          {mobile ? '公開' : '公開中'}
+        </>
+      ) : publicationStatus === 'failed' ? (
+        <>
+          <span aria-hidden="true" className="font-mono text-destructive">
+            !
+          </span>{' '}
+          {mobile ? '公開' : '公開に失敗'}
+        </>
+      ) : (
+        '公開'
+      )}
     </Button>
   ) : null
 

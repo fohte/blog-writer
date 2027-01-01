@@ -30,6 +30,7 @@ export function useArticleMetadataProposals({
   title,
   slug,
   published = false,
+  slugLocked = false,
   view,
   presentation,
   onTitleChange,
@@ -39,6 +40,7 @@ export function useArticleMetadataProposals({
   title: string
   slug: string | undefined
   published?: boolean | undefined
+  slugLocked?: boolean | undefined
   view: EditorView | null
   presentation: ArticleMetadataProposalView['presentation']
   /** Returns false when the title could not be saved. */
@@ -69,8 +71,8 @@ export function useArticleMetadataProposals({
     () =>
       doc === undefined
         ? []
-        : listPendingArticleMetadataProposals(doc, title, slug, published),
-    [doc, published, revision, slug, title],
+        : listPendingArticleMetadataProposals(doc, title, slug, slugLocked),
+    [doc, revision, slug, slugLocked, title],
   )
   const openIndex = proposals.findIndex(({ id }) => id === openId)
   const open = proposals[openIndex]
