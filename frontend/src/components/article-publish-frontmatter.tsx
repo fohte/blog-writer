@@ -9,6 +9,7 @@ export type ArticlePublishFrontmatterProps = {
   lockedDateLine?: string | undefined
   templateFrontmatter?: string | undefined
   invalid?: boolean | undefined
+  errorId?: string | undefined
   disabled?: boolean | undefined
   onChange: (frontmatter: string) => void
 }
@@ -18,6 +19,7 @@ export function ArticlePublishFrontmatter({
   lockedDateLine,
   templateFrontmatter,
   invalid = false,
+  errorId,
   disabled = false,
   onChange,
 }: ArticlePublishFrontmatterProps) {
@@ -35,6 +37,7 @@ export function ArticlePublishFrontmatter({
     )
   const description = [
     hasTitleTemplate || hasDateTemplate ? templateNoteId : undefined,
+    errorId,
   ]
     .filter((id) => id !== undefined)
     .join(' ')

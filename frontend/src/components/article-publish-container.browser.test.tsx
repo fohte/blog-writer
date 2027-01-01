@@ -305,7 +305,7 @@ function renderPublish(
         client={client}
         destinations={currentDestinations}
         doc={currentDoc}
-        onBackToArticle={options.onBack}
+        onBackToArticle={options.onBack ?? (() => {})}
       />
     )
   }
@@ -763,6 +763,15 @@ describe('ArticlePublishContainer', () => {
         focused: document.activeElement === input,
         mounted: document.querySelector('textarea') === input,
         caret: input.selectionStart,
+        invalid: input.getAttribute('aria-invalid'),
+        describedByError:
+          input
+            .getAttribute('aria-describedby')
+            ?.split(' ')
+            .some(
+              (id) =>
+                document.getElementById(id)?.getAttribute('role') === 'alert',
+            ) ?? false,
         card: document.querySelector('section[aria-label="記事の情報"]'),
         yamlClose: buttonState('YAML を閉じる'),
         publish: buttonState('PR #14 を更新'),
@@ -773,6 +782,8 @@ describe('ArticlePublishContainer', () => {
         focused: true,
         mounted: true,
         caret: caretAfterInput,
+        invalid: 'true',
+        describedByError: true,
         card: null,
         yamlClose: null,
         publish: { label: 'PR #14 を更新', disabled: true },
@@ -799,6 +810,52 @@ describe('ArticlePublishContainer', () => {
     )
     await clickButton('本文の画面で直す')
     expect(onBack).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes YAML while creating a pull request', async () => {
+    const frontmatter =
+      'title: {{ title }}\ndate: {{ date }}\nsample-summary: Sample summary'
+    const infoArticle: Article = { ...article, exportFrontmatter: frontmatter }
+    const infoDestination: ExportDestination = {
+      ...destination,
+      frontmatter_fields: [
+        { key: 'sample-summary', label: '説明', type: 'text' },
+      ],
+    }
+    fileResponses.push(response(fileResponse()))
+    let resolvePostResponse: ((response: Response) => void) | undefined
+    pendingPostResponse = new Promise<Response>((resolve) => {
+      resolvePostResponse = resolve
+    })
+    renderPublish({}, { article: infoArticle, destinations: [infoDestination] })
+    await waitForButton('YAML を開く')
+    await clickButton('YAML を開く')
+    await clickButton('PR #14 を更新')
+    await waitForButton('更新しています…')
+
+    expectState(
+      {
+        textarea: document.querySelector('textarea'),
+        back: buttonState('本文の画面で直す'),
+        yaml: buttonState('YAML を閉じる'),
+        yamlOpen: buttonState('YAML を開く'),
+        publish: buttonState('更新しています…'),
+      },
+      {
+        textarea: null,
+        back: { label: '本文の画面で直す', disabled: true },
+        yaml: null,
+        yamlOpen: { label: 'YAML を開く', disabled: true },
+        publish: { label: '更新しています…', disabled: true },
+      },
+    )
+
+    act(() => {
+      resolvePostResponse?.(
+        Response.json({ url: 'https://github.com/example/blog/pull/14' }),
+      )
+    })
+    await waitForButton('PR #14 を更新')
   })
 
   it('does not restrict malformed YAML when the destination has no configured fields', async () => {
@@ -874,11 +931,25 @@ describe('ArticlePublishContainer', () => {
         dateError: document.querySelector(
           'section[aria-label="PR"] [role="alert"]',
         )?.textContent,
+        invalid: document
+          .querySelector('textarea')
+          ?.getAttribute('aria-invalid'),
+        describedByError:
+          document
+            .querySelector('textarea')
+            ?.getAttribute('aria-describedby')
+            ?.split(' ')
+            .some(
+              (id) =>
+                document.getElementById(id)?.getAttribute('role') === 'alert',
+            ) ?? false,
       },
       {
         card: 'Sample summary',
         dateError:
           '! date を 2026-11-06 の形にしてください。ファイル名の日付に使います。',
+        invalid: 'true',
+        describedByError: true,
       },
     )
 

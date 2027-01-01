@@ -34,7 +34,7 @@ type ArticlePublishContainerProps = {
   doc: Y.Doc
   destinations: ExportDestination[]
   client: SyncClientApi
-  onBackToArticle?: (() => void) | undefined
+  onBackToArticle: () => void
 }
 
 type PublishComparisonInput = Parameters<typeof compareArticlePublish>[0]
@@ -45,7 +45,7 @@ export function ArticlePublishContainer({
   doc,
   destinations,
   client,
-  onBackToArticle = () => {},
+  onBackToArticle,
 }: ArticlePublishContainerProps) {
   const savedDestinationExists = destinations.some(
     ({ id }) => id === article.exportDestinationId,

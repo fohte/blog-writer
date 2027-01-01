@@ -6,10 +6,14 @@ import {
   isSeq,
   type Pair,
   parseDocument,
-  type Scalar,
   stringify,
   type YAMLMap,
 } from 'yaml'
+
+import {
+  protectsReferencedFrontmatterValue,
+  readFrontmatterFieldValue,
+} from '#article/frontmatter-yaml'
 
 export type FrontmatterFieldType = 'text' | 'list' | 'image'
 export type FrontmatterFieldValue = string | string[] | undefined
@@ -64,41 +68,6 @@ function nodeRange(node: unknown): [number, number, number] | undefined {
     : undefined
 }
 
-function scalarText(node: Scalar): string | undefined {
-  if (node.value == null) return undefined
-  return typeof node.value === 'string'
-    ? node.value
-    : typeof node.source === 'string'
-      ? node.source
-      : typeof node.value === 'number' ||
-          typeof node.value === 'boolean' ||
-          typeof node.value === 'bigint'
-        ? node.value.toString()
-        : undefined
-}
-
-function readValue(pair: Pair | undefined, type: FrontmatterFieldType) {
-  const node = pair?.value
-  if (node == null || (isScalar(node) && node.value === null))
-    return ok(undefined)
-  if (type === 'list') {
-    if (!isSeq(node))
-      return err(new Error('YAML の値の形が項目の種類と合いません。'))
-    const values: string[] = []
-    for (const item of node.items) {
-      if (!isScalar(item))
-        return err(new Error('YAML の値の形が項目の種類と合いません。'))
-      const value = scalarText(item)
-      if (value !== undefined && value.trim() !== '') values.push(value)
-    }
-    return ok(values)
-  }
-  if (!isScalar(node))
-    return err(new Error('YAML の値の形が項目の種類と合いません。'))
-  const value = scalarText(node)
-  return ok(value?.trim() === '' ? undefined : value)
-}
-
 export function readFrontmatterFields(
   source: string,
   fields: FrontmatterField[],
@@ -114,52 +83,14 @@ export function readFrontmatterFields(
     if (pair.isErr()) return err(pair.error)
     if (
       pair.value !== undefined &&
-      protectsAnchoredValue(parsed.value.map, pair.value)
+      protectsReferencedFrontmatterValue(parsed.value.map, pair.value)
     )
       return err(new Error('別の YAML キーがこの値を参照しています。'))
-    const value = readValue(pair.value, field.type)
+    const value = readFrontmatterFieldValue(pair.value?.value, field.type)
     if (value.isErr()) return err(value.error)
     values[field.key] = value.value
   }
   return ok(values)
-}
-
-function containsAlias(node: unknown, anchor: string): boolean {
-  if (isAlias(node)) return node.source === anchor
-  if (isMap(node))
-    return node.items.some(
-      (pair) =>
-        containsAlias(pair.key, anchor) || containsAlias(pair.value, anchor),
-    )
-  if (isSeq(node)) return node.items.some((item) => containsAlias(item, anchor))
-  return false
-}
-
-function collectAnchors(node: unknown, anchors: Set<string>) {
-  if (typeof node !== 'object' || node === null) return
-  if ('anchor' in node && typeof node.anchor === 'string')
-    anchors.add(node.anchor)
-  if (isMap(node)) {
-    for (const pair of node.items) {
-      collectAnchors(pair.key, anchors)
-      collectAnchors(pair.value, anchors)
-    }
-  } else if (isSeq(node)) {
-    for (const item of node.items) collectAnchors(item, anchors)
-  }
-}
-
-function protectsAnchoredValue(map: YAMLMap, pair: Pair) {
-  const anchors = new Set<string>()
-  collectAnchors(pair.value, anchors)
-  return [...anchors].some((anchor) =>
-    map.items
-      .filter((item) => item !== pair)
-      .some(
-        (item) =>
-          containsAlias(item.key, anchor) || containsAlias(item.value, anchor),
-      ),
-  )
 }
 
 function renderString(value: string) {
@@ -339,7 +270,7 @@ function validateUpdatedSource(
   }
   if (expected !== undefined && pair === undefined)
     return err(new Error('YAML の更新結果を確認できません。'))
-  const actual = readValue(pair, field.type)
+  const actual = readFrontmatterFieldValue(pair?.value, field.type)
   if (actual.isErr()) return err(new Error('YAML の更新結果を確認できません。'))
   if (
     !valuesEqual(normalizeValue(actual.value, field.type), expected) ||
@@ -390,11 +321,11 @@ export function updateFrontmatterField(
   if (pairResult.isErr()) return err(pairResult.error)
   const pair = pairResult.value
   if (pair !== undefined) {
-    const existingValue = readValue(pair, field.type)
+    const existingValue = readFrontmatterFieldValue(pair.value, field.type)
     if (existingValue.isErr()) return err(existingValue.error)
     if (valuesEqual(normalizeValue(existingValue.value, field.type), value))
       return ok(source)
-    if (protectsAnchoredValue(parsed.value.map, pair))
+    if (protectsReferencedFrontmatterValue(parsed.value.map, pair))
       return err(new Error('別の YAML キーがこの値を参照しています。'))
   }
 

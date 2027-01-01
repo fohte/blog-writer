@@ -1,14 +1,10 @@
-import {
-  isAlias,
-  isMap,
-  isScalar,
-  isSeq,
-  type Pair,
-  parseDocument,
-  type YAMLMap,
-} from 'yaml'
+import { isMap, isScalar, isSeq, parseDocument, type YAMLMap } from 'yaml'
 
 import type { FrontmatterFieldValue } from '#article/frontmatter-fields'
+import {
+  protectsReferencedFrontmatterValue,
+  readFrontmatterFieldValue,
+} from '#article/frontmatter-yaml'
 import type { ExportDestination } from '#lib/article-export-api'
 
 type FrontmatterField = ExportDestination['frontmatter_fields'][number]
@@ -122,54 +118,6 @@ function getYamlErrorLine(
   return lineAt(source, offset)
 }
 
-function scalarText(node: unknown): string | undefined {
-  if (!isScalar(node) || node.value == null) return undefined
-  if (typeof node.value === 'string') return node.value
-  if (typeof node.source === 'string') return node.source
-  if (
-    typeof node.value === 'number' ||
-    typeof node.value === 'boolean' ||
-    typeof node.value === 'bigint'
-  )
-    return node.value.toString()
-  return undefined
-}
-
-function containsAlias(node: unknown, anchor: string): boolean {
-  if (isAlias(node)) return node.source === anchor
-  if (isMap(node))
-    return node.items.some(
-      (pair) =>
-        containsAlias(pair.key, anchor) || containsAlias(pair.value, anchor),
-    )
-  if (isSeq(node)) return node.items.some((item) => containsAlias(item, anchor))
-  return false
-}
-
-function hasReferencedAnchor(map: YAMLMap, pair: Pair) {
-  const anchors = new Set<string>()
-  const collect = (node: unknown): void => {
-    if (typeof node !== 'object' || node === null) return
-    if ('anchor' in node && typeof node.anchor === 'string')
-      anchors.add(node.anchor)
-    if (isMap(node))
-      node.items.forEach((item) => {
-        collect(item.key)
-        collect(item.value)
-      })
-    else if (isSeq(node)) node.items.forEach(collect)
-  }
-  collect(pair.value)
-  return [...anchors].some((anchor) =>
-    map.items
-      .filter((item) => item !== pair)
-      .some(
-        (item) =>
-          containsAlias(item.key, anchor) || containsAlias(item.value, anchor),
-      ),
-  )
-}
-
 function readField(
   source: string,
   map: YAMLMap,
@@ -183,7 +131,7 @@ function readField(
   if (pairs.length === 0) return { ok: true, value: undefined }
   const pair = pairs[0]
   if (pair === undefined) return { ok: true, value: undefined }
-  if (hasReferencedAnchor(map, pair))
+  if (protectsReferencedFrontmatterValue(map, pair))
     return {
       ok: false,
       issue: {
@@ -194,29 +142,16 @@ function readField(
             : lineAt(source, nodeStart(pair.key) ?? 0),
       },
     }
-  const invalid = () => ({
-    ok: false as const,
-    issue: {
-      kind: field.type === 'list' ? ('list' as const) : ('text' as const),
-      label: field.label,
-    },
-  })
-  const node = pair.value
-  if (node == null || (isScalar(node) && node.value == null))
-    return { ok: true, value: undefined }
-  if (field.type === 'list') {
-    if (!isSeq(node)) return invalid()
-    const values: string[] = []
-    for (const item of node.items) {
-      if (!isScalar(item)) return invalid()
-      const value = scalarText(item)
-      if (value !== undefined && value.trim() !== '') values.push(value)
+  const value = readFrontmatterFieldValue(pair.value, field.type)
+  if (value.isErr())
+    return {
+      ok: false,
+      issue: {
+        kind: field.type === 'list' ? 'list' : 'text',
+        label: field.label,
+      },
     }
-    return { ok: true, value: values }
-  }
-  if (!isScalar(node)) return invalid()
-  const value = scalarText(node)
-  return { ok: true, value: value?.trim() === '' ? undefined : value }
+  return { ok: true, value: value.value }
 }
 
 export function readPublishFrontmatterFields(

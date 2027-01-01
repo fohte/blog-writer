@@ -30,6 +30,42 @@ describe('readPublishFrontmatterFields', () => {
 
   it.each([
     {
+      name: 'an empty source',
+      source: '',
+      values: {
+        'sample-summary': undefined,
+        'sample-tags': undefined,
+        'sample-cover': undefined,
+      },
+    },
+    {
+      name: 'empty fields and list items',
+      source: 'sample-summary:\nsample-tags: ["", sample-one]\n',
+      values: {
+        'sample-summary': undefined,
+        'sample-tags': ['sample-one'],
+        'sample-cover': undefined,
+      },
+    },
+    {
+      name: 'numeric scalar values',
+      source:
+        'sample-summary: 42\nsample-tags: [1, true]\nsample-cover: 2027\n',
+      values: {
+        'sample-summary': '42',
+        'sample-tags': ['1', 'true'],
+        'sample-cover': '2027',
+      },
+    },
+  ])('reads $name', ({ source, values }) => {
+    expect(readPublishFrontmatterFields(source, fields)).toEqual({
+      ok: true,
+      values,
+    })
+  })
+
+  it.each([
+    {
       name: 'an unclosed quote',
       source: "title: Sample\ndate: 2032-04-09\nsample-summary: 'unfinished\n",
       expected: { ok: false, issue: { kind: 'yaml', line: 3 } },
@@ -83,7 +119,7 @@ describe('readPublishFrontmatterFields', () => {
     expect(readPublishFrontmatterFields(source, fields)).toEqual(expected)
   })
 
-  it('does not require configured fields to parse empty YAML', () => {
+  it('accepts any source when no fields are configured', () => {
     expect(readPublishFrontmatterFields('hello\n', [])).toEqual({
       ok: true,
       values: {},

@@ -50,7 +50,7 @@ function listField(field: FrontmatterField, value: FrontmatterFieldValue) {
         <ul aria-label={field.label} className="flex flex-wrap gap-1.5">
           {items.map((item, index) => (
             <li
-              className="inline-flex bg-article-info-tag px-2 py-1 font-mono text-xs leading-none text-foreground"
+              className="article-info-field-list-value inline-flex bg-article-info-tag font-mono leading-none text-foreground"
               key={`${String(index)}-${item}`}
             >
               {item}

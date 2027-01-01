@@ -10,6 +10,7 @@ type StoryArgs = {
   values: Record<string, string | string[] | undefined>
   issue?: PublishFrontmatterIssue
   dateUnavailable: boolean
+  initialYamlOpen?: boolean
   frontmatter: string
   onChange: (frontmatter: string) => void
   onBackToArticle: () => void
@@ -49,9 +50,17 @@ export const CardWithYamlClosed: Story = {
 }
 
 export const YamlOpen: Story = {
-  name: 'カードの下で YAML を開いています',
+  name: '日付の形式エラーがあり、カードの下で YAML を開いています',
   args: {
     dateUnavailable: true,
+  },
+}
+
+export const DateErrorWithYamlClosed: Story = {
+  name: 'YAML を閉じても日付の形式エラーを表示しています',
+  args: {
+    dateUnavailable: true,
+    initialYamlOpen: false,
   },
 }
 

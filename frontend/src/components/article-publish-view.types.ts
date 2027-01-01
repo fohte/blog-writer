@@ -33,7 +33,6 @@ export type ArticlePublishViewProps = {
   publicationRefreshPending?: boolean | undefined
   publicationRequestFailure?: PublicationFailure | undefined
   publicationRequestRejection?: ArticlePublishStartRejection | undefined
-  publicationRequestRejection?: ArticlePublishStartRejection | undefined
   changeLines: ArticleFileSyncChangedLine[]
   hasChanges?: boolean | undefined
   remoteStatus: 'idle' | 'checking' | 'ready' | 'failed'

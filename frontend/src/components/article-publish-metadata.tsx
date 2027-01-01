@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import type { FrontmatterFieldValue } from '#article/frontmatter-fields'
 import type { PublishFrontmatterIssue } from '#article/publish-frontmatter-fields'
@@ -20,6 +20,7 @@ type Props = {
   dateUnavailable: boolean
   disabled?: boolean | undefined
   actionBusy?: boolean | undefined
+  initialYamlOpen?: boolean | undefined
   onChange: (frontmatter: string) => void
   onBackToArticle: () => void
 }
@@ -43,12 +44,17 @@ export function ArticlePublishMetadata({
   dateUnavailable,
   disabled = false,
   actionBusy = false,
+  initialYamlOpen,
   onChange,
   onBackToArticle,
 }: Props) {
+  const errorId = useId()
   const [yamlOpen, setYamlOpen] = useState(
-    fields.length === 0 || issue !== undefined || dateUnavailable,
+    initialYamlOpen ??
+      (fields.length === 0 || issue !== undefined || dateUnavailable),
   )
+  const previousIssue = useRef(issue !== undefined)
+  const previousDateUnavailable = useRef(dateUnavailable)
   const imageTargets = useMemo(
     () =>
       fields.flatMap((field) => {
@@ -65,7 +71,14 @@ export function ArticlePublishMetadata({
   const hasFields = fields.length > 0
 
   useEffect(() => {
-    if (issue !== undefined || dateUnavailable) setYamlOpen(true)
+    if (
+      (issue !== undefined && !previousIssue.current) ||
+      (dateUnavailable && !previousDateUnavailable.current)
+    ) {
+      setYamlOpen(true)
+    }
+    previousIssue.current = issue !== undefined
+    previousDateUnavailable.current = dateUnavailable
   }, [dateUnavailable, issue])
 
   useEffect(() => {
@@ -112,7 +125,8 @@ export function ArticlePublishMetadata({
         <ArticlePublishFrontmatter
           disabled={disabled || actionBusy}
           frontmatter={frontmatter}
-          invalid={showIssue}
+          invalid={showIssue || dateUnavailable}
+          errorId={showIssue || dateUnavailable ? errorId : undefined}
           lockedDateLine={lockedDateLine}
           onChange={onChange}
           templateFrontmatter={templateFrontmatter}
@@ -122,6 +136,7 @@ export function ArticlePublishMetadata({
         <p
           aria-live="assertive"
           className="article-publish-metadata-error border-destructive"
+          id={errorId}
           role="alert"
         >
           <span className="font-mono text-destructive">!</span>{' '}
@@ -129,7 +144,7 @@ export function ArticlePublishMetadata({
         </p>
       ) : null}
       {dateUnavailable && !showIssue ? (
-        <p className="article-publish-metadata-error" role="alert">
+        <p className="article-publish-metadata-error" id={errorId} role="alert">
           <span className="font-mono text-destructive">!</span> date を
           2026-11-06 の形にしてください。ファイル名の日付に使います。
         </p>
