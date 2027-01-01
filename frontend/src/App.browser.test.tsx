@@ -183,6 +183,9 @@ async function renderApp(
     getArticleSummary: () => undefined,
     getStatus: () => 'synced' as const,
     getSyncedAt: () => undefined,
+    hasContent: () => true,
+    reconnect: () => {},
+    getConnectionFailureCount: () => 0,
     getError: () => undefined,
     requiresAuthentication: () => false,
     subscribe: () => () => {},
@@ -262,10 +265,10 @@ function readRenderedRoute() {
   const path = router?.state.location.pathname
   if (host?.querySelector('main h1')?.textContent === '公開')
     return { path, screen: 'publish' }
-  if (
-    host?.querySelector('[role="status"]')?.textContent === '記事を読み込み中…'
-  )
-    return { path, screen: 'loading' }
+  const status = host?.querySelector('main [role="status"]')?.textContent
+  if (status === '記事を開いています') return { path, screen: 'loading' }
+  if (status?.startsWith('オフラインです。') === true)
+    return { path, screen: 'offline' }
   const editor = host?.querySelector('.cm-content')
   if (editor && editor.closest('[hidden]') === null)
     return { path, screen: 'article' }
@@ -1012,6 +1015,24 @@ describe('browser history navigation', () => {
       screen: 'article',
     })
   })
+
+  it.each([
+    [true, 'loading'],
+    [false, 'offline'],
+  ] as const)(
+    'stays on an article missing from the local index (online: %s)',
+    async (online, screen) => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
+      installAppFetch()
+
+      await renderApp(doc, '/articles/missing', true, {
+        articles: [],
+        indexState: 'local',
+      })
+
+      expect(readRenderedRoute()).toEqual({ path: '/articles/missing', screen })
+    },
+  )
 
   it.each([
     ['/articles/article-a', '/articles/article-a', 'article'],

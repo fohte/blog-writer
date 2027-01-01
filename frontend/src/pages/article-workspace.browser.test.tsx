@@ -10,7 +10,6 @@ import * as Y from 'yjs'
 import type { ArticlePublication } from '#article/article-publication'
 import { setBody } from '#article/index'
 import type { Article, SyncClientApi } from '#lib/sync-client'
-import { markUnsent } from '#lib/sync-client-local-article'
 import {
   ArticleWorkspace,
   type ArticleWorkspaceProps,
@@ -39,7 +38,6 @@ let host: HTMLDivElement
 let root: Root
 let olderDoc: Y.Doc
 let newerDoc: Y.Doc
-let syncedAt: Record<string, number>
 let setExternalPublication: (value: ArticlePublication | undefined) => void
 let setListedArticles: (value: Article[]) => void
 
@@ -83,7 +81,7 @@ function renderWorkspace(
   initialPublication?: ArticlePublication,
   options: Partial<
     Pick<ArticleWorkspaceProps, 'duplicatingIds' | 'duplicateFailure'> &
-      Pick<SyncClientApi, 'getArticleSummary'>
+      Pick<SyncClientApi, 'getArticleSummary' | 'hasContent'>
   > = {},
   onOpenDocument: (id: string) => void = () => {},
 ) {
@@ -109,7 +107,10 @@ function renderWorkspace(
     listArticles: () => articles,
     getArticleSummary: options.getArticleSummary ?? (() => undefined),
     getStatus: () => 'synced',
-    getSyncedAt: (id) => syncedAt[id],
+    getSyncedAt: () => undefined,
+    hasContent: options.hasContent ?? (() => true),
+    reconnect: () => {},
+    getConnectionFailureCount: () => 0,
     getError: () => undefined,
     requiresAuthentication: () => false,
     subscribe: () => () => {},
@@ -212,7 +213,6 @@ beforeEach(async () => {
   root = createRoot(host)
   olderDoc = new Y.Doc()
   newerDoc = new Y.Doc()
-  syncedAt = {}
   setBody(olderDoc, 'A paragraph about compost.\n')
   setBody(newerDoc, 'A paragraph about beans.\n')
   vi.stubGlobal('fetch', () => Promise.resolve(Response.json({ articles: [] })))
@@ -225,7 +225,6 @@ afterEach(() => {
   host.remove()
   olderDoc.destroy()
   newerDoc.destroy()
-  localStorage.clear()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -731,10 +730,6 @@ describe('article counts', () => {
     listedArticles = articles,
     readArticlePull?: ArticleWorkspaceProps['readArticlePull'],
   ) => {
-    // Both are on this device, so that going offline only affects the counts.
-    syncedAt = Object.fromEntries(
-      articles.map(({ id }) => [id, Date.UTC(2026, 0, 2)]),
-    )
     renderWorkspace(listedArticles, readArticlePull, undefined, undefined, {
       getArticleSummary: readLocalSummary,
     })
@@ -938,26 +933,14 @@ describe('article duplication status', () => {
 })
 
 describe('article list while offline', () => {
-  it.each<[string, () => void, boolean]>([
-    [
-      'recorded on this device',
-      () => {
-        markUnsent(olderArticle.id)
-      },
-      true,
-    ],
-    [
-      'received by this tab but not recorded yet',
-      () => {
-        syncedAt = { [olderArticle.id]: Date.UTC(2026, 0, 2) }
-      },
-      true,
-    ],
-    ['neither recorded nor received', () => {}, false],
-  ])('decides whether an article %s opens', (_name, arrange, opens) => {
+  it.each([
+    ['opens an article the client has the content of', true],
+    ['does not open an article the client has no content of', false],
+  ])('%s', (_name, opens) => {
     const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
-    arrange()
-    renderWorkspace([olderArticle])
+    renderWorkspace([olderArticle], undefined, undefined, undefined, {
+      hasContent: () => opens,
+    })
 
     const row = host.querySelector<HTMLButtonElement>('main li button')
     onLine.mockRestore()

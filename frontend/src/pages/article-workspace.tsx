@@ -10,9 +10,9 @@ import type { ArticlePulls } from '#hooks/use-article-pulls'
 import { useOnline } from '#hooks/use-online'
 import type { ArticleSortOrder } from '#lib/select-articles'
 import type { Article, SyncClientApi, SyncState } from '#lib/sync-client'
-import { isAvailableLocally } from '#lib/sync-client-local-article'
 import type { DuplicateFailure } from '#lib/use-sync-client'
 import { ArticleEditorPage } from '#pages/article-editor-page'
+import { UnindexedArticlePage } from '#pages/unindexed-article-page'
 
 export type ArticleWorkspaceProps = {
   articles: Article[]
@@ -123,6 +123,25 @@ export function ArticleWorkspace({
     )
   }
 
+  if (loadingArticle && selectedArticleId !== null && client) {
+    return (
+      <UnindexedArticlePage
+        key={selectedArticleId}
+        articleId={selectedArticleId}
+        client={client}
+        error={error}
+        onBack={() => {
+          selectArticle(undefined)
+        }}
+        onLoginAgain={() => {
+          window.location.reload()
+        }}
+        requiresAuthentication={requiresAuthentication}
+        sourcesPanel={sourcesPanel}
+      />
+    )
+  }
+
   return (
     <ArticleListView
       articles={articles}
@@ -147,9 +166,7 @@ export function ArticleWorkspace({
       bodySearch={bodySearch.search}
       onSortOrderChange={setSortOrder}
       offline={!online}
-      isArticleOnDevice={(id) =>
-        isAvailableLocally(id, client?.getSyncedAt(id))
-      }
+      isArticleOnDevice={(id) => client?.hasContent(id) ?? false}
       readArticleBody={(id) =>
         client?.openDocument(id).map(readBody).unwrapOr('') ?? ''
       }
