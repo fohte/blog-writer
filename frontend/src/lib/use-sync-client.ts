@@ -11,6 +11,8 @@ export function useSyncClient() {
   const [statuses, setStatuses] = useState<Record<string, SyncState>>({})
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string>()
+  // Kept apart from `error`, which every sync state change overwrites.
+  const [actionError, setActionError] = useState<string>()
   const [requiresAuthentication, setRequiresAuthentication] = useState(false)
 
   useEffect(() => {
@@ -65,11 +67,16 @@ export function useSyncClient() {
     }
   }, [])
 
+  const reportActionError = (failure: SyncClientError) => {
+    setActionError(failure.message)
+  }
+
   const createArticle = () => {
+    setActionError(undefined)
     return client?.createArticle().match(
       (article) => article,
       (createError) => {
-        setError(createError.message)
+        reportActionError(createError)
         return undefined
       },
     )
@@ -79,12 +86,8 @@ export function useSyncClient() {
     action: (syncClient: SyncClientApi) => Result<unknown, SyncClientError>,
   ) => {
     if (!client) return
-    action(client).match(
-      () => undefined,
-      (actionError) => {
-        setError(actionError.message)
-      },
-    )
+    setActionError(undefined)
+    action(client).match(() => undefined, reportActionError)
   }
 
   return {
@@ -92,12 +95,14 @@ export function useSyncClient() {
     statuses,
     client,
     ready,
-    error,
+    error: actionError ?? error,
     requiresAuthentication,
     canCreate: client !== undefined && ready,
     createArticle,
     duplicateArticle: (id: string) => {
-      runArticleAction((syncClient) => syncClient.duplicateArticle(id))
+      if (!client) return
+      setActionError(undefined)
+      void client.duplicateArticle(id).match(() => undefined, reportActionError)
     },
     trashArticle: (id: string) => {
       runArticleAction((syncClient) => syncClient.trashArticle(id))

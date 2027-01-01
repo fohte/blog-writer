@@ -40,6 +40,8 @@ export type SyncDocument = {
    * Kept in memory, so unset after a reload.
    */
   syncedAt: number | undefined
+  /** False until the local copy is loaded and the server has either sent its state or proved unreachable. */
+  settled: boolean
   connectProvider: () => Result<void, SyncClientError>
   notifyError: (error: SyncClientError) => void
   destroy: () => void
@@ -218,6 +220,13 @@ const makeSyncDocument = (
     get syncedAt() {
       return syncedAt
     },
+    get settled() {
+      if (!localReady) return false
+      if (status === 'synced') return true
+      return (
+        status === 'unsynced' && (provider !== undefined || connectionHasFailed)
+      )
+    },
     connectProvider() {
       if (destroyed || provider) return ok(undefined)
       return Result.fromThrowable(createProvider, toSyncClientError)().andThen(
@@ -253,6 +262,7 @@ const makeSyncDocument = (
       )
     },
     notifyError(error) {
+      connectionHasFailed = true
       emit('error', error)
     },
     destroy() {

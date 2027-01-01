@@ -67,7 +67,7 @@ function renderWorkspace(
       getArticleIndexState: () => 'synced',
       openDocument: () => ok(articleDoc),
       createArticle: () => ok(article),
-      duplicateArticle: () => ok(article),
+      duplicateArticle: () => okAsync(article),
       trashArticle: () => ok(undefined),
       restoreArticle: () => ok(undefined),
       updateArticleTitle: (id, title) => {
@@ -2718,7 +2718,7 @@ First paragraph.
       getArticleIndexState: () => 'synced',
       openDocument: (id) => ok(documents.get(id) ?? firstDoc),
       createArticle: () => ok(firstArticle),
-      duplicateArticle: () => ok(firstArticle),
+      duplicateArticle: () => okAsync(firstArticle),
       trashArticle: () => ok(undefined),
       restoreArticle: () => ok(undefined),
       updateArticleTitle: () => ok(undefined),

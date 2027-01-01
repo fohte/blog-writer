@@ -1,4 +1,4 @@
-import { err, ok, okAsync, Result, ResultAsync } from 'neverthrow'
+import { err, errAsync, ok, okAsync, Result, ResultAsync } from 'neverthrow'
 import { v7 } from 'uuid'
 import * as Y from 'yjs'
 
@@ -7,13 +7,7 @@ import { readBody } from '#article/body'
 import { DEFAULT_ARTICLE_TITLE } from '#article/constants'
 import { listMemos } from '#article/memos'
 import { listPendingArticleMetadataProposals } from '#article/metadata-proposals'
-import {
-  clearProposals,
-  listPendingProposalSuggestions,
-} from '#article/proposals'
-import { clearSlugProposals } from '#article/slug-proposals'
-import { clearResearch } from '#article/sources'
-import { clearTitleProposals } from '#article/title-proposals'
+import { listPendingProposalSuggestions } from '#article/proposals'
 import { withoutOverlaps } from '#editor/suggestion-layer-range'
 import type { ArticleFileSyncStatus } from '#lib/file-sync-api'
 import { listIndexedArticles } from '#lib/sync-client-article-index'
@@ -25,6 +19,7 @@ import {
   type SyncDocument,
   type WebsocketConnection,
 } from '#lib/sync-client-document'
+import { notReadyToCopy, prepareArticleCopy } from '#lib/sync-client-duplicate'
 import { SyncClientError, toSyncClientError } from '#lib/sync-client-errors'
 import {
   lastSharedArticleOrigin,
@@ -86,7 +81,7 @@ export interface SyncClientApi {
   getArticleIndexState(): 'loading' | 'local' | 'synced'
   openDocument(docId: string): Result<Y.Doc, SyncClientError>
   createArticle(): Result<Article, SyncClientError>
-  duplicateArticle(id: string): Result<Article, SyncClientError>
+  duplicateArticle(id: string): ResultAsync<Article, SyncClientError>
   trashArticle(id: string): Result<void, SyncClientError>
   restoreArticle(id: string): Result<void, SyncClientError>
   updateArticleTitle(id: string, title: string): Result<void, SyncClientError>
@@ -220,20 +215,14 @@ class SyncClient implements SyncClientApi {
 
   duplicateArticle(id: string) {
     const article = this.listArticles().find((candidate) => candidate.id === id)
-    const source = this.loadedDocument(id)
-    if (!article || !source)
-      return err(
-        new SyncClientError('The article is not ready to copy', new Error(id)),
-      )
-    // shortcut: an offline device that never received this article copies it as empty, refuse that too if it happens in practice.
-    return this.addArticle(`${article.title} のコピー`, (copy) => {
-      Y.applyUpdate(copy, Y.encodeStateAsUpdate(source.doc))
-      clearResearch(copy)
-      clearProposals(copy)
-      clearTitleProposals(copy)
-      clearSlugProposals(copy)
-      copy.getMap('lastSharedArticles').clear()
-    })
+    if (!article) return errAsync(notReadyToCopy(id))
+    const opened = this.openDocument(id)
+    if (opened.isErr()) return errAsync(opened.error)
+    const source = this.documents.get(id)
+    if (!source) return errAsync(this.destroyedError())
+    return prepareArticleCopy(id, source).andThen((copyContent) =>
+      this.addArticle(`${article.title} のコピー`, copyContent),
+    )
   }
 
   trashArticle(id: string) {

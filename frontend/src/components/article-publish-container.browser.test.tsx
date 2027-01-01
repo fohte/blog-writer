@@ -325,7 +325,7 @@ function renderPublish(
     getArticleIndexState: () => 'synced',
     openDocument: () => ok(currentDoc),
     createArticle: () => ok(article),
-    duplicateArticle: () => ok(article),
+    duplicateArticle: () => okAsync(article),
     trashArticle: () => ok(undefined),
     restoreArticle: () => ok(undefined),
     updateArticleTitle: (_id, title) => {

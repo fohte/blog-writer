@@ -165,7 +165,7 @@ async function renderApp(
     getArticleIndexState: () => syncState.indexState,
     openDocument: () => ok(articleDoc),
     createArticle: () => ok(article),
-    duplicateArticle: () => ok(article),
+    duplicateArticle: () => okAsync(article),
     trashArticle: () => ok(undefined),
     restoreArticle: () => ok(undefined),
     updateArticleTitle: () => ok(undefined),
