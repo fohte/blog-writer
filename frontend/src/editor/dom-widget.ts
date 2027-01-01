@@ -1,5 +1,21 @@
 import { type EditorView, WidgetType } from '@codemirror/view'
 
+const estimatedHeights = new Map<string, number>()
+
+const maxEstimatedHeights = 128
+
+function rememberEstimatedHeight(identity: string, dom: HTMLElement) {
+  if (!dom.classList.contains('cm-markdown-block-widget')) return
+  const height = dom.offsetHeight
+  if (height <= 0) return
+  estimatedHeights.delete(identity)
+  estimatedHeights.set(identity, height)
+  if (estimatedHeights.size > maxEstimatedHeights) {
+    const oldest = estimatedHeights.keys().next().value
+    if (oldest !== undefined) estimatedHeights.delete(oldest)
+  }
+}
+
 interface DomWidgetOptions {
   destroyElement?: ((dom: HTMLElement) => void) | undefined
   equalityKey?: unknown
@@ -35,10 +51,15 @@ export class DomWidget extends WidgetType {
   }
 
   override updateDOM(dom: HTMLElement, view: EditorView, from: this): boolean {
+    rememberEstimatedHeight(from.identity, dom)
     return (
       from.identity === this.identity &&
       (this.updateElement?.(dom, view) ?? false)
     )
+  }
+
+  override get estimatedHeight(): number {
+    return estimatedHeights.get(this.identity) ?? -1
   }
 
   override ignoreEvent(event: Event): boolean {
@@ -50,6 +71,9 @@ export class DomWidget extends WidgetType {
   }
 
   override destroy(dom: Node): void {
-    if (dom instanceof HTMLElement) this.destroyElement?.(dom)
+    if (dom instanceof HTMLElement) {
+      rememberEstimatedHeight(this.identity, dom)
+      this.destroyElement?.(dom)
+    }
   }
 }

@@ -1,9 +1,22 @@
+import {
+  createMarkdownImageCaption,
+  type MarkdownImageCaptionProps,
+  updateMarkdownImageCaption,
+} from '#components/markdown-image-caption'
+
 export interface MarkdownImagePreviewProps {
   alt: string
   source: string
   src: string
   failed?: boolean
   withCaption?: boolean
+}
+
+export interface MarkdownImageCaptionPreviewProps extends Pick<
+  MarkdownImagePreviewProps,
+  'alt' | 'source' | 'src'
+> {
+  caption: MarkdownImageCaptionProps
 }
 
 export function createMarkdownImagePreview({
@@ -65,4 +78,29 @@ export function updateMarkdownImagePreview(
   }
   const code = figure.querySelector('code')
   if (code) code.textContent = source
+}
+
+export function createMarkdownImageCaptionPreview({
+  alt,
+  caption,
+  source,
+  src,
+}: MarkdownImageCaptionPreviewProps): HTMLElement {
+  const figure = createMarkdownImagePreview({
+    alt,
+    source,
+    src,
+    withCaption: true,
+  })
+  figure.append(createMarkdownImageCaption(caption))
+  return figure
+}
+
+export function updateMarkdownImageCaptionPreview(
+  figure: HTMLElement,
+  { alt, caption, source, src }: MarkdownImageCaptionPreviewProps,
+) {
+  updateMarkdownImagePreview(figure, { alt, source, src })
+  const captionElement = figure.querySelector<HTMLElement>('figcaption')
+  if (captionElement) updateMarkdownImageCaption(captionElement, caption)
 }
