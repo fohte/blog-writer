@@ -2,7 +2,10 @@ import { Button } from '@fohte/ui/button'
 import type { RefObject } from 'react'
 import { useRef } from 'react'
 
-import { getArticlePublishActionLabel } from '#article/article-publish-action-label'
+import {
+  getArticlePublishActionLabel,
+  getArticlePublishBusyLabel,
+} from '#article/article-publish-action-label'
 import type {
   ArticlePublishImportChange,
   ArticlePublishImportChoice,
@@ -403,9 +406,7 @@ export function ArticlePublishImportNotice({
             variant="outline"
           >
             {actionBusy
-              ? skipAction === 'update'
-                ? '更新しています…'
-                : '作成しています…'
+              ? getArticlePublishBusyLabel(skipAction === 'update')
               : getArticlePublishActionLabel(
                   skipAction === 'update' ? 'PR' : undefined,
                   true,

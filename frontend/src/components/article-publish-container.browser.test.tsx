@@ -1650,33 +1650,53 @@ describe('ArticlePublishContainer', () => {
     )
   })
 
-  it('shows a disabled progress label on the import skip action while updating', async () => {
-    const baselineContent = contentFor('A shared fictional paragraph.')
-    const githubContent = contentFor('A GitHub fictional paragraph.')
-    fileResponses.push(response(fileResponse({ content: githubContent })))
-    pendingPostResponse = new Promise<Response>((resolve) => {
-      resolvePostResponse = resolve
-    })
-    renderPublish(
-      {},
-      {
-        baselineContent,
-        body: 'A shared fictional paragraph.',
-      },
-    )
-    await waitForButton('取り込まずに PR を更新')
-    await clickButton('取り込まずに PR を更新')
-    await waitForReact(() => {
-      if (requests.filter(({ method }) => method === 'POST').length !== 1) {
-        throw new Error('Waiting for the pull request update')
-      }
-    })
+  it.each([
+    {
+      case: 'an open pull request',
+      pullRequest: openPull,
+      initialLabel: '取り込まずに PR を更新',
+      busyLabel: '更新しています…',
+    },
+    {
+      case: 'a merged pull request',
+      pullRequest: mergedPull,
+      initialLabel: '取り込まずに PR を作成',
+      busyLabel: '作成しています…',
+    },
+  ])(
+    'shows a disabled progress label while skipping import to $case',
+    async ({ pullRequest, initialLabel, busyLabel }) => {
+      const baselineContent = contentFor('A shared fictional paragraph.')
+      const githubContent = contentFor('A GitHub fictional paragraph.')
+      fileResponses.push(
+        response(
+          fileResponse({ content: githubContent, pull_request: pullRequest }),
+        ),
+      )
+      pendingPostResponse = new Promise<Response>((resolve) => {
+        resolvePostResponse = resolve
+      })
+      renderPublish(
+        {},
+        {
+          baselineContent,
+          body: 'A shared fictional paragraph.',
+        },
+      )
+      await waitForButton(initialLabel)
+      await clickButton(initialLabel)
+      await waitForReact(() => {
+        if (requests.filter(({ method }) => method === 'POST').length !== 1) {
+          throw new Error('Waiting for the pull request update')
+        }
+      })
 
-    expectState(buttonState('更新しています…'), {
-      label: '更新しています…',
-      disabled: true,
-    })
-  })
+      expectState(buttonState(busyLabel), {
+        label: busyLabel,
+        disabled: true,
+      })
+    },
+  )
 
   it('renders code block conflict choices in a monospace face', async () => {
     const baselineContent = contentFor('```ts\nconst version = 1\n```')
@@ -1756,7 +1776,7 @@ describe('ArticlePublishContainer', () => {
     )
   })
 
-  it('renders preview props without filtering them by pull request state', () => {
+  it('shows the preview copy, link and OG image for a ready preview', () => {
     const previewUrl = 'https://preview.example.test/sample-entry'
     const ogpImageUrl = 'https://preview.example.test/sample-image.png'
     const props: ArticlePublishViewProps = {
@@ -1820,6 +1840,75 @@ describe('ArticlePublishContainer', () => {
         previewLink: 'preview を開く ↗',
         ogpImage: ogpImageUrl,
         ogpImageLink: ogpImageUrl,
+      },
+    )
+  })
+
+  it('clears a preview when the open pull request is merged', async () => {
+    const previewDestination: ExportDestination = {
+      ...destination,
+      article_url_template: 'https://blog.example.test/posts/{slug}',
+    }
+    const previewUrl = 'https://preview.example.test/sample-entry'
+    const ogpImageUrl = 'https://blog.example.test/images/sample.png'
+    fileResponses.push(
+      response(fileResponse()),
+      response(
+        fileResponse({
+          content: contentFor('A revised remote fictional paragraph.'),
+          pull_request: mergedPull,
+        }),
+      ),
+    )
+    previewResponses.push(
+      response({ preview: { status: 'ready', url: previewUrl } }),
+    )
+    ogpResponses.push(ogpResponse(ogpImageUrl))
+    const imageLoad = dispatchOgpImageEventOnInsert('load')
+    renderPublish({}, { destinations: [previewDestination] })
+    await waitForButton('PR #14 を更新')
+    await waitForReact(() => {
+      if (
+        document.querySelector(`a[href="${previewUrl}"]`) === null ||
+        imageLoad.imageUrls.length !== 1 ||
+        document.querySelector('img[alt="記事の OG 画像"]') === null
+      ) {
+        throw new Error('Waiting for the ready pull request preview')
+      }
+    })
+    await clickButton('PR #14 を更新')
+    await waitForReact(() => {
+      if (
+        getFileRequestCount() !== 2 ||
+        document.querySelector(`a[href="${previewUrl}"]`) !== null ||
+        document.querySelector('img[alt="記事の OG 画像"]') !== null
+      ) {
+        throw new Error('Waiting for the merged pull request refresh')
+      }
+    })
+
+    expectState(
+      {
+        previewCopy: [
+          ...document.querySelectorAll('section[aria-label="PR"] p'),
+        ]
+          .map(({ textContent }) => textContent)
+          .filter(
+            (text) =>
+              text === 'preview と OG 画像は、いま PR に入っている内容です。',
+          ),
+        previewLink:
+          document.querySelector(`a[href="${previewUrl}"]`)?.textContent ??
+          null,
+        ogpImage:
+          document
+            .querySelector<HTMLImageElement>('img[alt="記事の OG 画像"]')
+            ?.getAttribute('src') ?? null,
+      },
+      {
+        previewCopy: [],
+        previewLink: null,
+        ogpImage: null,
       },
     )
   })

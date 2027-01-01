@@ -2,7 +2,10 @@ import { Button } from '@fohte/ui/button'
 import { useEffect, useRef, useState } from 'react'
 
 import { isAwaitingPublishedRefresh } from '#article/article-publication'
-import { getArticlePublishActionLabel } from '#article/article-publish-action-label'
+import {
+  getArticlePublishActionLabel,
+  getArticlePublishBusyLabel,
+} from '#article/article-publish-action-label'
 import {
   formatArticleFileUpdatedAt,
   formatPublishedArticleDate,
@@ -418,9 +421,7 @@ export function ArticlePublishView({
                       variant="solid"
                     >
                       {actionBusy
-                        ? pullLabel === undefined
-                          ? '作成しています…'
-                          : '更新しています…'
+                        ? getArticlePublishBusyLabel(pullLabel !== undefined)
                         : getArticlePublishActionLabel(pullLabel)}
                     </Button>
                   ) : null}
