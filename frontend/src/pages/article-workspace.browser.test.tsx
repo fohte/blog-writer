@@ -187,6 +187,20 @@ function readPhoneFailureBannerState() {
   }
 }
 
+// Answers searches with `matches` and lets every other request through.
+function stubSearch(matches: string[]) {
+  const searches: string[] = []
+  const realFetch = window.fetch.bind(window)
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    if (typeof input === 'string' && input.startsWith('/api/articles/search')) {
+      searches.push(input)
+      return Promise.resolve(Response.json({ article_ids: matches }))
+    }
+    return realFetch(input, init)
+  })
+  return searches
+}
+
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   await page.viewport(1280, 800)
@@ -438,7 +452,7 @@ describe('article list', () => {
     })
   })
 
-  it('asks the server for body matches without opening documents, and again after an article, an offline spell or a restored article', async () => {
+  it('asks the server for body matches without opening documents, and again after an article or an offline spell', async () => {
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
     const setOnline = (value: boolean) => {
       online.mockReturnValue(value)
@@ -446,37 +460,11 @@ describe('article list', () => {
         window.dispatchEvent(new Event(value ? 'online' : 'offline'))
       })
     }
-    const searches: string[] = []
-    const matches = ['older']
-    const copy: Article = {
-      id: 'copy',
-      title: 'A copied article',
-      createdAt: Date.UTC(2025, 11, 1),
-    }
-    const realFetch = window.fetch.bind(window)
-    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
-      if (
-        typeof input === 'string' &&
-        input.startsWith('/api/articles/search')
-      ) {
-        searches.push(input)
-        return Promise.resolve(Response.json({ article_ids: matches }))
-      }
-      return realFetch(input, init)
-    })
+    const searches = stubSearch(['older'])
     const openedIds: string[] = []
-    const trashedCopy = { ...copy, trashedAt: Date.UTC(2026, 0, 1) }
-    const listedWithTrash = [...articles, trashedCopy]
-    renderWorkspace(
-      listedWithTrash,
-      undefined,
-      undefined,
-      undefined,
-      {},
-      (id) => {
-        openedIds.push(id)
-      },
-    )
+    renderWorkspace(articles, undefined, undefined, undefined, {}, (id) => {
+      openedIds.push(id)
+    })
     // Not wrapped in act, which would hold the rerender back until the wait ends.
     const waitForSearches = (count: number) =>
       vi.waitFor(() => {
@@ -509,17 +497,6 @@ describe('article list', () => {
     setOnline(true)
     await waitForSearches(3)
 
-    matches.push(copy.id)
-    act(() => {
-      setListedArticles([...articles, copy])
-    })
-    await vi.waitFor(
-      () => {
-        expect(readList().titles).toEqual([OLDER_TITLE, copy.title])
-      },
-      { timeout: 3000 },
-    )
-
     const query = '/api/articles/search?query=compost'
     const readResult = () => ({
       openedWhileSearching,
@@ -529,8 +506,43 @@ describe('article list', () => {
     expect(readResult()).toEqual({
       openedWhileSearching: [],
       offlineTitles: [OLDER_TITLE],
-      searches: [query, query, query, query],
+      searches: [query, query, query],
     })
+  })
+
+  it('searches again when an article is restored from the trash during a search', async () => {
+    const matches = ['older']
+    const searches = stubSearch(matches)
+    const copy: Article = {
+      id: 'copy',
+      title: 'A copied article',
+      createdAt: Date.UTC(2025, 11, 1),
+    }
+    renderWorkspace([...articles, { ...copy, trashedAt: Date.UTC(2026, 0, 1) }])
+    // Not wrapped in act, which would hold the rerender back until the wait ends.
+    const waitForTitles = (titles: string[]) =>
+      vi.waitFor(
+        () => {
+          expect(readList().titles).toEqual(titles)
+        },
+        { timeout: 3000 },
+      )
+
+    await act(async () => {
+      await userEvent.fill(
+        page.getByRole('textbox', { name: SEARCH_LABEL }),
+        'compost',
+      )
+    })
+    await waitForTitles([OLDER_TITLE])
+    matches.push(copy.id)
+    act(() => {
+      setListedArticles([...articles, copy])
+    })
+    await waitForTitles([OLDER_TITLE, copy.title])
+
+    const query = '/api/articles/search?query=compost'
+    expect(searches).toEqual([query, query])
   })
 
   it('moves to the search field on / and then types it as text', async () => {
