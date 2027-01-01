@@ -18,9 +18,9 @@ export type ArticleWorkspaceProps = {
   error?: string | undefined
   /** A failed list action, shown on the list only. */
   actionError?: string | undefined
-  duplicatingIds?: readonly string[] | undefined
+  duplicatingIds: readonly string[]
   /** Shown on the list only, like `actionError`. */
-  duplicateFailure?: DuplicateFailure | undefined
+  duplicateFailure: DuplicateFailure | undefined
   ready: boolean
   loadingArticle?: boolean | undefined
   requiresAuthentication: boolean

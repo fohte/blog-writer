@@ -83,7 +83,6 @@ export function useSyncClient() {
   }
 
   const reportActionError = (failure: SyncClientError) => {
-    clearActionFailure()
     setActionError(failure.message)
   }
 

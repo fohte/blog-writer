@@ -103,6 +103,8 @@ function renderWorkspace(
           error={error}
           onCreateArticle={() => undefined}
           onDuplicateArticle={() => {}}
+          duplicatingIds={[]}
+          duplicateFailure={undefined}
           onOpenArticle={(id) => {
             setSelectedArticleId(id ?? null)
           }}
