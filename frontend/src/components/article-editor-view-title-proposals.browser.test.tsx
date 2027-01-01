@@ -96,7 +96,7 @@ function writeSlugProposal(
 function render({
   title = 'Old title',
   slug,
-  published = false,
+  slugLocked = false,
   layout = 'desktop',
   saves = true,
   titleSaves = saves,
@@ -104,7 +104,7 @@ function render({
 }: {
   title?: string
   slug?: string
-  published?: boolean
+  slugLocked?: boolean
   layout?: 'desktop' | 'mobile'
   saves?: boolean
   titleSaves?: boolean
@@ -125,7 +125,7 @@ function render({
         doc={doc}
         editorExtensions={() => [storedProposalExtension(doc)]}
         layout={layout}
-        published={published}
+        slugLocked={slugLocked}
         onBack={() => {}}
         onSlugChange={(nextSlug) => {
           if (slugSaves) {
@@ -1841,7 +1841,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
     writeTitleProposal('pair', { replacement: 'new-title' })
     writeSlugProposal('pair', { replacement: 'new-slug' })
     writeSlugProposal('slug-only', { replacement: 'other-slug' })
-    render({ slug: 'old-slug', published: true })
+    render({ slug: 'old-slug', slugLocked: true })
 
     const slugRow = host.querySelector('.editor-slug-text')?.textContent
     await openFromInput()
@@ -1869,7 +1869,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
   it('keeps both parts of a published pair pending when saving the title fails', async () => {
     writeTitleProposal('pair', { replacement: 'new-title' })
     writeSlugProposal('pair', { replacement: 'new-slug' })
-    render({ saves: false, slug: 'old-slug', published: true })
+    render({ saves: false, slug: 'old-slug', slugLocked: true })
 
     await openFromInput()
     await press('{Tab}')
@@ -1891,7 +1891,7 @@ describe('slug and paired metadata suggestions in the article editor', () => {
   it('rejects the hidden slug when a published title and slug pair is rejected', async () => {
     writeTitleProposal('pair', { replacement: 'new-title' })
     writeSlugProposal('pair', { replacement: 'new-slug' })
-    render({ slug: 'old-slug', published: true })
+    render({ slug: 'old-slug', slugLocked: true })
 
     await openFromInput()
     await vi.waitFor(() => {

@@ -68,9 +68,7 @@ export function ArticleWorkspace({
       <ArticleEditorPage
         key={article.id}
         article={article}
-        published={
-          publicationView.published || publicationView.status === 'running'
-        }
+        slugLocked={publicationView.slugLocked}
         publicationStatus={publicationView.status}
         publicationFailure={publicationView.failure}
         client={client}
@@ -118,8 +116,8 @@ export function ArticleWorkspace({
         client?.openDocument(id).map(readBody).unwrapOr('') ?? ''
       }
       readArticlePull={readArticlePull}
-      readArticleSummary={(id, published) =>
-        client?.getArticleSummary(id, published)
+      readArticleSummary={(id, slugLocked) =>
+        client?.getArticleSummary(id, slugLocked)
       }
       requiresAuthentication={requiresAuthentication}
       searchQuery={searchQuery}

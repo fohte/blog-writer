@@ -35,7 +35,7 @@ export interface ArticleListViewProps {
   readArticleBody: (id: string) => string
   readArticleSummary: (
     id: string,
-    published?: boolean,
+    slugLocked?: boolean,
   ) => ArticleSummary | undefined
   readArticlePull: ArticlePulls['read']
   onSearchQueryChange: (query: string) => void
@@ -245,8 +245,7 @@ export function ArticleListView({
                     )
                     const summary = readArticleSummary(
                       id,
-                      publicationView.published ||
-                        publicationView.status === 'running',
+                      publicationView.slugLocked,
                     )
 
                     return (
@@ -278,11 +277,13 @@ export function ArticleListView({
                           <span className="font-mono text-xs text-muted-foreground-strong">
                             ◐ 公開中
                           </span>
+                        ) : publicationView.published ? (
+                          <span className="font-mono text-xs text-muted-foreground-strong">
+                            公開済み
+                          </span>
                         ) : pull !== undefined ? (
                           <span className="font-mono text-xs text-muted-foreground-strong">
-                            {pull.published
-                              ? '公開済み'
-                              : formatArticlePull(pull)}
+                            {formatArticlePull(pull)}
                           </span>
                         ) : null}
                         {statusLabel !== undefined ? (

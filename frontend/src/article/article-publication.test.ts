@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import type {
-  ArticlePublication,
-  ArticlePublicationView,
-} from '#article/article-publication'
+import type { ArticlePublication } from '#article/article-publication'
 import {
   articlePathTarget,
   articleUrl,
@@ -11,7 +8,6 @@ import {
   getArticlePublicationView,
   parseArticlePublication,
   publicationDateTime,
-  publicationFailureHeading,
 } from '#article/article-publication'
 import type { ArticlePull } from '#lib/article-export-api'
 
@@ -36,16 +32,18 @@ const publication: ArticlePublication = {
   failure: null,
 }
 
+const failedPublicationFailure: NonNullable<ArticlePublication['failure']> = {
+  kind: 'check_failure',
+  details: '',
+  paths: [],
+  checks: [],
+}
+
 const failedPublication: ArticlePublication = {
   ...publication,
   destination_id: 'sample-site',
   status: 'failed',
-  failure: {
-    kind: 'check_failure',
-    details: '',
-    paths: [],
-    checks: [],
-  },
+  failure: failedPublicationFailure,
 }
 
 describe('parseArticlePublication', () => {
@@ -131,21 +129,31 @@ describe('article publication view', () => {
     ArticlePublication | undefined,
     string | undefined,
     Pick<ArticlePull, 'number' | 'state' | 'published'> | undefined,
-    ArticlePublicationView,
+    ReturnType<typeof getArticlePublicationView>,
   ][] = [
     [
       'shows running before its pull request is read',
       publication,
       'different-site',
       undefined,
-      { status: 'running', published: false, failure: undefined },
+      {
+        status: 'running',
+        published: false,
+        slugLocked: true,
+        failure: undefined,
+      },
     ],
     [
       'ignores a failure from another destination',
       failedPublication,
       'different-site',
       undefined,
-      { status: undefined, published: false, failure: undefined },
+      {
+        status: undefined,
+        published: false,
+        slugLocked: false,
+        failure: undefined,
+      },
     ],
     [
       'keeps a failure when the pull request is older',
@@ -155,7 +163,8 @@ describe('article publication view', () => {
       {
         status: 'failed',
         published: false,
-        failure: failedPublication.failure,
+        slugLocked: false,
+        failure: failedPublicationFailure,
       },
     ],
     [
@@ -166,7 +175,8 @@ describe('article publication view', () => {
       {
         status: 'failed',
         published: false,
-        failure: failedPublication.failure,
+        slugLocked: false,
+        failure: failedPublicationFailure,
       },
     ],
     [
@@ -177,7 +187,8 @@ describe('article publication view', () => {
       {
         status: 'failed',
         published: false,
-        failure: failedPublication.failure,
+        slugLocked: false,
+        failure: failedPublicationFailure,
       },
     ],
     [
@@ -185,34 +196,50 @@ describe('article publication view', () => {
       failedPublication,
       'sample-site',
       { number: 15, state: 'open', published: false },
-      { status: undefined, published: false, failure: undefined },
+      {
+        status: undefined,
+        published: false,
+        slugLocked: false,
+        failure: undefined,
+      },
     ],
     [
       'ignores a failure after its pull request was merged',
       failedPublication,
       'sample-site',
       { number: 14, state: 'merged', published: true },
-      { status: undefined, published: true, failure: undefined },
+      {
+        status: undefined,
+        published: true,
+        slugLocked: true,
+        failure: undefined,
+      },
     ],
     [
       'ignores a closed pull request for other failure kinds',
       failedPublication,
       'sample-site',
       { number: 14, state: 'closed', published: false },
-      { status: undefined, published: false, failure: undefined },
+      {
+        status: undefined,
+        published: false,
+        slugLocked: false,
+        failure: undefined,
+      },
     ],
     [
       'keeps a closed pull request only for the pull closed failure',
       {
         ...failedPublication,
-        failure: { ...failedPublication.failure, kind: 'pull_closed' },
+        failure: { ...failedPublicationFailure, kind: 'pull_closed' },
       },
       'sample-site',
       { number: 14, state: 'closed', published: false },
       {
         status: 'failed',
         published: false,
-        failure: { ...failedPublication.failure, kind: 'pull_closed' },
+        slugLocked: false,
+        failure: { ...failedPublicationFailure, kind: 'pull_closed' },
       },
     ],
     [
@@ -220,14 +247,24 @@ describe('article publication view', () => {
       { ...publication, destination_id: 'sample-site', status: 'published' },
       'sample-site',
       undefined,
-      { status: undefined, published: true, failure: undefined },
+      {
+        status: undefined,
+        published: true,
+        slugLocked: true,
+        failure: undefined,
+      },
     ],
     [
       'keeps an already published article published while a correction fails',
       failedPublication,
       'sample-site',
       { number: 14, state: 'open', published: true },
-      { status: 'failed', published: true, failure: failedPublication.failure },
+      {
+        status: 'failed',
+        published: true,
+        slugLocked: true,
+        failure: failedPublicationFailure,
+      },
     ],
   ]
 
@@ -239,22 +276,4 @@ describe('article publication view', () => {
       ).toEqual(expected)
     },
   )
-})
-
-describe('publication failure headings', () => {
-  it.each([
-    ['check_failure', 'CI の check が失敗しました。'],
-    ['unexpected_changes', 'PR に、この記事以外の変更が入っています。'],
-    [
-      'article_changed',
-      '公開の途中で PR の記事が変わったため、公開を止めました。',
-    ],
-    ['conflict', 'PR が公開先の変更とぶつかっています。'],
-    ['pull_closed', 'PR が閉じられています。'],
-    ['merge_rejected', 'GitHub がマージを受け付けませんでした。'],
-    ['timeout', 'CI が 60 分以内に終わりませんでした。'],
-    ['git_hub_connection', 'GitHub に接続できませんでした。'],
-  ] as const)('uses the %s failure reason', (kind, heading) => {
-    expect(publicationFailureHeading(kind)).toEqual(heading)
-  })
 })

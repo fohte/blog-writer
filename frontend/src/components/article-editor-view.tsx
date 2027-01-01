@@ -14,7 +14,13 @@ import {
 } from '#components/article-editor-document'
 import { ArticleEditorHeader } from '#components/article-editor-header'
 import { ArticleEditorMobileToolbar } from '#components/article-editor-mobile-toolbar'
-import { createArticleEditorPanelRenderer } from '#components/article-editor-panel-renderer'
+import {
+  createArticleEditorPanelRenderer,
+  renderArticleEditorBodyPanel,
+  renderArticleEditorMemoPanel,
+  renderArticleEditorOutlinePanel,
+  renderArticleEditorSourcesPanel,
+} from '#components/article-editor-panel-renderer'
 import { ArticleEditorSidePanel } from '#components/article-editor-side-panel'
 import {
   type ArticleEditorPanel,
@@ -94,7 +100,7 @@ const mobileBodyTheme = EditorView.theme({
 export function ArticleEditorView({
   articleId,
   title,
-  published = false,
+  slugLocked = false,
   publicationStatus,
   publicationFailure,
   doc,
@@ -166,7 +172,7 @@ export function ArticleEditorView({
     doc,
     title,
     slug,
-    published,
+    slugLocked,
     view,
     presentation: isMobile ? 'sheet' : 'inline',
     onTitleChange,
@@ -237,6 +243,16 @@ export function ArticleEditorView({
       </ArticleFileSyncDialog>
     ) : null
   const openPublish = publish?.onOpen ?? (() => {})
+  const failureBanner =
+    publicationStatus === 'failed' &&
+    publicationFailure !== undefined &&
+    publish?.available === true ? (
+      <ArticlePublicationFailureBanner
+        failure={publicationFailure}
+        mobile={isMobile}
+        onOpenPublish={openPublish}
+      />
+    ) : null
 
   const handleViewChange = (nextView: EditorView | null) => {
     editorViewRef.current = nextView
@@ -261,31 +277,38 @@ export function ArticleEditorView({
     ? panel
     : 'body'
   const renderPanel = createArticleEditorPanelRenderer({
-    body,
-    context,
-    doc,
-    editorRef,
-    editorViewExtensions,
-    fetchOgp,
-    history,
-    isEmpty,
-    loading: status?.kind === 'loading',
-    metadataProposals,
-    mobile: isMobile,
-    onSlugChange,
-    onTitleChange,
-    onViewChange: handleViewChange,
-    onWriteMemo: writeMemo,
-    published,
-    publicationStatus,
-    selectedPanel,
-    setPanel,
-    slug,
-    sourcesPanel,
-    title,
-    view,
-    writingOutline,
-    leaveOutlineMode,
+    body: renderArticleEditorBodyPanel({
+      body,
+      doc,
+      editorRef,
+      editorViewExtensions,
+      fetchOgp,
+      history,
+      isEmpty,
+      loading: status?.kind === 'loading',
+      metadataProposals,
+      mobile: isMobile,
+      onSlugChange,
+      onTitleChange,
+      onViewChange: handleViewChange,
+      onWriteMemo: writeMemo,
+      slugLocked,
+      publicationStatus,
+      slug,
+      title,
+    }),
+    memo: renderArticleEditorMemoPanel(doc, isMobile, () => {
+      setPanel('body')
+    }),
+    outline: renderArticleEditorOutlinePanel({
+      context,
+      leaveOutlineMode,
+      selectedPanel,
+      title,
+      view,
+      writingOutline,
+    }),
+    sources: renderArticleEditorSourcesPanel(sourcesPanel, context),
   })
   const selectedSidePanel = sidePanels.some(({ value }) => value === panel)
     ? panel
@@ -353,17 +376,7 @@ export function ArticleEditorView({
           syncStatus={syncStatus}
           title={title}
         />
-        {isMobile &&
-        selectedPanel === 'body' &&
-        publicationStatus === 'failed' &&
-        publicationFailure !== undefined &&
-        publish?.available === true ? (
-          <ArticlePublicationFailureBanner
-            failure={publicationFailure}
-            mobile
-            onOpenPublish={openPublish}
-          />
-        ) : null}
+        {isMobile && selectedPanel === 'body' ? failureBanner : null}
         <div className="flex flex-col gap-2 border-b border-border px-4 py-3 text-sm empty:hidden">
           {status?.kind === 'error' ? (
             <p className="text-destructive" role="alert">
@@ -431,16 +444,7 @@ export function ArticleEditorView({
               className={`min-w-0 ${isMobile ? '' : 'lg:flex-1 lg:overflow-y-auto'}`}
               hidden={writingOutline}
             >
-              {!isMobile &&
-              publicationStatus === 'failed' &&
-              publicationFailure !== undefined &&
-              publish?.available === true ? (
-                <ArticlePublicationFailureBanner
-                  failure={publicationFailure}
-                  mobile={false}
-                  onOpenPublish={openPublish}
-                />
-              ) : null}
+              {!isMobile ? failureBanner : null}
               <TabsPanel {...desktopPanelProps} keepMounted value="body">
                 <div
                   className={isMobile ? 'py-5' : 'px-8 py-6 lg:pt-10 lg:pb-24'}

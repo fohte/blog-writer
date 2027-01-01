@@ -17,7 +17,7 @@ import { isNextSuggestionKey } from '#editor/suggestion-layer-navigation'
 
 export type ArticleSlugProps = {
   slug?: string | undefined
-  published?: boolean | undefined
+  locked?: boolean | undefined
   publicationStatus?: 'running' | undefined
   mobile?: boolean | undefined
   defaultEditing?: boolean | undefined
@@ -36,11 +36,11 @@ function isCompositionKey(event: KeyboardEvent<HTMLInputElement>) {
 }
 
 export function ArticleSlug({
-  published = false,
+  locked = false,
   publicationStatus,
   ...props
 }: ArticleSlugProps) {
-  return published ? (
+  return locked ? (
     <PublishedArticleSlug
       mobile={props.mobile ?? false}
       publicationStatus={publicationStatus}

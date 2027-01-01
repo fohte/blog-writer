@@ -10,7 +10,7 @@ import { writeMemoKeyLabel } from '#lib/key-labels'
 type ArticleBodyProps = {
   title: string
   slug?: string | undefined
-  published?: boolean | undefined
+  slugLocked?: boolean | undefined
   publicationStatus?: 'running' | undefined
   mobile?: boolean | undefined
   onSlugChange: (slug: string | undefined) => boolean
@@ -31,7 +31,7 @@ const skeletonLineWidths = ['w-3/5', 'w-full', 'w-11/12', 'w-4/5', 'w-2/3']
 export function ArticleBody({
   title,
   slug,
-  published = false,
+  slugLocked = false,
   publicationStatus,
   mobile = false,
   onSlugChange,
@@ -54,7 +54,7 @@ export function ArticleBody({
         belowTitle={
           <ArticleSlug
             mobile={mobile}
-            published={published}
+            locked={slugLocked}
             publicationStatus={publicationStatus}
             onSlugChange={onSlugChange}
             onNextSuggestion={onNextSlugSuggestion}

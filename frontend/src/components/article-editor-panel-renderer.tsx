@@ -1,6 +1,6 @@
 import type { Extension } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
-import type { Dispatch, ReactNode, RefObject, SetStateAction } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import type * as Y from 'yjs'
 
 import { ArticleBody } from '#components/article-body'
@@ -19,9 +19,8 @@ import { ArticleOutline, type MoveHistory } from '#outline/index'
 
 type MetadataProposals = ReturnType<typeof useArticleMetadataProposals>
 
-type RendererProps = {
+type BodyPanelProps = {
   body: Y.Text | undefined
-  context: ArticleEditorContext | undefined
   doc: Y.Doc | undefined
   editorRef: RefObject<MarkdownEditorHandle | null>
   editorViewExtensions: Extension[]
@@ -35,129 +34,138 @@ type RendererProps = {
   onTitleChange: ArticleEditorViewProps['onTitleChange']
   onViewChange: (view: EditorView | null) => void
   onWriteMemo: () => void
-  published: boolean
-  publicationStatus: 'running' | 'failed' | undefined
-  selectedPanel: ArticleEditorPanel
-  setPanel: Dispatch<SetStateAction<ArticleEditorPanel>>
+  slugLocked: boolean
+  publicationStatus: ArticleEditorViewProps['publicationStatus']
   slug: string | undefined
-  sourcesPanel: ArticleEditorViewProps['sourcesPanel']
+  title: string
+}
+
+export function renderArticleEditorBodyPanel({
+  body,
+  doc,
+  editorRef,
+  editorViewExtensions,
+  fetchOgp,
+  history,
+  isEmpty,
+  loading,
+  metadataProposals,
+  mobile,
+  onSlugChange,
+  onTitleChange,
+  onViewChange,
+  onWriteMemo,
+  slugLocked,
+  publicationStatus,
+  slug,
+  title,
+}: BodyPanelProps): ReactNode {
+  return (
+    <ArticleBody
+      empty={isEmpty}
+      loading={loading}
+      mobile={mobile}
+      slugLocked={slugLocked}
+      publicationStatus={
+        publicationStatus === 'running' ? 'running' : undefined
+      }
+      onSlugChange={onSlugChange}
+      onTitleChange={onTitleChange}
+      slug={slug}
+      titleProposal={metadataProposals.titleProposal}
+      slugProposal={metadataProposals.slugProposal}
+      slugMarkerProposal={metadataProposals.slugMarkerProposal}
+      onNextSuggestion={metadataProposals.onNextSuggestion}
+      onNextSlugSuggestion={metadataProposals.onNextSlugSuggestion}
+      onWriteMemo={onWriteMemo}
+      title={title}
+    >
+      {doc && body !== undefined && history ? (
+        <div
+          // On phones, the scroller extends past the text so the suggestion outline stays inside the page.
+          className={
+            mobile ? 'relative -mx-2.25 [&>[role=alert]]:mx-2.25' : 'relative'
+          }
+        >
+          <MarkdownEditor
+            ariaLabel="本文"
+            // Desktop only: The negative margin offsets the editor's wide start padding, which holds the suggestion markers in the page margin.
+            className={mobile ? 'min-h-96' : 'min-h-96 -ms-12'}
+            extensions={editorViewExtensions}
+            fetchOgp={fetchOgp}
+            history={history}
+            onViewChange={onViewChange}
+            ref={editorRef}
+            text={body}
+            uploadArticleImage={uploadArticleImage}
+          />
+        </div>
+      ) : null}
+    </ArticleBody>
+  )
+}
+
+type OutlinePanelProps = {
+  context: ArticleEditorContext | undefined
+  leaveOutlineMode: () => void
+  selectedPanel: ArticleEditorPanel
   title: string
   view: EditorView | null
   writingOutline: boolean
-  leaveOutlineMode: () => void
 }
 
-export function createArticleEditorPanelRenderer(props: RendererProps) {
-  const {
-    body,
-    context,
-    doc,
-    editorRef,
-    editorViewExtensions,
-    fetchOgp,
-    history,
-    isEmpty,
-    loading,
-    metadataProposals,
-    mobile,
-    onSlugChange,
-    onTitleChange,
-    onViewChange,
-    onWriteMemo,
-    published,
-    publicationStatus,
-    selectedPanel,
-    setPanel,
-    slug,
-    sourcesPanel,
-    title,
-    view,
-    writingOutline,
-    leaveOutlineMode,
-  } = props
-
-  return (target: ArticleEditorPanel): ReactNode => {
-    if (target === 'memo')
-      return doc ? (
-        <MemoPanel
-          doc={doc}
-          isMobile={mobile}
-          onClose={() => {
-            setPanel('body')
-          }}
-        />
-      ) : null
-    if (target === 'outline') {
-      if (!context || !view) return null
-      const onHeadingSelected = () => {
-        if (mobile) setPanel('body')
-      }
-      const outlineMobile = mobile && selectedPanel === 'outline'
-      const writing = writingOutline
-        ? { onOpenBody: leaveOutlineMode }
-        : undefined
-      return (
-        <>
-          {writingOutline ? <OutlineModeIntro title={title} /> : null}
-          <ArticleOutline
-            doc={context.doc}
-            history={context.history}
-            mobile={outlineMobile}
-            onHeadingSelected={onHeadingSelected}
-            view={view}
-            writing={writing}
-          />
-        </>
-      )
-    }
-    if (target === 'sources')
-      return typeof sourcesPanel === 'function'
-        ? context
-          ? sourcesPanel(context)
-          : null
-        : (sourcesPanel ?? null)
-    return (
-      <ArticleBody
-        empty={isEmpty}
-        loading={loading}
-        mobile={mobile}
-        published={published}
-        publicationStatus={
-          publicationStatus === 'running' ? 'running' : undefined
-        }
-        onSlugChange={onSlugChange}
-        onTitleChange={onTitleChange}
-        slug={slug}
-        titleProposal={metadataProposals.titleProposal}
-        slugProposal={metadataProposals.slugProposal}
-        slugMarkerProposal={metadataProposals.slugMarkerProposal}
-        onNextSuggestion={metadataProposals.onNextSuggestion}
-        onNextSlugSuggestion={metadataProposals.onNextSlugSuggestion}
-        onWriteMemo={onWriteMemo}
-        title={title}
-      >
-        {doc && body !== undefined && history ? (
-          <div
-            // On phones, the scroller extends past the text so the suggestion outline stays inside the page.
-            className={
-              mobile ? 'relative -mx-2.25 [&>[role=alert]]:mx-2.25' : 'relative'
-            }
-          >
-            <MarkdownEditor
-              ariaLabel="本文"
-              // Desktop only: The negative margin offsets the editor's wide start padding, which holds the suggestion markers in the page margin.
-              className={mobile ? 'min-h-96' : 'min-h-96 -ms-12'}
-              extensions={editorViewExtensions}
-              fetchOgp={fetchOgp}
-              history={history}
-              onViewChange={onViewChange}
-              ref={editorRef}
-              text={body}
-              uploadArticleImage={uploadArticleImage}
-            />
-          </div>
-        ) : null}
-      </ArticleBody>
-    )
+export function renderArticleEditorOutlinePanel({
+  context,
+  leaveOutlineMode,
+  selectedPanel,
+  title,
+  view,
+  writingOutline,
+}: OutlinePanelProps): ReactNode {
+  if (!context || !view) return null
+  const onHeadingSelected = () => {
+    if (context.isMobile) context.closePanel()
   }
+  const outlineMobile = context.isMobile && selectedPanel === 'outline'
+  const writing = writingOutline ? { onOpenBody: leaveOutlineMode } : undefined
+  return (
+    <>
+      {writingOutline ? <OutlineModeIntro title={title} /> : null}
+      <ArticleOutline
+        doc={context.doc}
+        history={context.history}
+        mobile={outlineMobile}
+        onHeadingSelected={onHeadingSelected}
+        view={view}
+        writing={writing}
+      />
+    </>
+  )
+}
+
+export function renderArticleEditorMemoPanel(
+  doc: Y.Doc | undefined,
+  mobile: boolean,
+  onClose: () => void,
+): ReactNode {
+  return doc ? (
+    <MemoPanel doc={doc} isMobile={mobile} onClose={onClose} />
+  ) : null
+}
+
+export function renderArticleEditorSourcesPanel(
+  sourcesPanel: ArticleEditorViewProps['sourcesPanel'],
+  context: ArticleEditorContext | undefined,
+): ReactNode {
+  return typeof sourcesPanel === 'function'
+    ? context
+      ? sourcesPanel(context)
+      : null
+    : (sourcesPanel ?? null)
+}
+
+export function createArticleEditorPanelRenderer(
+  contents: Record<ArticleEditorPanel, ReactNode>,
+) {
+  return (target: ArticleEditorPanel): ReactNode => contents[target]
 }

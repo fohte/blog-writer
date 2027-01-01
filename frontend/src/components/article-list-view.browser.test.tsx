@@ -170,20 +170,45 @@ describe('article list pull request state', () => {
     ])
   })
 
-  it('shows published status instead of an open pull request number', () => {
+  it('shows published status instead of a stale open pull request number', () => {
     renderList({
-      articles: [{ ...firstArticle, exportDestinationId: 'sample-site' }],
+      articles: [
+        {
+          ...firstArticle,
+          exportDestinationId: 'sample-site',
+          publication: {
+            destination_id: 'sample-site',
+            pull_number: 14,
+            pull_url: 'https://github.com/example/site/pull/14',
+            slug: 'sample-entry',
+            date_to_apply: '2032-04-09T05:16:00+09:00',
+            path: 'posts/2032-04-09-sample-entry.md',
+            article_paths: ['posts/2032-04-09-sample-entry.md'],
+            is_update: false,
+            source_sha: 'fictional-source-sha',
+            desired_content_sha256: 'fictional-content-sha256',
+            started_at: Date.UTC(2032, 3, 9, 5, 16),
+            confirmed_commit: null,
+            status: 'published',
+            stage: 'merge',
+            checks_done: 4,
+            checks_total: 4,
+            waiting_for_generated_commits: false,
+            failure: null,
+          },
+        },
+      ],
       readArticlePull: () => ({
         article_id: 'first',
         number: 14,
         state: 'open',
         url: 'https://github.com/example/site/pull/14',
-        published: true,
+        published: false,
       }),
-      readArticleSummary: (_id, published) => ({
+      readArticleSummary: (_id, slugLocked) => ({
         memoCount: 0,
         bodyIsEmpty: false,
-        proposalCount: published === true ? 1 : 2,
+        proposalCount: slugLocked === true ? 1 : 2,
       }),
     })
 

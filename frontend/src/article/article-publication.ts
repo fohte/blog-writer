@@ -44,9 +44,10 @@ export type ArticlePublication = {
 
 export type ArticlePublicationViewStatus = 'running' | 'failed' | undefined
 
-export type ArticlePublicationView = {
+type ArticlePublicationView = {
   status: ArticlePublicationViewStatus
   published: boolean
+  slugLocked: boolean
   failure: PublicationFailure | undefined
 }
 
@@ -173,6 +174,7 @@ export function getArticlePublicationView(
     return {
       status: 'running',
       published: pull?.published === true,
+      slugLocked: true,
       failure: undefined,
     }
 
@@ -193,6 +195,7 @@ export function getArticlePublicationView(
   return {
     status: failed ? 'failed' : undefined,
     published,
+    slugLocked: published,
     failure: failed ? failure : undefined,
   }
 }

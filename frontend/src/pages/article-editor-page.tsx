@@ -14,7 +14,7 @@ import type { Article, SyncClientApi, SyncState } from '#lib/sync-client'
 
 type ArticleEditorPageProps = {
   article: Article
-  published?: boolean | undefined
+  slugLocked?: boolean | undefined
   publicationStatus?: ArticlePublicationViewStatus
   publicationFailure?: PublicationFailure | undefined
   client: SyncClientApi
@@ -28,7 +28,7 @@ type ArticleEditorPageProps = {
 
 export function ArticleEditorPage({
   article,
-  published = false,
+  slugLocked = false,
   publicationStatus,
   publicationFailure,
   client,
@@ -66,7 +66,7 @@ export function ArticleEditorPage({
     <ArticleEditorView
       key={article.id}
       articleId={article.id}
-      published={published}
+      slugLocked={slugLocked}
       publicationStatus={publicationStatus}
       publicationFailure={publicationFailure}
       doc={doc}
